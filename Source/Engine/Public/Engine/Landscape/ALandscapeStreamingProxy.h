@@ -13,6 +13,9 @@ namespace Engine {
         GENERATED_BODY()
 
     public:
+        ALandscapeStreamingProxy();
+
+    public:
         CoreUObject::TObjectRef<Engine::ALandscape> GetLandscapeActor() const;
         void SetLandscapeActor(CoreUObject::TObjectRef<Engine::ALandscape> LandscapeActor);
 

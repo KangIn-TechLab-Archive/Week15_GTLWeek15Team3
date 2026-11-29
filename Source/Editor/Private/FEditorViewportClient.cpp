@@ -284,21 +284,40 @@ namespace Editor {
 
         if (Input.mLeftPressed && Input.mHovered && !Input.mAlt && mContext->GetWorld() != nullptr) {
             if (Hit.mType == Engine::EHitProxyType::Object) {
-                CoreUObject::UObject* Object{mContext->ResolveObject(Hit.mObject)};
-                const auto* Component{CoreUObject::Cast<Engine::UActorComponent>(Object)};
-                Engine::AActor* Actor{Component != nullptr ? Component->GetOwner() : CoreUObject::Cast<Engine::AActor>(Object)};
+                const auto Actor{ResolveActorHit(Hit)};
 
-                if (Actor != nullptr) {
+                if (Actor.Get() != nullptr) {
                     if (Input.mControl) {
-                        mContext->ToggleActorSelection(CoreUObject::MakeObjectRef(Actor));
+                        mContext->ToggleActorSelection(Actor);
                     } else {
-                        mContext->SelectActor(CoreUObject::MakeObjectRef(Actor));
+                        mContext->SelectActor(Actor);
                     }
                 }
             } else if (Hit.mType == Engine::EHitProxyType::None && !Input.mControl) {
                 mContext->ClearSelection();
             }
         }
+    }
+
+    bool Editor::FEditorViewportClient::SelectActorForContextMenu(const Engine::FSceneViewport* Viewport, const FVector2& Position) {
+        if (mContext == nullptr) {
+            return false;
+        }
+
+        const auto Actor{ResolveActorHit(GetHitProxy(Viewport, Position))};
+
+        if (!mContext->CanSelectObject(Actor)) {
+            return false;
+        }
+
+        const auto Selection{mContext->GetSelectedActors()};
+        return std::ranges::find(Selection, Actor) != Selection.end() || mContext->SelectActor(Actor);
+    }
+
+    CoreUObject::TObjectRef<Engine::AActor> Editor::FEditorViewportClient::ResolveActorHit(const Engine::FHitProxy& Hit) const {
+        auto* Object{mContext->ResolveObject(Hit.mObject)};
+        const auto* Component{CoreUObject::Cast<Engine::UActorComponent>(Object)};
+        return CoreUObject::MakeObjectRef(Component != nullptr ? Component->GetOwner() : CoreUObject::Cast<Engine::AActor>(Object));
     }
 
     /**

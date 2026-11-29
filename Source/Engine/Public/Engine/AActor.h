@@ -104,6 +104,11 @@ namespace Engine {
         bool PromoteRootComponent(Engine::USceneComponent* Component);
 
         virtual CoreUObject::TObjectRef<Engine::AActor> GetSceneOutlinerParent() const;
+        virtual bool CanSelectInEditor() const;
+        virtual bool CanTransformInEditor() const;
+
+        bool IsEditorTransformLocked() const;
+        void SetEditorTransformLocked(bool Locked);
 
         /**
          * @brief 루트 공간 컴포넌트에 액터의 변환을 적용합니다.
@@ -332,6 +337,9 @@ namespace Engine {
          */
         UPROPERTY(Serialize, Getter = IsVisible, Setter = SetVisible)
         bool mVisible{true};
+
+        UPROPERTY(Serialize, Getter = IsEditorTransformLocked, Setter = SetEditorTransformLocked)
+        bool mEditorTransformLocked{};
     };
 
 }

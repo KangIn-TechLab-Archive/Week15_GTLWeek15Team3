@@ -225,6 +225,22 @@ namespace Engine {
         return CoreUObject::MakeObjectRef(Parent != nullptr ? Parent->GetOwner() : nullptr);
     }
 
+    bool Engine::AActor::CanSelectInEditor() const {
+        return true;
+    }
+
+    bool Engine::AActor::CanTransformInEditor() const {
+        return !IsEditorTransformLocked();
+    }
+
+    bool Engine::AActor::IsEditorTransformLocked() const {
+        return mEditorTransformLocked;
+    }
+
+    void Engine::AActor::SetEditorTransformLocked(bool Locked) {
+        mEditorTransformLocked = Locked;
+    }
+
     /**
      * @brief 소유한 공간 컴포넌트를 액터의 루트로 지정합니다.
      */

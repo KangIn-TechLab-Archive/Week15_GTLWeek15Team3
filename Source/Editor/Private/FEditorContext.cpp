@@ -459,6 +459,10 @@ namespace Editor {
         return World != nullptr && World->ContainsObject(Object) ? Object : nullptr;
     }
 
+    bool Editor::FEditorContext::CanSelectObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const {
+        return !mPlayLocked && !IsChangingState() && ResolveSelectableObject(Handle) != nullptr;
+    }
+
     /**
      * @brief 유효한 액터를 선택하고 프로퍼티 편집 대상으로 지정합니다.
      */
@@ -476,11 +480,7 @@ namespace Editor {
             return false;
         }
 
-        Engine::AActor* Actor{CoreUObject::Cast<Engine::AActor>(Object)};
-
-        if (auto* Component{CoreUObject::Cast<Engine::UActorComponent>(Object)}) {
-            Actor = Component->GetOwner();
-        }
+        Engine::AActor* Actor{ GetSelectionActor(Object) };
 
         return SetSelection(Actor != nullptr ? Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>{CoreUObject::MakeObjectRef(Actor)} : Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>{}, Handle);
     }
@@ -500,21 +500,20 @@ namespace Editor {
             return false;
         }
 
-        FOperationScope Scope{&mChangingState};
-
         for (auto Position{Actors.begin()}; Position != Actors.end(); ++Position) {
-            const CoreUObject::TObjectRef<CoreUObject::UObject> Handle{*Position};
+            const CoreUObject::TObjectRef<Engine::AActor> Handle{ *Position };
 
-            if (CoreUObject::Cast<Engine::AActor>(ResolveObject(Handle)) == nullptr || std::find(Actors.begin(), Position, Handle) != Position) {
+            if (!Handle.IsValid() || !CanSelectObject(Handle) || std::find(Actors.begin(), Position, Handle) != Position) {
                 return false;
             }
         }
 
-        if (Object.IsValid() && ResolveObject(Object) == nullptr) {
+        if (Object.IsValid() && !CanSelectObject(Object)) {
             return false;
         }
 
         if (mSelectedActors != Actors || mSelectedObject != Object) {
+            FOperationScope Scope{&mChangingState};
             AssignSelection(Actors, Object);
         }
 
@@ -526,8 +525,27 @@ namespace Editor {
      */
     void Editor::FEditorContext::AssignSelection(const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>& Actors, CoreUObject::TObjectRef<CoreUObject::UObject> Object) {
         mSelectedActors = Actors;
-        mSelectedObject = Object;
+        std::erase_if(mSelectedActors, [this](CoreUObject::TObjectRef<Engine::AActor> Actor) {
+            return ResolveSelectableObject(Actor) == nullptr;
+        });
+
+        mSelectedObject = ResolveSelectableObject(Object) != nullptr ? Object : CoreUObject::TObjectRef<CoreUObject::UObject>{};
         ++mSelectionRevision;
+    }
+
+    Engine::AActor* Editor::FEditorContext::GetSelectionActor(CoreUObject::UObject* Object) {
+        if (const auto* Component{ CoreUObject::Cast<Engine::UActorComponent>(Object) }; Component != nullptr) {
+            return Component->GetOwner();
+        }
+
+        return CoreUObject::Cast<Engine::AActor>(Object);
+    }
+
+    CoreUObject::UObject* Editor::FEditorContext::ResolveSelectableObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const {
+        CoreUObject::UObject* Object{ ResolveObject(Handle) };
+        const Engine::AActor* Actor{ GetSelectionActor(Object) };
+
+        return Actor == nullptr || Actor->CanSelectInEditor() ? Object : nullptr;
     }
 
     /**
@@ -888,6 +906,37 @@ namespace Editor {
         return Changed;
     }
 
+    bool Editor::FEditorContext::HasSelectedTransformLockedActors() const {
+        return std::ranges::any_of(mSelectedActors, [this](CoreUObject::TObjectRef<Engine::AActor> Handle) {
+            const auto* Actor{CoreUObject::Cast<Engine::AActor>(ResolveObject(Handle))};
+            return Actor != nullptr && Actor->IsEditorTransformLocked();
+        });
+    }
+
+    bool Editor::FEditorContext::ToggleSelectedActorsTransformLock() {
+        if (!CanModifyScene() || IsSceneEditActive()) {
+            return false;
+        }
+
+        const auto Actors{GetSelectedActors()};
+
+        if (Actors.empty()) {
+            return false;
+        }
+
+        const bool Locked{!HasSelectedTransformLockedActors()};
+        FSceneEditScope Edit{*this};
+
+        for (CoreUObject::TObjectRef<Engine::AActor> Handle : Actors) {
+            if (auto* Actor{CoreUObject::Cast<Engine::AActor>(ResolveObject(Handle))}; Actor != nullptr) {
+                Actor->SetEditorTransformLocked(Locked);
+            }
+        }
+
+        NoteSceneEdit();
+        return true;
+    }
+
     /**
      * @brief 현재 선택한 액터를 제거하고 관련 선택 상태를 초기화합니다.
      */
@@ -968,9 +1017,21 @@ namespace Editor {
      * @brief 편집 월드, 객체, 프로퍼티 소속과 편집 권한을 함께 검사합니다.
      */
     bool Editor::FEditorContext::CanEditProperty(CoreUObject::TObjectRef<CoreUObject::UObject> Handle, const CoreUObject::FProperty* Property) const {
-        CoreUObject::UObject* Object{ResolveObject(Handle)};
+        const CoreUObject::UObject* Object{ ResolveObject(Handle) };
 
-        return !mEditingProperty && CanEditWorld() && Object != nullptr && Property != nullptr && Object->GetClass()->FindClassProperty(Property->GetName()) == Property && Property->HasFlag(Core::EPropertyFlags::Edit) && !Property->HasFlag(Core::EPropertyFlags::ReadOnly);
+        if (Object == nullptr || Property == nullptr || Object->GetClass()->FindClassProperty(Property->GetName()) != Property) {
+            return false;
+        }
+
+        if (Property->GetName() == "Transform" && Object->IsA<Engine::USceneComponent>()) {
+            return CanTransformObject(Handle);
+        }
+
+        return CanWriteProperty(Property);
+    }
+
+    bool Editor::FEditorContext::CanWriteProperty(const CoreUObject::FProperty* Property) const {
+        return !mEditingProperty && CanEditWorld() && Property != nullptr && Property->HasFlag(Core::EPropertyFlags::Edit) && !Property->HasFlag(Core::EPropertyFlags::ReadOnly);
     }
 
     /**
@@ -1009,12 +1070,17 @@ namespace Editor {
      * @brief 액터 루트의 변환 프로퍼티를 에디터 편집 경로로 변경합니다.
      */
     bool Editor::FEditorContext::ApplyTransform(CoreUObject::TObjectRef<CoreUObject::UObject> Handle, const FTransform& Transform, bool Interactive) {
-        CoreUObject::UObject* Object{ResolveObject(Handle)};
-        Engine::AActor* Actor{CoreUObject::Cast<Engine::AActor>(Object)};
-        Engine::USceneComponent* Root{Actor != nullptr ? Actor->GetRootComponent() : CoreUObject::Cast<Engine::USceneComponent>(Object)};
-        const CoreUObject::FProperty* Property{Root != nullptr ? Root->GetClass()->FindClassProperty("Transform") : nullptr};
+        Engine::USceneComponent* Target{ ResolveTransformTarget(Handle) };
+        const CoreUObject::FProperty* Property{ Target != nullptr ? Target->GetClass()->FindClassProperty("Transform") : nullptr };
 
-        return Property != nullptr && EditProperty(CoreUObject::MakeObjectRef(Root), Property, CoreUObject::FPropertyValue{Transform}, Interactive);
+        return Property != nullptr && EditProperty(CoreUObject::MakeObjectRef(Target), Property, CoreUObject::FPropertyValue{ Transform }, Interactive);
+    }
+
+    Engine::USceneComponent* Editor::FEditorContext::ResolveTransformTarget(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const {
+        CoreUObject::UObject* Object{ ResolveObject(Handle) };
+        const auto* Actor{ CoreUObject::Cast<Engine::AActor>(Object) };
+
+        return Actor != nullptr ? Actor->GetRootComponent() : CoreUObject::Cast<Engine::USceneComponent>(Object);
     }
 
     /**
@@ -2095,12 +2161,30 @@ namespace Editor {
         return Result;
     }
 
+    bool Editor::FEditorContext::CanTransformObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const {
+        const auto* Target{ ResolveTransformTarget(Handle) };
+
+        if (Target == nullptr || !CanWriteProperty(Target->GetClass()->FindClassProperty("Transform"))) {
+            return false;
+        }
+
+        const Engine::AActor* Actor{ Target->GetOwner() };
+
+        return Actor == nullptr || Actor->CanTransformInEditor();
+    }
+
     /**
      * @brief 선택 컴포넌트 또는 선택 액터들의 루트 변환 대상을 수집합니다.
      */
     Core::TArray<CoreUObject::TObjectRef<Engine::USceneComponent>> Editor::FEditorContext::GetTransformTargets() const {
         if (auto* Component{CoreUObject::Cast<Engine::USceneComponent>(GetSelectedObject())}; Component != nullptr) {
-            return {CoreUObject::MakeObjectRef(Component)};
+            const auto Handle{ CoreUObject::MakeObjectRef(Component) };
+
+            if (CanTransformObject(Handle)) {
+                return { Handle };
+            }
+
+            return {};
         }
 
         Core::TArray<CoreUObject::TObjectRef<Engine::USceneComponent>> Result{};
@@ -2111,15 +2195,13 @@ namespace Editor {
             const auto* Actor{CoreUObject::Cast<Engine::AActor>(ResolveObject(Handle))};
             Engine::USceneComponent* Root{ Actor != nullptr ? Actor->GetRootComponent() : nullptr };
 
-            if (Root == nullptr) {
+            if (Root == nullptr || !CanTransformObject(CoreUObject::MakeObjectRef(Root))) {
                 continue;
             }
 
             if (const auto* Proxy{ CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(Actor) }; Proxy != nullptr && Root->GetAttachParent() == nullptr) {
                 const auto LandscapeRef{ Proxy->GetLandscapeActor() };
-                const auto* Landscape{ LandscapeRef.Get() };
-
-                if (Landscape != nullptr && Landscape->GetRootComponent() != nullptr && std::find(SelectedActors.begin(), SelectedActors.end(), LandscapeRef) != SelectedActors.end()) {
+                if (std::find(SelectedActors.begin(), SelectedActors.end(), LandscapeRef) != SelectedActors.end() && CanTransformObject(LandscapeRef)) {
                     continue;
                 }
             }

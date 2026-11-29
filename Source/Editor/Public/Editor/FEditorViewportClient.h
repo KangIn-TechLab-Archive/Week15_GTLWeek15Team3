@@ -121,6 +121,8 @@ namespace Editor {
          */
         void Input(Engine::FSceneViewport* Viewport, const Engine::FViewportInput& Input, float DeltaTime);
 
+        bool SelectActorForContextMenu(const Engine::FSceneViewport* Viewport, const FVector2& Position);
+
         /**
          * @brief 카메라 뷰로 장면, 그리드와 기즈모를 뷰포트 렌더 타깃에 그립니다.
          * @param[in,out] Viewport 출력 타깃과 크기를 제공하는 뷰포트입니다.
@@ -353,6 +355,8 @@ namespace Editor {
         bool SetOrthographicWidth(float Width);
 
     private:
+        CoreUObject::TObjectRef<Engine::AActor> ResolveActorHit(const Engine::FHitProxy& Hit) const;
+
         /**
          * @brief 실행 검사를 통과한 스냅 전환 명령을 기즈모 설정에 반영합니다.
          * @param[in] Command 전환할 스냅 설정의 명령입니다.

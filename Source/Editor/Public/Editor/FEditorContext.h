@@ -336,6 +336,8 @@ namespace Editor {
          */
         CoreUObject::UObject* ResolveObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
 
+        bool CanSelectObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
+
         /**
          * @brief 유효한 액터를 선택하고 액터를 편집 대상으로 지정합니다.
          * @param[in] Handle 같은 편집 월드의 액터 핸들입니다.
@@ -366,6 +368,8 @@ namespace Editor {
          * @return 대상 객체들의 세대 핸들을 담은 배열입니다.
          */
         Core::TArray<CoreUObject::TObjectRef<Engine::AActor>> GetSelectedActors() const;
+
+        bool CanTransformObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
 
         /**
          * @brief 선택 컴포넌트 또는 선택 액터들의 루트 변환 대상을 수집합니다.
@@ -496,6 +500,9 @@ namespace Editor {
          * @return 액터의 가시성을 변경했으면 true입니다.
          */
         bool SetActorsVisible(const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>& Actors, bool Visible);
+
+        bool HasSelectedTransformLockedActors() const;
+        bool ToggleSelectedActorsTransformLock();
 
         /**
          * @brief 객체 소속과 프로퍼티 편집 권한을 검사합니다.
@@ -895,6 +902,12 @@ namespace Editor {
          * @param[in] Object 프로퍼티 편집 대상입니다.
          */
         void AssignSelection(const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>& Actors, CoreUObject::TObjectRef<CoreUObject::UObject> Object);
+
+        static Engine::AActor* GetSelectionActor(CoreUObject::UObject* Object);
+        CoreUObject::UObject* ResolveSelectableObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
+
+        Engine::USceneComponent* ResolveTransformTarget(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
+        bool CanWriteProperty(const CoreUObject::FProperty* Property) const;
 
         /**
          * @brief 현재 실행·전환 상태에서 에디터 장면을 수정할 수 있는지 확인합니다.

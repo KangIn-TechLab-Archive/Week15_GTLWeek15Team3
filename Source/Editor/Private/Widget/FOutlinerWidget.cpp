@@ -14,6 +14,7 @@
 #include "Engine/Component/USceneComponent.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/EPrimitiveType.h"
+#include "Widget/ActorTransformMenu.h"
 #include "Widget/ObjectRow.h"
 
 #include <imgui_internal.h>
@@ -323,6 +324,10 @@ namespace Editor {
                     }
 
                     ImGui::Separator();
+
+                    if (Context->CanSelectObject(Handle)) {
+                        Editor::ActorTransformMenu::Draw(*Context);
+                    }
 
                     if (ImGui::MenuItem("Use as PIE Camera", nullptr, false, CanEdit && Context->GetSelectedCamera() != nullptr)) {
                         Context->UseSelectedCamera();

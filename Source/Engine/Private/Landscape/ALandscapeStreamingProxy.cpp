@@ -4,6 +4,10 @@
 
 namespace Engine {
 
+    ALandscapeStreamingProxy::ALandscapeStreamingProxy() {
+        SetEditorTransformLocked(true);
+    }
+
     CoreUObject::TObjectRef<Engine::ALandscape> ALandscapeStreamingProxy::GetLandscapeActor() const {
         return mLandscapeActorRef;
     }
