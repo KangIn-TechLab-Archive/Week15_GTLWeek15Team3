@@ -225,7 +225,9 @@ namespace Engine {
     }
 
     bool ALandscape::InitializeStreamingProxy(Engine::ALandscapeStreamingProxy& Proxy, Int32 StartX, Int32 StartY, Int32 SizeX, Int32 SizeY, const Core::TArray<Engine::FLandscapeSection>& Sections) {
-        if (!Proxy.SetRegionStartX(StartX) || !Proxy.SetRegionStartY(StartY) || !Proxy.SetRegionSizeX(SizeX) || !Proxy.SetRegionSizeY(SizeY) || !Proxy.SetActorTransform(GetActorTransform())) {
+        const Uint32 QuadsPerSide{static_cast<Uint32>(GetQuadsPerComponentSide())};
+
+        if (!Proxy.SetRegionStart(StartX, StartY) || !Proxy.SetRegionSizeX(SizeX) || !Proxy.SetRegionSizeY(SizeY) || !Proxy.SetActorTransform(GetActorTransform()) || !Proxy.InitializeRegionOrigin(QuadsPerSide)) {
             return false;
         }
 
@@ -235,7 +237,7 @@ namespace Engine {
             for (Int32 X{ StartX }; X < StartX + SizeX; ++X) {
                 auto Component{ CoreUObject::NewObject<Engine::ULandscapeComponent>() };
                 Component->SetSections(Sections);
-                Component->SetQuadsPerSide(static_cast<Uint32>(GetQuadsPerComponentSide()));
+                Component->SetQuadsPerSide(QuadsPerSide);
 
                 if (!Component->SetName("LandscapeComponent_" + std::to_string(X) + "_" + std::to_string(Y)) || !Component->SetTileX(X) || !Component->SetTileY(Y) || !Proxy.AddComponent(std::move(Component))) {
                     return false;

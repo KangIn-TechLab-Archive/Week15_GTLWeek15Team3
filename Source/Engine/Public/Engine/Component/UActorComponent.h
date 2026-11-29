@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Core/ReflectionMacros.h"
+#include "CoreUObject/Reflection/TNativeEnum.h"
 #include "CoreUObject/UObject.h"
 #include "Engine/Tick/FTickFunction.h"
 #include "UActorComponent.generated.h"
@@ -15,6 +16,12 @@ namespace Engine {
 
     class AActor;
     class UWorld;
+
+    UENUM()
+    enum class EComponentCreationMethod : Uint8 {
+        Native,
+        Instance
+    };
 
     /**
      * @brief 소유 액터와 월드 등록 수명을 갖는 컴포넌트의 기반 클래스입니다.
@@ -36,6 +43,11 @@ namespace Engine {
         ~UActorComponent() override;
 
     public:
+        Engine::EComponentCreationMethod GetCreationMethod() const;
+        void SetCreationMethod(Engine::EComponentCreationMethod Method);
+
+        void Serialize(Core::FArchive& Archive) override;
+
         /**
          * @brief 컴포넌트를 소유한 액터를 반환합니다.
          * @return 조회한 값의 비소유 주소이며, 해당 값이 없으면 nullptr입니다.
@@ -162,10 +174,13 @@ namespace Engine {
         virtual bool ShouldCreatePhysicsState() const;
 
     private:
+        virtual Engine::EComponentCreationMethod GetLegacyCreationMethod() const;
+
         /**
          * @brief 월드에 등록된 컴포넌트가 참조하는 에셋과 렌더 상태를 준비합니다.
          */
         virtual void OnRegister();
+        virtual void OnUnregister();
 
         /**
          * @brief 물리 장면에 이 컴포넌트의 물리 상태를 만드는 확장 지점입니다.
@@ -199,6 +214,9 @@ namespace Engine {
         void DispatchEndPlay();
 
     private:
+        UPROPERTY(Serialize)
+        Engine::EComponentCreationMethod mCreationMethod{Engine::EComponentCreationMethod::Native};
+
         /**
          * @brief 컴포넌트를 소유한 액터입니다.
          */

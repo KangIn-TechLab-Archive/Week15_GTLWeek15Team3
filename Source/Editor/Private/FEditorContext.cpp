@@ -791,6 +791,7 @@ namespace Editor {
         }
 
         Component->SetName(Name);
+        Component->SetCreationMethod(Engine::EComponentCreationMethod::Instance);
 
         if (auto* SceneComponent{CoreUObject::Cast<Engine::USceneComponent>(Component.get())}; SceneComponent != nullptr && Actor->GetRootComponent() != nullptr) {
             if (!SceneComponent->SetTransform(Actor->GetRootComponent()->GetTransform())) {

@@ -7,6 +7,8 @@
 #include "Engine/EPrimitiveType.h"
 #include "Engine/Landscape/ALandscape.h"
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
+#include "Engine/Landscape/ULandscapeSubsystem.h"
+#include "Engine/UWorld.h"
 
 #include <utility>
 
@@ -95,14 +97,7 @@ namespace Engine {
     }
 
     bool ULandscapeComponent::SetTileX(Int32 X) {
-        if (X < 0) {
-            return false;
-        }
-
-        mTileX = X;
-        UpdateTile();
-
-        return true;
+        return SetTileCoordinates(X, mTileY);
     }
 
     Int32 ULandscapeComponent::GetTileY() const {
@@ -110,14 +105,7 @@ namespace Engine {
     }
 
     bool ULandscapeComponent::SetTileY(Int32 Y) {
-        if (Y < 0) {
-            return false;
-        }
-
-        mTileY = Y;
-        UpdateTile();
-
-        return true;
+        return SetTileCoordinates(mTileX, Y);
     }
 
     const Core::TArray<Engine::FLandscapeSection>& ULandscapeComponent::GetSections() const {
@@ -132,10 +120,15 @@ namespace Engine {
         mQuadsPerSide = Quads;
     }
 
+    Engine::EComponentCreationMethod ULandscapeComponent::GetLegacyCreationMethod() const {
+        return Engine::EComponentCreationMethod::Native;
+    }
+
     void ULandscapeComponent::OnRegister() {
+        auto* Proxy{CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(GetOwner())};
+
         // 타일의 Quad 수를 따로 저장하기 전의 레벨은 메인 Landscape 설정과 저장된 섹션 수에서 복원합니다.
         if (mQuadsPerSide == 0) {
-            const auto* Proxy{CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(GetOwner())};
             const Engine::ALandscape* Landscape{Proxy != nullptr ? Proxy->GetLandscapeActor().Get() : CoreUObject::Cast<Engine::ALandscape>(GetOwner())};
 
             if (Landscape != nullptr) {
@@ -146,23 +139,89 @@ namespace Engine {
 
         // 레벨에서 복원한 설정으로 런타임 격자와 높이맵을 다시 확보합니다.
         mRenderResources = Engine::FLandscapeRenderResources::Acquire(mQuadsPerSide);
+
+        if (Proxy != nullptr && mRenderResources != nullptr) {
+            Proxy->InitializeRegionOrigin(mQuadsPerSide);
+        }
+
         UpdateTile();
+
+        if (auto* Subsystem{GetLandscapeSubsystem()}; Subsystem != nullptr) {
+            Subsystem->RegisterLandscapeComponent(*this);
+        }
+    }
+
+    void ULandscapeComponent::OnUnregister() {
+        if (auto* Subsystem{GetLandscapeSubsystem()}; Subsystem != nullptr) {
+            Subsystem->UnregisterLandscapeComponent(*this);
+        }
+    }
+
+    bool ULandscapeComponent::SetTileCoordinates(Int32 X, Int32 Y) {
+        if (X < 0 || Y < 0) {
+            return false;
+        }
+
+        if (X == mTileX && Y == mTileY) {
+            return true;
+        }
+
+        auto* Subsystem{GetLandscapeSubsystem()};
+
+        if (Subsystem != nullptr) {
+            Subsystem->UnregisterLandscapeComponent(*this);
+        }
+
+        mTileX = X;
+        mTileY = Y;
+        UpdateTile();
+
+        if (Subsystem != nullptr) {
+            Subsystem->RegisterLandscapeComponent(*this);
+        }
+
+        return true;
+    }
+
+    Engine::ULandscapeSubsystem* ULandscapeComponent::GetLandscapeSubsystem() const {
+        const auto* World{GetWorld()};
+
+        return World != nullptr ? World->GetSubsystem<Engine::ULandscapeSubsystem>() : nullptr;
     }
 
     void ULandscapeComponent::UpdateTile() {
-        if (GetOwner() == nullptr || mRenderResources == nullptr) {
+        if (mRenderResources == nullptr) {
             return;
         }
 
         mHeightmapOrigin = mRenderResources->GetHeightmapOrigin(static_cast<Uint32>(mTileX), static_cast<Uint32>(mTileY), mQuadsPerSide);
         mLocalBounds = mRenderResources->GetTileBounds(mHeightmapOrigin, mQuadsPerSide);
 
-        // 전체 격자 기준 타일 좌표에 타일 크기를 곱하고 소유 프록시의 회전과 스케일을 적용합니다.
-        const float TileSize{Engine::LandscapeQuadSize.GetBase() * mQuadsPerSide};
-        FTransform Transform{GetOwner()->GetActorTransform()};
-        Transform.mLocation = Transform.ToMatrix().TransformPosition({TileSize * mTileX, TileSize * mTileY, 0.0f});
-        SetTransform(Transform);
+        UpdateTilePlacement();
         MarkRenderStateDirty();
+    }
+
+    void ULandscapeComponent::UpdateTilePlacement() {
+        auto* Owner{GetOwner()};
+
+        if (Owner == nullptr || mRenderResources == nullptr) {
+            return;
+        }
+
+        auto* Root{Owner->GetRootComponent()};
+        const auto* Proxy{CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(Owner)};
+        const bool IsRelative{Proxy != nullptr && Proxy->mUsesRegionOrigin};
+        const Int32 RegionStartX{IsRelative ? Proxy->GetRegionStartX() : 0};
+        const Int32 RegionStartY{IsRelative ? Proxy->GetRegionStartY() : 0};
+
+        if (Proxy != nullptr && Root != nullptr && Root != this && GetAttachParent() != Root) {
+            SetAttachParent(Root);
+        }
+
+        const float TileSize{Engine::LandscapeQuadSize.GetBase() * mQuadsPerSide};
+        FTransform Transform{Owner->GetActorTransform()};
+        Transform.mLocation = Transform.TransformPosition({TileSize * (mTileX - RegionStartX), TileSize * (mTileY - RegionStartY), 0.0f});
+        SetTransform(Transform);
     }
 
 }

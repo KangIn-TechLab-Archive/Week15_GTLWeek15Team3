@@ -1,5 +1,6 @@
 #include "Engine/Landscape/ALandscapeStreamingProxy.h"
 #include "Engine/Landscape/ALandscape.h"
+#include "Engine/Landscape/ULandscapeComponent.h"
 #include "Engine/Landscape/ULandscapeSubsystem.h"
 #include "Engine/UWorld.h"
 
@@ -44,13 +45,7 @@ namespace Engine {
     }
 
     bool ALandscapeStreamingProxy::SetRegionStartX(Int32 X) {
-        if (X < 0) {
-            return false;
-        }
-
-        mRegionStartX = X;
-
-        return true;
+        return SetRegionStart(X, mRegionStartY);
     }
 
     Int32 ALandscapeStreamingProxy::GetRegionStartY() const {
@@ -58,13 +53,7 @@ namespace Engine {
     }
 
     bool ALandscapeStreamingProxy::SetRegionStartY(Int32 Y) {
-        if (Y < 0) {
-            return false;
-        }
-
-        mRegionStartY = Y;
-
-        return true;
+        return SetRegionStart(mRegionStartX, Y);
     }
 
     Int32 ALandscapeStreamingProxy::GetRegionSizeX() const {
@@ -103,6 +92,57 @@ namespace Engine {
         if (auto* Subsystem{ GetWorld() != nullptr ? GetWorld()->GetSubsystem<Engine::ULandscapeSubsystem>() : nullptr }; Subsystem != nullptr) {
             Subsystem->RegisterLandscapeProxy(*this);
         }
+    }
+
+    bool ALandscapeStreamingProxy::SetRegionStart(Int32 X, Int32 Y) {
+        if (X < 0 || Y < 0) {
+            return false;
+        }
+
+        if (X == mRegionStartX && Y == mRegionStartY) {
+            return true;
+        }
+
+        const auto Components{mUsesRegionOrigin && GetWorld() != nullptr ? GetLandscapeComponents() : Core::TArray<CoreUObject::TObjectRef<Engine::ULandscapeComponent>>{}};
+
+        for (const auto& ComponentRef : Components) {
+            const auto* Component{ComponentRef.Get()};
+
+            if (Component != nullptr && Component->mQuadsPerSide != 0) {
+                if (!OffsetOrigin(X - mRegionStartX, Y - mRegionStartY, Component->mQuadsPerSide)) {
+                    return false;
+                }
+
+                break;
+            }
+        }
+
+        mRegionStartX = X;
+        mRegionStartY = Y;
+
+        for (const auto& ComponentRef : Components) {
+            if (auto* Component{ComponentRef.Get()}; Component != nullptr) {
+                Component->UpdateTilePlacement();
+            }
+        }
+
+        return true;
+    }
+
+    bool ALandscapeStreamingProxy::OffsetOrigin(Int32 X, Int32 Y, Uint32 QuadsPerSide) {
+        const float TileSize{Engine::LandscapeQuadSize.GetBase() * QuadsPerSide};
+        FTransform Transform{GetActorTransform()};
+        Transform.mLocation = Transform.TransformPosition({TileSize * X, TileSize * Y, 0.0f});
+
+        return SetActorTransform(Transform);
+    }
+
+    bool ALandscapeStreamingProxy::InitializeRegionOrigin(Uint32 QuadsPerSide) {
+        if (!mUsesRegionOrigin) {
+            mUsesRegionOrigin = OffsetOrigin(mRegionStartX, mRegionStartY, QuadsPerSide);
+        }
+
+        return mUsesRegionOrigin;
     }
 
 }

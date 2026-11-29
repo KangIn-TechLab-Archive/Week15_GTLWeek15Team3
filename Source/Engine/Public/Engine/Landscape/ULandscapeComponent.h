@@ -13,6 +13,7 @@ namespace Engine {
     inline constexpr Core::FLength LandscapeQuadSize{Core::FLength::FromBase(1.0f)};
 
     class FLandscapeRenderResources;
+    class ULandscapeSubsystem;
 
     UCLASS()
     class ULandscapeComponent final : public Engine::UPrimitiveComponent {
@@ -37,8 +38,15 @@ namespace Engine {
         void SetQuadsPerSide(Uint32 Quads);
 
     private:
+        friend class ALandscapeStreamingProxy;
+
+        Engine::EComponentCreationMethod GetLegacyCreationMethod() const override;
         void OnRegister() override;
+        void OnUnregister() override;
+        bool SetTileCoordinates(Int32 X, Int32 Y);
+        Engine::ULandscapeSubsystem* GetLandscapeSubsystem() const;
         void UpdateTile();
+        void UpdateTilePlacement();
 
     private:
         UPROPERTY(Edit, Serialize, Category = "Landscape", Getter = GetTileX, Setter = SetTileX)
