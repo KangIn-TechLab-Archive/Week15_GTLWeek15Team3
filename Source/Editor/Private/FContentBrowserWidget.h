@@ -28,7 +28,7 @@ namespace Editor {
     class FImGuiUIScale;
     class FEditorWorkspace;
     class FAssetImportController;
-    class FAssetEditorManager;
+    class UAssetEditorSubsystem;
 }
 
 namespace Editor {
@@ -85,7 +85,7 @@ namespace Editor {
          * @param[in] Imports 에셋 가져오기와 파일 드롭 서비스입니다.
          * @param[in] AssetEditors 에셋 편집기 열기와 수명을 관리하는 서비스입니다.
          */
-        FContentBrowserWidget(Editor::FEditorContext* Context, Platform::FWindowsApplication* Platform, Editor::FEditorAssetCatalog& AssetCatalog, Editor::FAssetThumbnailCache& Thumbnails, Editor::FImGuiUIScale& UIScale, Editor::FEditorWorkspace& Workspace, Editor::FAssetImportController& Imports, Editor::FAssetEditorManager& AssetEditors);
+        FContentBrowserWidget(Editor::FEditorContext* Context, Platform::FWindowsApplication* Platform, Editor::FEditorAssetCatalog& AssetCatalog, Editor::FAssetThumbnailCache& Thumbnails, Editor::FImGuiUIScale& UIScale, Editor::FEditorWorkspace& Workspace, Editor::FAssetImportController& Imports, Editor::UAssetEditorSubsystem& AssetEditors);
 
         /**
          * @brief 객체를 소멸하고 소유 멤버와 연결 상태를 정리합니다.
@@ -308,7 +308,7 @@ namespace Editor {
         /**
          * @brief 열린 에셋 편집기를 관리하는 공유 서비스입니다.
          */
-        Editor::FAssetEditorManager& mAssetEditors;
+        Editor::UAssetEditorSubsystem& mAssetEditors;
 
         /**
          * @brief 콘텐츠 탐색에서 표시할 에셋 경로 목록입니다.

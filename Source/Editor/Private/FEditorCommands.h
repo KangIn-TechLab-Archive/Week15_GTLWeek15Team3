@@ -19,6 +19,7 @@ namespace Editor {
     class FEditorContext;
     class FPlayInEditorSession;
     class FEditorViewportLayout;
+    class ULevelEditorSubsystem;
 }
 
 namespace Editor {
@@ -36,7 +37,7 @@ namespace Editor {
          * @param[in] ViewportLayout 뷰포트 분할과 입력을 관리하는 서비스입니다.
          * @param[in] Platform 창·입력·파일 대화상자를 제공하는 플랫폼 애플리케이션입니다.
          */
-        FEditorCommands(Editor::FEditorContext* Context, Editor::FPlayInEditorSession* PlaySession, Editor::FEditorViewportLayout& ViewportLayout, Platform::FWindowsApplication* Platform, Editor::FMessageBox& Messages);
+        FEditorCommands(Editor::FEditorContext* Context, Editor::ULevelEditorSubsystem& LevelEditor, Editor::FPlayInEditorSession* PlaySession, Editor::FEditorViewportLayout& ViewportLayout, Platform::FWindowsApplication* Platform, Editor::FMessageBox& Messages);
 
         /**
          * @brief 객체를 소멸하고 소유 멤버와 연결 상태를 정리합니다.
@@ -129,6 +130,7 @@ namespace Editor {
          * @brief 편집 대상과 공유 서비스에 접근하는 에디터 컨텍스트의 비소유 주소입니다.
          */
         Editor::FEditorContext* mContext{};
+        Editor::ULevelEditorSubsystem& mLevelEditor;
 
         /**
          * @brief PIE의 월드·재생·입력 상태를 관리하는 공유 세션입니다.

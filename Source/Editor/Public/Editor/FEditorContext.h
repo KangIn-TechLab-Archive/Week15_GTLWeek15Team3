@@ -55,6 +55,9 @@ namespace RenderCore {
 
 namespace Editor {
 
+    class UEditorActorSubsystem;
+    class USubobjectDataSubsystem;
+
     class FEditorViewport;
     struct FLandscapeCreateSettings;
 
@@ -256,6 +259,9 @@ namespace Editor {
          * @return 편집 월드의 비소유 주소이며 만료되면 nullptr입니다.
          */
         Engine::UWorld* GetWorld() const;
+        Engine::UEngine* GetEngine() const;
+        Editor::UEditorActorSubsystem* GetEditorActorSubsystem() const;
+        Editor::USubobjectDataSubsystem* GetSubobjectDataSubsystem() const;
 
         /**
          * @brief 편집 월드의 수정 허용 여부를 검사합니다.

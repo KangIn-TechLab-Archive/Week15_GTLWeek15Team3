@@ -5,14 +5,14 @@
 namespace Engine {
 
     class ALandscapeStreamingProxy;
-    class UWorld;
+    class ULandscapeSubsystem;
 
     class FLandscapeInfo {
     public:
         const Core::TArray<CoreUObject::TObjectRef<Engine::ALandscapeStreamingProxy>>& GetStreamingProxies() const;
 
     private:
-        friend class UWorld;
+        friend class ULandscapeSubsystem;
 
         void RegisterProxy(CoreUObject::TObjectRef<Engine::ALandscapeStreamingProxy> Proxy);
         void UnregisterProxy(CoreUObject::TObjectRef<Engine::ALandscapeStreamingProxy> Proxy);

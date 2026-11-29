@@ -41,6 +41,8 @@ namespace Editor {
     class FAssetImportController;
     class FContentBrowserWidget;
     class FAssetEditorManager;
+    class UAssetEditorSubsystem;
+    class ULevelEditorSubsystem;
 }
 
 namespace Editor {
@@ -245,7 +247,9 @@ namespace Editor {
         /**
          * @brief 열린 에셋 편집기를 관리하는 공유 서비스입니다.
          */
-        std::unique_ptr<Editor::FAssetEditorManager> mAssetEditors{};
+        Editor::UAssetEditorSubsystem* mAssetEditorSubsystem{};
+        Editor::ULevelEditorSubsystem* mLevelEditor{};
+        Editor::FAssetEditorManager* mAssetEditors{};
 
         /**
          * @brief 파일 가져오기와 드롭을 처리하는 공유 서비스입니다.

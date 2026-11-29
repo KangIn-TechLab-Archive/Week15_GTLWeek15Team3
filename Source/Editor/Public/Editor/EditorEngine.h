@@ -24,6 +24,7 @@ namespace Engine {
 namespace Editor {
 
     class FEditorUI;
+    class UEditorSubsystem;
 
     /**
      * @brief 엔진의 월드 실행과 UI 독립 편집 컨텍스트, 뷰포트 및 UI 호스트의 수명을 조합합니다.
@@ -90,6 +91,10 @@ namespace Editor {
          */
         Editor::FPlayInEditorSession* GetPlaySession();
 
+        template <typename T>
+            requires std::derived_from<T, Editor::UEditorSubsystem>
+        T* GetEditorSubsystem() const;
+
         /**
          * @brief 에디터 뷰포트 클라이언트를 반환합니다.
          * @return 독립 뷰포트가 소유한 클라이언트의 비소유 주소입니다.
@@ -115,6 +120,11 @@ namespace Editor {
         bool WantsExit() const;
 
     private:
+        bool InitializeEditorContext();
+
+    private:
+        Engine::FSubsystemCollection mEditorSubsystems{};
+
         /**
          * @brief 명시적인 편집 월드, 선택과 공통 편집 경로입니다.
          */
@@ -135,5 +145,11 @@ namespace Editor {
          */
         std::unique_ptr<Editor::FEditorUI> mUI{};
     };
+
+    template <typename T>
+        requires std::derived_from<T, Editor::UEditorSubsystem>
+    T* UEditorEngine::GetEditorSubsystem() const {
+        return mEditorSubsystems.Get<T>();
+    }
 
 }

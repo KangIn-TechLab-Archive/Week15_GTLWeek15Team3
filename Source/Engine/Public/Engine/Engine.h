@@ -14,6 +14,7 @@
 #include "CoreUObject/UObject.h"
 #include "Engine/EWorldType.h"
 #include "Engine/FWorldHandle.h"
+#include "Engine/Subsystem/FSubsystemCollection.h"
 #include "PhysicsRuntime/FClothingSystemRuntimeModuleNv.h"
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 #include "Engine.generated.h"
@@ -33,6 +34,7 @@ namespace Engine {
     class UWorld;
     class FProject;
     class FWorldContext;
+    class UEngineSubsystem;
 
     /**
      * @brief 현재 월드 컨텍스트와 렌더러 연결 및 월드 교체를 관리합니다.
@@ -233,6 +235,10 @@ namespace Engine {
          */
         Engine::FProject* GetProject() const;
 
+        template <typename T>
+            requires std::derived_from<T, Engine::UEngineSubsystem>
+        T* GetEngineSubsystem() const;
+
     private:
 
         /**
@@ -250,6 +256,8 @@ namespace Engine {
         Engine::FWorldHandle AdoptWorld(std::unique_ptr<Engine::FWorldContext> Context);
 
     private:
+
+        Engine::FSubsystemCollection mEngineSubsystems{};
 
         /**
          * @brief 월드별 물리 장면이 공유하는 PhysX SDK 객체입니다.
@@ -304,5 +312,11 @@ namespace Engine {
          */
         bool mShutdownRequested{};
     };
+
+    template <typename T>
+        requires std::derived_from<T, Engine::UEngineSubsystem>
+    T* UEngine::GetEngineSubsystem() const {
+        return mEngineSubsystems.Get<T>();
+    }
 
 }

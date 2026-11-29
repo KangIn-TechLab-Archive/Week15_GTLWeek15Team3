@@ -13,6 +13,7 @@
 #include "FLevelEditorModeManager.h"
 #include "FAssetImportController.h"
 #include "FAssetEditorManager.h"
+#include "Editor/Subsystem/ULevelEditorSubsystem.h"
 #include "Editor/FEditorTabManager.h"
 #include "Editor/FEditorTab.h"
 #include "Editor/FEditorToolkitHost.h"
@@ -68,10 +69,10 @@ FLevelEditorToolkit::FEditorShell::FEditorShell(FLevelEditorToolkit& Toolkit)
           mToolkit.mPlaySession->Step();
       }},
 	  mStopButton{"Stop", {}, [this]() {
-          mToolkit.mPlaySession->Stop();
+          mToolkit.mLevelEditor->RequestStop();
       }},
 	  mSimulateButton{"Simulate", {}, [this]() {
-          mToolkit.mPlaySession->Start(nullptr, FPlayInEditorSession::EMode::Simulate);
+          mToolkit.mLevelEditor->RequestSimulate();
       }},
 	  mPlayOptionsButton{"PlayOptions", {}, []() {
           ImGui::OpenPopup("PlayOptionsMenu");
@@ -306,7 +307,7 @@ void FLevelEditorToolkit::FEditorShell::DrawMenu() {
         if (Input.IsDown(EKey::Alt) && Input.WasPressed(EKey::P) && mToolkit.mViewportLayout.CanChangeLayout()) {
             mToolkit.mCommands->RequestPlay();
         } else if (mToolkit.mPlaySession->IsActive() && !mToolkit.mDrawers->HasOpenDrawer() && Input.WasPressed(EKey::Escape)) {
-            mToolkit.mPlaySession->Stop();
+            mToolkit.mLevelEditor->RequestStop();
         }
     }
 

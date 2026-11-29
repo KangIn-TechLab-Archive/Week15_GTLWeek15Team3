@@ -1,5 +1,6 @@
 #include "Engine/Landscape/ALandscapeStreamingProxy.h"
 #include "Engine/Landscape/ALandscape.h"
+#include "Engine/Landscape/ULandscapeSubsystem.h"
 #include "Engine/UWorld.h"
 
 namespace Engine {
@@ -14,15 +15,16 @@ namespace Engine {
 
     void ALandscapeStreamingProxy::SetLandscapeActor(CoreUObject::TObjectRef<Engine::ALandscape> LandscapeActor) {
         Engine::UWorld* World{ GetWorld() };
+        auto* Subsystem{ World != nullptr ? World->GetSubsystem<Engine::ULandscapeSubsystem>() : nullptr };
 
-        if (World != nullptr) {
-            World->UnregisterLandscapeProxy(*this);
+        if (Subsystem != nullptr) {
+            Subsystem->UnregisterLandscapeProxy(*this);
         }
 
         mLandscapeActorRef = LandscapeActor;
 
-        if (World != nullptr && !IsPendingDestroy()) {
-            World->RegisterLandscapeProxy(*this);
+        if (Subsystem != nullptr && !IsPendingDestroy()) {
+            Subsystem->RegisterLandscapeProxy(*this);
         }
     }
 
@@ -94,12 +96,12 @@ namespace Engine {
     }
 
     void ALandscapeStreamingProxy::OnWorldChanged(Engine::UWorld* PreviousWorld) {
-        if (PreviousWorld != nullptr) {
-            PreviousWorld->UnregisterLandscapeProxy(*this);
+        if (auto* Subsystem{ PreviousWorld != nullptr ? PreviousWorld->GetSubsystem<Engine::ULandscapeSubsystem>() : nullptr }; Subsystem != nullptr) {
+            Subsystem->UnregisterLandscapeProxy(*this);
         }
 
-        if (Engine::UWorld* World{ GetWorld() }; World != nullptr) {
-            World->RegisterLandscapeProxy(*this);
+        if (auto* Subsystem{ GetWorld() != nullptr ? GetWorld()->GetSubsystem<Engine::ULandscapeSubsystem>() : nullptr }; Subsystem != nullptr) {
+            Subsystem->RegisterLandscapeProxy(*this);
         }
     }
 

@@ -7,6 +7,7 @@
 #include "Core/Types.h"
 #include "Editor/Widget/FPlaceActorsWidget.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/Subsystem/UEditorActorSubsystem.h"
 #include "Editor/FAssetDragDrop.h"
 #include "Engine/FProject.h"
 #include "Asset/FAssetManager.h"
@@ -194,7 +195,13 @@ namespace Editor {
         ImGui::Selectable(Label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick, { 0.0f, RowHeight });
 
         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            GetEditorContext()->SpawnActorPreset(Preset);
+            auto* Context{GetEditorContext()};
+
+            if (auto* Actors{Context->GetEditorActorSubsystem()}; Actors != nullptr) {
+                Actors->SpawnActorPreset(Preset);
+            } else {
+                Context->SpawnActorPreset(Preset);
+            }
         }
 
         if (ImGui::BeginDragDropSource()) {

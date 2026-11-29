@@ -5,6 +5,8 @@
  */
 
 #include "Editor/EditorEngine.h"
+#include "EditorReflection.h"
+#include "Editor/Subsystem/ULevelEditorSubsystem.h"
 #include "Core/FilePath.h"
 #include "Core/LoadingStatus.h"
 #include "Core/Log/Log.h"
@@ -54,32 +56,19 @@ namespace Editor {
      * @brief 헤드리스 엔진과 편집 월드 연결을 준비합니다.
      */
     bool Editor::UEditorEngine::Initialize() {
-        if (!Engine::UEngine::Initialize()) {
-            return false;
-        }
-
-        StaticClass();
-
-        if (!mContext.SetWorld(GetWorldHandle())) {
-            MACAW_LOG(LogEditor, Error, "Cannot bind the editor context to its initial world.");
-            Engine::UEngine::Shutdown();
-
-            return false;
-        }
-
-        return true;
+        Editor::ReflectionModules::RegisterEditorTypes();
+        return Engine::UEngine::Initialize() && InitializeEditorContext();
     }
 
     /**
      * @brief 렌더러가 연결된 엔진과 편집 월드를 준비합니다.
      */
     bool Editor::UEditorEngine::Initialize(RenderCore::IRendererModule* Renderer) {
-        if (!Engine::UEngine::Initialize(Renderer)) {
-            return false;
-        }
+        Editor::ReflectionModules::RegisterEditorTypes();
+        return Engine::UEngine::Initialize(Renderer) && InitializeEditorContext();
+    }
 
-        StaticClass();
-
+    bool Editor::UEditorEngine::InitializeEditorContext() {
         if (!mContext.SetWorld(GetWorldHandle())) {
             MACAW_LOG(LogEditor, Error, "Cannot bind the editor context to its initial world.");
             Engine::UEngine::Shutdown();
@@ -87,6 +76,7 @@ namespace Editor {
             return false;
         }
 
+        mEditorSubsystems.Initialize(*this, Editor::UEditorSubsystem::StaticClass());
         return true;
     }
 
@@ -124,7 +114,7 @@ namespace Editor {
             Core::LoadingStatus::BeginStage("Loading startup scene...", 0.82f);
             MACAW_LOG(LogEditor, Log, "Loading editor startup scene '{}'.", Startup);
 
-            if (!mContext.LoadScene(Core::FilePath::FromUtf8(Startup))) {
+            if (!GetEditorSubsystem<Editor::ULevelEditorSubsystem>()->LoadLevel(Core::FilePath::FromUtf8(Startup))) {
                 MACAW_LOG(LogEditor, Error, "Cannot load editor startup scene '{}'.", Startup);
                 Shutdown();
 
@@ -155,6 +145,7 @@ namespace Editor {
         }
 
         mUI->Shutdown();
+        mEditorSubsystems.Deinitialize();
         mViewport.Shutdown();
         mContext.Reset();
         Engine::UEngine::Shutdown();

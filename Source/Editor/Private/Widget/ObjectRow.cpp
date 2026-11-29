@@ -6,6 +6,7 @@
 
 #include "Widget/ObjectRow.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/Subsystem/USubobjectDataSubsystem.h"
 #include "EditorStyle.h"
 #include "FEditorAnimation.h"
 #include "Asset/FAssetManager.h"
@@ -309,10 +310,20 @@ namespace Editor {
             const ImGuiPayload* Accepted{ImGui::AcceptDragDropPayload(PayloadType, ImGuiDragDropFlags_AcceptBeforeDelivery)};
 
             if (Accepted != nullptr && Accepted->IsDelivery()) {
+                auto* Subobjects{Context.GetSubobjectDataSubsystem()};
+
                 if (!CanPromote) {
-                    Context.AttachComponent(Child, Parent);
+                    if (Subobjects != nullptr) {
+                        Subobjects->AttachComponent(Context, Child, Parent);
+                    } else {
+                        Context.AttachComponent(Child, Parent);
+                    }
                 } else if (Actor != nullptr) {
-                    Context.PromoteRootComponent(Child);
+                    if (Subobjects != nullptr) {
+                        Subobjects->MakeNewSceneRoot(Context, Child);
+                    } else {
+                        Context.PromoteRootComponent(Child);
+                    }
                 } else {
                     RootCandidate = Child;
                 }

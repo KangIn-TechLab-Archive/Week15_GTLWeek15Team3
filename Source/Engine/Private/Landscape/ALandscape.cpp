@@ -1,4 +1,5 @@
 #include "Engine/Landscape/ALandscape.h"
+#include "Engine/Landscape/ULandscapeSubsystem.h"
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
 
 #include "CoreUObject/Reflection/Cast.h"
@@ -15,7 +16,8 @@ namespace Engine {
 
     Core::TArray<CoreUObject::TObjectRef<Engine::ALandscapeStreamingProxy>> ALandscape::GetStreamingProxies() const {
         const Engine::UWorld* World{ GetWorld() };
-        const Engine::FLandscapeInfo* Info{ World != nullptr && !IsPendingDestroy() ? World->FindLandscapeInfo(*this) : nullptr };
+        const auto* Subsystem{ World != nullptr ? World->GetSubsystem<Engine::ULandscapeSubsystem>() : nullptr };
+        const Engine::FLandscapeInfo* Info{ Subsystem != nullptr && !IsPendingDestroy() ? Subsystem->FindLandscapeInfo(*this) : nullptr };
 
         if (Info == nullptr) {
             return {};

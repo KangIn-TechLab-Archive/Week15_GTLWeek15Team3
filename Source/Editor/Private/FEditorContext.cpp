@@ -7,6 +7,9 @@
 #include "Core/Types.h"
 #include "Core/Literals/AngleFunctions.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/Subsystem/UEditorActorSubsystem.h"
+#include "Editor/Subsystem/USubobjectDataSubsystem.h"
 #include "Editor/FEditorViewport.h"
 #include "Editor/Landscape/FLandscapeCreateSettings.h"
 #include "Core/FilePath.h"
@@ -164,6 +167,19 @@ namespace Editor {
      */
     Engine::UWorld* Editor::FEditorContext::GetWorld() const {
         return mEngine != nullptr ? mEngine->GetWorld(mWorld) : nullptr;
+    }
+
+    Engine::UEngine* Editor::FEditorContext::GetEngine() const {
+        return mEngine;
+    }
+
+    Editor::UEditorActorSubsystem* Editor::FEditorContext::GetEditorActorSubsystem() const {
+        auto* EditorEngine{CoreUObject::Cast<Editor::UEditorEngine>(mEngine)};
+        return EditorEngine != nullptr && EditorEngine->GetEditorContext() == this ? EditorEngine->GetEditorSubsystem<Editor::UEditorActorSubsystem>() : nullptr;
+    }
+
+    Editor::USubobjectDataSubsystem* Editor::FEditorContext::GetSubobjectDataSubsystem() const {
+        return mEngine != nullptr ? mEngine->GetEngineSubsystem<Editor::USubobjectDataSubsystem>() : nullptr;
     }
 
     /**

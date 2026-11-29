@@ -7,6 +7,7 @@
 #include "Editor/Widget/FOutlinerWidget.h"
 #include "Engine/ALevelSequenceActor.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/Subsystem/UEditorActorSubsystem.h"
 #include "EditorStyle.h"
 #include "Engine/AActor.h"
 #include "Engine/UWorld.h"
@@ -153,6 +154,7 @@ namespace Editor {
      */
     void Editor::FOutlinerWidget::DrawContent(float) {
         Editor::FEditorContext* Context{GetEditorContext()};
+        auto* ActorSubsystem{Context->GetEditorActorSubsystem()};
 
         ImGui::BeginDisabled(!Context->CanEditWorld());
 
@@ -219,8 +221,8 @@ namespace Editor {
         ImGui::InputTextWithHint("##Search", "검색", mSearch.data(), mSearch.size());
 
         const ImGuiTextFilter Filter{mSearch.data()};
-        const auto Actors{Context->GetActorRefs()};
-        const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>> Selection{Context->GetSelectedActors()};
+        const auto Actors{ActorSubsystem != nullptr ? ActorSubsystem->GetAllLevelActors() : Context->GetActorRefs()};
+        const auto Selection{ActorSubsystem != nullptr ? ActorSubsystem->GetSelectedLevelActors() : Context->GetSelectedActors()};
         ImGuiStorage& ExpansionState{ *ImGui::GetStateStorage() };
         const auto Visible{ BuildActorRows(*Context, Actors, Filter, ExpansionState) };
 
@@ -298,7 +300,11 @@ namespace Editor {
                         }
 
                         Range.push_back(Handle);
-                        Context->SetSelectedActors(Range);
+                        if (ActorSubsystem != nullptr) {
+                            ActorSubsystem->SetSelectedLevelActors(Range);
+                        } else {
+                            Context->SetSelectedActors(Range);
+                        }
                     } else {
                         Context->SelectActor(Handle);
                     }
@@ -364,13 +370,25 @@ namespace Editor {
 
         // 순회 중인 핸들 목록이 바뀌지 않도록 테이블을 닫은 뒤 적용합니다.
         if (DuplicateRequested) {
-            Context->DuplicateSelectedActors();
+            if (ActorSubsystem != nullptr) {
+                ActorSubsystem->DuplicateSelectedActors();
+            } else {
+                Context->DuplicateSelectedActors();
+            }
         }
 
         if (DeleteRequested) {
-            Context->DestroySelectedActor();
+            if (ActorSubsystem != nullptr) {
+                ActorSubsystem->DeleteSelectedActors();
+            } else {
+                Context->DestroySelectedActor();
+            }
         } else if (DeletePressed) {
-            Context->DestroySelection();
+            if (ActorSubsystem != nullptr) {
+                ActorSubsystem->DeleteSelection();
+            } else {
+                Context->DestroySelection();
+            }
         }
 
         const Engine::UCameraComponent* Camera{Context->GetWorld() != nullptr ? Context->GetWorld()->GetActiveCamera() : nullptr};

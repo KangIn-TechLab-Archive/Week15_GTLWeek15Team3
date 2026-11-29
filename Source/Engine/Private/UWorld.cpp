@@ -28,8 +28,7 @@
 #include "Engine/Collision/FHitResult.h"
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/ULevel.h"
-#include "Engine/Landscape/ALandscape.h"
-#include "Engine/Landscape/ALandscapeStreamingProxy.h"
+#include "Engine/Subsystem/UWorldSubsystem.h"
 #include "Engine/FWorldHit.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Core/Math/FMatrix.h"
@@ -369,8 +368,10 @@ namespace Engine {
             return false;
         }
 
+        Engine::UWorld::FDispatchScope Scope{this};
         mPersistentLevel = std::move(Level);
         mPersistentLevel->SetOuter(this);
+        mSubsystems.Initialize(*this, Engine::UWorldSubsystem::StaticClass());
         mPersistentLevel->SetWorld(this);
 
         return true;
@@ -632,6 +633,10 @@ namespace Engine {
      * @brief 종속 객체를 역순으로 정리하고 여러 번 호출해도 안전한 종료 상태로 만듭니다.
      */
     void Engine::UWorld::Shutdown() {
+        if (mShuttingDown) {
+            return;
+        }
+
         if (IsDispatching()) {
             mShutdownRequested = true;
 
@@ -648,6 +653,8 @@ namespace Engine {
         if (mPersistentLevel != nullptr) {
             mPersistentLevel->SetWorld(nullptr);
         }
+
+        mSubsystems.Deinitialize();
 
         mPendingActors.clear();
         mDirtyComponents.clear();
@@ -1120,34 +1127,6 @@ namespace Engine {
 
         if (CanBeginActor()) {
             Actor->DispatchBeginPlay();
-        }
-    }
-
-    const Engine::FLandscapeInfo* Engine::UWorld::FindLandscapeInfo(const Engine::ALandscape& Landscape) const {
-        const auto Info{ mLandscapeInfos.find(Landscape.GetHandle()) };
-
-        return Info != mLandscapeInfos.end() ? &Info->second : nullptr;
-    }
-
-    void Engine::UWorld::RegisterLandscapeProxy(Engine::ALandscapeStreamingProxy& Proxy) {
-        const auto* Landscape{ Proxy.GetLandscapeActor().Get() };
-
-        if (Landscape != nullptr && !Landscape->IsPendingDestroy() && (Landscape->GetWorld() == nullptr || Landscape->GetWorld() == this)) {
-            mLandscapeInfos[Landscape->GetHandle()].RegisterProxy(CoreUObject::MakeObjectRef(&Proxy));
-        }
-    }
-
-    void Engine::UWorld::UnregisterLandscapeProxy(Engine::ALandscapeStreamingProxy& Proxy) {
-        const auto Info{ mLandscapeInfos.find(Proxy.GetLandscapeActor().GetHandle()) };
-
-        if (Info == mLandscapeInfos.end()) {
-            return;
-        }
-
-        Info->second.UnregisterProxy(CoreUObject::MakeObjectRef(&Proxy));
-
-        if (Info->second.GetStreamingProxies().empty()) {
-            mLandscapeInfos.erase(Info);
         }
     }
 
