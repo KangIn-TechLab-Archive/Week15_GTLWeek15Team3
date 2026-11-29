@@ -66,6 +66,8 @@ namespace Renderer {
          */
         Renderer::FObjectConstants mObjectConstants{};
 
+        RenderCore::TConstantBuffer<FVector4> mLandscapeHeightmapConstants{};
+
         /**
          * @brief 객체별 스키닝 행렬과 법선용 역전치 행렬을 담아 정점 셰이더에서 읽는 구조화 버퍼입니다.
          */

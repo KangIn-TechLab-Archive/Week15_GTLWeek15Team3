@@ -15,6 +15,8 @@
 #include "Asset/UTexture2D.h"
 #include "Asset/USkeletalMesh.h"
 #include "FObjectConstants.h"
+#include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
+#include "Engine/Landscape/ULandscapeComponent.h"
 #include "FScenePrimitive.h"
 #include "FVertexFactory.h"
 #include "Core/Base/ErrorHandler.h"
@@ -189,6 +191,21 @@ namespace Renderer {
             return;
         }
 
+        RenderCore::TConstantBuffer<FVector4> LandscapeHeightmapConstants{};
+
+        if (Proxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape) {
+            Core::FString Error{};
+
+            if (!LandscapeHeightmapConstants.Create(mDevice, Error)) {
+                Core::ErrorHandler::Report("Landscape", Error, Core::ErrorHandler::EErrorLevel::Error);
+
+                return;
+            }
+
+            const FVector2& Origin{static_cast<const Engine::FLandscapeComponentSceneProxy&>(*Proxy).GetHeightmapOrigin()};
+            LandscapeHeightmapConstants.Update(mContext, {Origin.x, Origin.y, 1.0f / Engine::LandscapeQuadSize.GetBase(), 0.0f});
+        }
+
         const Core::FGuid Id{Proxy->mId};
         const auto Position{mIndices.find(Id)};
         bool CasterChanged{IsShadowCaster(*Proxy)};
@@ -199,10 +216,12 @@ namespace Renderer {
             // 같은 GUID의 프록시를 교체할 때 기존 렌더 항목의 GPU 버퍼를 재사용합니다.
             CasterChanged = CasterChanged || IsShadowCaster(*Primitive.mProxy);
             Primitive.mProxy = std::move(Proxy);
+            Primitive.mLandscapeHeightmapConstants = std::move(LandscapeHeightmapConstants);
 
             Upload(Primitive);
         } else {
             Renderer::FScenePrimitive Primitive{std::move(Proxy)};
+            Primitive.mLandscapeHeightmapConstants = std::move(LandscapeHeightmapConstants);
 
             Upload(Primitive);
 

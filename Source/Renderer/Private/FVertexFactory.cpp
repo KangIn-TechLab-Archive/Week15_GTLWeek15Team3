@@ -35,6 +35,7 @@ namespace {
 
     private:
         static constexpr UINT mHeightmapSlot{13};
+        static constexpr UINT mHeightmapConstantsSlot{6};
     };
 
     FStaticMeshVertexFactory::FStaticMeshVertexFactory()
@@ -88,8 +89,13 @@ namespace {
     }
 
     bool FLandscapeVertexFactory::BindResources(ID3D11DeviceContext* Context, const FScenePrimitive& Primitive, Index_t) const {
-        // 표면과 그림자 셰이더에 같은 슬롯을 바인딩합니다. 현재 두 셰이더 모두 입력 위치를 그대로 사용합니다.
         ID3D11ShaderResourceView* View{static_cast<const Engine::FLandscapeComponentSceneProxy&>(*Primitive.mProxy).GetHeightmap()->GetShaderResourceView()};
+
+        if (View == nullptr || !Primitive.mLandscapeHeightmapConstants.IsCreated()) {
+            return false;
+        }
+
+        Primitive.mLandscapeHeightmapConstants.Bind(Context, RenderCore::EShaderStage::Vertex, mHeightmapConstantsSlot);
         Context->VSSetShaderResources(mHeightmapSlot, 1, &View);
 
         return true;
@@ -98,6 +104,7 @@ namespace {
     void FLandscapeVertexFactory::UnbindResources(ID3D11DeviceContext* Context) const {
         ID3D11ShaderResourceView* Empty{};
         Context->VSSetShaderResources(mHeightmapSlot, 1, &Empty);
+        RenderCore::TConstantBuffer<FVector4>::Unbind(Context, RenderCore::EShaderStage::Vertex, mHeightmapConstantsSlot);
     }
 }
 

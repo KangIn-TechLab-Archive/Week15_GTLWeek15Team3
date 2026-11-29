@@ -4,12 +4,51 @@
 #include "Asset/UTexture2D.h"
 #include "CoreUObject/Reflection/NewObject.h"
 
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <limits>
 #include <mutex>
+#include <numbers>
 #include <utility>
 
 using namespace Engine;
 
 namespace {
+    constexpr Uint32 HeightmapSide{512};
+    static_assert(std::has_single_bit(HeightmapSide));
+
+    constexpr float HillHeight{24.0f};
+    constexpr float RidgeHeight{10.0f};
+    constexpr float DetailHeight{5.0f};
+
+    float ReadHeightSample(const Core::TArray<Uint8>& Pixels, Index_t Index) {
+        float Sample{};
+        std::memcpy(&Sample, Pixels.data() + Index * sizeof(Sample), sizeof(Sample));
+
+        return Sample;
+    }
+
+    Core::TArray<Uint8> BuildHeightmap() {
+        constexpr float PhaseStep{2.0f * std::numbers::pi_v<float> / HeightmapSide};
+        Core::TArray<Uint8> Pixels{};
+        Pixels.resize(HeightmapSide * HeightmapSide * sizeof(float));
+
+        for (Uint32 Y{}; Y < HeightmapSide; ++Y) {
+            const float PhaseY{PhaseStep * Y};
+
+            for (Uint32 X{}; X < HeightmapSide; ++X) {
+                const float PhaseX{PhaseStep * X};
+                const float Height{HillHeight * std::sin(PhaseX) * std::sin(PhaseY) + RidgeHeight * std::sin(2.0f * PhaseX + PhaseY) + DetailHeight * std::sin(PhaseX - 3.0f * PhaseY)};
+                const Index_t Offset{(Y * HeightmapSide + X) * sizeof(Height)};
+                std::memcpy(Pixels.data() + Offset, &Height, sizeof(Height));
+            }
+        }
+
+        return Pixels;
+    }
+
     Asset::FMeshData BuildGrid(Uint32 Quads) {
         constexpr float QuadSize{Engine::LandscapeQuadSize.GetBase()};
         // 격자 양 끝을 포함하므로 한 변의 정점 수는 Quad 수보다 하나 많습니다.
@@ -48,7 +87,8 @@ namespace {
 
 FLandscapeRenderResources::FLandscapeRenderResources(std::unique_ptr<Asset::UStaticMesh> Mesh, std::unique_ptr<Asset::UTexture2D> Heightmap)
     : mMesh{std::move(Mesh)},
-      mHeightmap{std::move(Heightmap)} {
+      mHeightmap{std::move(Heightmap)},
+      mBounds{CalculateBounds(0, 0, mHeightmap->GetSizeX(), mHeightmap->GetSizeY())} {
 }
 
 FLandscapeRenderResources::~FLandscapeRenderResources() = default;
@@ -72,8 +112,7 @@ std::shared_ptr<const FLandscapeRenderResources> FLandscapeRenderResources::Acqu
 
     auto Mesh{CoreUObject::NewObject<Asset::UStaticMesh>()};
     auto Heightmap{CoreUObject::NewObject<Asset::UTexture2D>()};
-    // 높이맵 슬롯을 바인딩할 수 있도록 값이 0인 1×1 텍스처를 준비합니다.
-    if (!Mesh->SetMeshData(BuildGrid(Quads)) || !Heightmap->SetPixels(1, 1, Asset::ETextureFormat::R32Float, Core::TArray<Uint8>(sizeof(float), 0))) {
+    if (!Mesh->SetMeshData(BuildGrid(Quads)) || !Heightmap->SetPixels(HeightmapSide, HeightmapSide, Asset::ETextureFormat::R32Float, BuildHeightmap())) {
         return {};
     }
 
@@ -91,8 +130,59 @@ Asset::UTexture2D* FLandscapeRenderResources::GetHeightmap() const {
     return mHeightmap.get();
 }
 
-FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(std::shared_ptr<const FLandscapeRenderResources> Resources)
-    : mResources{std::move(Resources)} {
+FVector2 FLandscapeRenderResources::GetHeightmapOrigin(Uint32 TileX, Uint32 TileY, Uint32 Quads) const {
+    return {static_cast<float>((static_cast<Uint64>(TileX) * Quads) % mHeightmap->GetSizeX()), static_cast<float>((static_cast<Uint64>(TileY) * Quads) % mHeightmap->GetSizeY())};
+}
+
+FBox FLandscapeRenderResources::GetTileBounds(const FVector2& HeightmapOrigin, Uint32 Quads) const {
+    const Uint32 Width{mHeightmap->GetSizeX()};
+    const Uint32 Height{mHeightmap->GetSizeY()};
+    const Uint32 SampleWidth{std::min(Quads + 1, Width)};
+    const Uint32 SampleHeight{std::min(Quads + 1, Height)};
+
+    if (SampleWidth == Width && SampleHeight == Height) {
+        return mBounds;
+    }
+
+    return CalculateBounds(static_cast<Uint32>(HeightmapOrigin.x), static_cast<Uint32>(HeightmapOrigin.y), SampleWidth, SampleHeight);
+}
+
+float FLandscapeRenderResources::ReadHeight(Uint32 X, Uint32 Y) const {
+    const Uint32 Width{mHeightmap->GetSizeX()};
+    const Uint32 Height{mHeightmap->GetSizeY()};
+    const Index_t Index{(Y & (Height - 1)) * Width + (X & (Width - 1))};
+
+    return ReadHeightSample(mHeightmap->GetPixels(), Index);
+}
+
+FBox FLandscapeRenderResources::CalculateBounds(Uint32 OriginX, Uint32 OriginY, Uint32 SampleWidth, Uint32 SampleHeight) const {
+    const auto& Pixels{mHeightmap->GetPixels()};
+    const Uint32 Width{mHeightmap->GetSizeX()};
+    const Uint32 MaskX{Width - 1};
+    const Uint32 MaskY{mHeightmap->GetSizeY() - 1};
+    float Minimum{std::numeric_limits<float>::max()};
+    float Maximum{std::numeric_limits<float>::lowest()};
+
+    for (Uint32 Y{}; Y < SampleHeight; ++Y) {
+        const Index_t Row{((OriginY + Y) & MaskY) * Width};
+
+        for (Uint32 X{}; X < SampleWidth; ++X) {
+            const float Sample{ReadHeightSample(Pixels, Row + ((OriginX + X) & MaskX))};
+            Minimum = std::min(Minimum, Sample);
+            Maximum = std::max(Maximum, Sample);
+        }
+    }
+
+    FBox Bounds{mMesh->GetMeshData().GetBounds()};
+    Bounds.mMinimum.z = Minimum;
+    Bounds.mMaximum.z = Maximum;
+
+    return Bounds;
+}
+
+FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(std::shared_ptr<const Engine::FLandscapeRenderResources> Resources, const FVector2& HeightmapOrigin)
+    : mResources{std::move(Resources)},
+      mHeightmapOrigin{HeightmapOrigin} {
 }
 
 EVertexFactoryType FLandscapeComponentSceneProxy::GetVertexFactoryType() const {
@@ -101,4 +191,8 @@ EVertexFactoryType FLandscapeComponentSceneProxy::GetVertexFactoryType() const {
 
 Asset::UTexture2D* FLandscapeComponentSceneProxy::GetHeightmap() const {
     return mResources->GetHeightmap();
+}
+
+const FVector2& FLandscapeComponentSceneProxy::GetHeightmapOrigin() const {
+    return mHeightmapOrigin;
 }

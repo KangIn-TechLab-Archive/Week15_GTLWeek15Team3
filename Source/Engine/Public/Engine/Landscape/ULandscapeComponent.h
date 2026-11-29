@@ -1,9 +1,12 @@
 #pragma once
 
 #include "Core/Literals/QuantityTypes.h"
+#include "Core/Math/FBox.h"
 #include "Engine/Component/UPrimitiveComponent.h"
 #include "Engine/Landscape/FLandscapeSection.h"
 #include "ULandscapeComponent.generated.h"
+
+struct FRay;
 
 namespace Engine {
 
@@ -19,6 +22,8 @@ namespace Engine {
         Engine::EPrimitiveType GetPrimitiveType() const override;
         Asset::UStaticMesh* GetStaticMesh() const override;
         const Asset::FMeshData& GetMeshData() const override;
+        FBox GetWorldBounds() const override;
+        bool Raycast(const FRay& Ray, float& Distance) const;
         std::unique_ptr<Engine::FPrimitiveSceneProxy> CreateSceneProxy() const override;
         bool ShouldCreateRenderState() const override;
 
@@ -33,7 +38,7 @@ namespace Engine {
 
     private:
         void OnRegister() override;
-        void UpdateTileTransform();
+        void UpdateTile();
 
     private:
         UPROPERTY(Edit, Serialize, Category = "Landscape", Getter = GetTileX, Setter = SetTileX)
@@ -49,6 +54,8 @@ namespace Engine {
         Uint32 mQuadsPerSide{};
 
         std::shared_ptr<const Engine::FLandscapeRenderResources> mRenderResources{};
+        FVector2 mHeightmapOrigin{};
+        FBox mLocalBounds{};
     };
 
 }

@@ -26,6 +26,7 @@
 #include "Engine/AActor.h"
 #include "Engine/ADecalActor.h"
 #include "Engine/Landscape/ALandscape.h"
+#include "Engine/Landscape/ULandscapeComponent.h"
 #include "Engine/ALevelSequenceActor.h"
 #include "Engine/AParticleSystemActor.h"
 #include "Engine/APawn.h"
@@ -555,6 +556,7 @@ namespace Editor {
         if (World->GetPersistentLevel() != nullptr) {
             const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>> SelectedActors{mContext->GetSelectedActors()};
             const auto* SelectedComponent{CoreUObject::Cast<Engine::UActorComponent>(mContext->GetSelectedObject())};
+            const auto* SelectedPrimitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(SelectedComponent)};
 
             for (const auto& Actor : World->GetPersistentLevel()->GetActors()) {
                 if (!Actor->IsVisible()) {
@@ -568,10 +570,14 @@ namespace Editor {
                 }
 
                 const bool Highlight{std::find(SelectedActors.begin(), SelectedActors.end(), CoreUObject::MakeObjectRef(Actor)) != SelectedActors.end()};
+                const auto* ActorSelectedComponent{SelectedComponent != nullptr && SelectedComponent->GetOwner() == Actor.get() ? SelectedComponent : nullptr};
+                const bool MergeTileBounds{Highlight && ActorSelectedComponent == nullptr && Actor->IsA<Engine::ALandscapeStreamingProxy>()};
+                const auto* Root{Actor->GetRootComponent()};
 
-                if (Highlight && Actor->GetRootComponent() != nullptr) {
-                    const auto* SelectedSceneComponent{SelectedComponent != nullptr && SelectedComponent->GetOwner() == Actor.get() ? CoreUObject::Cast<Engine::USceneComponent>(SelectedComponent) : nullptr};
-                    FVector Minimum{SelectedSceneComponent != nullptr ? SelectedSceneComponent->GetTransform().mLocation : Actor->GetRootComponent()->GetTransform().mLocation};
+                if (Highlight && (Root != nullptr || MergeTileBounds)) {
+                    const auto* SelectedSceneComponent{CoreUObject::Cast<Engine::USceneComponent>(ActorSelectedComponent)};
+                    const auto* LabelComponent{SelectedSceneComponent != nullptr ? SelectedSceneComponent : Root};
+                    FVector Minimum{LabelComponent != nullptr ? LabelComponent->GetTransform().mLocation : FVector{}};
                     FVector Maximum{Minimum};
                     bool HasBounds{};
 
@@ -582,6 +588,10 @@ namespace Editor {
                             continue;
                         }
 
+                        if (MergeTileBounds && (!Primitive->IsA<Engine::ULandscapeComponent>() || !Primitive->ShouldCreateRenderState())) {
+                            continue;
+                        }
+
                         const FBox Bounds{CalcComponentBounds(Primitive, View)};
 
                         if (!HasBounds) {
@@ -589,9 +599,13 @@ namespace Editor {
                             Maximum = Bounds.mMaximum;
                             HasBounds = true;
                         } else {
-                            Minimum = {std::min(Minimum.x, Bounds.mMinimum.x), std::min(Minimum.y, Bounds.mMinimum.y), std::min(Minimum.z, Bounds.mMinimum.z)};
-                            Maximum = {std::max(Maximum.x, Bounds.mMaximum.x), std::max(Maximum.y, Bounds.mMaximum.y), std::max(Maximum.z, Bounds.mMaximum.z)};
+                            Minimum = Minimum.Min(Bounds.mMinimum);
+                            Maximum = Maximum.Max(Bounds.mMaximum);
                         }
+                    }
+
+                    if (MergeTileBounds && HasBounds) {
+                        mDrawInterface.DrawBox(FBox{Minimum, Maximum}, {1.0f, 0.65f, 0.15f}, false, mLineThickness);
                     }
 
                     const FVector ScreenUp{View.mView(0, 1), View.mView(1, 1), View.mView(2, 1)};
@@ -600,18 +614,19 @@ namespace Editor {
                     const FVector Center{(Minimum + Maximum) * 0.5f};
                     const FVector4 Clip{FVector4{Center, 1.0f} * View.mViewProjection};
                     const float Margin{Clip.w > 0.0f ? 32.0f * Clip.w / (std::max(View.mSize.y, 1.0f) * View.mProjection(1, 1)) : 0.0f};
-                    const Core::FString& Name{SelectedComponent != nullptr && SelectedComponent->GetOwner() == Actor.get() ? SelectedComponent->GetName() : Actor->GetName()};
+                    const Core::FString& Name{ActorSelectedComponent != nullptr ? ActorSelectedComponent->GetName() : Actor->GetName()};
 
                     mDrawInterface.DrawString({Center + ScreenUp * (Height + Margin), Name, {1.0f, 0.9f, 0.55f, 1.0f}, 18.0f, {1.0f, 1.0f}, true, false});
                 }
 
                 for (const auto& Component : Actor->GetComponents()) {
                     auto* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())};
+                    const bool HighlightBounds{Highlight && (SelectedPrimitive == nullptr || SelectedPrimitive->GetOwner() != Actor.get() || Primitive == SelectedPrimitive)};
 
-                    if (Primitive != nullptr && Primitive->ShouldCreateRenderState() && (mShowFlags.mBounds || Highlight)) {
-                        const bool DepthTest{!Highlight || CoreUObject::Cast<Engine::UBillboardComponent>(Primitive) != nullptr || CoreUObject::Cast<Engine::UBillboardTextComponent>(Primitive) != nullptr};
+                    if (!MergeTileBounds && Primitive != nullptr && Primitive->ShouldCreateRenderState() && (mShowFlags.mBounds || HighlightBounds)) {
+                        const bool DepthTest{!HighlightBounds || CoreUObject::Cast<Engine::UBillboardComponent>(Primitive) != nullptr || CoreUObject::Cast<Engine::UBillboardTextComponent>(Primitive) != nullptr};
 
-                        mDrawInterface.DrawBox(CalcComponentBounds(Primitive, View), Highlight ? FVector{1.0f, 0.65f, 0.15f} : FVector{0.25f, 0.8f, 0.95f}, DepthTest, mLineThickness);
+                        mDrawInterface.DrawBox(CalcComponentBounds(Primitive, View), HighlightBounds ? FVector{1.0f, 0.65f, 0.15f} : FVector{0.25f, 0.8f, 0.95f}, DepthTest, mLineThickness);
                     }
 
                     const auto* Shape{CoreUObject::Cast<Engine::UShapeComponent>(Component.get())};
@@ -1209,7 +1224,10 @@ namespace Editor {
                 }
 
                 if (Text == nullptr) {
-                    if (Engine::RaycastMesh(&Primitive->GetMeshData(), Primitive->GetWorldMatrix(), Ray, Closest)) {
+                    const auto* Landscape{CoreUObject::Cast<Engine::ULandscapeComponent>(Primitive)};
+                    const bool Hit{Landscape != nullptr ? Landscape->Raycast(Ray, Closest) : Engine::RaycastMesh(&Primitive->GetMeshData(), Primitive->GetWorldMatrix(), Ray, Closest)};
+
+                    if (Hit) {
                         Result = {Engine::EHitProxyType::Object, CoreUObject::MakeObjectRef(Primitive)};
                     }
 
