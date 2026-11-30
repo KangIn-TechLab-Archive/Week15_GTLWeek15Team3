@@ -26,7 +26,7 @@ namespace Asset {
          * @brief 깊이를 읽고 배경과 알파 합성하는 반투명 표면입니다.
          */
         Translucent,
-        Additive
+        Additive ///< 원본 픽셀의 기여분을 대상 색상에 더하는 혼합입니다.
     };
 
 }

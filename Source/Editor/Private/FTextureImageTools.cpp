@@ -10,20 +10,26 @@
 using namespace Editor;
 using Microsoft::WRL::ComPtr;
 
+/** @brief 이미지 편집기의 텍스처 업로드·샘플러 콜백과 지연 해제 상태를 보관합니다. */
 namespace {
+    /** @brief 이미지 편집 텍스처의 GPU 뷰와 샘플링 상태를 보관합니다. */
     struct FImageTexture {
-        ComPtr<ID3D11ShaderResourceView> View{};
-        ComPtr<ID3D11SamplerState> Sampler{};
+        ComPtr<ID3D11ShaderResourceView> View{}; ///< ImGui에 텍스처로 전달하는 셰이더 리소스 뷰입니다.
+        ComPtr<ID3D11SamplerState> Sampler{}; ///< 텍스처별 필터링과 주소 지정 모드를 보관합니다.
     };
 
-    ID3D11Device* Device{};
-    ID3D11DeviceContext* Context{};
-    bool InspectorReady{};
-    std::unordered_map<ImTextureID, FImageTexture> Textures{};
-    std::vector<ImTextureID> RetiredIds{};
-    std::vector<ComPtr<ID3D11ShaderResourceView>> RetiredViews{};
-    std::vector<ImGuiTexInspect::Context*> RetiredInspectors{};
+    ID3D11Device* Device{}; ///< 이미지 텍스처를 생성하는 공유 DX11 디바이스의 비소유 주소입니다.
+    ID3D11DeviceContext* Context{}; ///< 이미지 데이터 전송과 밉맵 생성에 사용하는 DX11 컨텍스트의 비소유 주소입니다.
+    bool InspectorReady{}; ///< 텍스처 검사 백엔드의 초기화 성공 여부입니다.
+    std::unordered_map<ImTextureID, FImageTexture> Textures{}; ///< ImGui 텍스처 ID로 관리하는 이미지 편집용 뷰와 샘플러입니다.
+    std::vector<ImTextureID> RetiredIds{}; ///< 현재 제출이 끝나면 텍스처 테이블에서 제거할 ID입니다.
+    std::vector<ComPtr<ID3D11ShaderResourceView>> RetiredViews{}; ///< 현재 제출이 끝날 때까지 유지하는 외부 텍스처 뷰 참조입니다.
+    std::vector<ImGuiTexInspect::Context*> RetiredInspectors{}; ///< 현재 제출이 끝나면 파괴할 이미지 검사 컨텍스트입니다.
 
+    /**
+     * @brief 유효한 텍스처 ID를 프레임 종료 시 해제 목록에 넣습니다.
+     * @param[in,out] Texture 예약한 후 무효 ID로 바꿀 텍스처 식별자입니다.
+     */
     void ReleaseTexture(ImTextureID& Texture) {
         if (Texture != ImTextureID_Invalid) {
             RetiredIds.push_back(Texture);
@@ -31,6 +37,10 @@ namespace {
         }
     }
 
+    /**
+     * @brief ImGui 렌더 콜백을 통해 명령이 가리키는 이미지 텍스처의 픽셀 샘플러를 연결합니다.
+     * @param[in] Command 텍스처 ID가 사용자 콜백 데이터에 들어 있는 그리기 명령입니다.
+     */
     void ApplySampler(const ImDrawList*, const ImDrawCmd* Command) {
         const ImTextureID Id{static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(Command->UserCallbackData))};
         const auto Entry{Textures.find(Id)};
@@ -41,6 +51,19 @@ namespace {
         }
     }
 
+    /**
+     * @brief RGB 또는 RGBA 이미지로 DX11 텍스처와 샘플러를 만들고 이전 텍스처를 지연 해제합니다.
+     * @param[in,out] Id 성공했을 때 교체할 ImGui 텍스처 ID입니다.
+     * @param[in] Width 픽셀 단위 이미지 폭입니다.
+     * @param[in] Height 픽셀 단위 이미지 높이입니다.
+     * @param[in] Channels 픽셀당 채널 수입니다. 3 또는 4를 지원합니다.
+     * @param[in] Pixels 행 우선 이미지 바이트 배열입니다.
+     * @param[in] Mips 밉맵 생성을 요청합니다.
+     * @param[in] WrapX 텍스처 U축에 반복 주소 지정을 사용합니다.
+     * @param[in] WrapY 텍스처 V축에 반복 주소 지정을 사용합니다.
+     * @param[in] MinNearest 축소 샘플링에 최근접 필터를 사용합니다.
+     * @param[in] MagNearest 확대 샘플링에 최근접 필터를 사용합니다.
+     */
     void UploadTexture(ImTextureID& Id, int Width, int Height, int Channels, const unsigned char* Pixels, bool Mips, bool WrapX, bool WrapY, bool MinNearest, bool MagNearest) {
         if (Device == nullptr || Pixels == nullptr || Width <= 0 || Height <= 0 || Width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || Height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || (Channels != 3 && Channels != 4)) {
             return;
@@ -133,7 +156,7 @@ void TextureImageTools::RetireInspector(ImGuiTexInspect::Context* Inspector) {
     }
 }
 
-void TextureImageTools::RetireTexture(ComPtr<ID3D11ShaderResourceView> Texture) {
+void TextureImageTools::RetireTexture(Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> Texture) {
     if (Texture) {
         RetiredViews.push_back(std::move(Texture));
     }

@@ -62,10 +62,11 @@ namespace Engine {
         using FHitDelegate = CoreUObject::TDelegate<Engine::UPrimitiveComponent*, Engine::AActor*, Engine::UPrimitiveComponent*, const Engine::FHitResult&>;
 
     private:
+        /** @brief 스윕 시작 위치에서 이미 겹친 형상을 처리하는 정책입니다. */
         enum class EInitialPenetrationMode : Uint8 {
-            Allow,
-            Stop,
-            Resolve
+            Allow, ///< 초기 침투를 허용하고 스윕을 계속합니다.
+            Stop, ///< 초기 침투를 차단 적중으로 처리합니다.
+            Resolve ///< 초기 침투를 해소한 뒤 이동을 시도합니다.
         };
 
     public:
@@ -142,7 +143,7 @@ namespace Engine {
          * @brief 컴포넌트의 현재 상태를 복사한 프리미티브 프록시를 만듭니다.
          * @return 현재 상태를 담은 프록시입니다.
          */
-        virtual Engine::FPrimitiveSceneProxy CreateSceneProxy() const;
+        virtual std::unique_ptr<Engine::FPrimitiveSceneProxy> CreateSceneProxy() const;
 
         /**
          * @brief 월드 공간의 축 정렬 경계 상자를 반환합니다.
@@ -437,6 +438,7 @@ namespace Engine {
         void QueueUpdate();
 
     protected:
+        void InitializeSceneProxy(Engine::FPrimitiveSceneProxy& Proxy) const;
 
         /**
          * @brief 바디 셋업의 형상으로 월드 물리 장면에 바디를 만듭니다.

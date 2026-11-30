@@ -7,11 +7,13 @@
 #include "Core/Types.h"
 #include "Editor/Widget/FPlaceActorsWidget.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/Subsystem/UEditorActorSubsystem.h"
 #include "Editor/FAssetDragDrop.h"
 #include "Engine/FProject.h"
 #include "Asset/FAssetManager.h"
 #include "Asset/UTexture2D.h"
 #include "Engine/AActor.h"
+#include "Engine/Landscape/ALandscapeProxy.h"
 #include "CoreUObject/Reflection/FReflectionRegistry.h"
 #include "CoreUObject/Reflection/UClass.h"
 #include "RenderCore/IRendererModule.h"
@@ -108,7 +110,7 @@ namespace Editor {
         }
 
         for (const CoreUObject::UClass* Class : CoreUObject::FReflectionRegistry::GetDerivedClasses(Engine::AActor::StaticClass())) {
-            if (!Class->CanCreate()) {
+            if (!Class->CanCreate() || Class->IsChildOf(Engine::ALandscapeProxy::StaticClass())) {
                 continue;
             }
 
@@ -183,15 +185,23 @@ namespace Editor {
 
         ImGui::PushID(Preset.c_str());
 
+        constexpr float RowHeight{ 32.0f };
+
         if (ID3D11ShaderResourceView* Resource{mIcons[static_cast<Index_t>(Icon)].Get()}; Resource != nullptr) {
-            ImGui::Image(ImTextureRef{static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(Resource))}, {32.0f, 32.0f});
+            ImGui::Image(ImTextureRef{static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(Resource))}, { RowHeight, RowHeight });
             ImGui::SameLine();
         }
 
-        ImGui::Selectable(Label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick, {0.0f, 32.0f});
+        ImGui::Selectable(Label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick, { 0.0f, RowHeight });
 
         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            GetEditorContext()->SpawnActorPreset(Preset);
+            auto* Context{GetEditorContext()};
+
+            if (auto* Actors{Context->GetEditorActorSubsystem()}; Actors != nullptr) {
+                Actors->SpawnActorPreset(Preset);
+            } else {
+                Context->SpawnActorPreset(Preset);
+            }
         }
 
         if (ImGui::BeginDragDropSource()) {

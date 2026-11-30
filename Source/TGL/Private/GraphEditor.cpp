@@ -12,6 +12,7 @@
 
 using namespace TGL;
 
+/** @brief 그래프 편집기에서 사용하는 내부 표시 및 입력 처리 함수입니다. */
 namespace {
 
     /**

@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include "Editor/Widget/FEditorContextWidget.h"
 #include "Core/Types.h"
+#include "Editor/Widget/FEditorContextWidget.h"
 
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -53,12 +53,12 @@ namespace Editor {
          */
         HeightFog,
 
-        EmptyActor,
-        Decal,
-        LevelSequence,
-        ParticleSystem,
-        Pawn,
-        SkyAtmosphere,
+        EmptyActor, ///< 기본 빈 액터 프리셋입니다.
+        Decal, ///< 데칼 액터 프리셋입니다.
+        LevelSequence, ///< 레벨 시퀀스 액터 프리셋입니다.
+        ParticleSystem, ///< 파티클 시스템 액터 프리셋입니다.
+        Pawn, ///< 폰 액터 프리셋입니다.
+        SkyAtmosphere, ///< 하늘 대기 액터 프리셋입니다.
 
         /**
          * @brief 아이콘 캐시 크기에 사용할 종류 수입니다.

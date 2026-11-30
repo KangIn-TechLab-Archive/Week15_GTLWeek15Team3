@@ -1,3 +1,9 @@
+/**
+ * @file
+ * @brief 파티클 에셋과 모듈을 읽고 쓰는 내부 직렬화 함수를 제공합니다.
+ * @ingroup Engine
+ */
+
 #pragma once
 
 #include "Core/Archive.h"

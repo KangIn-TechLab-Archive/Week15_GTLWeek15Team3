@@ -5,6 +5,7 @@
  */
 
 #include "Engine/Component/UActorComponent.h"
+#include "Core/Archive.h"
 #include "Engine/AActor.h"
 #include "Engine/UWorld.h"
 
@@ -19,6 +20,26 @@ namespace Engine {
      * @brief 객체의 수명을 끝내고 소유한 리소스를 정리합니다.
      */
     Engine::UActorComponent::~UActorComponent() = default;
+
+    Engine::EComponentCreationMethod Engine::UActorComponent::GetCreationMethod() const {
+        return mCreationMethod;
+    }
+
+    void Engine::UActorComponent::SetCreationMethod(Engine::EComponentCreationMethod Method) {
+        mCreationMethod = Method;
+    }
+
+    void Engine::UActorComponent::Serialize(Core::FArchive& Archive) {
+        if (Archive.IsLoading() && !Archive.HasField("CreationMethod")) {
+            mCreationMethod = GetLegacyCreationMethod();
+        }
+
+        Super::Serialize(Archive);
+    }
+
+    Engine::EComponentCreationMethod Engine::UActorComponent::GetLegacyCreationMethod() const {
+        return Engine::EComponentCreationMethod::Instance;
+    }
 
     /**
      * @brief 컴포넌트를 소유한 액터를 반환합니다.
@@ -103,6 +124,10 @@ namespace Engine {
         DispatchEndPlay();
         DestroyPhysicsState();
 
+        if (mWorld != nullptr) {
+            OnUnregister();
+        }
+
         mWorld = nullptr;
     }
 
@@ -165,6 +190,9 @@ namespace Engine {
      * @brief 월드에 등록된 컴포넌트가 참조하는 에셋과 렌더 상태를 준비합니다.
      */
     void Engine::UActorComponent::OnRegister() {
+    }
+
+    void Engine::UActorComponent::OnUnregister() {
     }
 
     /**

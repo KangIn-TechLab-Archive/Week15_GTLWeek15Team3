@@ -19,11 +19,11 @@ namespace Engine {
      */
     UENUM()
     enum class EParticleSubUVInterpMethod : Uint8 {
-        None,
-        Linear,
-        LinearBlend,
-        Random,
-        RandomBlend
+        None, ///< 아틀라스 프레임 사이의 SubUV 전환을 사용하지 않습니다.
+        Linear, ///< 순차로 지정된 아틀라스 프레임을 표시합니다.
+        LinearBlend, ///< 순차 프레임과 다음 프레임 사이를 블렌딩합니다.
+        Random, ///< 무작위로 고른 아틀라스 프레임을 표시합니다.
+        RandomBlend ///< 무작위 아틀라스 프레임 사이의 블렌딩을 사용합니다.
     };
 
     /**
@@ -31,11 +31,11 @@ namespace Engine {
      */
     UENUM()
     enum class EParticleSortMode : Uint8 {
-        None,
-        ViewProjDepth,
-        DistanceToView,
-        AgeOldestFirst,
-        AgeNewestFirst
+        None, ///< 반투명 파티클의 순서를 별도로 정렬하지 않습니다.
+        ViewProjDepth, ///< 뷰 투영 깊이를 기준으로 정렬합니다.
+        DistanceToView, ///< 카메라와의 거리를 기준으로 정렬합니다.
+        AgeOldestFirst, ///< 오래된 파티클부터 정렬합니다.
+        AgeNewestFirst ///< 가장 최근 파티클부터 정렬합니다.
     };
 
     /**

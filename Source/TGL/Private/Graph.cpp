@@ -23,18 +23,37 @@ void FGraphSnapshot::Replace(std::vector<FNodeView> Nodes, std::vector<FLinkView
     mLinks = std::move(Links);
 }
 
+/** @brief 그래프 스키마가 사용하는 요청 검사와 조회 함수입니다. */
 namespace {
 
+    /**
+     * @brief 사용자에게 사유를 전달하는 거부 결과를 만듭니다.
+     * @param[in] Message 거부 사유 문자열입니다.
+     * @return 메시지를 포함한 거부 결과입니다.
+     */
     FEditResult Reject(const char* Message) {
         return {EEditStatus::Rejected, Message};
     }
 
+    /**
+     * @brief 끝점이 핀 참조인 경우 그래프 뷰에서 해당 핀을 찾습니다.
+     * @param[in] View 검색할 그래프 뷰입니다.
+     * @param[in] Endpoint 해석할 노드 또는 핀 끝점입니다.
+     * @return 핀의 비소유 주소입니다. 노드 끝점이거나 핀이 없으면 nullptr입니다.
+     */
     const FPinView* ResolvePin(const FGraphView& View, const FEndpoint& Endpoint) {
         const auto* Ref{std::get_if<FPinRef>(&Endpoint)};
 
         return Ref != nullptr ? FindPin(View, *Ref) : nullptr;
     }
 
+    /**
+     * @brief 노드 끝점이 지정한 방향의 전이 연결을 허용하는지 확인합니다.
+     * @param[in] View 검색할 그래프 뷰입니다.
+     * @param[in] Endpoint 확인할 연결 끝점입니다.
+     * @param[in] Direction 예상하는 전이 방향입니다.
+     * @return 해당 노드가 존재하고 그 방향의 전이 끝점을 제공하면 true입니다.
+     */
     bool IsNodeEndpoint(const FGraphView& View, const FEndpoint& Endpoint, EPinDirection Direction) {
         const auto* Id{std::get_if<FNodeId>(&Endpoint)};
         const FNodeView* Node{Id != nullptr ? FindNode(View, *Id) : nullptr};
@@ -42,6 +61,12 @@ namespace {
         return Node != nullptr && (Direction == EPinDirection::Input ? Node->mTransitionInput : Node->mTransitionOutput);
     }
 
+    /**
+     * @brief 선택한 노드 또는 링크의 표시용 속성을 조회합니다.
+     * @param[in] View 조회할 그래프 뷰입니다.
+     * @param[in] Item 노드 또는 링크를 가리키는 선택 항목입니다.
+     * @return 속성의 비소유 뷰입니다. 대상을 찾을 수 없으면 빈 뷰입니다.
+     */
     std::span<const FPropertyView> GetProperties(const FGraphView& View, const FSelectionItem& Item) {
         if (const auto* Id{std::get_if<FNodeId>(&Item)}) {
             if (const FNodeView* Node{FindNode(View, *Id)}) {

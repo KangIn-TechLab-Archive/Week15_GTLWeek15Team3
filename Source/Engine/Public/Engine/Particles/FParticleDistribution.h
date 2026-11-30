@@ -21,9 +21,9 @@ namespace Engine {
      */
     UENUM()
     enum class EDistributionMode : Uint8 {
-        Constant,
-        Uniform,
-        Curve
+        Constant, ///< 입력 시간이나 난수에 관계없이 고정된 값을 사용합니다.
+        Uniform, ///< 설정한 최솟값과 최댓값 사이에서 균등하게 표본을 뽑습니다.
+        Curve ///< 입력 시간 또는 정규화된 수명에 대응하는 곡선 값을 평가합니다.
     };
 
     /**

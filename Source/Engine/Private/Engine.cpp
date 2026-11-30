@@ -15,6 +15,7 @@
 #include "Asset/FAssetManager.h"
 #include "Engine/FSceneInterface.h"
 #include "Engine/UWorld.h"
+#include "Engine/Subsystem/UEngineSubsystem.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/FWorldCloner.h"
 #include "Engine/EPrimitiveType.h"
@@ -98,6 +99,7 @@ namespace Engine {
 
         mInitialized = true;
         mShutdownRequested = false;
+        mEngineSubsystems.Initialize(*this, Engine::UEngineSubsystem::StaticClass());
         mCurrentWorld = CreateWorld(Engine::EWorldType::Editor);
 
         if (!mCurrentWorld.IsValid()) {
@@ -172,6 +174,7 @@ namespace Engine {
         }
 
         mWorldContexts.clear();
+        mEngineSubsystems.Deinitialize();
 
         // 프로젝트의 에셋 관리자는 엔진보다 오래 남으므로 런타임을 해제하기 전에 연결을 끊습니다.
         if (Asset::FAssetManager* Assets{mProject != nullptr ? mProject->GetAssets() : nullptr}) {

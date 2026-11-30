@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Core/ReflectionMacros.h"
+#include "CoreUObject/Reflection/TNativeEnum.h"
 #include "CoreUObject/UObject.h"
 #include "Engine/Tick/FTickFunction.h"
 #include "UActorComponent.generated.h"
@@ -15,6 +16,13 @@ namespace Engine {
 
     class AActor;
     class UWorld;
+
+    /** @brief 액터 컴포넌트가 기본 구성으로 생성되었는지 인스턴스에 추가되었는지 나타냅니다. */
+    UENUM()
+    enum class EComponentCreationMethod : Uint8 {
+        Native, ///< 액터 클래스의 기본 구성으로 생성한 컴포넌트입니다.
+        Instance ///< 개별 액터 인스턴스에 추가한 컴포넌트입니다.
+    };
 
     /**
      * @brief 소유 액터와 월드 등록 수명을 갖는 컴포넌트의 기반 클래스입니다.
@@ -36,6 +44,23 @@ namespace Engine {
         ~UActorComponent() override;
 
     public:
+        /**
+         * @brief 편집기 계층 표시와 저장에 사용하는 컴포넌트 생성 구분을 조회합니다.
+         * @return 기본 컴포넌트 또는 인스턴스 컴포넌트 구분입니다.
+         */
+        Engine::EComponentCreationMethod GetCreationMethod() const;
+        /**
+         * @brief 컴포넌트의 생성 구분을 기록합니다.
+         * @param[in] Method 컴포넌트에 기록할 생성 방식입니다.
+         */
+        void SetCreationMethod(Engine::EComponentCreationMethod Method);
+
+        /**
+         * @brief 생성 구분이 없는 이전 장면에는 대체값을 지정하고 리플렉션 필드를 직렬화합니다.
+         * @param[in,out] Archive 컴포넌트 데이터를 읽거나 쓰는 아카이브입니다.
+         */
+        void Serialize(Core::FArchive& Archive) override;
+
         /**
          * @brief 컴포넌트를 소유한 액터를 반환합니다.
          * @return 조회한 값의 비소유 주소이며, 해당 값이 없으면 nullptr입니다.
@@ -163,9 +188,17 @@ namespace Engine {
 
     private:
         /**
+         * @brief 생성 구분 필드가 없는 이전 저장 데이터를 읽을 때 사용할 값을 제공합니다.
+         * @return 기본 대체값은 인스턴스 컴포넌트입니다.
+         */
+        virtual Engine::EComponentCreationMethod GetLegacyCreationMethod() const;
+
+        /**
          * @brief 월드에 등록된 컴포넌트가 참조하는 에셋과 렌더 상태를 준비합니다.
          */
         virtual void OnRegister();
+        /** @brief 월드 등록을 해제할 때 파생 컴포넌트가 등록 자원과 월드 연결을 정리하도록 호출합니다. */
+        virtual void OnUnregister();
 
         /**
          * @brief 물리 장면에 이 컴포넌트의 물리 상태를 만드는 확장 지점입니다.
@@ -199,6 +232,9 @@ namespace Engine {
         void DispatchEndPlay();
 
     private:
+        UPROPERTY(Serialize)
+        Engine::EComponentCreationMethod mCreationMethod{Engine::EComponentCreationMethod::Native}; ///< 기본 구성과 인스턴스 추가를 구별하는 직렬화 값입니다.
+
         /**
          * @brief 컴포넌트를 소유한 액터입니다.
          */

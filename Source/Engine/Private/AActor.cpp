@@ -54,7 +54,8 @@ namespace Engine {
             return;
         }
 
-        Engine::UWorld::FDispatchScope Scope{mWorld};
+        Engine::UWorld* PreviousWorld{ mWorld };
+        Engine::UWorld::FDispatchScope Scope{PreviousWorld};
 
         mChangingWorld = true;
 
@@ -84,7 +85,14 @@ namespace Engine {
             }
         }
 
+        OnWorldChanged(PreviousWorld);
         mChangingWorld = false;
+    }
+
+    void Engine::AActor::OnWorldChanged(Engine::UWorld*) {
+    }
+
+    void Engine::AActor::OnActorTransformChanged(const FTransform&) {
     }
 
     /**
@@ -209,6 +217,28 @@ namespace Engine {
      */
     Engine::USceneComponent* Engine::AActor::GetRootComponent() const {
         return mRootComponent;
+    }
+
+    CoreUObject::TObjectRef<Engine::AActor> Engine::AActor::GetSceneOutlinerParent() const {
+        const Engine::USceneComponent* Root{GetRootComponent()};
+        const Engine::USceneComponent* Parent{Root != nullptr ? Root->GetAttachParent() : nullptr};
+        return CoreUObject::MakeObjectRef(Parent != nullptr ? Parent->GetOwner() : nullptr);
+    }
+
+    bool Engine::AActor::CanSelectInEditor() const {
+        return true;
+    }
+
+    bool Engine::AActor::CanTransformInEditor() const {
+        return !IsEditorTransformLocked();
+    }
+
+    bool Engine::AActor::IsEditorTransformLocked() const {
+        return mEditorTransformLocked;
+    }
+
+    void Engine::AActor::SetEditorTransformLocked(bool Locked) {
+        mEditorTransformLocked = Locked;
     }
 
     /**

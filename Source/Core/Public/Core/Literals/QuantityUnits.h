@@ -1,3 +1,9 @@
+/**
+ * @file
+ * @brief 물리량을 표시하거나 편집할 때 사용하는 단위 정보를 선언합니다.
+ * @ingroup Core
+ */
+
 #pragma once
 
 #include "Core/Literals/FDimension.h"

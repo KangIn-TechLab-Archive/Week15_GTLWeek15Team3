@@ -77,13 +77,13 @@ namespace Asset {
          * @brief UObject Emitter와 모듈의 구성·설정을 JSON 본문으로 저장하는 파티클 시스템 에셋입니다.
          */
         ParticleSystem,
-        Shader,
+        Shader, ///< 셰이더 원본 경로와 에셋 메타데이터를 저장합니다.
 
         /**
          * @brief 뼈별 충돌 모양과 관절 설정을 바이너리 본문으로 저장하는 물리 에셋입니다.
          */
         PhysicsAsset,
-        Redirector
+        Redirector ///< 옮기거나 이름을 바꾼 에셋의 새 경로를 가리킵니다.
     };
 
     /**

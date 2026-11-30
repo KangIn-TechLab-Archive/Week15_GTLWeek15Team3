@@ -15,9 +15,11 @@
 #include "Engine/EWorldType.h"
 #include "Engine/EWorldPlayState.h"
 #include "Engine/FWorldHandle.h"
+#include "Engine/Subsystem/FSubsystemCollection.h"
 #include "Engine/Tick/FTickTaskManager.h"
 #include "Engine/FWindField.h"
 
+#include <concepts>
 #include <utility>
 
 #include "UWorld.generated.h"
@@ -43,6 +45,7 @@ namespace Engine {
 
     class ULevel;
     class AActor;
+    class UWorldSubsystem;
     class UEngine;
     class FWorldContext;
     class FLuaRuntime;
@@ -407,6 +410,15 @@ namespace Engine {
         Engine::AActor* FindActor(const Core::FString& Name) const;
 
         /**
+         * @brief 이 월드가 소유하는 지정 타입의 서브시스템을 조회합니다.
+         * @tparam T 조회할 구체 월드 서브시스템 타입입니다.
+         * @return 월드가 소유하는 인스턴스의 비소유 주소입니다. 생성되지 않았으면 nullptr입니다.
+         */
+        template <typename T>
+            requires std::derived_from<T, Engine::UWorldSubsystem>
+        T* GetSubsystem() const;
+
+        /**
          * @brief 종속 객체를 역순으로 정리하고 여러 번 호출해도 안전한 종료 상태로 만듭니다.
          */
         void Shutdown();
@@ -568,6 +580,7 @@ namespace Engine {
          * @brief 월드가 소유한 영속 레벨입니다.
          */
         std::unique_ptr<Engine::ULevel> mPersistentLevel{};
+        Engine::FSubsystemCollection mSubsystems{}; ///< 월드의 생명 주기에 따라 생성하고 종료하는 서비스 컬렉션입니다.
 
         /** @brief 영속 레벨을 갱신할 때 사용할 일반 및 일시정지 프레임의 실행 큐를 관리합니다. */
         Engine::FTickTaskManager mTickTaskManager{};
@@ -659,5 +672,11 @@ namespace Engine {
          */
         bool mShuttingDown{};
     };
+
+    template <typename T>
+        requires std::derived_from<T, Engine::UWorldSubsystem>
+    T* UWorld::GetSubsystem() const {
+        return mSubsystems.Get<T>();
+    }
 
 }

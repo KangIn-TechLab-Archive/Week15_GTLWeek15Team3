@@ -7,7 +7,7 @@
 #include "FContentBrowserWidget.h"
 #include "FEditorWorkspace.h"
 #include "FAssetImportController.h"
-#include "FAssetEditorManager.h"
+#include "Editor/Subsystem/UAssetEditorSubsystem.h"
 #include "Editor/FImGuiUIScale.h"
 #include "Editor/FEditorContext.h"
 #include "FPhysicsAssetEditing.h"
@@ -177,7 +177,7 @@ namespace {
     }
 }
 
-FContentBrowserWidget::FContentBrowserWidget(FEditorContext* Context, Platform::FWindowsApplication* Platform, FEditorAssetCatalog& AssetCatalog, FAssetThumbnailCache& Thumbnails, FImGuiUIScale& UIScale, FEditorWorkspace& Workspace, FAssetImportController& Imports, FAssetEditorManager& AssetEditors)
+FContentBrowserWidget::FContentBrowserWidget(FEditorContext* Context, Platform::FWindowsApplication* Platform, FEditorAssetCatalog& AssetCatalog, FAssetThumbnailCache& Thumbnails, FImGuiUIScale& UIScale, FEditorWorkspace& Workspace, FAssetImportController& Imports, UAssetEditorSubsystem& AssetEditors)
 	: FEditorContextWidget{Context, "ContentBrowser"},
 	  mContext{Context},
 	  mPlatform{Platform},
@@ -956,7 +956,7 @@ bool FContentBrowserWidget::CheckDeleteReferences(const std::filesystem::path& R
         }
     }
 
-    if (!mAssetEditors.CollectSavePrompts().empty()) {
+    if (mAssetEditors.HasUnsavedChanges()) {
         Report(Root, "열린 에셋 편집기의 변경 사항을 저장한 뒤 다시 시도하세요.");
     }
 

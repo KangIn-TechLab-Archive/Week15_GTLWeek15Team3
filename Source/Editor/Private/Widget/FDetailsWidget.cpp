@@ -9,9 +9,11 @@
 #include "Editor/Widget/FDetailsWidget.h"
 #include "Editor/Widget/FEditorQuantityInputWidget.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/Subsystem/USubobjectDataSubsystem.h"
 #include "Editor/FAssetDragDrop.h"
 #include "Editor/FGizmoCore.h"
 #include "Engine/AActor.h"
+#include "Engine/Landscape/ALandscape.h"
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/ULuaScriptComponent.h"
 #include "Engine/Component/USceneComponent.h"
@@ -523,6 +525,16 @@ namespace Editor {
             ImGui::TextUnformatted(Actor->GetName().c_str());
             DrawComponentTree(Actor, CoreUObject::MakeObjectRef(Selected));
 
+            if (auto* Landscape{ CoreUObject::Cast<Engine::ALandscape>(Selected) }; Landscape != nullptr) {
+                ImGui::BeginDisabled(!Context->CanEditWorld());
+
+                if (ImGui::Button("Repartition")) {
+                    Context->BuildLandscape(CoreUObject::MakeObjectRef(Landscape));
+                }
+
+                ImGui::EndDisabled();
+            }
+
             if (mLockedContext != nullptr) {
                 Targets = mLockedTargets;
             } else if (CoreUObject::UObject* Current{Context->GetSelectedObject()}) {
@@ -780,8 +792,13 @@ namespace Editor {
                 ImGui::PushID(Class);
                 ImGui::BeginDisabled(!Context->CanAddComponent(Class));
 
-                if (ImGui::Selectable(Label.c_str(), false, ImGuiSelectableFlags_DontClosePopups) && Context->AddComponent(Class) != nullptr) {
-                    ImGui::CloseCurrentPopup();
+                if (ImGui::Selectable(Label.c_str(), false, ImGuiSelectableFlags_DontClosePopups)) {
+                    auto* Subobjects{Context->GetSubobjectDataSubsystem()};
+                    auto* Component{Subobjects != nullptr ? Subobjects->AddComponent(*Context, Class) : Context->AddComponent(Class)};
+
+                    if (Component != nullptr) {
+                        ImGui::CloseCurrentPopup();
+                    }
                 }
 
                 ImGui::EndDisabled();
@@ -804,30 +821,20 @@ namespace Editor {
     void Editor::FDetailsWidget::DrawComponentTree(Engine::AActor* Actor, CoreUObject::TObjectRef<CoreUObject::UObject> Selected) {
         Editor::FEditorContext* Context{GetEditorContext()};
         const CoreUObject::TObjectRef<CoreUObject::UObject> ActorHandle{CoreUObject::MakeObjectRef(Actor)};
-        Engine::USceneComponent* Root{Actor->GetRootComponent()};
-        Core::TMap<const Engine::USceneComponent*, Core::TArray<Engine::UActorComponent*>> Children{};
-
-        for (const auto& Component : Actor->GetComponents()) {
-            const auto* Scene{CoreUObject::Cast<Engine::USceneComponent>(Component.get())};
-            const Engine::USceneComponent* Parent{};
-
-            if (Scene != nullptr && Scene != Root) {
-                Parent = Scene->GetAttachParent() != nullptr ? Scene->GetAttachParent() : Root;
-            }
-
-            if (Scene != Root || Root == nullptr) {
-                Children[Parent].push_back(Component.get());
-            }
-        }
+        const auto Tree{Editor::USubobjectDataSubsystem::GatherActorComponents(*Actor)};
+        const auto& Children{Tree.mChildren};
+        auto* Root{Tree.mRoot};
+        const Index_t VisibleRows{Tree.mComponentCount + 1};
+        auto* Subobjects{Context->GetSubobjectDataSubsystem()};
 
         constexpr std::size_t MaxVisibleRows{8};
         const float RowHeight{ImGui::GetTextLineHeight() + ImGui::GetStyle().CellPadding.y * 2.0f};
-        const float Height{static_cast<float>(std::min(Actor->GetComponents().size() + 1, MaxVisibleRows)) * RowHeight + 4.0f};
+        const float Height{static_cast<float>(std::min(VisibleRows, MaxVisibleRows)) * RowHeight + 4.0f};
         constexpr ImGuiTableFlags Flags{ImGuiTableFlags_BordersOuter | ImGuiTableFlags_ScrollY};
         bool OpenRootDropMenu{};
 
         if (ImGui::BeginTable("##Components", 1, Flags, {0.0f, Height})) {
-            const auto DrawRow{[this, Context, Selected, &OpenRootDropMenu](CoreUObject::TObjectRef<CoreUObject::UObject> Handle, float Indent) {
+            const auto DrawRow{[this, Context, Selected, Subobjects, &OpenRootDropMenu](CoreUObject::TObjectRef<CoreUObject::UObject> Handle, float Indent) {
                 CoreUObject::UObject* Object{Context->ResolveObject(Handle)};
 
                 if (Object == nullptr) {
@@ -858,7 +865,11 @@ namespace Editor {
 
                 if (Scene != nullptr && Scene->GetAttachParent() != nullptr && ImGui::BeginPopupContextItem("AttachmentMenu")) {
                     if (ImGui::MenuItem("Detach from Parent", nullptr, false, Context->CanAttachComponent(Scene, nullptr))) {
-                        Context->AttachComponent(Scene, nullptr);
+                        if (Subobjects != nullptr) {
+                            Subobjects->AttachComponent(*Context, Scene, nullptr);
+                        } else {
+                            Context->AttachComponent(Scene, nullptr);
+                        }
                     }
 
                     ImGui::EndPopup();
@@ -912,11 +923,19 @@ namespace Editor {
                 ImGui::CloseCurrentPopup();
             } else {
                 if (ImGui::MenuItem("Make New Root")) {
-                    Context->PromoteRootComponent(Component);
+                    if (Subobjects != nullptr) {
+                        Subobjects->MakeNewSceneRoot(*Context, Component);
+                    } else {
+                        Context->PromoteRootComponent(Component);
+                    }
                 }
 
                 if (ImGui::MenuItem("Attach to Current Root", nullptr, false, Context->CanAttachComponent(Component, nullptr))) {
-                    Context->AttachComponent(Component, nullptr);
+                    if (Subobjects != nullptr) {
+                        Subobjects->AttachComponent(*Context, Component, nullptr);
+                    } else {
+                        Context->AttachComponent(Component, nullptr);
+                    }
                 }
             }
 

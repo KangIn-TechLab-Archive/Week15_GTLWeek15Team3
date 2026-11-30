@@ -25,6 +25,7 @@ namespace PhysicsRuntime {
 
 namespace Engine {
     class FPrimitiveDrawInterface;
+    class ALandscape;
     class ALevelSequenceActor;
     class UEngine;
     class FProject;
@@ -54,7 +55,11 @@ namespace RenderCore {
 
 namespace Editor {
 
+    class UEditorActorSubsystem;
+    class USubobjectDataSubsystem;
+
     class FEditorViewport;
+    struct FLandscapeCreateSettings;
 
     /**
      * @brief 명시적인 편집 월드와 선택을 소유하고 패널, 콘솔과 기즈모의 편집 요청을 처리합니다.
@@ -254,6 +259,21 @@ namespace Editor {
          * @return 편집 월드의 비소유 주소이며 만료되면 nullptr입니다.
          */
         Engine::UWorld* GetWorld() const;
+        /**
+         * @brief 이 컨텍스트가 사용하는 엔진을 조회합니다.
+         * @return 엔진의 비소유 주소입니다. 연결되지 않았으면 nullptr입니다.
+         */
+        Engine::UEngine* GetEngine() const;
+        /**
+         * @brief 이 컨텍스트를 사용하는 에디터 엔진의 액터 서비스를 조회합니다.
+         * @return 액터 서브시스템의 비소유 주소입니다. 활성 컨텍스트와 일치하지 않거나 서비스가 없으면 nullptr입니다.
+         */
+        Editor::UEditorActorSubsystem* GetEditorActorSubsystem() const;
+        /**
+         * @brief 연결된 엔진에서 컴포넌트 계층과 편집 서비스를 조회합니다.
+         * @return 컴포넌트 서브시스템의 비소유 주소입니다. 엔진이나 서비스가 없으면 nullptr입니다.
+         */
+        Editor::USubobjectDataSubsystem* GetSubobjectDataSubsystem() const;
 
         /**
          * @brief 편집 월드의 수정 허용 여부를 검사합니다.
@@ -335,6 +355,13 @@ namespace Editor {
         CoreUObject::UObject* ResolveObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
 
         /**
+         * @brief 현재 선택 상태와 액터의 선택 정책으로 객체를 선택할 수 있는지 확인합니다.
+         * @param[in] Handle 현재 편집 월드에 속해야 하는 비소유 객체 참조입니다.
+         * @return 플레이 잠금이나 상태 전환이 없고 객체를 선택할 수 있으면 true입니다.
+         */
+        bool CanSelectObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
+
+        /**
          * @brief 유효한 액터를 선택하고 액터를 편집 대상으로 지정합니다.
          * @param[in] Handle 같은 편집 월드의 액터 핸들입니다.
          * @return 선택을 수락하면 true이며 잘못된 요청은 기존 선택을 유지합니다.
@@ -364,6 +391,13 @@ namespace Editor {
          * @return 대상 객체들의 세대 핸들을 담은 배열입니다.
          */
         Core::TArray<CoreUObject::TObjectRef<Engine::AActor>> GetSelectedActors() const;
+
+        /**
+         * @brief 변환 대상과 편집 가능한 Transform 프로퍼티를 확인한 뒤 소유 액터의 변환 정책을 적용합니다.
+         * @param[in] Handle 액터 또는 씬 컴포넌트의 비소유 참조입니다.
+         * @return 현재 편집 상태에서 해당 변환을 수정할 수 있으면 true입니다.
+         */
+        bool CanTransformObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
 
         /**
          * @brief 선택 컴포넌트 또는 선택 액터들의 루트 변환 대상을 수집합니다.
@@ -424,6 +458,20 @@ namespace Editor {
          * @return 월드가 소유한 새 액터의 비소유 주소이며 실패하면 nullptr입니다.
          */
         Engine::AActor* SpawnActorPreset(const Core::FString& Preset, const FTransform& Placement);
+
+        /**
+         * @brief 지정한 중심과 격자 설정으로 지형과 스트리밍 영역을 실행 취소 가능한 장면 편집으로 생성합니다.
+         * @param[in] Settings 지형의 중심 위치, 격자 크기, 영역 배치와 높이맵 경로입니다.
+         * @param[out] Error 실패 원인을 받습니다. 호출 시 먼저 비웁니다.
+         * @return 루트 지형과 모든 영역을 생성했으면 true입니다.
+         */
+        bool CreateLandscape(const Editor::FLandscapeCreateSettings& Settings, Core::FString& Error);
+        /**
+         * @brief 현재 설정으로 기존 지형의 스트리밍 영역을 다시 빌드하고 장면 변경을 기록합니다.
+         * @param[in] Landscape 편집 월드에서 다시 빌드할 루트 지형 참조입니다.
+         * @return 지형 영역을 다시 생성했으면 true입니다. 빌드 실패 원인은 로그에 기록합니다.
+         */
+        bool BuildLandscape(CoreUObject::TObjectRef<Engine::ALandscape> Landscape);
 
         /**
          * @brief 편집 월드에 기본 카메라 액터를 생성합니다.
@@ -491,6 +539,17 @@ namespace Editor {
          * @return 액터의 가시성을 변경했으면 true입니다.
          */
         bool SetActorsVisible(const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>& Actors, bool Visible);
+
+        /**
+         * @brief 현재 유효한 선택 중 변환이 잠긴 액터가 있는지 확인합니다.
+         * @return 선택에 잠긴 액터가 하나라도 있으면 true입니다.
+         */
+        bool HasSelectedTransformLockedActors() const;
+        /**
+         * @brief 잠긴 선택 액터가 하나라도 있으면 모두 잠금 해제하고, 그렇지 않으면 모두 잠급니다.
+         * @return 장면을 편집할 수 있고 대상 액터들의 잠금 변경을 기록했으면 true입니다.
+         */
+        bool ToggleSelectedActorsTransformLock();
 
         /**
          * @brief 객체 소속과 프로퍼티 편집 권한을 검사합니다.
@@ -890,6 +949,32 @@ namespace Editor {
          * @param[in] Object 프로퍼티 편집 대상입니다.
          */
         void AssignSelection(const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>& Actors, CoreUObject::TObjectRef<CoreUObject::UObject> Object);
+
+        /**
+         * @brief 객체에서 선택 처리에 사용할 액터를 얻습니다.
+         * @param[in] Object 선택 후보의 비소유 주소입니다.
+         * @return 컴포넌트의 소유 액터 또는 입력 액터입니다. 해당하는 액터가 없으면 nullptr입니다.
+         */
+        static Engine::AActor* GetSelectionActor(CoreUObject::UObject* Object);
+        /**
+         * @brief 월드에서 참조를 해석하고 객체 또는 소유 액터의 선택 정책을 적용합니다.
+         * @param[in] Handle 선택 후보의 비소유 객체 참조입니다.
+         * @return 유효하고 선택 가능한 객체의 비소유 주소입니다. 조건을 만족하지 않으면 nullptr입니다.
+         */
+        CoreUObject::UObject* ResolveSelectableObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
+
+        /**
+         * @brief 액터 또는 씬 컴포넌트의 실제 변환 대상을 구합니다.
+         * @param[in] Handle 편집할 객체의 비소유 참조입니다.
+         * @return 액터의 루트 또는 입력 씬 컴포넌트의 비소유 주소입니다. 대상이 없으면 nullptr입니다.
+         */
+        Engine::USceneComponent* ResolveTransformTarget(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
+        /**
+         * @brief 월드의 편집 상태와 리플렉션 플래그로 프로퍼티 쓰기를 검사합니다.
+         * @param[in] Property 수정할 프로퍼티 메타데이터입니다.
+         * @return 편집할 수 있는 월드에서 값이 Edit이며 ReadOnly가 아니고 편집 콜백이 실행 중이 아니면 true입니다.
+         */
+        bool CanWriteProperty(const CoreUObject::FProperty* Property) const;
 
         /**
          * @brief 현재 실행·전환 상태에서 에디터 장면을 수정할 수 있는지 확인합니다.

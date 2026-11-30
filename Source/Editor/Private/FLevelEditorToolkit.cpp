@@ -13,6 +13,9 @@
 #include "FAssetImportController.h"
 #include "FContentBrowserWidget.h"
 #include "FAssetEditorManager.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/Subsystem/UAssetEditorSubsystem.h"
+#include "Editor/Subsystem/ULevelEditorSubsystem.h"
 #include "Editor/FEditorContext.h"
 #include "Editor/FEditorViewport.h"
 #include "Editor/FPlayInEditorSession.h"
@@ -40,6 +43,7 @@ FLevelEditorToolkit::FLevelEditorToolkit(FEditorContext* Context, FEditorViewpor
 	  mViewportLayout{Context, Viewport, PlaySession},
 	  mTopLevelTab{"###LevelEditor", false, EEditorTabRole::TopLevel},
 	  mTabs{mTopLevelTab.GetToolkitHost().GetTabManager()},
+	  mModes{Context, mTabs},
 	  mPlaceActorsWidget{Context},
 	  mOutlinerWidget{Context},
 	  mDetailsWidget{Context},
@@ -53,6 +57,19 @@ FLevelEditorToolkit::~FLevelEditorToolkit() {
 }
 
 bool FLevelEditorToolkit::Initialize(RenderCore::IRendererModule* Renderer, Platform::FWindowsApplication* Platform, const Core::FString& IniPath) {
+    auto* Engine{CoreUObject::Cast<Editor::UEditorEngine>(mContext->GetEngine())};
+
+    if (Engine == nullptr) {
+        return false;
+    }
+
+    mAssetEditorSubsystem = Engine->GetEditorSubsystem<Editor::UAssetEditorSubsystem>();
+    mLevelEditor = Engine->GetEditorSubsystem<Editor::ULevelEditorSubsystem>();
+
+    if (mAssetEditorSubsystem == nullptr || mLevelEditor == nullptr) {
+        return false;
+    }
+
     mPlatform = Platform;
     mUIScale.Initialize(16.0f);
     mUIScale.Update(*Platform);
@@ -63,15 +80,19 @@ bool FLevelEditorToolkit::Initialize(RenderCore::IRendererModule* Renderer, Plat
     mAssetCatalog = std::make_unique<FEditorAssetCatalog>(mContext->GetProject()->GetAssets());
     mThumbnails = std::make_unique<FAssetThumbnailCache>(*mAssetCatalog, Renderer);
     mWorkspace = std::make_unique<FEditorWorkspace>(mContext, mTopLevelTab, mUIScale);
-    mCommands = std::make_unique<FEditorCommands>(mContext, mPlaySession, mViewportLayout, Platform, mMessages);
-    mAssetEditors = std::make_unique<FAssetEditorManager>(mContext, Platform, *mAssetCatalog, *mThumbnails, *mWorkspace, *mCommands, mMessages);
+    mCommands = std::make_unique<FEditorCommands>(mContext, *mLevelEditor, mPlaySession, mViewportLayout, Platform, mMessages);
+    mAssetEditors = mAssetEditorSubsystem->AttachWorkspace(Platform, *mAssetCatalog, *mThumbnails, *mWorkspace, *mCommands, mMessages);
+    if (mAssetEditors == nullptr) {
+        return false;
+    }
+
     mImports = std::make_unique<FAssetImportController>(mContext, Platform);
     RegisterTabs();
     mDrawers = std::make_unique<FEditorDrawerManager>(mTabs, mUIScale, *mWorkspace);
     mDrawers->RegisterDrawer("Content", "Content Drawer", 380.0f);
     mDrawers->RegisterDrawer("Console", "Output Log", 300.0f);
     mSettings = std::make_unique<FEditorSettings>(mContext, Platform, mPlaySession, mViewportLayout, *mWorkspace, mTabs, *mDrawers, mUIScale, IniPath);
-    mShell = std::make_unique<FEditorShell>(mContext, mViewport, mPlaySession, Platform, mViewportLayout, mTabs, *mWorkspace, *mSettings, *mCommands, *mImports, *mAssetEditors, *mDrawers, mUIScale);
+    mShell = std::make_unique<FEditorShell>(*this);
     ConnectServices();
     mSettings->InitializeSettings();
     mBrowser->LoadContentIcons(Renderer);
@@ -103,14 +124,15 @@ void FLevelEditorToolkit::RegisterTabs() {
     ViewportTab->SetContentPadding({});
     ViewportTab->SetAutoHideTabBar(true);
 
-    mTabs.RegisterWidget("PlaceActors", "Place Actors", mPlaceActorsWidget, EEditorDockRegion::Left, EEditorTabRole::Panel, false);
+    mTabs.RegisterWidget("PlaceActors", "Place Actors", mPlaceActorsWidget, EEditorDockRegion::Left, EEditorTabRole::Panel, true);
+    mModes.RegisterTabs(*mAssetCatalog, *mThumbnails);
     mTabs.RegisterWidget("Outliner", "Outliner", mOutlinerWidget, EEditorDockRegion::Outliner, EEditorTabRole::Panel, false, "Outliner###World Outliner");
     mTabs.RegisterWidget("Details", "Details", mDetailsWidget, EEditorDockRegion::Details, EEditorTabRole::Panel, false);
     mTabs.RegisterWidget("Console", "Output Log", mConsoleWidget, EEditorDockRegion::Bottom, EEditorTabRole::Drawer, true, "Output Log###Console");
     mTabs.RegisterWidget("Sequencer", "Sequencer", mSequencerWidget);
     mTabs.RegisterWidget("AnimGraph", "Anim Graph", mAnimGraphWidget);
     mTabs.RegisterTabSpawner("Content", "Content Browser", [this]() {
-        return std::make_unique<FContentBrowserWidget>(mContext, mPlatform, *mAssetCatalog, *mThumbnails, mUIScale, *mWorkspace, *mImports, *mAssetEditors);
+        return std::make_unique<FContentBrowserWidget>(mContext, mPlatform, *mAssetCatalog, *mThumbnails, mUIScale, *mWorkspace, *mImports, *mAssetEditorSubsystem);
     },
         EEditorTabRole::Drawer, true, "Content Browser###Content");
     mBrowser = static_cast<FContentBrowserWidget*>(mTabs.SpawnTab("Content"));
@@ -292,7 +314,13 @@ void FLevelEditorToolkit::Shutdown() {
     mDrawers.reset();
     mTabs.Clear();
     mBrowser = nullptr;
-    mAssetEditors.reset();
+    if (mAssetEditors != nullptr) {
+        mAssetEditorSubsystem->DetachWorkspace();
+        mAssetEditors = nullptr;
+    }
+
+    mAssetEditorSubsystem = nullptr;
+    mLevelEditor = nullptr;
     mImports.reset();
     mCommands.reset();
     mWorkspace.reset();

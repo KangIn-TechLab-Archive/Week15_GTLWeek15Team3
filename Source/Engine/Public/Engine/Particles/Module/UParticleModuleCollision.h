@@ -21,7 +21,7 @@ namespace Engine {
      */
     UENUM()
     enum class EParticleCollisionComplete : Uint8 {
-        Kill,
+        Kill, ///< 충돌 허용 횟수를 소진한 파티클을 제거합니다.
         /**
          * @brief 이동·회전·모듈 갱신을 모두 멈춥니다.
          */
@@ -30,8 +30,8 @@ namespace Engine {
          * @brief 충돌 검사만 끄고 계속 움직입니다.
          */
         HaltCollisions,
-        FreezeTranslation,
-        FreezeRotation,
+        FreezeTranslation, ///< 파티클의 위치 갱신을 멈춥니다.
+        FreezeRotation, ///< 파티클의 회전 갱신을 멈춥니다.
         /**
          * @brief 이동과 회전을 멈추고 모듈 갱신은 계속합니다.
          */

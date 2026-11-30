@@ -184,6 +184,8 @@ namespace Editor {
         void SetPlayInputCaptured(bool Captured);
 
     private:
+        Editor::FEditorContext* mContext{}; ///< 액터 선택과 컨텍스트 메뉴가 사용하는 편집 컨텍스트의 비소유 주소입니다.
+
         /**
          * @brief ImGui 창과 도킹에서 다른 뷰포트와 구분하는 이름입니다.
          */
@@ -243,6 +245,7 @@ namespace Editor {
          * @brief 뷰포트의 마우스 입력 캡처 상태입니다.
          */
         bool mMouseCaptured{};
+        bool mActorContextClick{}; ///< 뷰포트에서 액터 컨텍스트 메뉴를 열 우클릭을 추적합니다.
 
         /**
          * @brief 컬러 타깃을 소유하고 입력, 그리기와 CPU 피킹을 클라이언트에 연결합니다.

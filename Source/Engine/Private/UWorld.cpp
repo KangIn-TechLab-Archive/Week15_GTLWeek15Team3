@@ -28,6 +28,7 @@
 #include "Engine/Collision/FHitResult.h"
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/ULevel.h"
+#include "Engine/Subsystem/UWorldSubsystem.h"
 #include "Engine/FWorldHit.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Core/Math/FMatrix.h"
@@ -367,8 +368,10 @@ namespace Engine {
             return false;
         }
 
+        Engine::UWorld::FDispatchScope Scope{this};
         mPersistentLevel = std::move(Level);
         mPersistentLevel->SetOuter(this);
+        mSubsystems.Initialize(*this, Engine::UWorldSubsystem::StaticClass());
         mPersistentLevel->SetWorld(this);
 
         return true;
@@ -630,6 +633,10 @@ namespace Engine {
      * @brief 종속 객체를 역순으로 정리하고 여러 번 호출해도 안전한 종료 상태로 만듭니다.
      */
     void Engine::UWorld::Shutdown() {
+        if (mShuttingDown) {
+            return;
+        }
+
         if (IsDispatching()) {
             mShutdownRequested = true;
 
@@ -646,6 +653,8 @@ namespace Engine {
         if (mPersistentLevel != nullptr) {
             mPersistentLevel->SetWorld(nullptr);
         }
+
+        mSubsystems.Deinitialize();
 
         mPendingActors.clear();
         mDirtyComponents.clear();

@@ -5,7 +5,7 @@
 
 #include <utility>
 
-DEFINE_LOG_CATEGORY(LogTemp);
+DEFINE_LOG_CATEGORY(LogTemp); ///< 임시 진단에 사용하는 기본 로그 범주를 정의합니다.
 
 namespace Core::Log {
     void Write(const Core::FLogCategoryBase& Category, Core::ELogVerbosity::Type Verbosity, const std::source_location& Location, Core::FString Message) {

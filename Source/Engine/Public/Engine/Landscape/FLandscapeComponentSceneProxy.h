@@ -1,0 +1,64 @@
+/**
+ * @file
+ * @brief 지형 전용 정점 처리에 필요한 격자와 높이맵을 보관하는 씬 프록시를 선언합니다.
+ * @ingroup Engine
+ */
+
+#pragma once
+
+#include "Engine/FPrimitiveSceneProxy.h"
+#include "Engine/Landscape/FLandscapeHeightmapRegion.h"
+
+namespace Asset {
+    class UTexture2D;
+}
+
+namespace Engine {
+    /**
+     * @brief 타일 해상도에 맞는 평면 격자 메시를 생성하거나 재사용합니다.
+     * @param[in] Quads 한 변의 쿼드 수입니다. 1~1024 범위를 지원합니다.
+     * @return 격자 메시의 공유 소유권입니다. 해상도가 잘못되었거나 메시 생성에 실패하면 빈 포인터입니다.
+     */
+    std::shared_ptr<Asset::UStaticMesh> AcquireLandscapeGrid(Uint32 Quads);
+
+    /** @brief 타일의 렌더링에 필요한 격자와 높이맵 텍스처의 수명을 유지하는 씬 프록시입니다. */
+    class FLandscapeComponentSceneProxy final : public Engine::FPrimitiveSceneProxy {
+    public:
+        /**
+         * @brief 타일의 렌더 리소스와 높이 디코딩 설정을 보관합니다.
+         * @param[in] Grid 정점과 인덱스를 제공하는 공유 평면 격자입니다.
+         * @param[in] Heightmap 높이와 법선을 담은 공유 텍스처 페이지입니다.
+         * @param[in] HeightmapOrigin 텍스처 안에서 타일의 시작 텍셀 좌표입니다.
+         * @param[in] HeightEncoding 저장된 높이를 복원할 최소·최대 범위입니다.
+         */
+        FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const Engine::FLandscapeHeightEncoding& HeightEncoding);
+
+    public:
+        /**
+         * @brief 렌더러에 지형 전용 정점 처리를 지정합니다.
+         * @return Landscape 정점 팩토리 유형입니다.
+         */
+        Engine::EVertexFactoryType GetVertexFactoryType() const override;
+        /**
+         * @brief 타일이 참조하는 높이맵 페이지를 조회합니다.
+         * @return 프록시가 공유 소유하는 텍스처의 비소유 주소입니다.
+         */
+        Asset::UTexture2D* GetHeightmap() const;
+        /**
+         * @brief 높이맵 페이지 안에서 타일의 원점을 조회합니다.
+         * @return 시작 텍셀의 XY 좌표입니다.
+         */
+        const FVector2& GetHeightmapOrigin() const;
+        /**
+         * @brief 정점 셰이더에서 높이를 복원하는 데 필요한 범위를 조회합니다.
+         * @return 프록시가 보관하는 높이 인코딩의 참조입니다.
+         */
+        const Engine::FLandscapeHeightEncoding& GetHeightEncoding() const;
+
+    private:
+        std::shared_ptr<Asset::UStaticMesh> mGrid{}; ///< 렌더 중 사용되는 타일 평면 격자의 공유 소유권입니다.
+        std::shared_ptr<Asset::UTexture2D> mHeightmap{}; ///< 렌더 중 사용되는 높이·법선 페이지의 공유 소유권입니다.
+        FVector2 mHeightmapOrigin{}; ///< 텍스처 페이지 안의 타일 시작 텍셀 좌표입니다.
+        Engine::FLandscapeHeightEncoding mHeightEncoding{}; ///< 셰이더가 높이를 복원할 때 사용하는 범위입니다.
+    };
+}

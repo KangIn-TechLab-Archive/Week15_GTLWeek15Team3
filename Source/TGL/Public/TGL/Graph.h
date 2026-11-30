@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+/** @brief 도메인 독립적인 그래프 문서, 연결 규칙 및 편집 인터페이스입니다. */
 namespace TGL {
 
     /**
@@ -408,9 +409,10 @@ namespace TGL {
          * @param EditTopology 노드·링크 생성, 삭제, 이동을 허용하면 true입니다.
          */
         explicit FGraphSchema(const TGL::IGraphDocument& Document, bool EditTopology = true);
+        /** @brief 파생 그래프 스키마를 안전하게 소멸시킵니다. */
         ~FGraphSchema() override = default;
-        FGraphSchema(const TGL::FGraphSchema&) = delete;
-        TGL::FGraphSchema& operator=(const TGL::FGraphSchema&) = delete;
+        FGraphSchema(const TGL::FGraphSchema&) = delete; ///< 특정 문서에 연결된 스키마의 복사 생성을 금지합니다.
+        TGL::FGraphSchema& operator=(const TGL::FGraphSchema&) = delete; ///< 특정 문서에 연결된 스키마의 복사 대입을 금지합니다.
 
     public:
         /** @copydoc TGL::IGraphSchema::ListNodeActions */
@@ -421,31 +423,131 @@ namespace TGL {
         TGL::FEditResult Apply(const TGL::FEdit& Edit) final;
 
     private:
+        /**
+         * @brief 도메인 상태에 따라 편집을 차단할지 확인하는 확장 지점입니다.
+         * @return 편집 차단 사유입니다. 기본 구현은 nullptr을 반환하여 편집을 허용합니다.
+         */
         virtual const char* GetEditUnavailableReason() const;
+        /**
+         * @brief 도메인에서 팔레트에 표시할 노드 생성 동작을 수집합니다.
+         * @param[in] View 현재 문서의 노드와 링크 뷰입니다.
+         * @param[in] From 핀 또는 노드에서 시작한 생성 요청의 끝점입니다.
+         * @param[in] FromPin 시작 끝점이 핀인 경우 해석한 핀입니다. 노드 또는 배경에서 시작하면 nullptr입니다.
+         * @return 생성 동작 목록입니다. 기본 구현은 빈 목록을 반환합니다.
+         */
         virtual std::vector<TGL::FNodeAction> CollectNodeActions(const TGL::FGraphView& View, const std::optional<TGL::FEndpoint>& From, const TGL::FPinView* FromPin) const;
+        /**
+         * @brief 출력 핀을 입력 핀에 연결할 때 유형을 검사합니다.
+         * @param[in] Output 출발 출력 핀입니다.
+         * @param[in] Input 대상 입력 핀입니다.
+         * @return 유형이 호환되면 true입니다. 기본 구현은 두 유형이 같은지 검사합니다.
+         */
         virtual bool ArePinTypesCompatible(const TGL::FPinView& Output, const TGL::FPinView& Input) const;
+        /**
+         * @brief 입력 끝점에 허용할 연결 개수와 중복 허용 정책을 조회합니다.
+         * @param[in] Input 입력 핀 또는 전이 노드 끝점입니다.
+         * @return 끝점의 연결 정책입니다. 기본값은 단일 입력입니다.
+         */
         virtual TGL::EInputLinkPolicy GetInputLinkPolicy(const TGL::FEndpoint& Input) const;
+        /**
+         * @brief 방향과 핀 타입 검사를 통과한 연결에 도메인 제약을 적용합니다.
+         * @param[in] View 현재 그래프 스냅샷의 뷰입니다.
+         * @param[in] Connection 검사할 출력과 입력의 연결 요청입니다.
+         * @return 허용·교체·거부 판정입니다. 기본 구현은 허용합니다.
+         */
         virtual TGL::FConnectionResult CheckConnectionRules(const TGL::FGraphView& View, const TGL::FConnect& Connection) const;
 
+        /**
+         * @brief 검증을 통과한 편집 요청을 유형별 적용 함수에 전달합니다.
+         * @param[in] Edit 검증된 편집 명령입니다.
+         * @return 도메인 편집 결과입니다.
+         */
         virtual TGL::FEditResult ApplyValidatedEdit(const TGL::FEdit& Edit);
+        /**
+         * @brief 새 노드를 도메인 데이터에 추가하는 확장 지점입니다.
+         * @param[in] Edit 생성할 동작, 위치와 연결 원본을 담은 요청입니다.
+         * @return 생성 결과입니다. 기본 구현은 요청을 거부합니다.
+         */
         virtual TGL::FEditResult ApplyEdit(const TGL::FCreateNode& Edit);
+        /**
+         * @brief 출력과 입력의 연결을 도메인 데이터에 추가하는 확장 지점입니다.
+         * @param[in] Edit 연결할 양 끝점입니다.
+         * @return 연결 편집 결과입니다. 기본 구현은 요청을 거부합니다.
+         */
         virtual TGL::FEditResult ApplyEdit(const TGL::FConnect& Edit);
+        /**
+         * @brief 노드의 캔버스 위치를 도메인 데이터에 기록하는 확장 지점입니다.
+         * @param[in] Edit 이동할 노드와 목적지 목록입니다.
+         * @return 이동 결과입니다. 기본 구현은 요청을 거부합니다.
+         */
         virtual TGL::FEditResult ApplyEdit(const TGL::FMoveNodes& Edit);
+        /**
+         * @brief 선택된 노드 또는 링크를 도메인 데이터에서 지우는 확장 지점입니다.
+         * @param[in] Edit 삭제할 선택 항목입니다.
+         * @return 삭제 결과입니다. 기본 구현은 요청을 거부합니다.
+         */
         virtual TGL::FEditResult ApplyEdit(const TGL::FDeleteSelection& Edit);
+        /**
+         * @brief 도메인 데이터의 노드 또는 링크 속성을 수정하는 확장 지점입니다.
+         * @param[in] Edit 대상 항목, 속성 키와 새 값입니다.
+         * @return 속성 변경 결과입니다. 기본 구현은 요청을 거부합니다.
+         */
         virtual TGL::FEditResult ApplyEdit(const TGL::FSetProperty& Edit);
+        /**
+         * @brief 노드로 들어오는 삭제 가능한 링크를 찾아 삭제 요청으로 전달합니다.
+         * @param[in] Edit 입력 링크를 끊을 노드입니다.
+         * @return 링크 삭제 결과입니다. 삭제할 링크가 없으면 기본 결과를 반환합니다.
+         */
         virtual TGL::FEditResult ApplyEdit(const TGL::FDisconnectInputs& Edit);
+        /** @brief 편집을 적용한 뒤 도메인 데이터에서 문서의 표시용 스냅샷을 갱신하는 확장 지점입니다. */
         virtual void Refresh();
 
+        /**
+         * @brief 생성 위치, 생성 동작과 선택적인 연결 시작점의 유효성을 검사합니다.
+         * @param[in] View 편집 전 그래프 뷰입니다.
+         * @param[in] Edit 노드 생성 요청입니다.
+         * @return 요청을 중단해야 하는 경우 편집 결과를 반환합니다. 검사를 통과하면 std::nullopt입니다.
+         */
         std::optional<TGL::FEditResult> CheckEdit(const TGL::FGraphView& View, const TGL::FCreateNode& Edit) const;
+        /**
+         * @brief 연결 정책과 일치하는 기존 입력 링크를 검사합니다.
+         * @param[in] View 편집 전 그래프 뷰입니다.
+         * @param[in] Edit 두 끝점을 연결하는 요청입니다.
+         * @return 거부 또는 변경 없음으로 처리해야 하면 결과를 반환합니다. 적용 가능하면 std::nullopt입니다.
+         */
         std::optional<TGL::FEditResult> CheckEdit(const TGL::FGraphView& View, const TGL::FConnect& Edit) const;
+        /**
+         * @brief 모든 대상 노드가 이동 가능하고 목적지 좌표가 유한한지 확인합니다.
+         * @param[in] View 편집 전 그래프 뷰입니다.
+         * @param[in] Edit 노드 이동 요청입니다.
+         * @return 거부 결과 또는 검사를 통과했음을 나타내는 std::nullopt입니다.
+         */
         std::optional<TGL::FEditResult> CheckEdit(const TGL::FGraphView& View, const TGL::FMoveNodes& Edit) const;
+        /**
+         * @brief 삭제 목록의 노드와 링크가 존재하고 삭제 가능한지 검사합니다.
+         * @param[in] View 편집 전 그래프 뷰입니다.
+         * @param[in] Edit 노드 및 링크 삭제 요청입니다.
+         * @return 거부 결과 또는 검사를 통과했음을 나타내는 std::nullopt입니다.
+         */
         std::optional<TGL::FEditResult> CheckEdit(const TGL::FGraphView& View, const TGL::FDeleteSelection& Edit) const;
+        /**
+         * @brief 속성의 존재, 편집 가능 여부와 값 타입을 확인합니다.
+         * @param[in] View 편집 전 그래프 뷰입니다.
+         * @param[in] Edit 속성 변경 요청입니다.
+         * @return 요청을 중단해야 하면 결과를 반환합니다. 적용 가능하면 std::nullopt입니다.
+         */
         std::optional<TGL::FEditResult> CheckEdit(const TGL::FGraphView& View, const TGL::FSetProperty& Edit) const;
+        /**
+         * @brief 입력 링크를 끊을 노드가 그래프에 존재하는지 검사합니다.
+         * @param[in] View 편집 전 그래프 뷰입니다.
+         * @param[in] Edit 입력 링크 삭제 요청입니다.
+         * @return 노드가 없으면 거부 결과이며, 있으면 std::nullopt입니다.
+         */
         std::optional<TGL::FEditResult> CheckEdit(const TGL::FGraphView& View, const TGL::FDisconnectInputs& Edit) const;
 
     private:
-        const TGL::IGraphDocument& mDocument;
-        bool mEditTopology{};
+        const TGL::IGraphDocument& mDocument; ///< 검증과 편집 시 현재 뷰를 제공하며 스키마보다 오래 살아 있는 문서 참조입니다.
+        bool mEditTopology{}; ///< 노드·링크 추가, 이동과 삭제를 허용할지 지정합니다.
     };
 
     /**
@@ -458,6 +560,7 @@ namespace TGL {
          * @param Document 읽을 그래프 문서입니다.
          */
         explicit FReadOnlyGraphSchema(const TGL::IGraphDocument& Document);
+        /** @brief 읽기 전용 뷰에 쓰는 스키마를 소멸시킵니다. */
         ~FReadOnlyGraphSchema() override = default;
     };
 
@@ -467,6 +570,12 @@ namespace TGL {
      * @return 끝점의 노드 또는 핀이 속한 노드의 식별자입니다.
      */
     TGL::FNodeId GetNodeId(const TGL::FEndpoint& Endpoint);
+    /**
+     * @brief 노드로 들어오는 링크 중 삭제 가능한 항목을 수집합니다.
+     * @param[in] View 조회할 그래프 뷰입니다.
+     * @param[in] Node 입력 링크를 수집할 노드 식별자입니다.
+     * @return 수집한 링크를 담은 삭제 요청입니다.
+     */
     TGL::FDeleteSelection GetDeletableInputLinks(const TGL::FGraphView& View, TGL::FNodeId Node);
     /**
      * @brief 문서 뷰에서 식별자가 일치하는 노드를 찾습니다.
