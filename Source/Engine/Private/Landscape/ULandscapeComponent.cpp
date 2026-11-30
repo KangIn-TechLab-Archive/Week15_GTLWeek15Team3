@@ -87,7 +87,10 @@ namespace Engine {
         }
 
         const FVector2 Origin{static_cast<float>(Region.mOriginX), static_cast<float>(Region.mOriginY)};
-        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mGrid, std::move(Texture), Origin, Region.mHeightEncoding)};
+
+        // 1×1 섹션은 공유 LOD 목록을 전달합니다. 2×2 섹션은 기본 그리드를 사용합니다.
+        auto LodGrids{mSections.size() == 1u ? Engine::AcquireLandscapeGridLods(mQuadsPerSide) : nullptr};
+        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids))};
         InitializeSceneProxy(*Proxy);
 
         return Proxy;

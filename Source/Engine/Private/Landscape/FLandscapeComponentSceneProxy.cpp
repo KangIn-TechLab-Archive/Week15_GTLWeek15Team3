@@ -3,6 +3,7 @@
 #include "Asset/UStaticMesh.h"
 #include "CoreUObject/Reflection/NewObject.h"
 
+#include <bit>
 #include <mutex>
 #include <utility>
 
@@ -13,39 +14,54 @@ namespace {
 
     /**
      * @brief 원점을 첫 모서리로 하는 타일용 평면 격자와 UV를 만듭니다.
-     * @param[in] Quads 한 변의 쿼드 수입니다.
+     * @param[in] BaseQuads 타일 크기를 정하는 원본 쿼드 수입니다.
+     * @param[in] GridQuads 각 LOD의 한 변 쿼드 수입니다.
      * @return 각 쿼드를 위쪽을 향하는 삼각형 두 개로 나눈 메시 데이터입니다.
      */
-    Asset::FMeshData BuildGrid(Uint32 Quads) {
-        constexpr float QuadSize{Engine::LandscapeQuadSize.GetBase()};
-        // 격자 양 끝을 포함하므로 한 변의 정점 수는 Quad 수보다 하나 많습니다.
-        const Uint32 Side{Quads + 1};
-        const Uint32 Vertices{Side * Side};
-        const float UVScale{1.0f / static_cast<float>(Quads)};
+    Asset::FMeshData BuildGrid(Uint32 BaseQuads, Uint32 GridQuads) {
+        // 타일 크기는 고정하고 LOD에 따라 정점 간격을 조절합니다.
+        const float TileWidth{Engine::LandscapeQuadSize.GetBase() * static_cast<float>(BaseQuads)};
+        const float VertexSpacing{TileWidth / static_cast<float>(GridQuads)};
+        const Uint32 Side{GridQuads + 1u};
+        const Uint32 VertexCount{Side * Side};
+        const float UVScale{1.0f / static_cast<float>(GridQuads)};
+
         Asset::FMeshData Mesh{};
         auto& Positions{Mesh.GetPositions()};
         auto& Indices{Mesh.GetIndices()};
         auto& UVs{Mesh.GetUVChannels().emplace_back()};
 
-        Positions.reserve(Vertices);
-        UVs.reserve(Vertices);
-        Indices.reserve(6 * Quads * Quads);
-        Mesh.GetNormals().assign(Vertices, {0.0f, 0.0f, 1.0f});
-        Mesh.GetTangents().assign(Vertices, {1.0f, 0.0f, 0.0f, 1.0f});
+        Positions.reserve(VertexCount);
+        UVs.reserve(VertexCount);
+        Indices.reserve(6u * GridQuads * GridQuads);
+        Mesh.GetNormals().assign(VertexCount, {0.0f, 0.0f, 1.0f});
+        Mesh.GetTangents().assign(VertexCount, {1.0f, 0.0f, 0.0f, 1.0f});
 
+        // 마지막 행과 열은 모든 LOD에서 정확히 타일 끝에 놓습니다.
         for (Uint32 Y{}; Y < Side; ++Y) {
+            const float PositionY{Y == GridQuads ? TileWidth : VertexSpacing * static_cast<float>(Y)};
             for (Uint32 X{}; X < Side; ++X) {
-                Positions.emplace_back(QuadSize * X, QuadSize * Y, 0.0f);
-                UVs.emplace_back(UVScale * X, UVScale * Y);
+                const float PositionX{X == GridQuads ? TileWidth : VertexSpacing * static_cast<float>(X)};
+                Positions.emplace_back(PositionX, PositionY, 0.0f);
+                UVs.emplace_back(UVScale * static_cast<float>(X), UVScale * static_cast<float>(Y));
             }
         }
 
-        // 기본 Plane과 같은 정점 순서로 각 Quad를 위쪽을 향하는 삼각형 두 개로 나눕니다.
-        for (Uint32 Y{}; Y < Quads; ++Y) {
-            for (Uint32 X{}; X < Quads; ++X) {
+        // 기존 그리드와 같은 정점 순서로 쿼드당 삼각형 두 개를 만듭니다.
+        for (Uint32 Y{}; Y < GridQuads; ++Y) {
+            for (Uint32 X{}; X < GridQuads; ++X) {
                 const Uint32 Start{Y * Side + X};
-                Indices.insert(Indices.end(), {Start, Start + 1, Start + Side + 1, Start, Start + Side + 1, Start + Side});
+                Indices.insert(Indices.end(), {Start, Start + 1u, Start + Side + 1u, Start, Start + Side + 1u, Start + Side});
             }
+        }
+
+        return Mesh;
+    }
+
+    std::shared_ptr<Asset::UStaticMesh> CreateLandscapeGrid(Uint32 BaseQuads, Uint32 GridQuads) {
+        std::shared_ptr<Asset::UStaticMesh> Mesh{CoreUObject::NewObject<Asset::UStaticMesh>()};
+        if (Mesh == nullptr || !Mesh->SetMeshData(BuildGrid(BaseQuads, GridQuads))) {
+            return {};
         }
 
         return Mesh;
@@ -54,36 +70,68 @@ namespace {
 
 std::shared_ptr<Asset::UStaticMesh> Engine::AcquireLandscapeGrid(Uint32 Quads) {
     constexpr Uint32 MaxQuads{1024};
-    if (Quads == 0 || Quads > MaxQuads) {
+    if (Quads == 0u || Quads > MaxQuads) {
         return {};
     }
 
-    // 타일 위치를 별도로 적용하므로 Quad 수가 같으면 격자를 공유할 수 있습니다.
-    // 캐시는 약한 참조만 보관하고 컴포넌트와 씬 프록시가 리소스의 수명을 유지합니다.
     static Core::TMap<Uint32, std::weak_ptr<Asset::UStaticMesh>> Grids{};
     static std::mutex Mutex{};
     const std::lock_guard Lock{Mutex};
-    auto& Grid{Grids[Quads]};
 
-    if (auto Existing{Grid.lock()}; Existing != nullptr) {
+    auto& CachedGrid{Grids[Quads]};
+    if (auto Existing{CachedGrid.lock()}; Existing != nullptr) {
         return Existing;
     }
 
-    std::shared_ptr<Asset::UStaticMesh> Mesh{CoreUObject::NewObject<Asset::UStaticMesh>()};
-    if (!Mesh->SetMeshData(BuildGrid(Quads))) {
-        return {};
-    }
-
-    Grid = Mesh;
-
+    // 기존 호출은 원본 해상도의 LOD 0 메시를 공유합니다.
+    auto Mesh{CreateLandscapeGrid(Quads, Quads)};
+    CachedGrid = Mesh;
     return Mesh;
 }
 
-FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const Engine::FLandscapeHeightEncoding& HeightEncoding)
+std::shared_ptr<const Engine::FLandscapeGridLods> Engine::AcquireLandscapeGridLods(Uint32 BaseQuads) {
+    auto BaseGrid{AcquireLandscapeGrid(BaseQuads)};
+    if (BaseGrid == nullptr) {
+        return {};
+    }
+
+    static Core::TMap<Uint32, std::weak_ptr<const FLandscapeGridLods>> LodsByBaseQuads{};
+    static std::mutex Mutex{};
+    const std::lock_guard Lock{Mutex};
+
+    auto& CachedLods{LodsByBaseQuads[BaseQuads]};
+    if (auto Existing{CachedLods.lock()}; Existing != nullptr) {
+        return Existing;
+    }
+
+    auto Lods{std::make_shared<FLandscapeGridLods>()};
+    Lods->push_back({BaseQuads, std::move(BaseGrid)});
+
+    const Uint32 BaseVertexCount{BaseQuads + 1u};
+    if (std::has_single_bit(BaseVertexCount)) {
+        // 정점 수를 절반으로 줄이고 1을 빼서 각 LOD의 쿼드 수를 구합니다.
+        for (Uint32 VertexCount{BaseVertexCount / 2u}; VertexCount >= 2u; VertexCount /= 2u) {
+            const Uint32 GridQuads{VertexCount - 1u};
+            auto Mesh{CreateLandscapeGrid(BaseQuads, GridQuads)};
+            if (Mesh == nullptr) {
+                return {};
+            }
+
+            Lods->push_back({GridQuads, std::move(Mesh)});
+        }
+    }
+
+    // 모든 메시가 준비된 목록만 캐시에 공개합니다.
+    CachedLods = Lods;
+    return Lods;
+}
+
+FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding, std::shared_ptr<const FLandscapeGridLods> GridLods)
     : mGrid{std::move(Grid)},
       mHeightmap{std::move(Heightmap)},
       mHeightmapOrigin{HeightmapOrigin},
-      mHeightEncoding{HeightEncoding} {
+      mHeightEncoding{HeightEncoding},
+      mGridLods{std::move(GridLods)} {
 }
 
 EVertexFactoryType FLandscapeComponentSceneProxy::GetVertexFactoryType() const {
