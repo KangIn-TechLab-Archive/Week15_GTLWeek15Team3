@@ -39,6 +39,7 @@
 #include "FDecalPass.h"
 #include "FDeferredLightingPass.h"
 #include "FMaterialPipeline.h"
+#include "MaterialGraphShader.h"
 #include "FVertexFactory.h"
 #include "FGameUIRenderer.h"
 #include "FShaderInstance.h"
@@ -79,6 +80,13 @@ namespace Renderer {
          * @brief 기즈모의 월드 행렬 변환과 조명 없는 RGBA 출력을 수행하는 내장 HLSL 소스입니다.
          */
         constexpr char GizmoShader[]{"Gizmo.hlsl"};
+
+        void UnbindMaterialGraph(ID3D11DeviceContext* Context) {
+            Core::TStaticArray<ID3D11ShaderResourceView*, Asset::FMaterialGraph::MaxTextures> Resources{};
+            ID3D11Buffer* Parameters{};
+            Context->PSSetShaderResources(Asset::FMaterialGraph::TextureSlot, static_cast<UINT>(Resources.size()), Resources.data());
+            Context->PSSetConstantBuffers(Asset::FMaterialGraph::ParameterSlot, 1, &Parameters);
+        }
 
     }
 
@@ -1349,7 +1357,7 @@ namespace Renderer {
     /**
      * @brief 코드·패스·인스턴싱·스키닝 조합의 GPU 셰이더 인스턴스를 조회합니다.
      */
-    std::shared_ptr<Renderer::FShaderInstance> Renderer::FRenderer::GetShaderInstance(const RenderCore::FShaderDescription& Description, Renderer::EMeshPass Pass, bool Instanced, bool Skinned, RenderCore::UShader* SourceShader) {
+    std::shared_ptr<Renderer::FShaderInstance> Renderer::FRenderer::GetShaderInstance(const RenderCore::FShaderDescription& Description, Renderer::EMeshPass Pass, bool Instanced, bool Skinned, RenderCore::UShader* SourceShader, Core::FString* Error) {
         Core::FString Diagnostics{};
         Core::FString VariantKey{};
         CoreUObject::TObjectRef<RenderCore::UShader> Code{};
@@ -1371,6 +1379,10 @@ namespace Renderer {
         }
 
         if (Code == nullptr) {
+            if (Error != nullptr) {
+                *Error = Diagnostics;
+            }
+
             return nullptr;
         }
 
@@ -1381,6 +1393,10 @@ namespace Renderer {
 
         if (!Shader->CreateResources(mDevice.Get(), Diagnostics)) {
             Core::ErrorHandler::Report("Shader", Diagnostics, Core::ErrorHandler::EErrorLevel::Warning);
+
+            if (Error != nullptr) {
+                *Error = Diagnostics;
+            }
 
             return nullptr;
         }
@@ -1395,7 +1411,7 @@ namespace Renderer {
     /**
      * @brief 머티리얼별 GPU 파이프라인을 반환합니다.
      */
-    Renderer::FMaterialPipeline* Renderer::FRenderer::GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, Engine::EVertexFactoryType FactoryType, bool ReceiveShadows, bool Cloth, bool LandscapeHoles) {
+    Renderer::FMaterialPipeline* Renderer::FRenderer::GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, Engine::EVertexFactoryType FactoryType, bool ReceiveShadows, bool Cloth, bool LandscapeHoles, Core::FString* Error) {
         const Renderer::FVertexFactory& VertexFactory{Renderer::FVertexFactory::Get(FactoryType)};
         const bool Skinned{VertexFactory.IsSkinned()};
         const bool Instanced{VertexFactory.IsInstanced()};
@@ -1407,27 +1423,36 @@ namespace Renderer {
             Mode = Engine::EViewMode::Lit_Phong;
         }
 
-        RenderCore::UShader* Shader{Material.GetShader().Get()};
+        const bool Graph{Material.GetMaterialGraph().has_value()};
+        RenderCore::UShader* Shader{Graph ? nullptr : Material.GetShader().Get()};
 
-        if (Shader == nullptr) {
+        if (!Graph && Shader == nullptr) {
             return nullptr;
         }
 
-        const std::filesystem::path RelativePath{Core::FilePath::FromUtf8(Shader->GetSourcePath()).lexically_normal()};
+        const std::filesystem::path RelativePath{Graph ? std::filesystem::path{} : Core::FilePath::FromUtf8(Shader->GetSourcePath()).lexically_normal()};
         Core::FString ShaderPath{Core::FilePath::ToGenericUtf8(RelativePath)};
         std::transform(ShaderPath.begin(), ShaderPath.end(), ShaderPath.begin(), [](unsigned char Character) {
             return static_cast<char>(std::tolower(Character));
         });
 
-        const bool Unlit{Mode == Engine::EViewMode::Unlit || (Shader->IsUnlit() && Mode != Engine::EViewMode::WorldNormal)};
+        const bool Unlit{Mode == Engine::EViewMode::Unlit || (!Graph && Shader->IsUnlit() && Mode != Engine::EViewMode::WorldNormal)};
         const Engine::EViewMode PixelMode{Unlit ? Engine::EViewMode::Unlit : Mode == Engine::EViewMode::Lit_Gouraud || Mode == Engine::EViewMode::Lit_Lambert || Mode == Engine::EViewMode::WorldNormal ? Mode : Engine::EViewMode::Lit_Phong};
         const bool Shadowed{ReceiveShadows && !Unlit && (Mode == Engine::EViewMode::Lit_Lambert || Mode == Engine::EViewMode::Lit_Phong)};
-        const bool NormalMap{Material.GetNormalMapTexture() != nullptr};
+        const bool NormalMap{!Graph && Material.GetNormalMapTexture() != nullptr};
         const bool Translucent{Material.GetBlendMode() != Asset::EBlendMode::Opaque};
         const Renderer::EMeshPass Pass{Translucent ? Renderer::EMeshPass::TranslucencyMeshPass : Renderer::EMeshPass::OpaqueMeshPass};
-        const auto ShaderHandle{Shader->GetHandle()};
+        Core::FString ShaderKey{};
+
+        if (Graph) {
+            ShaderKey = "Graph|" + Material.GetMaterialGraphProgram().mCodeKey;
+        } else {
+            const auto ShaderHandle{Shader->GetHandle()};
+            ShaderKey = Shader->GetGuid().ToString() + "|" + std::to_string(ShaderHandle.mIndex) + ":" + std::to_string(ShaderHandle.mGeneration) + "|" + ShaderPath + "|" + Shader->GetEntryPoint() + (Shader->WritesGBuffer() ? "|GBuffer" : "|Forward");
+        }
+
         // 같은 머티리얼도 정점 입력 방식이 다르면 별도의 파이프라인을 캐시합니다.
-        const Core::FString Key{Shader->GetGuid().ToString() + "|" + std::to_string(ShaderHandle.mIndex) + ":" + std::to_string(ShaderHandle.mGeneration) + "|" + ShaderPath + "|" + Shader->GetEntryPoint() + (Shader->WritesGBuffer() ? "|GBuffer" : "|Forward") + (Material.IsTwoSided() ? "|TwoSided" : "|OneSided") + "|" + std::to_string(static_cast<Uint32>(PixelMode)) + (NormalMap ? "|NormalMap" : "|VertexNormal") + "|" + VertexFactory.GetSurfaceShader() + (Cloth ? "|Cloth" : "") + (Shadowed ? "|Shadowed" : "|Unshadowed") + (Translucent ? "|Translucent" : "|Opaque") + (LandscapeHoles ? "|LandscapeHoles" : "")};
+        const Core::FString Key{ShaderKey + (Material.IsTwoSided() ? "|TwoSided" : "|OneSided") + "|" + std::to_string(static_cast<Uint32>(PixelMode)) + (NormalMap ? "|NormalMap" : "|VertexNormal") + "|" + VertexFactory.GetSurfaceShader() + (Cloth ? "|Cloth" : "") + (Shadowed ? "|Shadowed" : "|Unshadowed") + (Translucent ? "|Translucent" : "|Opaque") + (LandscapeHoles ? "|LandscapeHoles" : "")};
         const auto Existing{mMaterialPipelines.find(Key)};
 
         if (Existing != mMaterialPipelines.end()) {
@@ -1440,9 +1465,9 @@ namespace Renderer {
 
         const std::filesystem::path VertexSource{mShaderDirectory / VertexFactory.GetSurfaceShader()};
         const bool OverridePixel{Mode == Engine::EViewMode::Unlit || Mode == Engine::EViewMode::WorldNormal};
-        const bool WritesGBuffer{!mForwardShading && !Translucent && (Shader->WritesGBuffer() || OverridePixel)};
+        const bool WritesGBuffer{!mForwardShading && !Translucent && (Graph || Shader->WritesGBuffer() || OverridePixel)};
         Core::FString PathError{};
-        const auto PixelSource{OverridePixel ? mShaderDirectory / "Lit.hlsl" : mAssets->ResolvePath(RelativePath, PathError)};
+        const auto PixelSource{Graph ? mShaderDirectory / "MaterialGraph.generated.hlsl" : OverridePixel ? mShaderDirectory / "Lit.hlsl" : mAssets->ResolvePath(RelativePath, PathError)};
 
         if (PixelSource.empty()) {
             MACAW_LOG(LogRenderer, Error, "Cannot resolve shader '{}': {}", ShaderPath, PathError);
@@ -1477,16 +1502,21 @@ namespace Renderer {
         PixelDescription.mSourcePath = PixelSource;
         PixelDescription.mIncludeDirectories = {PixelSource.parent_path()};
 
-        if (!OverridePixel && Core::FilePath::GetContentMount(RelativePath) == Core::FilePath::EContentMount::Game) {
+        if (!Graph && !OverridePixel && Core::FilePath::GetContentMount(RelativePath) == Core::FilePath::EContentMount::Game) {
             PixelDescription.mIncludeDirectories.push_back(mAssets->GetContentRoot() / "Shaders");
         }
 
         PixelDescription.mIncludeDirectories.push_back(mShaderDirectory);
-        PixelDescription.mEntryPoint = OverridePixel ? "PixelMain" : Shader->GetEntryPoint();
+        PixelDescription.mEntryPoint = Graph || OverridePixel ? "PixelMain" : Shader->GetEntryPoint();
         PixelDescription.mTargetProfile = "ps_5_0";
 
         if (LandscapeHoles) {
             PixelDescription.mPixelCoverageInclude = mShaderDirectory / "LandscapeHoleMask.hlsli";
+        }
+
+        if (Graph) {
+            PixelDescription.mGeneratedSource = Renderer::MaterialGraphShader::Generate(Material.GetMaterialGraphProgram());
+            PixelDescription.mMacros.push_back({"MACAW_MATERIAL_GRAPH", "1"});
         }
 
         if (WritesGBuffer) {
@@ -1519,8 +1549,8 @@ namespace Renderer {
         PixelDescription.mCompileFlags |= D3DCOMPILE_OPTIMIZATION_LEVEL3;
 #endif
 
-        std::shared_ptr<Renderer::FShaderInstance> Vertex{GetShaderInstance(VertexDescription, Pass, Instanced, Skinned)};
-        std::shared_ptr<Renderer::FShaderInstance> Pixel{GetShaderInstance(PixelDescription, Pass, false, false, Shader)};
+        std::shared_ptr<Renderer::FShaderInstance> Vertex{GetShaderInstance(VertexDescription, Pass, Instanced, Skinned, nullptr, Error)};
+        std::shared_ptr<Renderer::FShaderInstance> Pixel{Vertex != nullptr ? GetShaderInstance(PixelDescription, Pass, false, false, Shader, Error) : nullptr};
         std::unique_ptr<Renderer::FMaterialPipeline> Pipeline{};
 
         if (Vertex != nullptr && Pixel != nullptr) {
@@ -1531,14 +1561,43 @@ namespace Renderer {
             if (!Pipeline->CreateResources(mDevice.Get(), Diagnostics)) {
                 Core::ErrorHandler::Report("Material", Diagnostics, Core::ErrorHandler::EErrorLevel::Warning);
                 Pipeline.reset();
+
+                if (Error != nullptr) {
+                    *Error = Diagnostics;
+                }
             }
         }
 
         Renderer::FMaterialPipeline* Result{Pipeline.get()};
 
-        mMaterialPipelines.emplace(Key, std::move(Pipeline));
+        if (Result != nullptr || !Graph) {
+            mMaterialPipelines.emplace(Key, std::move(Pipeline));
+        }
 
         return Result;
+    }
+
+    bool Renderer::FRenderer::ValidateMaterialGraph(Asset::UMaterial& Material, Core::FString& Error, Uint32& ErrorExpression) {
+        Error.clear();
+        ErrorExpression = Asset::FMaterialGraph::OutputId;
+
+        if (!Material.GetMaterialGraph() || !Material.CreateResources(mDevice.Get(), mContext.Get())) {
+            Error = "Cannot create material graph resources.";
+
+            return false;
+        }
+
+        if (GetMaterialPipeline(Material, Engine::EViewMode::Lit_Phong, Engine::EVertexFactoryType::Static, true, false, false, &Error) == nullptr) {
+            if (Error.empty()) {
+                Error = "Cannot compile the material graph pipeline.";
+            }
+
+            ErrorExpression = Renderer::MaterialGraphShader::FindErrorExpression(Material.GetMaterialGraphProgram(), Error);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -1871,6 +1930,7 @@ namespace Renderer {
 
         Renderer::FMaterialPipeline* LastPipeline{};
         Asset::UMaterial* LastMaterial{};
+        bool GraphResourcesBound{};
         Asset::UStaticMesh* LastMesh{};
         Uint32 LastStencil{};
         Uint32 DrawCalls{};
@@ -1946,6 +2006,14 @@ namespace Renderer {
                 mContext->VSSetSamplers(0, 1, &Sampler);
                 mContext->PSSetSamplers(0, 1, &Sampler);
 
+                if (Command.mMaterial->GetMaterialGraph()) {
+                    Command.mMaterial->BindMaterialGraph(mContext.Get(), mDefaultMaterialTexture->GetShaderResourceView());
+                    GraphResourcesBound = true;
+                } else if (GraphResourcesBound) {
+                    UnbindMaterialGraph(mContext.Get());
+                    GraphResourcesBound = false;
+                }
+
                 LastMaterial = Command.mMaterial;
             }
 
@@ -2015,6 +2083,10 @@ namespace Renderer {
             const Core::TStaticArray<ID3D11ShaderResourceView*, 3> EmptyLightingResources{};
 
             mContext->PSSetShaderResources(7, static_cast<UINT>(EmptyLightingResources.size()), EmptyLightingResources.data());
+        }
+
+        if (GraphResourcesBound) {
+            UnbindMaterialGraph(mContext.Get());
         }
 
         return DrawCalls;

@@ -291,7 +291,8 @@ namespace Renderer {
          * @param[in] ReceiveShadows 그림자 수신 셰이더 변형의 사용 여부입니다.
          * @param[in] Cloth 스키닝 경로에서 천 시뮬레이션 정점을 적용할 파이프라인 변형을 선택합니다.
          */
-        Renderer::FMaterialPipeline* GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode = Engine::EViewMode::Lit_Phong, Engine::EVertexFactoryType FactoryType = Engine::EVertexFactoryType::Static, bool ReceiveShadows = true, bool Cloth = false, bool LandscapeHoles = false);
+        Renderer::FMaterialPipeline* GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode = Engine::EViewMode::Lit_Phong, Engine::EVertexFactoryType FactoryType = Engine::EVertexFactoryType::Static, bool ReceiveShadows = true, bool Cloth = false, bool LandscapeHoles = false, Core::FString* Error = nullptr);
+        bool ValidateMaterialGraph(Asset::UMaterial& Material, Core::FString& Error, Uint32& ErrorExpression);
 
         /**
          * @brief 그림자 아틀라스 깊이 패스에 사용할 깊이 전용 파이프라인을 반환합니다.
@@ -331,7 +332,7 @@ namespace Renderer {
          * @param[in] SourceShader 컴파일 결과를 보관할 객체의 비소유 주소이며, nullptr이면 관리자가 소유하는 셰이더를 사용합니다.
          * @return 조합에 대응하는 공유 셰이더 인스턴스입니다.
          */
-        std::shared_ptr<Renderer::FShaderInstance> GetShaderInstance(const RenderCore::FShaderDescription& Description, Renderer::EMeshPass Pass, bool Instanced, bool Skinned, RenderCore::UShader* SourceShader = nullptr);
+        std::shared_ptr<Renderer::FShaderInstance> GetShaderInstance(const RenderCore::FShaderDescription& Description, Renderer::EMeshPass Pass, bool Instanced, bool Skinned, RenderCore::UShader* SourceShader = nullptr, Core::FString* Error = nullptr);
 
         /**
          * @brief 스왑 체인을 조정하고 백 버퍼 렌더 타깃 뷰를 생성합니다.
