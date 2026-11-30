@@ -28,6 +28,7 @@
 #include "Engine/ADecalActor.h"
 #include "Engine/Landscape/ALandscape.h"
 #include "Engine/Landscape/ULandscapeComponent.h"
+#include "Engine/Navigation/UNavigationSystem.h"
 #include "Engine/ALevelSequenceActor.h"
 #include "Engine/AParticleSystemActor.h"
 #include "Engine/APawn.h"
@@ -693,6 +694,12 @@ namespace Editor {
                         }
                     }
                 }
+            }
+        }
+
+        if (mShowFlags.mNavigation) {
+            if (const auto* NavigationSystem{World->GetSubsystem<Engine::UNavigationSystem>()}; NavigationSystem != nullptr) {
+                NavigationSystem->DrawNavigation(mDrawInterface);
             }
         }
 

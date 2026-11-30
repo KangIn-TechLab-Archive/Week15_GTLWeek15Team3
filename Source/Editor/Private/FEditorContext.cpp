@@ -61,6 +61,7 @@
 #include "Core/Log/OutputDeviceRedirector.h"
 
 #include <Windows.h>
+#include <optional>
 #include <utility>
 
 using namespace Core::Literals;
@@ -2366,6 +2367,35 @@ namespace Editor {
         CompleteActorSpawn(Actor, "Placed ");
 
         return Actor;
+    }
+
+    bool Editor::FEditorContext::BuildNavigation() {
+        if (!CanModifyScene() || IsSceneEditActive()) {
+            return false;
+        }
+
+        auto* NavigationSystem{GetWorld()->GetSubsystem<Engine::UNavigationSystem>()};
+
+        if (NavigationSystem == nullptr) {
+            return false;
+        }
+
+        std::optional<Editor::FEditorContext::FSceneEditScope> Edit{};
+
+        if (NavigationSystem->GetDefaultNavData() == nullptr && !NavigationSystem->GetNavigationBounds().empty()) {
+            Edit.emplace(*this);
+        }
+
+        Core::FString Error{};
+        const bool Built{NavigationSystem->BuildNavigation(Error)};
+
+        if (Edit.has_value() && NavigationSystem->GetDefaultNavData() != nullptr) {
+            NoteSceneEdit();
+        }
+
+        AddLog(Built ? Core::FString{"Navigation build finished."} : "Could not build navigation. " + Error);
+
+        return Built;
     }
 
     bool Editor::FEditorContext::CreateLandscape(const Editor::FLandscapeCreateSettings& Settings, Core::FString& Error) {

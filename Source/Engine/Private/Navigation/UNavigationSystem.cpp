@@ -60,6 +60,30 @@ namespace Engine {
         return Bounds;
     }
 
+    bool UNavigationSystem::BuildNavigation(Core::FString& Error) {
+        auto* NavData{EnsureDefaultNavData()};
+
+        if (NavData == nullptr) {
+            Error = "Place a valid NavMesh Bounds Volume to build navigation.";
+
+            return false;
+        }
+
+        return NavData->BuildNavigation(GetNavigationBounds(), Error);
+    }
+
+    Engine::FNavigationPath UNavigationSystem::FindPath(const FVector& Start, const FVector& Goal) const {
+        const auto* NavData{GetDefaultNavData()};
+
+        return NavData != nullptr ? NavData->FindPath(Start, Goal) : Engine::FNavigationPath{};
+    }
+
+    void UNavigationSystem::DrawNavigation(Engine::FPrimitiveDrawInterface& DrawInterface) const {
+        if (const auto* NavData{GetDefaultNavData()}; NavData != nullptr) {
+            NavData->DrawNavigation(DrawInterface);
+        }
+    }
+
     void UNavigationSystem::RegisterNavData(Engine::ANavigationData& NavData) {
         const auto Reference{CoreUObject::MakeObjectRef(&NavData)};
 

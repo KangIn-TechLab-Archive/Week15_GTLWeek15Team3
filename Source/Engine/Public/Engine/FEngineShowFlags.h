@@ -80,6 +80,8 @@ namespace Engine {
          */
         bool mCollision{};
 
+        bool mNavigation{};
+
         /**
          * @brief 월드 그리드 표시 여부입니다.
          */

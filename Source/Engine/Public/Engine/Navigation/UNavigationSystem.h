@@ -3,6 +3,7 @@
 #include "Core/Math/FBox.h"
 #include "Core/Types.h"
 #include "CoreUObject/TObjectRef.h"
+#include "Engine/Navigation/NavigationPath.h"
 #include "Engine/Subsystem/UWorldSubsystem.h"
 #include "UNavigationSystem.generated.h"
 
@@ -10,6 +11,7 @@ namespace Engine {
 
     class ANavigationData;
     class ANavMeshBoundsVolume;
+    class FPrimitiveDrawInterface;
 
     UCLASS()
     class UNavigationSystem final : public Engine::UWorldSubsystem {
@@ -20,6 +22,10 @@ namespace Engine {
         Engine::ANavigationData* EnsureDefaultNavData();
 
         Core::TArray<FBox> GetNavigationBounds() const;
+
+        bool BuildNavigation(Core::FString& Error);
+        Engine::FNavigationPath FindPath(const FVector& Start, const FVector& Goal) const;
+        void DrawNavigation(Engine::FPrimitiveDrawInterface& DrawInterface) const;
 
     private:
         friend class ANavigationData;

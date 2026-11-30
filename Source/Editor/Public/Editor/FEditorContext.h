@@ -459,6 +459,8 @@ namespace Editor {
          */
         Engine::AActor* SpawnActorPreset(const Core::FString& Preset, const FTransform& Placement);
 
+        bool BuildNavigation();
+
         /**
          * @brief 지정한 중심과 격자 설정으로 지형과 스트리밍 영역을 실행 취소 가능한 장면 편집으로 생성합니다.
          * @param[in] Settings 지형의 중심 위치, 격자 크기, 영역 배치와 높이맵 경로입니다.

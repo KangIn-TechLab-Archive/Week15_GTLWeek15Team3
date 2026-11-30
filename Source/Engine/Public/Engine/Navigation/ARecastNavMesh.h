@@ -2,9 +2,14 @@
 
 #include "Core/Literals/QuantityTypes.h"
 #include "Engine/Navigation/ANavigationData.h"
+
+#include <memory>
+
 #include "ARecastNavMesh.generated.h"
 
 namespace Engine {
+
+    class FPImplRecastNavMesh;
 
     UCLASS()
     class ARecastNavMesh final : public Engine::ANavigationData {
@@ -12,6 +17,7 @@ namespace Engine {
 
     public:
         ARecastNavMesh();
+        ~ARecastNavMesh() override;
 
     public:
         Core::FLength GetAgentRadius() const;
@@ -22,6 +28,10 @@ namespace Engine {
         Core::FLength GetCellSize() const;
         Core::FLength GetCellHeight() const;
         Int32 GetTileSizeInCells() const;
+
+        bool BuildNavigation(const Core::TArray<FBox>& Bounds, Core::FString& Error) override;
+        Engine::FNavigationPath FindPath(const FVector& Start, const FVector& Goal) const override;
+        void DrawNavigation(Engine::FPrimitiveDrawInterface& DrawInterface) const override;
 
     private:
         UPROPERTY(Edit, Serialize, Category = "Agent")
@@ -44,6 +54,8 @@ namespace Engine {
 
         UPROPERTY(Edit, Serialize, Category = "Generation")
         Int32 mTileSizeInCells{};
+
+        std::unique_ptr<Engine::FPImplRecastNavMesh> mImpl{};
     };
 
 }
