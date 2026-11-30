@@ -1,3 +1,9 @@
+/**
+ * @file
+ * @brief 에셋 미리보기 썸네일을 만드는 내부 렌더링 진입점을 선언합니다.
+ * @ingroup Editor
+ */
+
 #pragma once
 
 #include "Asset/FAssetFile.h"

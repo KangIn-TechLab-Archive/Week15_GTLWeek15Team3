@@ -91,6 +91,11 @@ namespace Editor {
          */
         Editor::FPlayInEditorSession* GetPlaySession();
 
+        /**
+         * @brief 이 에디터 엔진이 소유하는 지정 타입의 에디터 서브시스템을 조회합니다.
+         * @tparam T 조회할 구체 에디터 서브시스템 타입입니다.
+         * @return 에디터 엔진이 소유하는 인스턴스의 비소유 주소입니다. 생성되지 않았으면 nullptr입니다.
+         */
         template <typename T>
             requires std::derived_from<T, Editor::UEditorSubsystem>
         T* GetEditorSubsystem() const;
@@ -120,10 +125,14 @@ namespace Editor {
         bool WantsExit() const;
 
     private:
+        /**
+         * @brief 기본 월드를 편집 컨텍스트에 연결한 뒤 에디터 서브시스템을 초기화합니다.
+         * @return 월드 연결과 서비스 초기화가 완료되면 true입니다. 연결에 실패하면 엔진을 종료합니다.
+         */
         bool InitializeEditorContext();
 
     private:
-        Engine::FSubsystemCollection mEditorSubsystems{};
+        Engine::FSubsystemCollection mEditorSubsystems{}; ///< 에디터 시작과 종료 시 관리하는 편집 전용 서브시스템 인스턴스입니다.
 
         /**
          * @brief 명시적인 편집 월드, 선택과 공통 편집 경로입니다.

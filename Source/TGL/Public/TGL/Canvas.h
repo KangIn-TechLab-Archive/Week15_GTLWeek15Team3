@@ -11,6 +11,7 @@
 #include <imgui.h>
 #include <string_view>
 
+/** @brief 노드 그래프의 그리기 및 입력 처리를 편집 데이터에서 분리해 제공합니다. */
 namespace TGL::Canvas {
 
     using NodeId = TGL::FNodeId; ///< 캔버스의 노드 식별자입니다.

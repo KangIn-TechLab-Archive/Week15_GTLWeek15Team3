@@ -79,6 +79,12 @@ public:
      */
     FTransform& operator*=(const FTransform& Other);
 
+    /**
+     * @brief 이 변환의 이동, 회전과 스케일을 부모 공간으로 옮깁니다.
+     * @param[in] Parent 기준이 되는 부모 변환입니다.
+     * @return 부모 기준 상대 변환입니다.
+     * @pre Parent의 스케일 성분은 0이 아니어야 합니다.
+     */
     FTransform GetRelativeTransform(const FTransform& Parent) const;
 
     /**

@@ -10,22 +10,25 @@
 #include <fstream>
 
 namespace Core {
+    /** @brief 기본 Windows 디버그 출력과 파일 출력 및 최근 기록 제한을 보관합니다. */
     namespace {
-        constexpr Index_t BacklogCapacity{500};
-        constexpr Core::TStaticArray<std::string_view, 8> VerbosityNames{"NoLogging", "Fatal", "Error", "Warning", "Display", "Log", "Verbose", "VeryVerbose"};
+        constexpr Index_t BacklogCapacity{500}; ///< 최근 로그 백로그에 유지하는 최대 레코드 수입니다.
+        constexpr Core::TStaticArray<std::string_view, 8> VerbosityNames{"NoLogging", "Fatal", "Error", "Warning", "Display", "Log", "Verbose", "VeryVerbose"}; ///< 로그 레코드를 문자열로 만들 때 사용하는 상세도 이름입니다.
 
+        /** @brief UTF-8 로그를 UTF-16으로 변환해 Windows 디버그 출력에 전달합니다. */
         class FDebugOutputDevice final : public Core::FOutputDevice {
         public:
             void Serialize(const Core::FLogRecord& Record) override;
         };
 
+        /** @brief 프로세스별 로그 파일을 처음 기록할 때 열어 메시지를 추가합니다. */
         class FFileOutputDevice final : public Core::FOutputDevice {
         public:
             void Serialize(const Core::FLogRecord& Record) override;
 
         private:
-            std::mutex mMutex{};
-            std::ofstream mFile{};
+            std::mutex mMutex{}; ///< 파일 열기와 쓰기를 호출 간에 직렬화합니다.
+            std::ofstream mFile{}; ///< 첫 로그 호출에서 열린 런타임 로그 파일입니다.
         };
 
         void FDebugOutputDevice::Serialize(const Core::FLogRecord& Record) {

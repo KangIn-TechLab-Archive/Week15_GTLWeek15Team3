@@ -38,7 +38,7 @@ namespace Editor {
          */
         Drawer,
 
-        ModePanel
+        ModePanel ///< 활성 편집 모드가 여닫는 도구 패널 탭입니다.
     };
 
     /**

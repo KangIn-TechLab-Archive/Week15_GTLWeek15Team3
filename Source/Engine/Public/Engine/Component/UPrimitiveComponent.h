@@ -62,10 +62,11 @@ namespace Engine {
         using FHitDelegate = CoreUObject::TDelegate<Engine::UPrimitiveComponent*, Engine::AActor*, Engine::UPrimitiveComponent*, const Engine::FHitResult&>;
 
     private:
+        /** @brief 스윕 시작 위치에서 이미 겹친 형상을 처리하는 정책입니다. */
         enum class EInitialPenetrationMode : Uint8 {
-            Allow,
-            Stop,
-            Resolve
+            Allow, ///< 초기 침투를 허용하고 스윕을 계속합니다.
+            Stop, ///< 초기 침투를 차단 적중으로 처리합니다.
+            Resolve ///< 초기 침투를 해소한 뒤 이동을 시도합니다.
         };
 
     public:

@@ -13,8 +13,14 @@
 
 namespace Engine {
 
+    /** @brief 원본 높이맵이 지원하는 텍스처 포맷과 샘플 디코딩 함수입니다. */
     namespace {
 
+        /**
+         * @brief 지원하는 비압축 픽셀 형식의 크기를 조회합니다.
+         * @param[in] Format 입력 텍스처 형식입니다.
+         * @return 픽셀당 바이트 수입니다. 지원하지 않는 형식이면 0입니다.
+         */
         Index_t GetHeightmapPixelSize(Asset::ETextureFormat Format) {
             switch (Format) {
             case Asset::ETextureFormat::RGBA8:
@@ -30,6 +36,12 @@ namespace Engine {
             }
         }
 
+        /**
+         * @brief 8비트 레드 채널을 0~100 높이로 매핑하거나 부동소수점 레드 채널을 그대로 읽습니다.
+         * @param[in] Pixel 입력 텍셀의 첫 바이트입니다.
+         * @param[in] Format 지원하는 비압축 텍스처 형식입니다.
+         * @return 픽셀에 대응하는 높이입니다.
+         */
         float DecodeHeightmapSample(const Uint8* Pixel, Asset::ETextureFormat Format) {
             constexpr float ByteToHeight{100.0f / 255.0f};
             switch (Format) {

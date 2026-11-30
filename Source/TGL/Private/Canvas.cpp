@@ -15,6 +15,7 @@
 using namespace TGL;
 using namespace TGL::Canvas;
 
+/** @brief 그래프 캔버스 구현에서 사용하는 내부 그리기 및 좌표 변환 도우미입니다. */
 namespace {
 
     /**

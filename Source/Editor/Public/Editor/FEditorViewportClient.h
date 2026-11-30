@@ -38,15 +38,16 @@ namespace Editor {
      */
     class FEditorViewportClient final : public Engine::FViewportClient {
     private:
+        /** @brief 뷰포트 오버레이에 표시할 액터 종류별 아이콘 슬롯입니다. */
         enum class EActorIcon : Uint8 {
-            EmptyActor,
-            Decal,
-            LevelSequence,
-            ParticleSystem,
-            Pawn,
-            SkyAtmosphere,
-            Wind,
-            Count
+            EmptyActor, ///< 별도 형상이 없는 일반 액터의 표시입니다.
+            Decal, ///< 데칼 액터의 표시입니다.
+            LevelSequence, ///< 레벨 시퀀스 액터의 표시입니다.
+            ParticleSystem, ///< 파티클 시스템 액터의 표시입니다.
+            Pawn, ///< 폰 액터의 표시입니다.
+            SkyAtmosphere, ///< 하늘 대기 액터의 표시입니다.
+            Wind, ///< 바람 원천 액터의 표시입니다.
+            Count ///< 액터 아이콘 슬롯의 개수입니다.
         };
 
     public:
@@ -121,6 +122,12 @@ namespace Editor {
          */
         void Input(Engine::FSceneViewport* Viewport, const Engine::FViewportInput& Input, float DeltaTime);
 
+        /**
+         * @brief 우클릭 위치의 액터가 선택 가능하면 메뉴 대상으로 삼고 필요할 때 선택을 갱신합니다.
+         * @param[in] Viewport 피킹할 씬 뷰포트입니다.
+         * @param[in] Position 뷰포트 안의 포인터 위치입니다.
+         * @return 메뉴 대상 액터가 이미 선택되어 있거나 새로 선택되었으면 true입니다.
+         */
         bool SelectActorForContextMenu(const Engine::FSceneViewport* Viewport, const FVector2& Position);
 
         /**
@@ -355,6 +362,11 @@ namespace Editor {
         bool SetOrthographicWidth(float Width);
 
     private:
+        /**
+         * @brief 피킹 결과를 입력 액터 또는 적중 컴포넌트의 소유 액터로 해석합니다.
+         * @param[in] Hit 피킹이 반환한 객체 참조를 담고 있습니다.
+         * @return 적중 액터의 비소유 참조입니다. 해석할 수 없으면 빈 참조입니다.
+         */
         CoreUObject::TObjectRef<Engine::AActor> ResolveActorHit(const Engine::FHitProxy& Hit) const;
 
         /**

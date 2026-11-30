@@ -10,8 +10,14 @@
 
 namespace Editor {
 
+    /** @brief 리플렉션에서 디테일 패널에 노출할 컴포넌트를 수집하는 내부 함수입니다. */
     namespace {
 
+        /**
+         * @brief 액터의 편집 가능 또는 읽기 전용 리플렉션 프로퍼티에서 소유 컴포넌트 참조를 수집합니다.
+         * @param[in] Actor 노출된 컴포넌트 참조를 검사할 액터입니다.
+         * @return 프로퍼티와 배열 프로퍼티에서 찾은 비소유 컴포넌트 주소 집합입니다.
+         */
         std::unordered_set<const Engine::UActorComponent*> FindExposedComponents(const Engine::AActor& Actor) {
             std::unordered_set<const Engine::UActorComponent*> Components{};
             const auto CollectReference{[&](const CoreUObject::FProperty& Property, const void* Container) {

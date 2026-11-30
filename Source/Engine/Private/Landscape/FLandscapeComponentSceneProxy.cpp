@@ -8,8 +8,14 @@
 
 using namespace Engine;
 
+/** @brief 프록시가 공유할 타일 격자 메시를 생성하는 내부 구현입니다. */
 namespace {
 
+    /**
+     * @brief 원점을 첫 모서리로 하는 타일용 평면 격자와 UV를 만듭니다.
+     * @param[in] Quads 한 변의 쿼드 수입니다.
+     * @return 각 쿼드를 위쪽을 향하는 삼각형 두 개로 나눈 메시 데이터입니다.
+     */
     Asset::FMeshData BuildGrid(Uint32 Quads) {
         constexpr float QuadSize{Engine::LandscapeQuadSize.GetBase()};
         // 격자 양 끝을 포함하므로 한 변의 정점 수는 Quad 수보다 하나 많습니다.

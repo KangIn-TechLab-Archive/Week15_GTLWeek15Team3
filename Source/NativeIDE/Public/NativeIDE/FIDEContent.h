@@ -18,12 +18,14 @@
 struct ImFont;
 class TextEditor;
 
+/** @brief 에디터에서 소스 파일을 열고 언어 서버와 연동하는 내장 코드 편집 기능입니다. */
 namespace NativeIDE {
     class FSourceIntellisense;
 
+    /** @brief 소스 편집기에서 구문 표시와 진단을 선택할 언어입니다. */
     enum class EIDELanguage {
-        Lua,
-        Hlsl
+        Lua, ///< Lua 스크립트입니다.
+        Hlsl ///< HLSL 셰이더 소스입니다.
     };
 
     /**

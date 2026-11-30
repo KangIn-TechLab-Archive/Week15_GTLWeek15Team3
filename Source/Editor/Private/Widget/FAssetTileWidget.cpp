@@ -15,20 +15,22 @@
 
 using namespace Editor;
 
+/** @brief 콘텐츠 타입별 카드 스타일과 이름 그리기에 사용하는 내부 데이터입니다. */
 namespace {
+    /** @brief 에셋 타입 하나에 카드 스타일을 대응시키는 테이블 항목입니다. */
     struct FAssetStyle {
-        Asset::EAssetType mType{};
-        FAssetTileWidget::FStyle mStyle{};
+        Asset::EAssetType mType{}; ///< 이 스타일을 적용할 에셋 타입입니다.
+        FAssetTileWidget::FStyle mStyle{}; ///< 타입 이름, 아이콘과 색상 설정입니다.
     };
 
-    constexpr FAssetTileWidget::FStyle ContentStyles[]{
+    constexpr FAssetTileWidget::FStyle ContentStyles[]{ ///< 일반 콘텐츠 종류의 열거값 순서에 맞춘 카드 스타일입니다.
         {"File", "파일", MacawContentFileIconResource, EEditorIcon::Component, IM_COL32(143, 151, 164, 255)},
         {"Folder", "폴더", MacawContentFolderIconResource, EEditorIcon::Folder, IM_COL32(221, 176, 94, 255), IM_COL32(255, 208, 111, 255)},
         {"Lua Script", "Lua 스크립트", MacawContentLuaIconResource, EEditorIcon::Component, IM_COL32(141, 173, 231, 255), IM_COL32(164, 197, 255, 255)},
         {"Shader Source", "셰이더 소스", MacawContentLuaIconResource, EEditorIcon::Component, IM_COL32(120, 214, 236, 255), IM_COL32(120, 214, 236, 255)}
     };
 
-    constexpr FAssetStyle AssetStyles[]{
+    constexpr FAssetStyle AssetStyles[]{ ///< 지원하는 직렬화 에셋 타입별 카드 스타일입니다.
         {Asset::EAssetType::Mesh, {"Mesh", "메시", MacawContentMeshIconResource, EEditorIcon::Local, IM_COL32(100, 194, 232, 255)}},
         {Asset::EAssetType::SkeletalMesh, {"Skeletal Mesh", "스켈레탈 메시", MacawContentSkeletalMeshIconResource, EEditorIcon::Skeleton, IM_COL32(137, 164, 251, 255)}},
         {Asset::EAssetType::Skeleton, {"Skeleton", "스켈레톤", MacawContentSkeletonIconResource, EEditorIcon::Skeleton, IM_COL32(231, 190, 105, 255)}},
@@ -44,12 +46,20 @@ namespace {
         {Asset::EAssetType::Shader, {"Shader", "셰이더", MacawContentLuaIconResource, EEditorIcon::Component, IM_COL32(120, 214, 236, 255)}}
     };
 
-    constexpr float ImageInset{4.0f};
-    constexpr float NameSpacing{8.0f};
-    constexpr float TypeSpacing{5.0f};
-    constexpr float BottomPadding{8.0f};
-    constexpr float TypeFontScale{0.78f};
+    constexpr float ImageInset{4.0f}; ///< 배율 적용 전 카드 테두리와 미리보기 사이의 여백입니다.
+    constexpr float NameSpacing{8.0f}; ///< 배율 적용 전 이미지와 이름 사이의 간격입니다.
+    constexpr float TypeSpacing{5.0f}; ///< 배율 적용 전 이름과 타입 레이블 사이의 간격입니다.
+    constexpr float BottomPadding{8.0f}; ///< 배율 적용 전 카드 아래쪽 여백입니다.
+    constexpr float TypeFontScale{0.78f}; ///< 기본 글꼴 크기에 곱하는 타입 레이블의 글꼴 배율입니다.
 
+    /**
+     * @brief 이름을 최대 두 줄로 배치하고 폭을 초과하면 두 번째 줄에 말줄임을 적용합니다.
+     * @param[in,out] DrawList 텍스트를 그릴 명령 목록입니다.
+     * @param[in] Name 표시할 콘텐츠 항목 이름입니다.
+     * @param[in] Position 첫 줄이 시작할 화면 좌표입니다.
+     * @param[in] Width 한 줄에 사용할 가로 폭입니다.
+     * @param[in] FontSize 이름을 그릴 글꼴 크기입니다.
+     */
     void DrawName(ImDrawList& DrawList, const Core::FString& Name, const ImVec2& Position, float Width, float FontSize) {
         ImFont* Font{ImGui::GetFont()};
         const char* NameEnd{Name.data() + Name.size()};

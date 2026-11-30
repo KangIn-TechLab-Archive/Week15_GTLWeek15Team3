@@ -518,9 +518,9 @@ namespace Editor {
          *          Local은 선택한 항목(형상의 회전을 반영한 축)이나 관절 프레임의 축입니다.
          */
         enum class EGizmoAxes {
-            World,
-            Bone,
-            Local
+            World, ///< 장면의 월드 좌표축을 사용합니다.
+            Bone, ///< 선택한 바디에 연결된 본의 축을 사용합니다.
+            Local ///< 선택 형상 또는 관절 프레임의 로컬 축을 사용합니다.
         };
 
         EGizmoAxes mGizmoAxes{EGizmoAxes::Bone};

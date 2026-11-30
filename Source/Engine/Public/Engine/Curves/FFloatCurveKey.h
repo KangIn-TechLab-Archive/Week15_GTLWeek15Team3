@@ -17,9 +17,9 @@ namespace Engine {
      */
     UENUM()
     enum class ECurveInterpMode : Uint8 {
-        Constant,
-        Linear,
-        Cubic
+        Constant, ///< 다음 키에 도달하기 전까지 왼쪽 키의 값을 유지합니다.
+        Linear, ///< 양 끝 키 사이를 선형으로 보간합니다.
+        Cubic ///< 키의 진입·이탈 접선을 사용하는 3차 Hermite 보간입니다.
     };
 
     /**

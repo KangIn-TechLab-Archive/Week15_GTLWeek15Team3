@@ -9,14 +9,19 @@
 
 using namespace Renderer;
 
+/** @brief 정적 메시, 스켈레탈 메시와 높이맵 지형의 전용 정점 팩토리입니다. */
 namespace {
+    /** @brief 정적 메시의 표면과 깊이 패스에 인스턴스 입력을 사용합니다. */
     class FStaticMeshVertexFactory final : public Renderer::FVertexFactory {
     public:
+        /** @brief 정적 메시 인스턴스용 표면·깊이 셰이더를 지정합니다. */
         FStaticMeshVertexFactory();
     };
 
+    /** @brief 본 팔레트와 선택적인 천 시뮬레이션 버퍼를 개별 메시 그리기에 연결합니다. */
     class FSkeletalMeshVertexFactory final : public Renderer::FVertexFactory {
     public:
+        /** @brief 본 변형을 사용하는 표면과 깊이 패스를 지정합니다. */
         FSkeletalMeshVertexFactory();
 
     public:
@@ -24,8 +29,10 @@ namespace {
         void UnbindResources(ID3D11DeviceContext* Context) const override;
     };
 
+    /** @brief 정점 단계에서 타일의 높이와 법선을 복원하는 높이맵 경로입니다. */
     class FLandscapeVertexFactory final : public Renderer::FVertexFactory {
     public:
+        /** @brief 지형 전용 표면·깊이 셰이더와 개별 그리기 경로를 지정합니다. */
         FLandscapeVertexFactory();
 
     public:
@@ -34,8 +41,8 @@ namespace {
         void UnbindResources(ID3D11DeviceContext* Context) const override;
 
     private:
-        static constexpr UINT mHeightmapSlot{13};
-        static constexpr UINT mHeightmapConstantsSlot{6};
+        static constexpr UINT mHeightmapSlot{13}; ///< 정점 셰이더의 높이맵 SRV 슬롯입니다.
+        static constexpr UINT mHeightmapConstantsSlot{6}; ///< 정점 셰이더의 타일 높이맵 상수 버퍼 슬롯입니다.
     };
 
     FStaticMeshVertexFactory::FStaticMeshVertexFactory()

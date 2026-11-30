@@ -18,10 +18,11 @@ namespace Core {
      * @brief 경로의 네이티브 구분자와 공통 구분자를 구분하여 UTF-8로 변환합니다.
      */
     namespace FilePath {
+        /** @brief 콘텐츠 경로가 속하는 마운트 종류입니다. */
         enum class EContentMount {
-            Invalid,
-            Game,
-            Engine
+            Invalid, ///< 지원하는 콘텐츠 마운트로 해석할 수 없는 경로입니다.
+            Game, ///< 프로젝트의 게임 콘텐츠 마운트입니다.
+            Engine ///< 엔진 공용 콘텐츠 마운트입니다.
         };
 
         EContentMount GetContentMount(const std::filesystem::path& Path, std::filesystem::path* RelativePath = nullptr);

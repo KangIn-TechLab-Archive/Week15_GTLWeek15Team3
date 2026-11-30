@@ -42,28 +42,31 @@ namespace Editor {
     class FTextureEditorToolkit : public Editor::FAssetEditorToolkit {
 
     private:
+        /** @brief 이미지 캔버스 위에서 포인터 입력이 수행할 편집 동작입니다. */
         enum class ECanvasTool : Uint8 {
-            Select,
-            Fill,
-            Brush,
-            Eraser,
-            Hand,
-            Zoom
+            Select, ///< 사각형 픽셀 영역을 선택합니다.
+            Fill, ///< 선택 레이어에서 픽셀 영역을 색으로 채웁니다.
+            Brush, ///< 선택 레이어에 브러시로 색을 칠합니다.
+            Eraser, ///< 선택 레이어의 픽셀을 투명하게 지웁니다.
+            Hand, ///< 그리기 영역에서 이미지의 표시 위치를 이동합니다.
+            Zoom ///< 이미지의 표시 배율을 조절합니다.
         };
 
+        /** @brief 캔버스 그리기가 적용할 표시 배율 맞춤 요청입니다. */
         enum class EZoomRequest : Uint8 {
-            None,
-            Fit,
-            FitWidth,
-            FitHeight
+            None, ///< 보류 중인 크기 맞춤 요청이 없습니다.
+            Fit, ///< 전체 이미지를 캔버스 안에 맞춥니다.
+            FitWidth, ///< 이미지의 가로 폭을 캔버스 폭에 맞춥니다.
+            FitHeight ///< 이미지의 세로 높이를 캔버스 높이에 맞춥니다.
         };
 
+        /** @brief 이미지 미리보기에 표시할 색상 또는 투명도 채널입니다. */
         enum class EChannelView {
-            RGBA = -1,
-            Red,
-            Green,
-            Blue,
-            Alpha
+            RGBA = -1, ///< 색상과 알파를 포함한 일반 합성 결과를 표시합니다.
+            Red, ///< 레드 채널을 따로 표시합니다.
+            Green, ///< 그린 채널을 따로 표시합니다.
+            Blue, ///< 블루 채널을 따로 표시합니다.
+            Alpha ///< 알파 채널을 따로 표시합니다.
         };
 
         struct FLayerState {

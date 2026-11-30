@@ -103,7 +103,7 @@ namespace Engine {
          */
         DepthOfFieldWeights = 17,
 
-        PhysicsBodies = 18,
+        PhysicsBodies = 18, ///< 월드에 등록된 물리 바디와 해당 충돌 형상을 표시합니다.
 
         /**
          * @brief 재질과 기본 조명을 사용하여 면을 채웁니다.

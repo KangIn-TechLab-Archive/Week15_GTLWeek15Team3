@@ -235,6 +235,11 @@ namespace Engine {
          */
         Engine::FProject* GetProject() const;
 
+        /**
+         * @brief 이 엔진이 소유하는 지정 타입의 서브시스템을 조회합니다.
+         * @tparam T 조회할 구체 엔진 서브시스템 타입입니다.
+         * @return 엔진이 소유하는 인스턴스의 비소유 주소입니다. 생성되지 않았으면 nullptr입니다.
+         */
         template <typename T>
             requires std::derived_from<T, Engine::UEngineSubsystem>
         T* GetEngineSubsystem() const;
@@ -257,7 +262,7 @@ namespace Engine {
 
     private:
 
-        Engine::FSubsystemCollection mEngineSubsystems{};
+        Engine::FSubsystemCollection mEngineSubsystems{}; ///< 엔진 범위 서비스 인스턴스와 초기화 상태를 보관합니다.
 
         /**
          * @brief 월드별 물리 장면이 공유하는 PhysX SDK 객체입니다.

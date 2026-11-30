@@ -27,8 +27,8 @@ namespace Engine {
          * @brief 에미터 종류를 바꾸는 TypeData 모듈입니다.
          */
         TypeData,
-        Beam,
-        Trail,
+        Beam, ///< 빔의 생성 및 렌더링 데이터를 제어하는 모듈입니다.
+        Trail, ///< 궤적의 생성 및 렌더링 데이터를 제어하는 모듈입니다.
         /**
          * @brief 모든 에미터에 하나씩 있는 Spawn 모듈입니다.
          */
@@ -37,9 +37,9 @@ namespace Engine {
          * @brief 모든 에미터에 하나씩 있는 Required 모듈입니다.
          */
         Required,
-        Event,
-        Light,
-        SubUV
+        Event, ///< 파티클 이벤트를 발생시키거나 처리하는 모듈입니다.
+        Light, ///< 파티클의 조명 정보를 제공하는 모듈 유형입니다.
+        SubUV ///< 스프라이트의 아틀라스 프레임을 제어하는 모듈입니다.
     };
 
     /**

@@ -62,9 +62,10 @@ namespace Editor {
             bool mStartPaused{};
         };
 
+        /** @brief 에디터에 복제한 월드의 실행 모드입니다. */
         enum class EMode {
-            Play,
-            Simulate
+            Play, ///< 게임 입력과 플레이 뷰포트가 있는 모드입니다.
+            Simulate ///< 편집기 뷰를 유지하면서 월드 시뮬레이션만 실행합니다.
         };
 
     public:

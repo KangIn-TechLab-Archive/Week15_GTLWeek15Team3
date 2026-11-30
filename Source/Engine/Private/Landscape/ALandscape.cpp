@@ -16,8 +16,9 @@
 
 namespace Engine {
 
+    /** @brief 지형 생성 및 높이맵 로드 진단에 사용하는 로그 범주입니다. */
     namespace {
-        DEFINE_LOG_CATEGORY_STATIC(LogLandscape, Log, All);
+        DEFINE_LOG_CATEGORY_STATIC(LogLandscape, Log, All); ///< 높이맵 로딩 실패를 기록하는 로그 범주입니다.
     }
 
     Core::TArray<CoreUObject::TObjectRef<Engine::ALandscapeStreamingProxy>> ALandscape::GetStreamingProxies() const {

@@ -51,7 +51,7 @@ namespace Editor {
              * @brief 선택 콘텐츠를 삭제하는 작업입니다.
              */
             Delete,
-            Move
+            Move ///< 선택한 항목을 다른 콘텐츠 폴더로 옮기는 동작입니다.
         };
 
         struct FReferenceCacheEntry {

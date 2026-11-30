@@ -6,8 +6,14 @@
 
 namespace Engine {
 
+    /** @brief 타일에서 등록 대상인 루트 지형을 찾는 내부 함수입니다. */
     namespace {
 
+        /**
+         * @brief 타일의 소유 액터를 통해 루트 지형을 해석합니다.
+         * @param[in] Component 루트 지형을 찾을 타일입니다.
+         * @return 루트 지형의 비소유 참조입니다. 소유자를 해석할 수 없으면 빈 참조입니다.
+         */
         CoreUObject::TObjectRef<Engine::ALandscape> GetComponentLandscape(const Engine::ULandscapeComponent& Component) {
             const auto* Proxy{CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(Component.GetOwner())};
 

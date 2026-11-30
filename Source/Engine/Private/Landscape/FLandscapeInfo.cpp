@@ -6,8 +6,15 @@
 
 namespace Engine {
 
+    /** @brief 부호 있는 두 타일 좌표를 인덱스 키로 결합하는 내부 구현입니다. */
     namespace {
 
+        /**
+         * @brief 두 타일 좌표의 비트 패턴을 하나의 키로 결합합니다.
+         * @param[in] X 상위 32비트에 저장할 X 좌표입니다.
+         * @param[in] Y 하위 32비트에 저장할 Y 좌표입니다.
+         * @return 좌표 쌍을 식별하는 64비트 키입니다.
+         */
         Uint64 MakeTileKey(Int32 X, Int32 Y) {
             return (static_cast<Uint64>(static_cast<Uint32>(X)) << 32) | static_cast<Uint32>(Y);
         }

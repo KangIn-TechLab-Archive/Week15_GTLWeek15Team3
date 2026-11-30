@@ -14,13 +14,23 @@
 
 namespace Engine {
 
+    /** @brief 프록시가 사용할 공유 텍스처 페이지의 범위 계산 및 픽셀 생성 함수입니다. */
     namespace {
 
+        /** @brief 한 축에서 텍스처 페이지가 덮는 샘플 구간입니다. */
         struct FHeightmapAxis {
-            std::int64_t mGlobalOrigin{};
-            Uint32 mSize{};
+            std::int64_t mGlobalOrigin{}; ///< 전체 지형 격자에서 페이지가 시작하는 샘플 좌표입니다.
+            Uint32 mSize{}; ///< 양쪽 경계 샘플을 포함한 페이지의 축 길이입니다.
         };
 
+        /**
+         * @brief 목표 텍스처 해상도에 맞춰 타일을 포함하는 페이지 구간을 계산합니다.
+         * @param[in] Tile 찾을 타일의 전체 지형 좌표입니다.
+         * @param[in] RegionStart 영역의 첫 타일 좌표입니다.
+         * @param[in] RegionSize 영역의 타일 수입니다.
+         * @param[in] Quads 타일 한 변의 쿼드 수입니다.
+         * @return 페이지의 시작 샘플 좌표와 샘플 수입니다.
+         */
         FHeightmapAxis MakeHeightmapAxis(Uint32 Tile, Uint32 RegionStart, Uint32 RegionSize, Uint32 Quads) {
             constexpr Uint32 TargetTextureSize{1024};
             const Uint32 TilesPerTexture{std::max(1u, (TargetTextureSize - 1) / Quads)};
@@ -31,10 +41,27 @@ namespace Engine {
             return {Origin, TileCount * Quads + 1};
         }
 
+        /**
+         * @brief 텍스처 축에 타일의 양쪽 끝 샘플을 포함할 수 있는지 확인합니다.
+         * @param[in] Origin 텍스처 안에서 타일의 시작 샘플 좌표입니다.
+         * @param[in] Size 텍스처 축의 샘플 수입니다.
+         * @param[in] Quads 타일의 이 축 쿼드 수입니다.
+         * @return 두 경계 샘플이 모두 텍스처 안에 있으면 true입니다.
+         */
         bool ContainsHeightmapSpan(std::int64_t Origin, Uint32 Size, Uint32 Quads) {
             return Origin >= 0 && Origin + Quads < Size;
         }
 
+        /**
+         * @brief 주변 샘플로 법선을 계산하여 높이와 법선을 RGBA8 페이지에 저장합니다.
+         * @param[in] X 페이지의 X축 시작과 크기입니다.
+         * @param[in] Y 페이지의 Y축 시작과 크기입니다.
+         * @param[in] Source 높이맵 원본입니다. nullptr이면 평면으로 만듭니다.
+         * @param[in] QuadsX 전체 지형의 X축 쿼드 수입니다.
+         * @param[in] QuadsY 전체 지형의 Y축 쿼드 수입니다.
+         * @param[in] Encoding 높이를 16비트로 변환할 범위입니다.
+         * @return R·G에 높이 상위·하위 바이트, B·A에 법선 X·Y를 기록한 페이지입니다.
+         */
         Core::TArray<Uint8> BakeHeightmap(const FHeightmapAxis& X, const FHeightmapAxis& Y, const Engine::FLandscapeHeightmapSource* Source, Uint64 QuadsX, Uint64 QuadsY, const Engine::FLandscapeHeightEncoding& Encoding) {
             constexpr Uint8 FlatNormal{128};
             Core::TArray<Uint8> Pixels{};

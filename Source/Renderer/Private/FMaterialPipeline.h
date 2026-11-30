@@ -59,6 +59,10 @@ namespace Renderer {
          */
         bool IsInstanced() const;
 
+        /**
+         * @brief 파이프라인이 사용하는 정점 팩토리를 조회합니다.
+         * @return 정점 셰이더 선택과 추가 자원 바인딩을 담당하는 팩토리 참조입니다.
+         */
         const Renderer::FVertexFactory& GetVertexFactory() const;
 
         /**
@@ -95,7 +99,7 @@ namespace Renderer {
          */
         Renderer::EMeshPass mPass{};
 
-        const Renderer::FVertexFactory& mVertexFactory;
+        const Renderer::FVertexFactory& mVertexFactory; ///< 파이프라인과 지오메트리의 정점 처리 방식에 대응하는 공용 팩토리 참조입니다.
 
         /**
          * @brief 메시 양면 렌더링 여부입니다.

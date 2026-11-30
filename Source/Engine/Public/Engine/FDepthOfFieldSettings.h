@@ -14,11 +14,12 @@
 
 namespace Engine {
 
+    /** @brief 피사계 심도에서 초점 밖의 점이 퍼지는 조리개 모양입니다. */
     UENUM()
     enum class EDepthOfFieldApertureShape : Uint8 {
-        Circle,
-        Pentagon,
-        Hexagon
+        Circle, ///< 원형 조리개입니다.
+        Pentagon, ///< 오각형 조리개입니다.
+        Hexagon ///< 육각형 조리개입니다.
     };
 
     /**

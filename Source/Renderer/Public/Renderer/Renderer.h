@@ -277,17 +277,17 @@ namespace Renderer {
          * @brief 머티리얼별 GPU 파이프라인을 반환합니다.
          * @param[in] Material 조회할 머티리얼 설정입니다.
          * @param[in] Mode 파이프라인에 적용할 조명·와이어프레임·법선 표시 모드입니다.
-         * @param[in] Skinned 객체별 본 포즈를 적용하는 변형을 선택하려면 true입니다.
+         * @param[in] FactoryType 정적 메시, 스키닝, 지형 등 표면 셰이더의 정점 처리 경로입니다.
          * @return 대상의 비소유 주소이며, 없거나 유효하지 않으면 nullptr입니다.
          * @param[in] ReceiveShadows 그림자 수신 셰이더 변형의 사용 여부입니다.
-         * @param[in] Cloth 스키닝한 정점을 천 입자 위치로 옮기는 변형을 선택하려면 true이며 Skinned가 true일 때만 씁니다.
+         * @param[in] Cloth 스키닝 경로에서 천 시뮬레이션 정점을 적용할 파이프라인 변형을 선택합니다.
          */
         Renderer::FMaterialPipeline* GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode = Engine::EViewMode::Lit_Phong, Engine::EVertexFactoryType FactoryType = Engine::EVertexFactoryType::Static, bool ReceiveShadows = true, bool Cloth = false);
 
         /**
          * @brief 그림자 아틀라스 깊이 패스에 사용할 깊이 전용 파이프라인을 반환합니다.
-         * @param[in] Skinned 베이스 패스와 같은 본 변형을 깊이에도 적용하려면 true입니다.
-         * @param[in] Cloth 스키닝한 정점을 천 입자 위치로 옮기는 변형을 선택하려면 true이며 Skinned가 true일 때만 씁니다.
+         * @param[in] FactoryType 깊이 셰이더에 적용할 지오메트리별 정점 처리 경로입니다.
+         * @param[in] Cloth 스키닝 경로에서 천 시뮬레이션 정점을 적용할 깊이 셰이더 변형을 선택합니다.
          * @return 대상의 비소유 주소이며, 셰이더를 다시 컴파일하는 중이거나 실패하면 nullptr입니다.
          */
         Renderer::FMaterialPipeline* GetDepthPipeline(Engine::EVertexFactoryType FactoryType = Engine::EVertexFactoryType::Static, bool Cloth = false);
