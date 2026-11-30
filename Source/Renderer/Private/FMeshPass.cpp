@@ -7,6 +7,7 @@
 #include "Core/Types.h"
 #include "FMeshPass.h"
 
+#include "FLandscapeViewLods.h"
 #include "FScene.h"
 #include "FScenePrimitive.h"
 #include "Engine/FSkeletalMeshSceneProxy.h"
@@ -17,6 +18,7 @@
 #include "Core/Math/FVector.h"
 #include "Core/Math/FVector4.h"
 #include "Engine/FSceneViewFamily.h"
+#include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
 #include "Engine/Particles/FParticleRenderData.h"
 
 #include <algorithm>
@@ -85,7 +87,7 @@ namespace Renderer {
     /**
      * @brief 패스 정책으로 프리미티브를 선별하고 파이프라인·머티리얼·메시 순으로 정렬된 드로 목록을 만듭니다.
      */
-    bool Renderer::FMeshPass::BuildCommands(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const FMatrix& ViewProjection, Core::TArray<Renderer::FMeshDrawCommand>& Commands, Uint32& Primitives) {
+    bool Renderer::FMeshPass::BuildCommands(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const FMatrix& ViewProjection, const FLandscapeViewLods* LandscapeLods, Core::TArray<Renderer::FMeshDrawCommand>& Commands, Uint32& Primitives) {
         Commands.clear();
 
         Primitives = 0;
@@ -102,6 +104,19 @@ namespace Renderer {
             }
 
             Asset::UStaticMesh* Mesh{Primitive.mProxy->mMesh != nullptr ? Primitive.mProxy->mMesh.Get() : (*mMeshes)[static_cast<Index_t>(Primitive.mProxy->mPrimitive)].get()};
+
+            const auto& Proxy{*Primitive.mProxy};
+            if (LandscapeLods != nullptr && Proxy.GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape) {
+                const auto& Landscape{static_cast<const Engine::FLandscapeComponentSceneProxy&>(Proxy)};
+                const auto* GridLods{Landscape.GetGridLods()};
+                const auto* TileLod{LandscapeLods->Find(Proxy.mId)};
+                const Index_t MeshLod{TileLod != nullptr ? TileLod->GetMeshLod() : 0u};
+
+                // 각 패스의 AddCommands()는 여기서 선택한 메시의 인덱스 범위를 사용합니다.
+                if (GridLods != nullptr && MeshLod > 0u && MeshLod < GridLods->size()) {
+                    Mesh = (*GridLods)[MeshLod].mMesh.get();
+                }
+            }
 
             const auto* Skinned{Engine::FSkeletalMeshSceneProxy::FindSkinnedProxy(*Primitive.mProxy)};
             Asset::USkeletalMesh* SkeletalMesh{Skinned != nullptr ? Skinned->GetSkeletalMesh() : nullptr};

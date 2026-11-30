@@ -108,6 +108,9 @@ namespace Renderer {
          * @brief 타일을 그릴 때 사용할 경사 바이어스 단계입니다.
          */
         Engine::EShadowBiasPreset mSlopeBiasPreset{Engine::DefaultShadowBiasPreset};
+
+        // 광원과 지형 위치가 같아도 LOD 메시가 바뀌면 그림자 깊이를 다시 그립니다.
+        Core::FRevision mLandscapeLodRevision{};
     };
 
     /**
