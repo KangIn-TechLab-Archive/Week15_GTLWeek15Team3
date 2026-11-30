@@ -65,6 +65,11 @@ namespace PhysicsRuntime {
          */
         const PhysicsRuntime::FKAggregateGeom& GetAggGeom() const;
 
+        /** @brief 등록된 지형 타일의 런타임 높이 샘플과 로컬 좌표 범위를 지정합니다. */
+        void SetHeightField(Core::TArray<std::uint16_t> Samples, Uint32 SamplesPerSide, float QuadSize, float MinimumHeight, float MaximumHeight, bool SetTessFlag = true);
+        /** @brief 정적 바디에 붙일 높이 필드가 있으면 true입니다. */
+        bool HasHeightField() const;
+
         /**
          * @brief 바디에 지정한 물리 재질을 반환합니다.
          * @return 재질의 비소유 주소이며, 기본 재질을 사용하면 nullptr입니다.
@@ -217,6 +222,19 @@ namespace PhysicsRuntime {
         Index_t AddShapesToRigidActor(physx::PxRigidActor& Actor, const FVector& Scale, const PhysicsRuntime::FPhysicsRuntime& Runtime, const physx::PxMaterial* MaterialOverride = nullptr) const;
 
     private:
+        bool AttachHeightField(physx::PxRigidActor& Actor, const FVector& Scale, const PhysicsRuntime::FPhysicsRuntime& Runtime, const physx::PxMaterial& Material) const;
+
+        struct FHeightFieldData {
+            Core::TArray<std::uint16_t> mSamples{};
+            Uint32 mSamplesPerSide{};
+            float mQuadSize{};
+            float mMinimumHeight{};
+            float mMaximumHeight{};
+            bool mSetTessFlag{true};
+        };
+
+        FHeightFieldData mHeightField{};
+
 
         /**
          * @brief 바디를 이루는 충돌 형상 묶음입니다.

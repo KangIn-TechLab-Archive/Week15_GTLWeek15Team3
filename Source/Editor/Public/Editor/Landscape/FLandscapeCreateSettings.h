@@ -20,5 +20,7 @@ namespace Editor {
         Engine::ELandscapeSectionsPerComponent mSectionsPerComponent{Engine::ELandscapeSectionsPerComponent::One}; ///< 컴포넌트 내부의 1×1 또는 2×2 섹션 배치입니다.
         Int32 mQuadsPerSection{63}; ///< 섹션 한 변의 쿼드 수입니다.
         Core::FString mHeightmapPath{}; ///< 높이맵 텍스처 경로입니다. 비어 있으면 평평한 지형을 생성합니다.
+        bool mFlipHeightmapY{}; ///< 전체 지형 기준으로 높이맵의 Y축을 뒤집습니다.
+        bool mSetCollisionTessFlag{true}; ///< PhysX 충돌 쿼드의 대각선 방향을 지정합니다.
     };
 }

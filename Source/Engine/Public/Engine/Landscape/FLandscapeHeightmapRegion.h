@@ -54,6 +54,8 @@ namespace Engine {
          * @pre X와 Y는 모두 mSamplesPerSide보다 작아야 합니다.
          */
         float ReadHeight(const Asset::UTexture2D& Texture, Uint32 X, Uint32 Y) const;
+        /** @brief 타일 로컬 좌표에 저장된 부호 없는 16비트 높이 샘플을 읽습니다. */
+        std::uint16_t ReadPackedHeight(const Asset::UTexture2D& Texture, Uint32 X, Uint32 Y) const;
 
         CoreUObject::TObjectRef<Asset::UTexture2D> mTexture{}; ///< 소유 프록시가 유지하는 높이맵 페이지의 비소유 참조입니다.
         Uint32 mOriginX{}; ///< 텍스처 페이지 안에서 타일이 시작하는 X 텍셀입니다.

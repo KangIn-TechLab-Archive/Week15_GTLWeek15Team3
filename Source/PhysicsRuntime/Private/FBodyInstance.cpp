@@ -231,7 +231,8 @@ namespace PhysicsRuntime {
             return false;
         }
 
-        if (Setup.GetAggGeom().IsEmpty()) {
+        const bool HasHeightField{Setup.HasHeightField()};
+        if (!HasHeightField && Setup.GetAggGeom().IsEmpty()) {
             return false;
         }
 
@@ -246,7 +247,7 @@ namespace PhysicsRuntime {
         physx::PxPhysics& Physics{*Runtime->GetPhysics()};
         std::unique_ptr<physx::PxRigidActor, PhysicsRuntime::FPhysXRelease> Actor{};
 
-        if (SpawnParams.mStaticPhysics) {
+        if (SpawnParams.mStaticPhysics || HasHeightField) {
             Actor.reset(Physics.createRigidStatic(Pose));
         } else if (physx::PxRigidDynamic* Dynamic{Physics.createRigidDynamic(Pose)}) {
             // 시뮬레이션하지 않는 움직이는 강체는 코드가 옮기는 위치로만 갑니다.
@@ -544,6 +545,10 @@ namespace PhysicsRuntime {
             }
 
             const physx::PxGeometryHolder Geometry{Shape->getGeometry()};
+            if (Geometry.getType() == physx::PxGeometryType::eHEIGHTFIELD) {
+                continue;
+            }
+
             physx::PxOverlapBuffer Buffer{Touches.data(), static_cast<physx::PxU32>(Touches.size())};
 
             if (!mScene->GetScene()->overlap(Geometry.any(), ActorPose * Shape->getLocalPose(), Buffer, Filter, &Callback)) {
@@ -601,6 +606,10 @@ namespace PhysicsRuntime {
             }
 
             const physx::PxGeometryHolder Geometry{Shape->getGeometry()};
+            if (Geometry.getType() == physx::PxGeometryType::eHEIGHTFIELD) {
+                continue;
+            }
+
             physx::PxSweepBuffer Buffer{Touches.data(), static_cast<physx::PxU32>(Touches.size())};
 
             // 시작부터 겹친 바디의 침투 방향과 깊이를 받기 위해 MTD를 계산합니다.
