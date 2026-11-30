@@ -65,11 +65,17 @@ namespace Engine {
          */
         bool ShouldCreateRenderState() const override;
 
+        /** @brief 물리 바디 생성에 사용할 타일의 런타임 충돌 데이터를 반환합니다. */
+        const PhysicsRuntime::UBodySetup* GetBodySetup() const override;
+
         /**
          * @brief 타일을 변형하는 높이맵 샘플 범위를 조회합니다.
          * @return 컴포넌트가 보관하는 높이맵 영역의 참조입니다.
          */
         const Engine::FLandscapeHeightmapRegion& GetHeightmapRegion() const;
+
+        /** @brief 타일의 충돌 쿼드를 시작 꼭짓점에서 반대편 꼭짓점으로 나눌지 반환합니다. */
+        bool UsesCollisionTessFlag() const;
 
         /**
          * @brief 전체 지형에서 타일의 X축 위치를 조회합니다.
@@ -117,6 +123,9 @@ namespace Engine {
         void OnRegister() override;
         /** @brief 월드 인덱스에서 타일을 제거하고 높이맵과 격자 참조를 해제합니다. */
         void OnUnregister() override;
+        bool ShouldCreatePhysicsState() const override;
+        void OnCreatePhysicsState() override;
+        void OnDestroyPhysicsState() override;
         /**
          * @brief 타일을 기존 좌표에서 제거하고 새 좌표로 배치하고 등록합니다.
          * @param[in] X 새 X 타일 좌표입니다.
@@ -129,8 +138,8 @@ namespace Engine {
          * @return 월드가 소유하는 서브시스템의 비소유 주소입니다. 조회할 수 없으면 nullptr입니다.
          */
         Engine::ULandscapeSubsystem* GetLandscapeSubsystem() const;
-        /** @brief 타일의 높이맵 영역, 로컬 경계, 배치와 렌더 상태를 갱신합니다. */
-        void UpdateTile();
+        /** @brief 타일을 갱신합니다. 최초 등록에서는 기반 클래스가 물리 상태를 만듭니다. */
+        void UpdateTile(bool RefreshPhysics = true);
         /** @brief 필요하면 프록시 루트에 부착하고 영역 원점을 기준으로 타일을 배치합니다. */
         void UpdateTilePlacement();
 
@@ -149,6 +158,7 @@ namespace Engine {
 
         std::shared_ptr<Asset::UStaticMesh> mGrid{}; ///< 등록한 타일이 사용하는 평면 격자 메시의 공유 소유권입니다.
         Engine::FLandscapeHeightmapRegion mHeightmapRegion{}; ///< 높이맵 텍스처에서 이 타일이 읽는 영역입니다.
+        std::shared_ptr<PhysicsRuntime::UBodySetup> mBodySetup{}; ///< 물리 상태가 사용하는 타일 충돌 데이터입니다.
         FBox mLocalBounds{}; ///< 높이맵을 적용한 타일의 로컬 경계 상자입니다.
     };
 

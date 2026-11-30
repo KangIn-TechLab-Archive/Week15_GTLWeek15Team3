@@ -1,11 +1,14 @@
 #include "Core/Types.h"
 #include "Engine/PhysicsBodyDrawing.h"
+#include "Asset/UTexture2D.h"
 #include "Core/Literals.h"
+#include "Core/Math/FMatrix.h"
 #include "Core/Math/FTransform.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/AActor.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/FPrimitiveDrawInterface.h"
+#include "Engine/Landscape/ULandscapeComponent.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 #include "PhysicsRuntime/FPhysicsScene.h"
@@ -84,6 +87,70 @@ namespace Engine::PhysicsBodyDrawing {
             }
         }
 
+        void DrawHeightField(Engine::FPrimitiveDrawInterface& Draw, const physx::PxHeightFieldGeometry& Geometry, const physx::PxTransform& Pose, const FVector& Color, float Thickness) {
+            const physx::PxHeightField& HeightField{*Geometry.heightField};
+            const physx::PxU32 Rows{HeightField.getNbRows()};
+            const physx::PxU32 Columns{HeightField.getNbColumns()};
+            constexpr auto Hole{physx::PxHeightFieldMaterial::eHOLE};
+
+            for (physx::PxU32 Row{}; Row + 1 < Rows; ++Row) {
+                for (physx::PxU32 Column{}; Column + 1 < Columns; ++Column) {
+                    const physx::PxTriangleID First{2 * (Row * Columns + Column)};
+                    for (physx::PxTriangleID Index{First}; Index < First + 2; ++Index) {
+                        if (HeightField.getTriangleMaterialIndex(Index) == Hole) {
+                            continue;
+                        }
+
+                        physx::PxTriangle Triangle{};
+                        physx::PxU32 Adjacent[3]{};
+                        physx::PxMeshQuery::getTriangle(Geometry, Pose, Index, Triangle, nullptr, Adjacent);
+
+                        for (physx::PxU32 Edge{}; Edge < 3; ++Edge) {
+                            // 바깥 경계나 구멍의 모서리도 표시하고, 이웃한 두 삼각형의 모서리는 한 번만 그립니다.
+                            if (Adjacent[Edge] >= Index || HeightField.getTriangleMaterialIndex(Adjacent[Edge]) == Hole) {
+                                Draw.DrawLine(PhysicsRuntime::ToFVector(Triangle.verts[Edge]), PhysicsRuntime::ToFVector(Triangle.verts[(Edge + 1) % 3]), Color, false, Thickness);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        void DrawLandscapeHeightFieldPreview(Engine::FPrimitiveDrawInterface& Draw, const Engine::ULandscapeComponent& Component, float Thickness) {
+            const auto& Region{Component.GetHeightmapRegion()};
+            const auto* Texture{Region.mTexture.Get()};
+            const Uint32 Side{Region.mSamplesPerSide};
+            if (Texture == nullptr || Side < 2) {
+                return;
+            }
+
+            constexpr float QuadSize{Engine::LandscapeQuadSize.GetBase()};
+            const FMatrix World{Component.GetWorldMatrix()};
+            const bool SetTessFlag{Component.UsesCollisionTessFlag()};
+            Core::TArray<FVector> PreviousRow(Side);
+            Core::TArray<FVector> CurrentRow(Side);
+            for (Uint32 Y{}; Y < Side; ++Y) {
+                for (Uint32 X{}; X < Side; ++X) {
+                    const FVector Position{World.TransformPosition({QuadSize * X, QuadSize * Y, Region.ReadHeight(*Texture, X, Y)})};
+                    CurrentRow[X] = Position;
+
+                    if (X != 0) {
+                        Draw.DrawLine(CurrentRow[X - 1], Position, StaticColor, false, Thickness);
+                    }
+                    if (Y != 0) {
+                        Draw.DrawLine(PreviousRow[X], Position, StaticColor, false, Thickness);
+                        if (X != 0) {
+                            const FVector& First{SetTessFlag ? PreviousRow[X - 1] : PreviousRow[X]};
+                            const FVector& Second{SetTessFlag ? Position : CurrentRow[X - 1]};
+                            Draw.DrawLine(First, Second, StaticColor, false, Thickness);
+                        }
+                    }
+                }
+
+                PreviousRow.swap(CurrentRow);
+            }
+        }
+
         void DrawShape(Engine::FPrimitiveDrawInterface& Draw, const physx::PxShape& Shape, const physx::PxTransform& BodyPose, const FVector& Color, float Thickness) {
             const physx::PxGeometryHolder Geometry{Shape.getGeometry()};
             const physx::PxTransform Pose{BodyPose * Shape.getLocalPose()};
@@ -109,6 +176,10 @@ namespace Engine::PhysicsBodyDrawing {
 
             case physx::PxGeometryType::eCONVEXMESH:
                 DrawConvex(Draw, Geometry.convexMesh(), Pose, Color, Thickness);
+                break;
+
+            case physx::PxGeometryType::eHEIGHTFIELD:
+                DrawHeightField(Draw, Geometry.heightField(), Pose, Color, Thickness);
                 break;
 
             default:
@@ -165,6 +236,11 @@ namespace Engine::PhysicsBodyDrawing {
                     }
                 }
 
+                return;
+            }
+
+            if (const auto* Landscape{CoreUObject::Cast<Engine::ULandscapeComponent>(&Component)}) {
+                DrawLandscapeHeightFieldPreview(Draw, *Landscape, Thickness);
                 return;
             }
 

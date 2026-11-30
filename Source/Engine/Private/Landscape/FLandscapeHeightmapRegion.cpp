@@ -13,17 +13,14 @@ namespace Engine {
         constexpr double MaxPackedHeight{65535.0}; ///< 높이 샘플 하나에 저장할 수 있는 최대 정숫값입니다.
 
         /**
-         * @brief 텍셀의 첫 두 바이트를 합쳐 높이를 복원합니다.
+         * @brief 텍셀의 첫 두 바이트를 합쳐 저장된 높이 샘플을 읽습니다.
          * @param[in] Pixels 높이와 법선을 담은 RGBA8 텍셀 배열입니다.
          * @param[in] Index 배열 안의 텍셀 인덱스입니다.
-         * @param[in] Encoding 텍셀을 만들 때 사용한 높이 인코딩 범위입니다.
-         * @return 지정한 텍셀의 디코딩된 높이입니다.
+         * @return 지정한 텍셀에 저장된 16비트 높이입니다.
          */
-        float ReadHeightSample(const Core::TArray<Uint8>& Pixels, Index_t Index, const Engine::FLandscapeHeightEncoding& Encoding) {
+        std::uint16_t ReadPackedHeightSample(const Core::TArray<Uint8>& Pixels, Index_t Index) {
             const auto* Sample{Pixels.data() + Index * Engine::LandscapeHeightmapBytesPerTexel};
-            const auto PackedHeight{static_cast<std::uint16_t>((static_cast<Uint32>(Sample[0]) << 8) | Sample[1])};
-
-            return Encoding.Decode(PackedHeight);
+            return static_cast<std::uint16_t>((static_cast<Uint32>(Sample[0]) << 8) | Sample[1]);
         }
 
     }
@@ -54,7 +51,7 @@ namespace Engine {
             const Index_t Row{static_cast<Index_t>(mOriginY + Y) * Width};
 
             for (Uint32 X{}; X < mSamplesPerSide; ++X) {
-                const float Sample{ReadHeightSample(Pixels, Row + mOriginX + X, mHeightEncoding)};
+                const float Sample{mHeightEncoding.Decode(ReadPackedHeightSample(Pixels, Row + mOriginX + X))};
                 Minimum = std::min(Minimum, Sample);
                 Maximum = std::max(Maximum, Sample);
             }
@@ -68,10 +65,14 @@ namespace Engine {
     }
 
     float FLandscapeHeightmapRegion::ReadHeight(const Asset::UTexture2D& Texture, Uint32 X, Uint32 Y) const {
+        return mHeightEncoding.Decode(ReadPackedHeight(Texture, X, Y));
+    }
+
+    std::uint16_t FLandscapeHeightmapRegion::ReadPackedHeight(const Asset::UTexture2D& Texture, Uint32 X, Uint32 Y) const {
         const Uint32 Width{Texture.GetSizeX()};
         const Index_t Index{static_cast<Index_t>(mOriginY + Y) * Width + mOriginX + X};
 
-        return ReadHeightSample(Texture.GetPixels(), Index, mHeightEncoding);
+        return ReadPackedHeightSample(Texture.GetPixels(), Index);
     }
 
 }

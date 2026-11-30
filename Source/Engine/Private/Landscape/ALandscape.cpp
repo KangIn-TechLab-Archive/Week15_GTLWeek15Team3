@@ -126,6 +126,14 @@ namespace Engine {
         mHeightmapError.clear();
     }
 
+    void ALandscape::SetFlipHeightmapY(bool Flip) {
+        mFlipHeightmapY = Flip;
+    }
+
+    void ALandscape::SetCollisionTessFlag(bool Set) {
+        mSetCollisionTessFlag = Set;
+    }
+
     Int32 ALandscape::GetComponentCountX() const {
         return mComponentCountX;
     }
@@ -265,6 +273,8 @@ namespace Engine {
 
         Proxy.mHeightmapQuadsX = GetSizeXInQuads();
         Proxy.mHeightmapQuadsY = GetSizeYInQuads();
+        Proxy.mFlipHeightmapY = mFlipHeightmapY;
+        Proxy.mSetCollisionTessFlag = mSetCollisionTessFlag;
         Proxy.SetLandscapeActor(CoreUObject::MakeObjectRef(this));
 
         for (Int32 Y{ StartY }; Y < StartY + SizeY; ++Y) {

@@ -59,6 +59,15 @@ namespace Editor {
                 mError.clear();
             }
 
+            BeginSetting("Flip Y Axis");
+            ImGui::Checkbox("##FlipHeightmapY", &mSettings.mFlipHeightmapY);
+
+            Int32 CollisionTessellation{mSettings.mSetCollisionTessFlag ? 0 : 1};
+            BeginSetting("Collision Tessellation");
+            if (ImGui::Combo("##CollisionTessellation", &CollisionTessellation, "setTessFlag()\0" "clearTessFlag()\0")) {
+                mSettings.mSetCollisionTessFlag = CollisionTessellation == 0;
+            }
+
             ImGui::EndTable();
         }
 

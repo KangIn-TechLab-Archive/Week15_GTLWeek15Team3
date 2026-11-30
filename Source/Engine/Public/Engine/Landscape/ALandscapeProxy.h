@@ -41,6 +41,7 @@ namespace Engine {
         Core::TArray<CoreUObject::TObjectRef<Engine::ULandscapeComponent>> GetLandscapeComponents() const;
 
     private:
+        friend class ALandscape; ///< 빌드 설정을 새 스트리밍 프록시에 복사합니다.
         friend class ALandscapeStreamingProxy; ///< 스트리밍 프록시가 기반 액터의 높이맵 관리에 접근할 수 있게 합니다.
         friend class ULandscapeComponent; ///< 타일 컴포넌트가 텍스처 영역을 획득하고 해제할 수 있게 합니다.
 
@@ -65,6 +66,12 @@ namespace Engine {
         std::shared_ptr<Asset::UTexture2D> RetainHeightmap(CoreUObject::TObjectRef<Asset::UTexture2D> Texture) const;
 
     private:
+        UPROPERTY(Serialize)
+        bool mFlipHeightmapY{}; ///< 페이지를 생성할 때 전체 지형의 Y축을 뒤집습니다.
+
+        UPROPERTY(Serialize)
+        bool mSetCollisionTessFlag{true}; ///< 이 프록시의 PhysX 충돌 쿼드에 사용할 대각선 방향입니다.
+
         Core::TArray<FHeightmapTexture> mHeightmaps{}; ///< 프록시의 타일들이 공유하는 높이맵 페이지 목록입니다.
     };
 
