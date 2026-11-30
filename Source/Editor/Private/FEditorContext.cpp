@@ -2395,6 +2395,8 @@ namespace Editor {
         }
 
         Landscape->SetHeightmapPath(Settings.mHeightmapPath);
+        Landscape->SetFlipHeightmapY(Settings.mFlipHeightmapY);
+        Landscape->SetCollisionTessFlag(Settings.mSetCollisionTessFlag);
         if (!Landscape->BuildLandscape(Error)) {
             World->DestroyActor(CoreUObject::MakeObjectRef(Landscape));
 

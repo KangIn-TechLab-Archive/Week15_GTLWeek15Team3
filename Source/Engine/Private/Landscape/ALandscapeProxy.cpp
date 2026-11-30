@@ -59,10 +59,11 @@ namespace Engine {
          * @param[in] Source 높이맵 원본입니다. nullptr이면 평면으로 만듭니다.
          * @param[in] QuadsX 전체 지형의 X축 쿼드 수입니다.
          * @param[in] QuadsY 전체 지형의 Y축 쿼드 수입니다.
+         * @param[in] FlipY 전체 지형에 대해 원본 높이맵의 Y축을 뒤집습니다.
          * @param[in] Encoding 높이를 16비트로 변환할 범위입니다.
          * @return R·G에 높이 상위·하위 바이트, B·A에 법선 X·Y를 기록한 페이지입니다.
          */
-        Core::TArray<Uint8> BakeHeightmap(const FHeightmapAxis& X, const FHeightmapAxis& Y, const Engine::FLandscapeHeightmapSource* Source, Uint64 QuadsX, Uint64 QuadsY, const Engine::FLandscapeHeightEncoding& Encoding) {
+        Core::TArray<Uint8> BakeHeightmap(const FHeightmapAxis& X, const FHeightmapAxis& Y, const Engine::FLandscapeHeightmapSource* Source, Uint64 QuadsX, Uint64 QuadsY, bool FlipY, const Engine::FLandscapeHeightEncoding& Encoding) {
             constexpr Uint8 FlatNormal{128};
             Core::TArray<Uint8> Pixels{};
             Pixels.resize(static_cast<Index_t>(X.mSize) * Y.mSize * Engine::LandscapeHeightmapBytesPerTexel);
@@ -81,8 +82,10 @@ namespace Engine {
             Heights.resize(static_cast<Index_t>(Stride) * (Y.mSize + 2));
 
             for (Uint32 Row{}; Row < Y.mSize + 2; ++Row) {
+                const std::int64_t GlobalY{Y.mGlobalOrigin + Row - 1};
+                const std::int64_t SourceY{FlipY ? static_cast<std::int64_t>(QuadsY) - GlobalY : GlobalY};
                 for (Uint32 Column{}; Column < Stride; ++Column) {
-                    const float Height{Source->Sample(X.mGlobalOrigin + Column - 1, Y.mGlobalOrigin + Row - 1, QuadsX, QuadsY)};
+                    const float Height{Source->Sample(X.mGlobalOrigin + Column - 1, SourceY, QuadsX, QuadsY)};
                     Heights[static_cast<Index_t>(Row) * Stride + Column] = Encoding.Encode(Height);
                 }
             }
@@ -177,7 +180,7 @@ namespace Engine {
         const auto* Source{Landscape != nullptr && World != nullptr && QuadsX != 0 && QuadsY != 0 ? Landscape->ResolveHeightmapSource(World->GetAssets()) : nullptr};
         const Engine::FLandscapeHeightEncoding Encoding{Source != nullptr ? Source->GetHeightEncoding() : Engine::FLandscapeHeightEncoding{}};
 
-        if (!Texture->SetOuter(this) || !Texture->SetSRGB(false) || !Texture->SetPixels(X.mSize, Y.mSize, Asset::ETextureFormat::RGBA8, BakeHeightmap(X, Y, Source, QuadsX, QuadsY, Encoding))) {
+        if (!Texture->SetOuter(this) || !Texture->SetSRGB(false) || !Texture->SetPixels(X.mSize, Y.mSize, Asset::ETextureFormat::RGBA8, BakeHeightmap(X, Y, Source, QuadsX, QuadsY, mFlipHeightmapY, Encoding))) {
             return {};
         }
 
