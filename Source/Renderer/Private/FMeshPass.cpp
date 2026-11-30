@@ -106,10 +106,12 @@ namespace Renderer {
             Asset::UStaticMesh* Mesh{Primitive.mProxy->mMesh != nullptr ? Primitive.mProxy->mMesh.Get() : (*mMeshes)[static_cast<Index_t>(Primitive.mProxy->mPrimitive)].get()};
 
             const auto& Proxy{*Primitive.mProxy};
+            const FLandscapeTileLod* TileLod{};
+
             if (LandscapeLods != nullptr && Proxy.GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape) {
                 const auto& Landscape{static_cast<const Engine::FLandscapeComponentSceneProxy&>(Proxy)};
                 const auto* GridLods{Landscape.GetGridLods()};
-                const auto* TileLod{LandscapeLods->Find(Proxy.mId)};
+                TileLod = LandscapeLods->Find(Proxy.mId);
                 const Index_t MeshLod{TileLod != nullptr ? TileLod->GetMeshLod() : 0u};
 
                 // 각 패스의 AddCommands()는 여기서 선택한 메시의 인덱스 범위를 사용합니다.
@@ -130,6 +132,12 @@ namespace Renderer {
 
             const auto PreviousCount{Commands.size()};
             AddCommands(Primitive, *Mesh, Family, Commands, nullptr);
+
+            if (TileLod != nullptr) {
+                for (Index_t CommandIndex{PreviousCount}; CommandIndex < Commands.size(); ++CommandIndex) {
+                    Commands[CommandIndex].mLandscapeLod = TileLod;
+                }
+            }
 
             if (Commands.size() != PreviousCount) {
                 ++Primitives;

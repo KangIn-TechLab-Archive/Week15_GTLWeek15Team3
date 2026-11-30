@@ -224,6 +224,7 @@ namespace Renderer {
         mOverlayBlend.Reset();
         mAdditiveBlend.Reset();
         mViewBuffer.Reset();
+        mLandscapeLodBuffer.Reset();
         mLineViewBuffer.Reset();
         mLineBuffer.Reset();
         mMeshInstanceBuffer.Reset();
@@ -1085,6 +1086,10 @@ namespace Renderer {
 
         Core::FString BufferError{};
 
+        if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError)) {
+            return false;
+        }
+
         if (!mViewBuffer.Create(mDevice.Get(), BufferError)) {
             Core::ErrorHandler::Fatal("Renderer", "View buffer allocation failed");
         }
@@ -1864,6 +1869,21 @@ namespace Renderer {
                 continue;
             }
 
+            if (Command.mPrimitive->mProxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape) {
+                FLandscapeLodConstants Constants{};
+                if (const auto* TileLod{Command.mLandscapeLod}; TileLod != nullptr) {
+                    Constants.mBaseQuads = TileLod->mBaseQuads;
+                    Constants.mDrawLod = static_cast<Uint32>(TileLod->GetMeshLod());
+                    Constants.mMaxLod = TileLod->mMaxLod;
+                    Constants.mInteriorLod = TileLod->mInteriorLod;
+                    Constants.mEdgeLods = TileLod->mEdgeLods;
+                }
+
+                // 표면과 그림자가 같은 드로우 제출 경로에서 동일한 b7 값을 받습니다.
+                mLandscapeLodBuffer.Update(mContext.Get(), Constants);
+                mLandscapeLodBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 7);
+            }
+
             if (Command.mPipeline->IsInstanced()) {
                 mContext->DrawIndexedInstanced(Command.mIndexCount, InstanceCount, FirstIndex, 0, static_cast<UINT>(First));
             } else {
@@ -1881,6 +1901,7 @@ namespace Renderer {
         }
 
         mMeshInstanceBuffer.Unbind(mContext.Get(), 4);
+        mLandscapeLodBuffer.Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex, 7);
 
         if (LastPipeline != nullptr) {
             LastPipeline->GetVertexFactory().UnbindResources(mContext.Get());

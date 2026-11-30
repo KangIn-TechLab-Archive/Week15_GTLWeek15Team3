@@ -6,7 +6,10 @@
 #include "FScene.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <map>
 #include <utility>
 
 namespace Renderer {
@@ -34,10 +37,14 @@ namespace Renderer {
     }
 
     FLandscapeViewLods FLandscapeRenderSystem::PrepareView(const FScene& Scene, const Engine::FSceneView& View, ID3D11Device* Device) {
-        FLandscapeViewLods Result{};
-        Core::TMap<Core::FGuid, Index_t, Core::FGuidHash> CasterLods{};
+        using FTileCoord = std::pair<std::int64_t, std::int64_t>;
+        using FTilesByCoord = std::map<FTileCoord, Core::FGuid>;
 
-        // 카메라 컬링 전에 계산해 화면 밖에서 그림자를 만드는 타일도 포함합니다.
+        FLandscapeViewLods Result{};
+        Core::TMap<Core::FGuid, FTilesByCoord, Core::FGuidHash> TilesByLandscape{};
+        Core::TArray<Core::FGuid> ShadowCasters{};
+
+        // 컬링 전에 내부 LOD를 모두 결정해야 화면 밖 이웃도 에지 계산에 참여합니다.
         for (const auto& Primitive : Scene.GetPrimitives()) {
             const auto& Proxy{*Primitive.mProxy};
             if (Proxy.GetVertexFactoryType() != Engine::EVertexFactoryType::Landscape) {
@@ -45,6 +52,7 @@ namespace Renderer {
             }
 
             const auto& Landscape{static_cast<const Engine::FLandscapeComponentSceneProxy&>(Proxy)};
+            const auto& Location{Landscape.GetTileLocation()};
             FLandscapeTileLod TileLod{ComputeLandscapeLod(Landscape, View)};
 
             if (const Index_t MeshLod{TileLod.GetMeshLod()}; MeshLod > 0u) {
@@ -54,13 +62,55 @@ namespace Renderer {
                 }
             }
 
+            const Uint32 BaseVertexCount{Location.mBaseQuads + 1u};
+            if (BaseVertexCount >= 4u && std::has_single_bit(BaseVertexCount)) {
+                // 64개 정점은 마지막 2개 정점까지 줄어들므로 최대 LOD는 5입니다.
+                TileLod.mBaseQuads = Location.mBaseQuads;
+                TileLod.mMaxLod = static_cast<Uint32>(std::bit_width(BaseVertexCount) - 2);
+
+                if (Location.mLandscapeId.IsValid()) {
+                    TilesByLandscape[Location.mLandscapeId].emplace(FTileCoord{Location.mTileX, Location.mTileY}, Proxy.mId);
+                }
+            }
+
+            // 이웃이 없는 에지는 타일 내부와 같은 LOD로 모핑합니다.
+            TileLod.mEdgeLods.fill(TileLod.mInteriorLod);
             Result.mByComponent.emplace(Proxy.mId, TileLod);
+
             if (Proxy.mCastShadow) {
-                CasterLods.emplace(Proxy.mId, TileLod.GetMeshLod());
+                ShadowCasters.push_back(Proxy.mId);
             }
         }
 
-        // 이 단계에서 소수부는 지오메트리를 바꾸지 않으므로 정수 LOD만 비교합니다.
+        constexpr Core::TStaticArray<FTileCoord, 4> EdgeOffsets{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
+        for (const auto& LandscapeEntry : TilesByLandscape) {
+            const auto& Tiles{LandscapeEntry.second};
+
+            for (const auto& [Coord, ComponentId] : Tiles) {
+                auto& TileLod{Result.mByComponent.at(ComponentId)};
+
+                for (Index_t Edge{}; Edge < EdgeOffsets.size(); ++Edge) {
+                    const auto [OffsetX, OffsetY]{EdgeOffsets[Edge]};
+                    const auto Neighbor{Tiles.find({Coord.first + OffsetX, Coord.second + OffsetY})};
+                    if (Neighbor == Tiles.end()) {
+                        continue;
+                    }
+
+                    const auto& NeighborLod{Result.mByComponent.at(Neighbor->second)};
+                    if (TileLod.mBaseQuads == NeighborLod.mBaseQuads) {
+                        // 양쪽이 같은 두 실수 LOD의 최댓값을 사용합니다.
+                        TileLod.mEdgeLods[Edge] = std::max(TileLod.mInteriorLod, NeighborLod.mInteriorLod);
+                    }
+                }
+            }
+        }
+
+        // 에지 계산까지 끝난 상태로 그림자 캐시를 비교합니다.
+        Core::TMap<Core::FGuid, FLandscapeTileLod, Core::FGuidHash> CasterLods{};
+        for (const Core::FGuid& ComponentId : ShadowCasters) {
+            CasterLods.emplace(ComponentId, Result.mByComponent.at(ComponentId));
+        }
+
         if (CasterLods != mPreviousCasterLods) {
             mPreviousCasterLods = std::move(CasterLods);
             mShadowRevision = Core::FRevision::Next();

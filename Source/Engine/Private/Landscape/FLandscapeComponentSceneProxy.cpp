@@ -126,12 +126,13 @@ std::shared_ptr<const Engine::FLandscapeGridLods> Engine::AcquireLandscapeGridLo
     return Lods;
 }
 
-FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding, std::shared_ptr<const FLandscapeGridLods> GridLods)
+FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding, std::shared_ptr<const FLandscapeGridLods> GridLods, const FLandscapeTileLocation& TileLocation)
     : mGrid{std::move(Grid)},
       mHeightmap{std::move(Heightmap)},
       mHeightmapOrigin{HeightmapOrigin},
       mHeightEncoding{HeightEncoding},
-      mGridLods{std::move(GridLods)} {
+      mGridLods{std::move(GridLods)},
+      mTileLocation{TileLocation} {
 }
 
 EVertexFactoryType FLandscapeComponentSceneProxy::GetVertexFactoryType() const {

@@ -6,6 +6,7 @@
 #include "Core/Math/MathUtility.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/EPrimitiveType.h"
+#include "Engine/Landscape/ALandscape.h"
 #include "Engine/Landscape/ALandscapeStreamingProxy.h"
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
 #include "Engine/Landscape/ULandscapeSubsystem.h"
@@ -88,9 +89,15 @@ namespace Engine {
 
         const FVector2 Origin{static_cast<float>(Region.mOriginX), static_cast<float>(Region.mOriginY)};
 
-        // 1×1 섹션은 공유 LOD 목록을 전달합니다. 2×2 섹션은 기본 그리드를 사용합니다.
-        auto LodGrids{mSections.size() == 1u ? Engine::AcquireLandscapeGridLods(mQuadsPerSide) : nullptr};
-        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids))};
+        // 루트 Landscape ID와 전역 타일 좌표로 StreamingProxy를 넘어 이웃을 찾습니다.
+        const auto* StreamingProxy{CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(Owner)};
+        const Engine::ALandscape* Landscape{StreamingProxy != nullptr ? StreamingProxy->GetLandscapeActor().Get() : CoreUObject::Cast<Engine::ALandscape>(Owner)};
+
+        // 1×1 섹션에서 LOD 모핑을 적용합니다. 0은 기본 높이 처리 경로를 뜻합니다.
+        const Uint32 BaseQuads{mSections.size() == 1u ? mQuadsPerSide : 0u};
+        const Engine::FLandscapeTileLocation TileLocation{Landscape != nullptr ? Landscape->GetGuid() : Core::FGuid{}, mTileX, mTileY, BaseQuads};
+        auto LodGrids{BaseQuads != 0u ? Engine::AcquireLandscapeGridLods(BaseQuads) : nullptr};
+        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids), TileLocation)};
         InitializeSceneProxy(*Proxy);
 
         return Proxy;

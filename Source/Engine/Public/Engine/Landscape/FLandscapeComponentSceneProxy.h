@@ -34,6 +34,13 @@ namespace Engine {
 
     std::shared_ptr<const FLandscapeGridLods> AcquireLandscapeGridLods(Uint32 BaseQuads);
 
+    struct FLandscapeTileLocation {
+        Core::FGuid mLandscapeId{};
+        Int32 mTileX{};
+        Int32 mTileY{};
+        Uint32 mBaseQuads{};
+    };
+
     /** @brief 타일의 렌더링에 필요한 격자와 높이맵 텍스처의 수명을 유지하는 씬 프록시입니다. */
     class FLandscapeComponentSceneProxy final : public Engine::FPrimitiveSceneProxy {
     public:
@@ -44,8 +51,9 @@ namespace Engine {
          * @param[in] HeightmapOrigin 텍스처 안에서 타일의 시작 텍셀 좌표입니다.
          * @param[in] HeightEncoding 저장된 높이를 복원할 최소·최대 범위입니다.
          * @param[in] GridLods 타일 크기를 공유하는 LOD 메시 목록입니다.
+         * @param[in] TileLocation 이웃 타일을 찾기 위한 루트 ID와 전체 지형 좌표입니다.
          */
-        FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding, std::shared_ptr<const FLandscapeGridLods> GridLods);
+        FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding, std::shared_ptr<const FLandscapeGridLods> GridLods, const FLandscapeTileLocation& TileLocation);
 
     public:
         /**
@@ -71,6 +79,7 @@ namespace Engine {
 
         // nullptr이면 렌더러는 기존 기본 그리드를 사용합니다.
         const FLandscapeGridLods* GetGridLods() const { return mGridLods.get(); }
+        const FLandscapeTileLocation& GetTileLocation() const { return mTileLocation; }
 
     private:
         std::shared_ptr<Asset::UStaticMesh> mGrid{}; ///< 렌더 중 사용되는 타일 평면 격자의 공유 소유권입니다.
@@ -79,5 +88,6 @@ namespace Engine {
         Engine::FLandscapeHeightEncoding mHeightEncoding{}; ///< 셰이더가 높이를 복원할 때 사용하는 범위입니다.
         // 프록시가 공유 LOD 목록과 그 안의 메시를 참조하는 동안 수명을 유지합니다.
         std::shared_ptr<const FLandscapeGridLods> mGridLods{};
+        FLandscapeTileLocation mTileLocation{};
     };
 }

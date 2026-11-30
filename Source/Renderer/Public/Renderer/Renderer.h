@@ -594,6 +594,17 @@ namespace Renderer {
          */
         RenderCore::TConstantBuffer<FMatrix> mViewBuffer{};
 
+        struct alignas(16) FLandscapeLodConstants {
+            Uint32 mBaseQuads{};
+            Uint32 mDrawLod{};
+            Uint32 mMaxLod{};
+            float mInteriorLod{};
+            Core::TStaticArray<float, 4> mEdgeLods{};
+        };
+
+        static_assert(sizeof(FLandscapeLodConstants) == 32);
+        RenderCore::TConstantBuffer<FLandscapeLodConstants> mLandscapeLodBuffer{};
+
         /**
          * @brief 화면 크기와 역수를 전달하는 선분 상수 버퍼입니다.
          */
