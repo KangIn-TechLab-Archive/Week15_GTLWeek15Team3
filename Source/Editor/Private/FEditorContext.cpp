@@ -38,6 +38,8 @@
 #include "Engine/ACameraActor.h"
 #include "Engine/ALevelSequenceActor.h"
 #include "Engine/Landscape/ALandscape.h"
+#include "Engine/Navigation/ANavMeshBoundsVolume.h"
+#include "Engine/Navigation/UNavigationSystem.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/Component/UActorComponent.h"
@@ -2344,6 +2346,17 @@ namespace Editor {
 
         if (!ApplySpawnPlacement(Actor, Placement)) {
             return nullptr;
+        }
+
+        if (Actor->IsA<Engine::ANavMeshBoundsVolume>()) {
+            auto* NavigationSystem{World->GetSubsystem<Engine::UNavigationSystem>()};
+
+            if (NavigationSystem == nullptr || NavigationSystem->EnsureDefaultNavData() == nullptr) {
+                World->DestroyActor(CoreUObject::MakeObjectRef(Actor));
+                AddLog("Could not create default navigation data.");
+
+                return nullptr;
+            }
         }
 
         if (auto* Sprite{CoreUObject::Cast<Engine::UBillboardComponent>(Actor->GetRootComponent())}) {

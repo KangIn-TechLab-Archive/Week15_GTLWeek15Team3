@@ -18,6 +18,7 @@
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/APlayerController.h"
 #include "Engine/Landscape/ALandscapeProxy.h"
+#include "Engine/Navigation/ANavigationData.h"
 #include "CoreUObject/Reflection/FReflectionRegistry.h"
 #include "CoreUObject/Reflection/UClass.h"
 #include "RenderCore/IRendererModule.h"
@@ -114,12 +115,7 @@ namespace Editor {
         }
 
         for (const CoreUObject::UClass* Class : CoreUObject::FReflectionRegistry::GetDerivedClasses(Engine::AActor::StaticClass())) {
-            if (!Class->CanCreate()
-				|| Class->IsChildOf(Engine::ALandscapeProxy::StaticClass())
-				|| Class->IsChildOf(Engine::AGameMode::StaticClass())
-				|| Class->IsChildOf(Engine::AHUD::StaticClass())
-				|| Class->IsChildOf(Engine::APlayerController::StaticClass())
-				|| Class->IsChildOf(Engine::APlayerCameraManager::StaticClass())) {
+            if (!Class->CanCreate() || Class->IsChildOf(Engine::ALandscapeProxy::StaticClass()) || Class->IsChildOf(Engine::ANavigationData::StaticClass()) || Class->IsChildOf(Engine::AGameMode::StaticClass()) || Class->IsChildOf(Engine::AHUD::StaticClass()) || Class->IsChildOf(Engine::APlayerController::StaticClass()) || Class->IsChildOf(Engine::APlayerCameraManager::StaticClass())) {
                 continue;
             }
 
@@ -163,6 +159,12 @@ namespace Editor {
 
             if (Name == "ALevelSequenceActor") {
                 DrawEntry(Name, "Level Sequence Actor", "SceneComponent", Editor::EPlaceActorIcon::LevelSequence);
+
+                continue;
+            }
+
+            if (Name == "ANavMeshBoundsVolume") {
+                DrawEntry(Name, "NavMesh Bounds Volume", "BoxComponent", Editor::EPlaceActorIcon::None);
 
                 continue;
             }
