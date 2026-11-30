@@ -8,7 +8,8 @@ FLevelEditorModeManager::FLevelEditorModeManager(FEditorContext* Context, FEdito
       mLandscapeWidget{Context} {
 }
 
-void FLevelEditorModeManager::RegisterTabs() {
+void FLevelEditorModeManager::RegisterTabs(FEditorAssetCatalog& Catalog, FAssetThumbnailCache& Thumbnails) {
+    mLandscapeWidget.SetAssetServices(Catalog, Thumbnails);
     mActiveMode = ELevelEditorMode::Select;
     mTabs.RegisterWidget("Landscape", "Landscape", mLandscapeWidget, EEditorDockRegion::Left, EEditorTabRole::ModePanel, true);
     mTabs.FindTab("Landscape")->SetIcon(EEditorIcon::Landscape);

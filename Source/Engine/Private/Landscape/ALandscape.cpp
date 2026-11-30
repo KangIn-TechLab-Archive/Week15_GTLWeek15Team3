@@ -1,7 +1,9 @@
 #include "Engine/Landscape/ALandscape.h"
 #include "Engine/Landscape/ULandscapeSubsystem.h"
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
+#include "FLandscapeHeightmapSource.h"
 
+#include "Core/Log/Log.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/Component/USceneComponent.h"
@@ -13,6 +15,10 @@
 #include <utility>
 
 namespace Engine {
+
+    namespace {
+        DEFINE_LOG_CATEGORY_STATIC(LogLandscape, Log, All);
+    }
 
     Core::TArray<CoreUObject::TObjectRef<Engine::ALandscapeStreamingProxy>> ALandscape::GetStreamingProxies() const {
         const Engine::UWorld* World{ GetWorld() };
@@ -55,9 +61,16 @@ namespace Engine {
         }
 
         // 기존 프록시를 교체하기 전에 공유 격자를 확보해 생성에 실패해도 기존 지형을 보존합니다.
-        const auto RenderResources{Engine::FLandscapeRenderResources::Acquire(static_cast<Uint32>(GetQuadsPerComponentSide()))};
-        if (RenderResources == nullptr) {
+        const auto Grid{Engine::AcquireLandscapeGrid(static_cast<Uint32>(GetQuadsPerComponentSide()))};
+        if (Grid == nullptr) {
             Error = "Could not build Landscape render grid. The limit is 1024 quads per component side.";
+
+            return false;
+        }
+
+        mHeightmapError.clear();
+        if (!mHeightmapPath.empty() && ResolveHeightmapSource(World->GetAssets()) == nullptr) {
+            Error = mHeightmapError.empty() ? "Could not open the Height Map without a project asset manager." : mHeightmapError;
 
             return false;
         }
@@ -104,6 +117,12 @@ namespace Engine {
         DestroyProxies(ExistingProxies);
 
         return true;
+    }
+
+    void ALandscape::SetHeightmapPath(Core::FString Path) {
+        mHeightmapPath = std::move(Path);
+        mHeightmapSource.reset();
+        mHeightmapError.clear();
     }
 
     Int32 ALandscape::GetComponentCountX() const {
@@ -184,6 +203,18 @@ namespace Engine {
         return static_cast<Uint64>(mComponentCountY) * GetQuadsPerComponentSide();
     }
 
+    const Engine::FLandscapeHeightmapSource* ALandscape::ResolveHeightmapSource(Asset::FAssetManager* Assets) {
+        if (Assets != nullptr && !mHeightmapPath.empty() && mHeightmapSource == nullptr && mHeightmapError.empty()) {
+            mHeightmapSource = Engine::FLandscapeHeightmapSource::Load(*Assets, mHeightmapPath, mHeightmapError);
+            if (mHeightmapSource == nullptr) {
+                mHeightmapError = "Could not use Height Map '" + mHeightmapPath + "': " + mHeightmapError;
+                MACAW_LOG(LogLandscape, Warning, "{}", mHeightmapError);
+            }
+        }
+
+        return mHeightmapSource.get();
+    }
+
     void ALandscape::OnActorTransformChanged(const FTransform& PreviousTransform) {
         const FTransform CurrentTransform{ GetActorTransform() };
 
@@ -227,10 +258,12 @@ namespace Engine {
     bool ALandscape::InitializeStreamingProxy(Engine::ALandscapeStreamingProxy& Proxy, Int32 StartX, Int32 StartY, Int32 SizeX, Int32 SizeY, const Core::TArray<Engine::FLandscapeSection>& Sections) {
         const Uint32 QuadsPerSide{static_cast<Uint32>(GetQuadsPerComponentSide())};
 
-        if (!Proxy.SetRegionStart(StartX, StartY) || !Proxy.SetRegionSizeX(SizeX) || !Proxy.SetRegionSizeY(SizeY) || !Proxy.SetActorTransform(GetActorTransform()) || !Proxy.InitializeRegionOrigin(QuadsPerSide)) {
+        if (!Proxy.SetRegionStart(StartX, StartY) || !Proxy.SetRegionSizeX(SizeX) || !Proxy.SetRegionSizeY(SizeY) || !Proxy.SetActorTransform(GetActorTransform()) || !Proxy.OffsetOrigin(StartX, StartY, QuadsPerSide)) {
             return false;
         }
 
+        Proxy.mHeightmapQuadsX = GetSizeXInQuads();
+        Proxy.mHeightmapQuadsY = GetSizeYInQuads();
         Proxy.SetLandscapeActor(CoreUObject::MakeObjectRef(this));
 
         for (Int32 Y{ StartY }; Y < StartY + SizeY; ++Y) {
@@ -239,7 +272,8 @@ namespace Engine {
                 Component->SetSections(Sections);
                 Component->SetQuadsPerSide(QuadsPerSide);
 
-                if (!Component->SetName("LandscapeComponent_" + std::to_string(X) + "_" + std::to_string(Y)) || !Component->SetTileX(X) || !Component->SetTileY(Y) || !Proxy.AddComponent(std::move(Component))) {
+                auto* Tile{Component.get()};
+                if (!Component->SetName("LandscapeComponent_" + std::to_string(X) + "_" + std::to_string(Y)) || !Component->SetTileX(X) || !Component->SetTileY(Y) || !Proxy.AddComponent(std::move(Component)) || !Tile->ShouldCreateRenderState()) {
                     return false;
                 }
             }

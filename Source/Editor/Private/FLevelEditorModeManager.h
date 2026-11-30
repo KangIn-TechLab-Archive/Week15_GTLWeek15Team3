@@ -16,7 +16,7 @@ namespace Editor {
         FLevelEditorModeManager(Editor::FEditorContext* Context, Editor::FEditorTabManager& Tabs);
 
     public:
-        void RegisterTabs();
+        void RegisterTabs(Editor::FEditorAssetCatalog& Catalog, Editor::FAssetThumbnailCache& Thumbnails);
 
         Editor::ELevelEditorMode GetActiveMode() const;
         void ActivateMode(Editor::ELevelEditorMode Mode);

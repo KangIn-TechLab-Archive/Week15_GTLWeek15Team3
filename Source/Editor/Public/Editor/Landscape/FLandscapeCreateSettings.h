@@ -12,5 +12,6 @@ namespace Editor {
         Int32 mProxySizeInComponents{2};
         Engine::ELandscapeSectionsPerComponent mSectionsPerComponent{Engine::ELandscapeSectionsPerComponent::One};
         Int32 mQuadsPerSection{63};
+        Core::FString mHeightmapPath{};
     };
 }

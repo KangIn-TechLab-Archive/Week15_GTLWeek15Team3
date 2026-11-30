@@ -191,7 +191,7 @@ namespace Renderer {
             return;
         }
 
-        RenderCore::TConstantBuffer<FVector4> LandscapeHeightmapConstants{};
+        RenderCore::TConstantBuffer<Renderer::FLandscapeHeightmapConstants> LandscapeHeightmapConstants{};
 
         if (Proxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape) {
             Core::FString Error{};
@@ -202,8 +202,10 @@ namespace Renderer {
                 return;
             }
 
-            const FVector2& Origin{static_cast<const Engine::FLandscapeComponentSceneProxy&>(*Proxy).GetHeightmapOrigin()};
-            LandscapeHeightmapConstants.Update(mContext, {Origin.x, Origin.y, 1.0f / Engine::LandscapeQuadSize.GetBase(), 0.0f});
+            const auto& LandscapeProxy{static_cast<const Engine::FLandscapeComponentSceneProxy&>(*Proxy)};
+            const auto& Origin{LandscapeProxy.GetHeightmapOrigin()};
+            const auto& Encoding{LandscapeProxy.GetHeightEncoding()};
+            LandscapeHeightmapConstants.Update(mContext, {{Origin.x, Origin.y, 1.0f / Engine::LandscapeQuadSize.GetBase(), 0.0f}, {Encoding.mMinimum, Encoding.mMaximum, 0.0f, 0.0f}});
         }
 
         const Core::FGuid Id{Proxy->mId};

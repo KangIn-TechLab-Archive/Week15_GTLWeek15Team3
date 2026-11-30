@@ -1,24 +1,31 @@
-Texture2D<float> LandscapeHeightmap : register(t13);
+Texture2D<float4> LandscapeHeightmap : register(t13);
 
 cbuffer LandscapeHeightmapConstants : register(b6) {
-    float2 LandscapeHeightmapOrigin;
-    float LandscapeQuadsPerMeter;
+    float4 LandscapeHeightmapOriginAndQuadsPerMeter;
+    float2 LandscapeHeightRange;
 };
 
-int2 GetLandscapeHeightmapSize() {
+float4 ReadLandscapeHeightmap(float2 Position) {
     uint Width = {0};
     uint Height = {0};
     LandscapeHeightmap.GetDimensions(Width, Height);
 
-    return int2(Width, Height);
+    const int2 Texel = {int2(round(Position * LandscapeHeightmapOriginAndQuadsPerMeter.z + LandscapeHeightmapOriginAndQuadsPerMeter.xy))};
+    const int2 Clamped = {clamp(Texel, int2(0, 0), int2(Width, Height) - 1)};
+
+    return LandscapeHeightmap.Load(int3(Clamped, 0));
 }
 
-int2 GetLandscapeHeightmapTexel(float2 Position) {
-    return int2(round(Position * LandscapeQuadsPerMeter + LandscapeHeightmapOrigin));
+float DecodeLandscapeHeight(float2 EncodedHeight) {
+    const uint2 Bytes = {uint2(round(EncodedHeight * 255.0f))};
+    const float Weight = {float((Bytes.x << 8) | Bytes.y) / 65535.0f};
+    precise float Height = {(1.0f - Weight) * LandscapeHeightRange.x + Weight * LandscapeHeightRange.y};
+
+    return Height;
 }
 
-float ReadLandscapeHeight(int2 Texel, int2 Size) {
-    const int2 Wrapped = {Texel & (Size - 1)};
+float3 DecodeLandscapeNormal(float2 EncodedNormal) {
+    const float2 NormalXY = {(round(EncodedNormal * 255.0f) - 128.0f) / 127.0f};
 
-    return LandscapeHeightmap.Load(int3(Wrapped, 0));
+    return float3(NormalXY, sqrt(saturate(1.0f - dot(NormalXY, NormalXY))));
 }

@@ -3,6 +3,7 @@
 #include "Core/Literals/QuantityTypes.h"
 #include "Core/Math/FBox.h"
 #include "Engine/Component/UPrimitiveComponent.h"
+#include "Engine/Landscape/FLandscapeHeightmapRegion.h"
 #include "Engine/Landscape/FLandscapeSection.h"
 #include "ULandscapeComponent.generated.h"
 
@@ -12,7 +13,6 @@ namespace Engine {
 
     inline constexpr Core::FLength LandscapeQuadSize{Core::FLength::FromBase(1.0f)};
 
-    class FLandscapeRenderResources;
     class ULandscapeSubsystem;
 
     UCLASS()
@@ -28,6 +28,8 @@ namespace Engine {
         std::unique_ptr<Engine::FPrimitiveSceneProxy> CreateSceneProxy() const override;
         bool ShouldCreateRenderState() const override;
 
+        const Engine::FLandscapeHeightmapRegion& GetHeightmapRegion() const;
+
         Int32 GetTileX() const;
         bool SetTileX(Int32 X);
         Int32 GetTileY() const;
@@ -40,7 +42,6 @@ namespace Engine {
     private:
         friend class ALandscapeStreamingProxy;
 
-        Engine::EComponentCreationMethod GetLegacyCreationMethod() const override;
         void OnRegister() override;
         void OnUnregister() override;
         bool SetTileCoordinates(Int32 X, Int32 Y);
@@ -61,8 +62,8 @@ namespace Engine {
         UPROPERTY(Serialize)
         Uint32 mQuadsPerSide{};
 
-        std::shared_ptr<const Engine::FLandscapeRenderResources> mRenderResources{};
-        FVector2 mHeightmapOrigin{};
+        std::shared_ptr<Asset::UStaticMesh> mGrid{};
+        Engine::FLandscapeHeightmapRegion mHeightmapRegion{};
         FBox mLocalBounds{};
     };
 

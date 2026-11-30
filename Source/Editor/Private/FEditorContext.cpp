@@ -2394,6 +2394,7 @@ namespace Editor {
             return false;
         }
 
+        Landscape->SetHeightmapPath(Settings.mHeightmapPath);
         if (!Landscape->BuildLandscape(Error)) {
             World->DestroyActor(CoreUObject::MakeObjectRef(Landscape));
 

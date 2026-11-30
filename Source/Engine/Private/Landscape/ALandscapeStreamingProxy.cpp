@@ -22,7 +22,17 @@ namespace Engine {
             Subsystem->UnregisterLandscapeProxy(*this);
         }
 
+        const bool Changed{mLandscapeActorRef != LandscapeActor};
         mLandscapeActorRef = LandscapeActor;
+        if (Changed && !mHeightmaps.empty()) {
+            mHeightmaps.clear();
+
+            for (const auto& TileRef : GetLandscapeComponents()) {
+                if (auto* Tile{TileRef.Get()}; Tile != nullptr) {
+                    Tile->UpdateTile();
+                }
+            }
+        }
 
         if (Subsystem != nullptr && !IsPendingDestroy()) {
             Subsystem->RegisterLandscapeProxy(*this);
@@ -103,7 +113,7 @@ namespace Engine {
             return true;
         }
 
-        const auto Components{mUsesRegionOrigin && GetWorld() != nullptr ? GetLandscapeComponents() : Core::TArray<CoreUObject::TObjectRef<Engine::ULandscapeComponent>>{}};
+        const auto Components{GetWorld() != nullptr ? GetLandscapeComponents() : Core::TArray<CoreUObject::TObjectRef<Engine::ULandscapeComponent>>{}};
 
         for (const auto& ComponentRef : Components) {
             const auto* Component{ComponentRef.Get()};
@@ -135,14 +145,6 @@ namespace Engine {
         Transform.mLocation = Transform.TransformPosition({TileSize * X, TileSize * Y, 0.0f});
 
         return SetActorTransform(Transform);
-    }
-
-    bool ALandscapeStreamingProxy::InitializeRegionOrigin(Uint32 QuadsPerSide) {
-        if (!mUsesRegionOrigin) {
-            mUsesRegionOrigin = OffsetOrigin(mRegionStartX, mRegionStartY, QuadsPerSide);
-        }
-
-        return mUsesRegionOrigin;
     }
 
 }

@@ -6,7 +6,13 @@
 #include "Engine/Landscape/ALandscapeStreamingProxy.h"
 #include "ALandscape.generated.h"
 
+namespace Asset {
+    class FAssetManager;
+}
+
 namespace Engine {
+    class FLandscapeHeightmapSource;
+
 
     UENUM()
     enum class ELandscapeSectionsPerComponent : Uint8 {
@@ -21,6 +27,7 @@ namespace Engine {
     public:
         Core::TArray<CoreUObject::TObjectRef<Engine::ALandscapeStreamingProxy>> GetStreamingProxies() const;
         bool BuildLandscape(Core::FString& Error);
+        void SetHeightmapPath(Core::FString Path);
 
         Int32 GetComponentCountX() const;
         bool SetComponentCountX(Int32 Count);
@@ -38,12 +45,20 @@ namespace Engine {
         Uint64 GetSizeYInQuads() const;
 
     private:
+        friend class ALandscapeProxy;
+
+        const Engine::FLandscapeHeightmapSource* ResolveHeightmapSource(Asset::FAssetManager* Assets);
         void OnActorTransformChanged(const FTransform& PreviousTransform) override;
         bool InitializeStreamingProxy(Engine::ALandscapeStreamingProxy& Proxy, Int32 StartX, Int32 StartY, Int32 SizeX, Int32 SizeY, const Core::TArray<Engine::FLandscapeSection>& Sections);
         Uint64 GetQuadsPerComponentSide() const;
 
     private:
         bool mSynchronizingProxies{};
+        std::shared_ptr<Engine::FLandscapeHeightmapSource> mHeightmapSource{};
+        Core::FString mHeightmapError{};
+
+        UPROPERTY(Serialize)
+        Core::FString mHeightmapPath{};
 
         UPROPERTY(Edit, Serialize, Category = "Landscape", Getter = GetComponentCountX, Setter = SetComponentCountX)
         Int32 mComponentCountX{ 8 };

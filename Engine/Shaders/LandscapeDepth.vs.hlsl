@@ -6,7 +6,7 @@ cbuffer ObjectConstants : register(b0) {
 };
 
 float4 VertexMain(float3 Position : POSITION) : SV_POSITION {
-    Position.z += ReadLandscapeHeight(GetLandscapeHeightmapTexel(Position.xy), GetLandscapeHeightmapSize());
+    Position.z += DecodeLandscapeHeight(ReadLandscapeHeightmap(Position.xy).rg);
 
     return mul(mul(float4(Position, 1.0f), World), ViewProjection);
 }

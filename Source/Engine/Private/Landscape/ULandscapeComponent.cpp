@@ -1,11 +1,12 @@
 #include "Engine/Landscape/ULandscapeComponent.h"
 
 #include "Asset/UStaticMesh.h"
+#include "Asset/UTexture2D.h"
 #include "Core/Math/FRay.h"
 #include "Core/Math/MathUtility.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/EPrimitiveType.h"
-#include "Engine/Landscape/ALandscape.h"
+#include "Engine/Landscape/ALandscapeStreamingProxy.h"
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
 #include "Engine/Landscape/ULandscapeSubsystem.h"
 #include "Engine/UWorld.h"
@@ -19,7 +20,7 @@ namespace Engine {
     }
 
     Asset::UStaticMesh* ULandscapeComponent::GetStaticMesh() const {
-        return mRenderResources != nullptr ? mRenderResources->GetMesh() : nullptr;
+        return mGrid.get();
     }
 
     const Asset::FMeshData& ULandscapeComponent::GetMeshData() const {
@@ -30,13 +31,15 @@ namespace Engine {
     }
 
     FBox ULandscapeComponent::GetWorldBounds() const {
-        return mRenderResources != nullptr ? mLocalBounds.Transformed(GetWorldMatrix()) : Engine::UPrimitiveComponent::GetWorldBounds();
+        return ShouldCreateRenderState() ? mLocalBounds.Transformed(GetWorldMatrix()) : Engine::UPrimitiveComponent::GetWorldBounds();
     }
 
     bool ULandscapeComponent::Raycast(const FRay& Ray, float& Distance) const {
         FMatrix Inverse{};
+        const auto& Region{GetHeightmapRegion()};
+        const auto* Texture{Region.mTexture.Get()};
 
-        if (mRenderResources == nullptr || !GetWorldBounds().Intersects(Ray, Distance) || !GetWorldMatrix().TryInverse(Inverse)) {
+        if (mGrid == nullptr || Texture == nullptr || !GetWorldBounds().Intersects(Ray, Distance) || !GetWorldMatrix().TryInverse(Inverse)) {
             return false;
         }
 
@@ -46,14 +49,11 @@ namespace Engine {
             return false;
         }
 
-        const Uint32 OriginX{static_cast<Uint32>(mHeightmapOrigin.x)};
-        const Uint32 OriginY{static_cast<Uint32>(mHeightmapOrigin.y)};
-        const Uint32 Side{mQuadsPerSide + 1};
         const Asset::FMeshData& Mesh{GetMeshData()};
         const auto& Indices{Mesh.GetIndices()};
         const auto GetPosition{[&](Uint32 Index) {
             FVector Position{Mesh.GetPositions()[Index]};
-            Position.z += mRenderResources->ReadHeight(OriginX + Index % Side, OriginY + Index / Side);
+            Position.z += Region.ReadHeight(*Texture, Index % Region.mSamplesPerSide, Index / Region.mSamplesPerSide);
 
             return Position;
         }};
@@ -78,18 +78,27 @@ namespace Engine {
     }
 
     std::unique_ptr<Engine::FPrimitiveSceneProxy> ULandscapeComponent::CreateSceneProxy() const {
-        if (!ShouldCreateRenderState()) {
+        const auto* Owner{CoreUObject::Cast<Engine::ALandscapeProxy>(GetOwner())};
+        const auto& Region{GetHeightmapRegion()};
+        auto Texture{Owner != nullptr ? Owner->RetainHeightmap(Region.mTexture) : nullptr};
+
+        if (mGrid == nullptr || Texture == nullptr) {
             return {};
         }
 
-        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mRenderResources, mHeightmapOrigin)};
+        const FVector2 Origin{static_cast<float>(Region.mOriginX), static_cast<float>(Region.mOriginY)};
+        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mGrid, std::move(Texture), Origin, Region.mHeightEncoding)};
         InitializeSceneProxy(*Proxy);
 
         return Proxy;
     }
 
     bool ULandscapeComponent::ShouldCreateRenderState() const {
-        return mRenderResources != nullptr;
+        return mGrid != nullptr && mHeightmapRegion.mTexture.IsValid();
+    }
+
+    const Engine::FLandscapeHeightmapRegion& ULandscapeComponent::GetHeightmapRegion() const {
+        return mHeightmapRegion;
     }
 
     Int32 ULandscapeComponent::GetTileX() const {
@@ -120,30 +129,8 @@ namespace Engine {
         mQuadsPerSide = Quads;
     }
 
-    Engine::EComponentCreationMethod ULandscapeComponent::GetLegacyCreationMethod() const {
-        return Engine::EComponentCreationMethod::Native;
-    }
-
     void ULandscapeComponent::OnRegister() {
-        auto* Proxy{CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(GetOwner())};
-
-        // 타일의 Quad 수를 따로 저장하기 전의 레벨은 메인 Landscape 설정과 저장된 섹션 수에서 복원합니다.
-        if (mQuadsPerSide == 0) {
-            const Engine::ALandscape* Landscape{Proxy != nullptr ? Proxy->GetLandscapeActor().Get() : CoreUObject::Cast<Engine::ALandscape>(GetOwner())};
-
-            if (Landscape != nullptr) {
-                const Uint32 SectionsPerSide{mSections.size() == 4 ? 2u : 1u};
-                mQuadsPerSide = static_cast<Uint32>(Landscape->GetQuadsPerSection()) * SectionsPerSide;
-            }
-        }
-
-        // 레벨에서 복원한 설정으로 런타임 격자와 높이맵을 다시 확보합니다.
-        mRenderResources = Engine::FLandscapeRenderResources::Acquire(mQuadsPerSide);
-
-        if (Proxy != nullptr && mRenderResources != nullptr) {
-            Proxy->InitializeRegionOrigin(mQuadsPerSide);
-        }
-
+        mGrid = Engine::AcquireLandscapeGrid(mQuadsPerSide);
         UpdateTile();
 
         if (auto* Subsystem{GetLandscapeSubsystem()}; Subsystem != nullptr) {
@@ -155,6 +142,9 @@ namespace Engine {
         if (auto* Subsystem{GetLandscapeSubsystem()}; Subsystem != nullptr) {
             Subsystem->UnregisterLandscapeComponent(*this);
         }
+
+        mHeightmapRegion = {};
+        mGrid.reset();
     }
 
     bool ULandscapeComponent::SetTileCoordinates(Int32 X, Int32 Y) {
@@ -190,12 +180,21 @@ namespace Engine {
     }
 
     void ULandscapeComponent::UpdateTile() {
-        if (mRenderResources == nullptr) {
+        auto* Owner{CoreUObject::Cast<Engine::ALandscapeProxy>(GetOwner())};
+
+        if (mGrid == nullptr || Owner == nullptr) {
             return;
         }
 
-        mHeightmapOrigin = mRenderResources->GetHeightmapOrigin(static_cast<Uint32>(mTileX), static_cast<Uint32>(mTileY), mQuadsPerSide);
-        mLocalBounds = mRenderResources->GetTileBounds(mHeightmapOrigin, mQuadsPerSide);
+        const auto PreviousTexture{mHeightmapRegion.mTexture};
+        mHeightmapRegion = Owner->AcquireHeightmapRegion(static_cast<Uint32>(mTileX), static_cast<Uint32>(mTileY), mQuadsPerSide);
+        if (PreviousTexture != mHeightmapRegion.mTexture) {
+            Owner->ReleaseUnusedHeightmap(PreviousTexture);
+        }
+
+        if (const auto* Texture{mHeightmapRegion.mTexture.Get()}; Texture != nullptr) {
+            mLocalBounds = mHeightmapRegion.GetBounds(*Texture, mGrid->GetMeshData().GetBounds());
+        }
 
         UpdateTilePlacement();
         MarkRenderStateDirty();
@@ -204,15 +203,14 @@ namespace Engine {
     void ULandscapeComponent::UpdateTilePlacement() {
         auto* Owner{GetOwner()};
 
-        if (Owner == nullptr || mRenderResources == nullptr) {
+        if (Owner == nullptr || mGrid == nullptr) {
             return;
         }
 
         auto* Root{Owner->GetRootComponent()};
         const auto* Proxy{CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(Owner)};
-        const bool IsRelative{Proxy != nullptr && Proxy->mUsesRegionOrigin};
-        const Int32 RegionStartX{IsRelative ? Proxy->GetRegionStartX() : 0};
-        const Int32 RegionStartY{IsRelative ? Proxy->GetRegionStartY() : 0};
+        const Int32 RegionStartX{Proxy != nullptr ? Proxy->GetRegionStartX() : 0};
+        const Int32 RegionStartY{Proxy != nullptr ? Proxy->GetRegionStartY() : 0};
 
         if (Proxy != nullptr && Root != nullptr && Root != this && GetAttachParent() != Root) {
             SetAttachParent(Root);

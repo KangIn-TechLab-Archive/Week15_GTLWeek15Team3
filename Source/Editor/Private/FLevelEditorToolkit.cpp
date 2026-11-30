@@ -125,7 +125,7 @@ void FLevelEditorToolkit::RegisterTabs() {
     ViewportTab->SetAutoHideTabBar(true);
 
     mTabs.RegisterWidget("PlaceActors", "Place Actors", mPlaceActorsWidget, EEditorDockRegion::Left, EEditorTabRole::Panel, true);
-    mModes.RegisterTabs();
+    mModes.RegisterTabs(*mAssetCatalog, *mThumbnails);
     mTabs.RegisterWidget("Outliner", "Outliner", mOutlinerWidget, EEditorDockRegion::Outliner, EEditorTabRole::Panel, false, "Outliner###World Outliner");
     mTabs.RegisterWidget("Details", "Details", mDetailsWidget, EEditorDockRegion::Details, EEditorTabRole::Panel, false);
     mTabs.RegisterWidget("Console", "Output Log", mConsoleWidget, EEditorDockRegion::Bottom, EEditorTabRole::Drawer, true, "Output Log###Console");

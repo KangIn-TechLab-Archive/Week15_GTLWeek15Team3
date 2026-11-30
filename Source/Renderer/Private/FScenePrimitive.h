@@ -20,6 +20,11 @@
 
 namespace Renderer {
 
+    struct FLandscapeHeightmapConstants {
+        FVector4 mOriginAndQuadsPerMeter{};
+        FVector4 mHeightRange{};
+    };
+
     /**
      * @brief 렌더 장면의 프리미티브 프록시와 GPU 객체 상수 버퍼입니다.
      * @ingroup Renderer
@@ -66,7 +71,7 @@ namespace Renderer {
          */
         Renderer::FObjectConstants mObjectConstants{};
 
-        RenderCore::TConstantBuffer<FVector4> mLandscapeHeightmapConstants{};
+        RenderCore::TConstantBuffer<Renderer::FLandscapeHeightmapConstants> mLandscapeHeightmapConstants{};
 
         /**
          * @brief 객체별 스키닝 행렬과 법선용 역전치 행렬을 담아 정점 셰이더에서 읽는 구조화 버퍼입니다.

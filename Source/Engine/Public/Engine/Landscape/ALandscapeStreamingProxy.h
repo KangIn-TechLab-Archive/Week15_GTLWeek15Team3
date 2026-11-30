@@ -33,13 +33,12 @@ namespace Engine {
 
     private:
         friend class ALandscape;
-        friend class ULandscapeComponent;
+        friend class ALandscapeProxy;
 
         void OnWorldChanged(Engine::UWorld* PreviousWorld) override;
 
         bool SetRegionStart(Int32 X, Int32 Y);
         bool OffsetOrigin(Int32 X, Int32 Y, Uint32 QuadsPerSide);
-        bool InitializeRegionOrigin(Uint32 QuadsPerSide);
 
     private:
         UPROPERTY(Serialize)
@@ -58,7 +57,10 @@ namespace Engine {
         Int32 mRegionSizeY{ 1 };
 
         UPROPERTY(Serialize)
-        bool mUsesRegionOrigin{};
+        Uint64 mHeightmapQuadsX{};
+
+        UPROPERTY(Serialize)
+        Uint64 mHeightmapQuadsY{};
     };
 
 }

@@ -9,6 +9,11 @@ namespace Editor {
 
     FLandscapeWidget::~FLandscapeWidget() = default;
 
+    void FLandscapeWidget::SetAssetServices(Editor::FEditorAssetCatalog& Catalog, Editor::FAssetThumbnailCache& Thumbnails) {
+        mAssetCatalog = &Catalog;
+        mThumbnails = &Thumbnails;
+    }
+
     void FLandscapeWidget::DrawContent(float) {
         Editor::FEditorContext* Context{GetEditorContext()};
 
@@ -49,6 +54,11 @@ namespace Editor {
 
             BeginSetting("Quads Per Section");
             ImGui::InputInt("##QuadsPerSection", &mSettings.mQuadsPerSection, 0);
+            BeginSetting("Height Map");
+            if (mAssetCatalog != nullptr && mThumbnails != nullptr && mAssetPicker.Draw(*mAssetCatalog, *mThumbnails, "Height Map", mSettings.mHeightmapPath, Asset::EAssetType::Texture, {}, "None", "", false)) {
+                mError.clear();
+            }
+
             ImGui::EndTable();
         }
 
