@@ -157,7 +157,7 @@ namespace Renderer {
          * @param[in] DepthShaderRevision 깊이를 그릴 깊이 전용 정점 셰이더의 리비전입니다.
          * @return 블록, 광원 행렬, 캐스터와 셰이더의 리비전, 바이어스 프리셋을 묶은 스탬프입니다.
          */
-        Renderer::FShadowTileStamp MakeTileStamp(Index_t Index, Uint64 DepthShaderRevision) const;
+        Renderer::FShadowTileStamp MakeTileStamp(Index_t Index, Uint64 DepthShaderRevision, Core::FRevision LandscapeLodRevision) const;
 
         /**
          * @brief 아틀라스 타일이 이미 같은 입력으로 그려져 있는지 검사합니다.

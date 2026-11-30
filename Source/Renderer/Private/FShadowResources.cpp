@@ -520,10 +520,10 @@ namespace Renderer {
     /**
      * @brief 그림자 맵 하나의 깊이 내용을 결정하는 현재 입력 스탬프를 만듭니다.
      */
-    Renderer::FShadowTileStamp Renderer::FShadowResources::MakeTileStamp(Index_t Index, Uint64 DepthShaderRevision) const {
+    Renderer::FShadowTileStamp Renderer::FShadowResources::MakeTileStamp(Index_t Index, Uint64 DepthShaderRevision, Core::FRevision LandscapeLodRevision) const {
         const FTileDepth& Tile{mTileDepths[Index]};
 
-        return {Tile.mBlock, mMaps[Index].mViewProjection, mCasterRevision, DepthShaderRevision, Tile.mBiasPreset, Tile.mSlopeBiasPreset};
+        return {Tile.mBlock, mMaps[Index].mViewProjection, mCasterRevision, DepthShaderRevision, Tile.mBiasPreset, Tile.mSlopeBiasPreset, LandscapeLodRevision};
     }
 
     /**

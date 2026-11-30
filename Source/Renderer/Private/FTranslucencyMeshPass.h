@@ -59,6 +59,7 @@ namespace Renderer {
              * @brief 와이어프레임 반투명 렌더링 상태의 비소유 주소입니다.
              */
             ID3D11RasterizerState* mWireframeRasterizer{};
+            const FLandscapeViewLods* mLandscapeLods{};
         };
 
         struct FRenderResult {

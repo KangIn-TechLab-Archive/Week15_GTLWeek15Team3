@@ -47,6 +47,8 @@ namespace Renderer {
     class FSkyResources;
     class FGridResources;
     class FScene;
+    class FLandscapeRenderSystem;
+    struct FLandscapeViewLods;
     struct FPassTarget;
     struct FMeshPassParameters;
     struct FMeshDrawCommand;
@@ -401,7 +403,7 @@ namespace Renderer {
          * @param[in] Scene 그림자 캐스터와 광원을 가진 렌더 장면입니다.
          * @param[in] Family 현재 뷰 요청입니다.
          */
-        void DrawShadowDepths(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family);
+        void DrawShadowDepths(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const FLandscapeViewLods& LandscapeLods);
 
         /**
          * @brief 메시 패스 인스턴스가 만든 드로 목록을 패스 타깃에 그립니다.
@@ -467,6 +469,7 @@ namespace Renderer {
          * @brief 보이는 메시를 머티리얼과 조명으로 장면 타깃에 그리는 메시 패스입니다.
          */
         std::unique_ptr<Renderer::FOpaqueMeshPass> mOpaqueMeshPass{};
+        std::unique_ptr<FLandscapeRenderSystem> mLandscapeRenderSystem{};
 
         /**
          * @brief 반투명 메시·스프라이트·텍스트 렌더링 패스의 소유 객체입니다.
@@ -590,6 +593,17 @@ namespace Renderer {
          * @brief 뷰·투영 상수 버퍼입니다.
          */
         RenderCore::TConstantBuffer<FMatrix> mViewBuffer{};
+
+        struct alignas(16) FLandscapeLodConstants {
+            Uint32 mBaseQuads{};
+            Uint32 mDrawLod{};
+            Uint32 mMaxLod{};
+            float mInteriorLod{};
+            Core::TStaticArray<float, 4> mEdgeLods{};
+        };
+
+        static_assert(sizeof(FLandscapeLodConstants) == 32);
+        RenderCore::TConstantBuffer<FLandscapeLodConstants> mLandscapeLodBuffer{};
 
         /**
          * @brief 화면 크기와 역수를 전달하는 선분 상수 버퍼입니다.

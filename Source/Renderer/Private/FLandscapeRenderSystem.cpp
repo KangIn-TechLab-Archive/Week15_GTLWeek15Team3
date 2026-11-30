@@ -1,0 +1,123 @@
+#include "FLandscapeRenderSystem.h"
+
+#include "Asset/UStaticMesh.h"
+#include "Engine/FSceneView.h"
+#include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
+#include "FScene.h"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <map>
+#include <utility>
+
+namespace Renderer {
+
+    float FLandscapeRenderSystem::ComputeLandscapeLod(const Engine::FLandscapeComponentSceneProxy& Proxy, const Engine::FSceneView& View) const {
+        const auto* GridLods{Proxy.GetGridLods()};
+        if (GridLods == nullptr || GridLods->size() <= 1u) {
+            return 0.0f;
+        }
+
+        const float MaxLod{static_cast<float>(GridLods->size() - 1u)};
+        const FBox& Bounds{Proxy.mBounds};
+        const FVector Center{(Bounds.mMinimum + Bounds.mMaximum) * 0.5f};
+        const float Radius{(Bounds.mMaximum - Center).Length()};
+        const float ProjectionScale{std::max(View.mProjection(0, 0), View.mProjection(1, 1))};
+
+        // 원근 뷰에서는 거리가 멀수록 작게 보입니다. 정사영 뷰는 투영 행렬로 크기를 결정합니다.
+        const float Distance{View.mOrthographic ? 1.0f : std::max((Center - View.mLocation).Length(), 1.0f)};
+        const float ScreenSize{std::max(Radius * ProjectionScale / Distance, 0.000001f)};
+
+        // 화면 크기가 절반으로 줄 때마다 LOD가 한 단계 증가합니다.
+        constexpr float Lod0ScreenSize{1.0f};
+        const float Lod{std::log2(Lod0ScreenSize / ScreenSize)};
+        return std::clamp(Lod, 0.0f, MaxLod);
+    }
+
+    FLandscapeViewLods FLandscapeRenderSystem::PrepareView(const FScene& Scene, const Engine::FSceneView& View, ID3D11Device* Device) {
+        using FTileCoord = std::pair<std::int64_t, std::int64_t>;
+        using FTilesByCoord = std::map<FTileCoord, Core::FGuid>;
+
+        FLandscapeViewLods Result{};
+        Core::TMap<Core::FGuid, FTilesByCoord, Core::FGuidHash> TilesByLandscape{};
+        Core::TArray<Core::FGuid> ShadowCasters{};
+
+        // 컬링 전에 내부 LOD를 모두 결정해야 화면 밖 이웃도 에지 계산에 참여합니다.
+        for (const auto& Primitive : Scene.GetPrimitives()) {
+            const auto& Proxy{*Primitive.mProxy};
+            if (Proxy.GetVertexFactoryType() != Engine::EVertexFactoryType::Landscape) {
+                continue;
+            }
+
+            const auto& Landscape{static_cast<const Engine::FLandscapeComponentSceneProxy&>(Proxy)};
+            const auto& Location{Landscape.GetTileLocation()};
+            FLandscapeTileLod TileLod{ComputeLandscapeLod(Landscape, View)};
+
+            if (const Index_t MeshLod{TileLod.GetMeshLod()}; MeshLod > 0u) {
+                const auto& Mesh{(*Landscape.GetGridLods())[MeshLod].mMesh};
+                if (Mesh == nullptr || (!Mesh->HasResources() && !Mesh->CreateResources(Device))) {
+                    TileLod.mInteriorLod = 0.0f;
+                }
+            }
+
+            const Uint32 BaseVertexCount{Location.mBaseQuads + 1u};
+            if (BaseVertexCount >= 4u && std::has_single_bit(BaseVertexCount)) {
+                // 64개 정점은 마지막 2개 정점까지 줄어들므로 최대 LOD는 5입니다.
+                TileLod.mBaseQuads = Location.mBaseQuads;
+                TileLod.mMaxLod = static_cast<Uint32>(std::bit_width(BaseVertexCount) - 2);
+
+                if (Location.mLandscapeId.IsValid()) {
+                    TilesByLandscape[Location.mLandscapeId].emplace(FTileCoord{Location.mTileX, Location.mTileY}, Proxy.mId);
+                }
+            }
+
+            // 이웃이 없는 에지는 타일 내부와 같은 LOD로 모핑합니다.
+            TileLod.mEdgeLods.fill(TileLod.mInteriorLod);
+            Result.mByComponent.emplace(Proxy.mId, TileLod);
+
+            if (Proxy.mCastShadow) {
+                ShadowCasters.push_back(Proxy.mId);
+            }
+        }
+
+        constexpr Core::TStaticArray<FTileCoord, 4> EdgeOffsets{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
+        for (const auto& LandscapeEntry : TilesByLandscape) {
+            const auto& Tiles{LandscapeEntry.second};
+
+            for (const auto& [Coord, ComponentId] : Tiles) {
+                auto& TileLod{Result.mByComponent.at(ComponentId)};
+
+                for (Index_t Edge{}; Edge < EdgeOffsets.size(); ++Edge) {
+                    const auto [OffsetX, OffsetY]{EdgeOffsets[Edge]};
+                    const auto Neighbor{Tiles.find({Coord.first + OffsetX, Coord.second + OffsetY})};
+                    if (Neighbor == Tiles.end()) {
+                        continue;
+                    }
+
+                    const auto& NeighborLod{Result.mByComponent.at(Neighbor->second)};
+                    if (TileLod.mBaseQuads == NeighborLod.mBaseQuads) {
+                        // 양쪽이 같은 두 실수 LOD의 최댓값을 사용합니다.
+                        TileLod.mEdgeLods[Edge] = std::max(TileLod.mInteriorLod, NeighborLod.mInteriorLod);
+                    }
+                }
+            }
+        }
+
+        // 에지 계산까지 끝난 상태로 그림자 캐시를 비교합니다.
+        Core::TMap<Core::FGuid, FLandscapeTileLod, Core::FGuidHash> CasterLods{};
+        for (const Core::FGuid& ComponentId : ShadowCasters) {
+            CasterLods.emplace(ComponentId, Result.mByComponent.at(ComponentId));
+        }
+
+        if (CasterLods != mPreviousCasterLods) {
+            mPreviousCasterLods = std::move(CasterLods);
+            mShadowRevision = Core::FRevision::Next();
+        }
+
+        Result.mShadowRevision = mShadowRevision;
+        return Result;
+    }
+
+}
