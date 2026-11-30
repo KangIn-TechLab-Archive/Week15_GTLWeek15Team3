@@ -31,7 +31,7 @@ namespace Renderer {
         const float ScreenSize{std::max(Radius * ProjectionScale / Distance, 0.000001f)};
 
         // 화면 크기가 절반으로 줄 때마다 LOD가 한 단계 증가합니다.
-        constexpr float Lod0ScreenSize{0.5f};
+        constexpr float Lod0ScreenSize{1.0f};
         const float Lod{std::log2(Lod0ScreenSize / ScreenSize)};
         return std::clamp(Lod, 0.0f, MaxLod);
     }
