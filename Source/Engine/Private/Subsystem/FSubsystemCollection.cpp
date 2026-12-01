@@ -80,6 +80,14 @@ namespace Engine {
 		}
 	}
 
+	void FSubsystemCollection::TickWorldSubsystems(float DeltaTime) {
+		for (const auto& Subsystem : mSubsystems) {
+			if (Engine::UWorldSubsystem* WorldSubsystem{CoreUObject::Cast<Engine::UWorldSubsystem>(Subsystem.get())}) {
+				WorldSubsystem->Tick(DeltaTime);
+			}
+		}
+	}
+
     Engine::USubsystem* FSubsystemCollection::Find(const CoreUObject::UClass* Class) const {
         const auto Found{std::ranges::find_if(mSubsystems, [Class](const auto& Subsystem) {
             return Subsystem->GetClass() == Class;

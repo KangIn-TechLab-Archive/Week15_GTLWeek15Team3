@@ -17,7 +17,10 @@
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
+#include "Engine/Engine.h"
 #include "Engine/UWorldSettings.h"
+#include "WorldPartition/FWorldPartitionBuilder.h"
+#include "Engine/WorldPartition/FWorldPartitionManifest.h"
 
 #include <imgui.h>
 #include <algorithm>
@@ -531,6 +534,194 @@ namespace Editor {
 						}
 					}
 
+					ImGui::EndTable();
+				}
+			}
+		}
+
+		// 월드 파티션 격자 및 스트리밍 설정과 수동 빌드 제어
+		if (MatchesFilter(Filter, "World Partition Enabled Grid Origin Cell Size Activation Loading Unloading Budget Jobs Build")) {
+			if (ImGui::CollapsingHeader("World Partition", ImGuiTreeNodeFlags_DefaultOpen)) {
+				if (ImGui::BeginTable("##WorldSettingsPartition", 2, TableFlags)) {
+					ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+					ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted("Enabled");
+					ImGui::TableSetColumnIndex(1);
+					bool Enabled{Settings->IsWorldPartitionEnabled()};
+
+					if (ImGui::Checkbox("##WPEnabled", &Enabled)) {
+						const Uint64 Token{Context->BeginSceneEdit()};
+						Settings->SetWorldPartitionEnabled(Enabled);
+						Context->EndSceneEdit(Token);
+					}
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted("Grid Origin");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::SetNextItemWidth(-1.0f);
+					FVector Origin{Settings->GetWorldPartitionGridOrigin()};
+					float OriginValues[3]{Origin.x, Origin.y, Origin.z};
+
+					if (ImGui::DragFloat3("##WPOrigin", OriginValues, 1.0f)) {
+						const Uint64 Token{Context->BeginSceneEdit()};
+						Settings->SetWorldPartitionGridOrigin({OriginValues[0], OriginValues[1], OriginValues[2]});
+						Context->EndSceneEdit(Token);
+					}
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted("Cell Size (m)");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::SetNextItemWidth(-1.0f);
+					float CellSize{Settings->GetWorldPartitionCellSize()};
+
+					if (ImGui::DragFloat("##WPCellSize", &CellSize, 1.0f, 4.0f, 16384.0f, "%.1f")) {
+						const Uint64 Token{Context->BeginSceneEdit()};
+						Settings->SetWorldPartitionCellSize(CellSize);
+						Context->EndSceneEdit(Token);
+					}
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted("Activation Range (m)");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::SetNextItemWidth(-1.0f);
+					float ActivationRange{Settings->GetWorldPartitionActivationRange()};
+
+					if (ImGui::DragFloat("##WPActivationRange", &ActivationRange, 1.0f, 4.0f, 100000.0f, "%.1f")) {
+						const Uint64 Token{Context->BeginSceneEdit()};
+						Settings->SetWorldPartitionActivationRange(ActivationRange);
+						Context->EndSceneEdit(Token);
+					}
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted("Loading Range (m)");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::SetNextItemWidth(-1.0f);
+					float LoadRange{Settings->GetWorldPartitionLoadRange()};
+
+					if (ImGui::DragFloat("##WPLoadRange", &LoadRange, 1.0f, 4.0f, 120000.0f, "%.1f")) {
+						const Uint64 Token{Context->BeginSceneEdit()};
+						Settings->SetWorldPartitionLoadRange(LoadRange);
+						Context->EndSceneEdit(Token);
+					}
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted("Unloading Range (m)");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::SetNextItemWidth(-1.0f);
+					float UnloadRange{Settings->GetWorldPartitionUnloadRange()};
+
+					if (ImGui::DragFloat("##WPUnloadRange", &UnloadRange, 1.0f, 5.0f, 150000.0f, "%.1f")) {
+						const Uint64 Token{Context->BeginSceneEdit()};
+						Settings->SetWorldPartitionUnloadRange(UnloadRange);
+						Context->EndSceneEdit(Token);
+					}
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted("Streaming Budget (ms)");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::SetNextItemWidth(-1.0f);
+					float BudgetMs{Settings->GetWorldPartitionStreamingBudgetMs()};
+
+					if (ImGui::DragFloat("##WPBudgetMs", &BudgetMs, 0.25f, 0.25f, 33.0f, "%.2f")) {
+						const Uint64 Token{Context->BeginSceneEdit()};
+						Settings->SetWorldPartitionStreamingBudgetMs(BudgetMs);
+						Context->EndSceneEdit(Token);
+					}
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted("Max Concurrent Load Jobs");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::SetNextItemWidth(-1.0f);
+					Int32 MaxJobs{Settings->GetWorldPartitionMaxConcurrentLoadJobs()};
+
+					if (ImGui::DragInt("##WPMaxJobs", &MaxJobs, 1.0f, 1, 16)) {
+						const Uint64 Token{Context->BeginSceneEdit()};
+						Settings->SetWorldPartitionMaxConcurrentLoadJobs(MaxJobs);
+						Context->EndSceneEdit(Token);
+					}
+
+					Engine::FWorldPartitionManifest Manifest{};
+					const Engine::EWorldPartitionBuildStatus Status{Editor::FWorldPartitionBuilder::EvaluateBuildStatus(*Context, &Manifest)};
+					const char* StatusText{"Disabled"};
+
+					if (Status == Engine::EWorldPartitionBuildStatus::NotBuilt) {
+						StatusText = "Not Built";
+					} else if (Status == Engine::EWorldPartitionBuildStatus::Dirty) {
+						StatusText = "Dirty";
+					} else if (Status == Engine::EWorldPartitionBuildStatus::Ready) {
+						StatusText = "Ready";
+					} else if (Status == Engine::EWorldPartitionBuildStatus::Failed) {
+						StatusText = "Failed";
+					}
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::TextDisabled("Build Status");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::TextUnformatted(StatusText);
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::TextDisabled("Last Build");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::TextUnformatted(Manifest.mBuildId.empty() ? "None" : Manifest.mBuildId.c_str());
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::TextDisabled("Generated Cell Count");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::Text("%u", static_cast<unsigned>(Manifest.mCells.size()));
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::TextDisabled("Build Action");
+					ImGui::TableSetColumnIndex(1);
+					ImGui::BeginDisabled(!Settings->IsWorldPartitionEnabled());
+
+					if (ImGui::Button("Build World Partition", ImVec2{-1.0f, 0.0f})) {
+						if (Context->GetScenePath().empty()) {
+							Context->AddLog("Save the scene before building World Partition.");
+						} else {
+							bool Saved{true};
+
+							if (Context->IsSceneDirty()) {
+								Saved = Context->SaveScene(Context->GetScenePath());
+							}
+
+							if (Saved && Context->GetEngine() != nullptr) {
+								if (const Engine::FWorldContext* WorldContext{Context->GetEngine()->GetWorldContext(Context->GetWorldHandle())}) {
+									Editor::FWorldPartitionBuildReport Report{};
+									Editor::FWorldPartitionBuilder::BuildPartition(*WorldContext, Context->GetScenePath(), Settings->GetWorldPartitionSettings(), Report);
+
+									if (Report.mSucceeded) {
+										Context->AddLog("World Partition build succeeded (" + std::to_string(Report.mGeneratedCellCount) + " cells)");
+									} else if (!Report.mError.empty()) {
+										Context->AddLog("World Partition build failed: " + Report.mError);
+									}
+								}
+							}
+						}
+					}
+
+					ImGui::EndDisabled();
 					ImGui::EndTable();
 				}
 			}

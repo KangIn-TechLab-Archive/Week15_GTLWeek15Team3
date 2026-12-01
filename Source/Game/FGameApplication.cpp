@@ -15,6 +15,7 @@
 #include "Engine/FWorldContext.h"
 #include "Engine/SceneSerializer.h"
 #include "Engine/UWorld.h"
+#include "Engine/WorldPartition/FCellSerializer.h"
 
 #include <algorithm>
 
@@ -158,8 +159,18 @@ namespace Game {
 
         MACAW_LOG(LogGame, Log, "Loading game startup scene '{}'.", Startup);
 
-        const auto ScenePath{mProject.GetAssets()->ResolvePath(Core::FilePath::FromUtf8(Startup), Error)};
-        auto Context{ScenePath.empty() ? nullptr : Engine::FSceneSerializer::Load(ScenePath, Error, mProject.GetAssets(), Engine::EWorldType::Game)};
+        const std::filesystem::path ScenePath{mProject.GetAssets()->ResolvePath(Core::FilePath::FromUtf8(Startup), Error)};
+        std::unique_ptr<Engine::FWorldContext> Context{};
+
+		if (!ScenePath.empty()) {
+			bool HandledPartition{};
+
+			if (!Engine::FCellSerializer::TryLoadPartitionedScene(ScenePath, mProject.GetAssets(), Engine::EWorldType::Game, false, Context, HandledPartition, Error)) {
+				if (!HandledPartition) {
+					Context = Engine::FSceneSerializer::Load(ScenePath, Error, mProject.GetAssets(), Engine::EWorldType::Game);
+				}
+			}
+		}
 
         if (Context == nullptr) {
             return false;

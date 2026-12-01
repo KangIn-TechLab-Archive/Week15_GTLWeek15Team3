@@ -4,10 +4,13 @@
 #include "Core/FilePath.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UWorld.h"
+#include "Engine/WorldPartition/FWorldPartitionManifest.h"
+#include "Engine/WorldPartition/UWorldPartitionSubsystem.h"
 #include "Serialization/JsonArchive.h"
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 #include <utility>
 
 namespace Engine {
@@ -28,6 +31,28 @@ namespace Engine {
 		}
 
 		mResolvedPath = ResolvedPath;
+		mPartitionManifestPath.clear();
+		mUsePersistentJson = false;
+
+		// 대상 씬에 활성화된 월드 파티션 빌드가 있으면 전체 씬 대신 영속 씬만 비동기 로드
+		const std::filesystem::path CandidateManifest{Engine::FWorldPartitionManifest::GetManifestPath(ResolvedPath)};
+		std::error_code Code{};
+
+		if (!CandidateManifest.empty() && std::filesystem::is_regular_file(CandidateManifest, Code)) {
+			Engine::FWorldPartitionManifest Manifest{};
+			Core::FString ManifestError{};
+
+			if (Manifest.LoadFromFile(CandidateManifest, ManifestError) && Manifest.mSettings.mEnabled) {
+				const std::filesystem::path PersistentPath{CandidateManifest.parent_path() / Core::FilePath::FromUtf8(Manifest.mPersistentScenePath)};
+
+				if (std::filesystem::is_regular_file(PersistentPath, Code)) {
+					mResolvedPath = PersistentPath;
+					mPartitionManifestPath = CandidateManifest;
+					mUsePersistentJson = true;
+				}
+			}
+		}
+
 		mProject = Project;
 		mAssets = Assets;
 		mPhysicsRuntime = PhysicsRuntime;
@@ -41,26 +66,45 @@ namespace Engine {
 		mParseError.clear();
 		mError.clear();
 		mProgress = 0.05f;
-		mStatusText = "Reading scene file: " + Core::FilePath::ToGenericUtf8(ResolvedPath.filename());
+		mStatusText = "Reading scene file: " + Core::FilePath::ToGenericUtf8(mResolvedPath.filename());
 		mState = Engine::ESceneLoadJobState::ParsingAsync;
 
 		// 디스크 읽기와 JSON 파싱은 공유 엔진 상태가 없으므로 워커 스레드에서 비동기 수행
 		Serialization::FJsonArchive* ArchivePtr{mArchive.get()};
 		const std::filesystem::path PathCopy{mResolvedPath};
+		const bool UseRawJson{mUsePersistentJson};
 
-		mParseThread = std::jthread([this, ArchivePtr, PathCopy]() {
-			Core::TArray<Uint8> Payload{};
-			Core::FString LocalError{};
+		mParseThread = std::jthread([this, ArchivePtr, PathCopy, UseRawJson]() {
+			Core::FString JsonText{};
 
-			if (!Asset::FAssetFile::Load(PathCopy, Asset::EAssetType::Scene, Payload, LocalError)) {
-				mParseError = LocalError.empty() ? "Could not read scene file" : LocalError;
-				mParseSucceeded = false;
-				mParseFinished.store(true, std::memory_order_release);
+			if (UseRawJson) {
+				std::ifstream File{PathCopy, std::ios::binary};
 
-				return;
+				if (!File.is_open()) {
+					mParseError = "Could not read persistent scene file";
+					mParseSucceeded = false;
+					mParseFinished.store(true, std::memory_order_release);
+
+					return;
+				}
+
+				JsonText.assign(std::istreambuf_iterator<char>{File}, std::istreambuf_iterator<char>{});
+			} else {
+				Core::TArray<Uint8> Payload{};
+				Core::FString LocalError{};
+
+				if (!Asset::FAssetFile::Load(PathCopy, Asset::EAssetType::Scene, Payload, LocalError)) {
+					mParseError = LocalError.empty() ? "Could not read scene file" : LocalError;
+					mParseSucceeded = false;
+					mParseFinished.store(true, std::memory_order_release);
+
+					return;
+				}
+
+				JsonText.assign(reinterpret_cast<const char*>(Payload.data()), Payload.size());
 			}
 
-			if (!ArchivePtr->Parse(Core::FString{reinterpret_cast<const char*>(Payload.data()), Payload.size()})) {
+			if (!ArchivePtr->Parse(JsonText)) {
 				mParseError = ArchivePtr->GetError().empty() ? "Could not parse scene JSON" : ArchivePtr->GetError();
 				mParseSucceeded = false;
 				mParseFinished.store(true, std::memory_order_release);
@@ -198,6 +242,17 @@ namespace Engine {
 			if (mArchive->HasField("PerspectiveCamera") && mArchive->BeginObject("PerspectiveCamera")) {
 				mLoadedContext->GetEditorCamera().Serialize(*mArchive);
 				mArchive->EndObject();
+			}
+
+			if (!mPartitionManifestPath.empty() && mLoadedContext != nullptr && mLoadedContext->GetWorld() != nullptr) {
+				Core::FString PartitionError{};
+				Engine::UWorldPartitionSubsystem* Partition{mLoadedContext->GetWorld()->GetSubsystem<Engine::UWorldPartitionSubsystem>()};
+
+				if (Partition == nullptr || !Partition->InitializeFromManifest(mPartitionManifestPath, PartitionError)) {
+					Fail(PartitionError.empty() ? "Could not initialize World Partition subsystem" : PartitionError);
+
+					return;
+				}
 			}
 
 			mArchive.reset();

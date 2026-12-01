@@ -76,6 +76,8 @@ namespace Engine {
 
 	private:
 		std::filesystem::path mResolvedPath{};
+		std::filesystem::path mPartitionManifestPath{};
+		bool mUsePersistentJson{};
 		Engine::FProject* mProject{};
 		Asset::FAssetManager* mAssets{};
 		PhysicsRuntime::FPhysicsRuntime* mPhysicsRuntime{};

@@ -164,7 +164,13 @@ namespace Engine {
             Subsystem->UnregisterLandscapeComponent(*this);
         }
 
+		const CoreUObject::TObjectRef<Asset::UTexture2D> PreviousTexture{mHeightmapRegion.mTexture};
         mHeightmapRegion = {};
+
+		if (Engine::ALandscapeProxy* Owner{CoreUObject::Cast<Engine::ALandscapeProxy>(GetOwner())}) {
+			Owner->ReleaseUnusedHeightmap(PreviousTexture);
+		}
+
         mGrid.reset();
     }
 

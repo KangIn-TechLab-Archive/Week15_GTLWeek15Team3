@@ -11,6 +11,7 @@
 #include "CoreUObject/TObjectRef.h"
 
 #include "Core/ReflectionMacros.h"
+#include "CoreUObject/FObjectReference.h"
 #include "CoreUObject/UObject.h"
 #include "Engine/EWorldType.h"
 #include "Engine/EWorldPlayState.h"
@@ -282,6 +283,24 @@ namespace Engine {
          */
         Engine::ULevel* GetPersistentLevel() const;
 
+		// 실행 중인 월드에 스트리밍 레벨을 추가하고 액터와 컴포넌트를 활성화
+		bool AddStreamingLevel(std::unique_ptr<Engine::ULevel> Level);
+
+		// 월드에 등록된 스트리밍 레벨을 안전하게 비활성화하고 제거
+		bool RemoveStreamingLevel(Engine::ULevel* Level);
+
+		// 현재 월드에 등록된 모든 스트리밍 레벨 목록을 반환
+		const Core::TArray<std::unique_ptr<Engine::ULevel>>& GetStreamingLevels() const;
+
+		// 영속 레벨과 모든 스트리밍 레벨을 포함한 활성 레벨 목록을 반환
+		Core::TArray<Engine::ULevel*> GetActiveLevels() const;
+
+		// 영속 레벨과 모든 스트리밍 레벨에서 GUID와 일치하는 객체를 검색
+		CoreUObject::UObject* FindObjectByGuid(const Core::FGuid& Guid) const;
+
+		// 월드 내 모든 활성 레벨의 액터와 컴포넌트를 GUID 맵에 수집
+		void CollectWorldGuidMap(CoreUObject::FObjectGuidMap& OutObjects) const;
+
         /**
          * @brief 객체의 실제 소유 관계가 이 월드에 속하는지 검사합니다.
          * @param[in] Object 소속을 확인할 객체의 비소유 주소입니다.
@@ -389,6 +408,9 @@ namespace Engine {
          * @note 실행 중 추가된 액터는 즉시 시작되며 이미 진행 중인 Tick 스냅샷에는 포함되지 않습니다.
          */
         Engine::AActor* SpawnActor(const CoreUObject::UClass* Class);
+
+		// 지정한 레벨에 액터 클래스 인스턴스를 생성해 추가
+		Engine::AActor* SpawnActorInLevel(const CoreUObject::UClass* Class, Engine::ULevel* TargetLevel);
 
         /**
          * @brief 지정한 기본 메시 종류의 액터를 생성하여 영속 레벨에 추가합니다.
@@ -530,6 +552,9 @@ namespace Engine {
          */
         void FlushPendingActors();
 
+		// 스트리밍 레벨 하나를 즉시 비활성화하고 소유권을 해제
+		bool RemoveStreamingLevelImmediate(Engine::ULevel* Level);
+
         /**
          * @brief 월드 상태에 맞추어 새 액터의 시작 콜백을 전달합니다.
          * @param[in,out] Actor 영속 레벨에 추가된 액터입니다.
@@ -634,6 +659,12 @@ namespace Engine {
          * @brief 월드가 소유한 영속 레벨입니다.
          */
         std::unique_ptr<Engine::ULevel> mPersistentLevel{};
+
+		// 런타임에 동적으로 추가되고 제거되는 스트리밍 레벨 목록
+		Core::TArray<std::unique_ptr<Engine::ULevel>> mStreamingLevels{};
+
+		// 콜백 전달 중 제거 요청된 스트리밍 레벨 지연 큐
+		Core::TArray<Engine::ULevel*> mPendingRemoveLevels{};
 		mutable std::unique_ptr<Engine::UWorldSettings> mWorldSettings{};
         Engine::FSubsystemCollection mSubsystems{}; ///< 월드의 생명 주기에 따라 생성하고 종료하는 서비스 컬렉션입니다.
 

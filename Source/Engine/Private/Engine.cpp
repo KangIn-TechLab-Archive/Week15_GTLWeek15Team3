@@ -19,6 +19,7 @@
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
 #include "Engine/UWorldSettings.h"
+#include "Engine/WorldPartition/FCellSerializer.h"
 #include "Engine/Subsystem/UEngineSubsystem.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/FSceneLoadJob.h"
@@ -264,12 +265,16 @@ namespace Engine {
 
             ++WorldCount;
 
-            if (World->GetPersistentLevel() != nullptr) {
-                for (const auto& Actor : World->GetPersistentLevel()->GetActors()) {
-                    ++ActorCount;
-                    ComponentCount += Actor->GetComponents().size();
-                }
-            }
+			for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+				if (Level == nullptr) {
+					continue;
+				}
+
+				for (const auto& Actor : Level->GetActors()) {
+					++ActorCount;
+					ComponentCount += Actor->GetComponents().size();
+				}
+			}
         }
 
         Engine::EngineStats::Worlds.Set(static_cast<double>(WorldCount));
@@ -662,7 +667,14 @@ namespace Engine {
 
 		mUpdating = true;
 
-		std::unique_ptr<Engine::FWorldContext> LoadedContext{Engine::FSceneSerializer::Load(ResolvedPath, Error, Assets, WorldType)};
+		std::unique_ptr<Engine::FWorldContext> LoadedContext{};
+		bool HandledPartition{};
+
+		if (!Engine::FCellSerializer::TryLoadPartitionedScene(ResolvedPath, Assets, WorldType, WorldType == Engine::EWorldType::PIE, LoadedContext, HandledPartition, Error)) {
+			if (!HandledPartition) {
+				LoadedContext = Engine::FSceneSerializer::Load(ResolvedPath, Error, Assets, WorldType);
+			}
+		}
 
 		mUpdating = false;
 

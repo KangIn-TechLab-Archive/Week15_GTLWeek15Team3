@@ -23,6 +23,7 @@
 #include "Engine/Component/UShapeComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/ULevel.h"
+#include "Engine/UWorldSettings.h"
 #include "Engine/AActor.h"
 #include "Engine/ADecalActor.h"
 #include "Engine/Landscape/ALandscape.h"
@@ -697,7 +698,12 @@ namespace Editor {
 
         mGizmo.Draw(View, mDrawInterface);
 
-        const Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, &mDrawInterface, mViewMode, mShowFlags, mShowFlags.mGrid ? mGridSpacing : 0.0f};
+        Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, &mDrawInterface, mViewMode, mShowFlags, mShowFlags.mGrid ? mGridSpacing : 0.0f};
+
+		if (const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()}) {
+			Family.mWorldPartitionGridOrigin = WorldSettings->GetWorldPartitionGridOrigin();
+			Family.mWorldPartitionCellSize = WorldSettings->GetWorldPartitionCellSize();
+		}
 
         mContext->GetRenderer()->BeginRenderingViewFamily(Family);
     }

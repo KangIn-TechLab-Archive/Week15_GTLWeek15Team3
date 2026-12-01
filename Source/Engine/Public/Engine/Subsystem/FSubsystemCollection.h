@@ -45,6 +45,9 @@ namespace Engine {
 		// 등록된 게임 인스턴스 서브시스템 프레임 갱신 호출
 		void TickGameInstanceSubsystems(float DeltaTime);
 
+		// 등록된 월드 서브시스템 프레임 갱신 호출
+		void TickWorldSubsystems(float DeltaTime);
+
         /**
          * @brief 요청한 정확한 리플렉션 타입의 서브시스템을 조회합니다.
          * @tparam T 조회할 구체 서브시스템 타입입니다.

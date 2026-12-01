@@ -12,6 +12,7 @@
 #include "Engine/Subsystem/ULoadingScreenSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
+#include "Engine/UWorldSettings.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/FSceneViewport.h"
@@ -84,6 +85,10 @@ namespace Engine {
         mPhysicsBodyLineThickness = Enabled ? LineThickness : 0.0f;
     }
 
+	void Engine::FGameViewportClient::SetWorldPartitionCellsView(bool Enabled) {
+		mShowWorldPartitionCells = Enabled;
+	}
+
     /**
      * @brief 게임 뷰포트가 연결된 월드에 프레임 입력을 전달합니다.
      */
@@ -146,6 +151,13 @@ namespace Engine {
 				Engine::PhysicsBodyDrawing::DrawWorldBodies(PhysicsBodies, *World, mPhysicsBodyLineThickness);
 				Family.mEditorElements = &PhysicsBodies;
 				Family.mViewMode = Engine::EViewMode::PhysicsBodies;
+			} else if (mShowWorldPartitionCells) {
+				Family.mViewMode = Engine::EViewMode::WorldPartitionCells;
+
+				if (const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()}) {
+					Family.mWorldPartitionGridOrigin = WorldSettings->GetWorldPartitionGridOrigin();
+					Family.mWorldPartitionCellSize = WorldSettings->GetWorldPartitionCellSize();
+				}
 			}
 
 			Renderer->BeginRenderingViewFamily(Family);

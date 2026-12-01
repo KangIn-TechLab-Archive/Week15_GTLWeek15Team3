@@ -618,6 +618,9 @@ namespace Editor {
          */
         bool IsSceneDirty() const;
 
+		// 에디터 카메라 이동을 제외하고 실제 씬 액터나 설정에 미저장 변경이 있는지 확인
+		bool HasUnsavedSceneEdits() const;
+
         /**
          * @brief 프로퍼티 편집을 거치지 않은 장면 변경을 수정 상태로 표시합니다.
          */

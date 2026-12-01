@@ -432,12 +432,18 @@ namespace Editor {
         Core::TArray<CoreUObject::TObjectRef<Engine::AActor>> Handles{};
         const Engine::UWorld* World{GetWorld()};
 
-        if (World != nullptr && World->GetPersistentLevel() != nullptr) {
-            for (const auto& Actor : World->GetPersistentLevel()->GetActors()) {
-                if (!Actor->IsPendingDestroy()) {
-                    Handles.push_back(CoreUObject::MakeObjectRef(Actor));
-                }
-            }
+        if (World != nullptr) {
+			for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+				if (Level == nullptr) {
+					continue;
+				}
+
+				for (const auto& Actor : Level->GetActors()) {
+					if (!Actor->IsPendingDestroy()) {
+						Handles.push_back(CoreUObject::MakeObjectRef(Actor));
+					}
+				}
+			}
         }
 
         return Handles;
@@ -1381,6 +1387,10 @@ namespace Editor {
 
         return mSceneEditChanged || mSceneRevision != mSavedSceneRevision || (Context != nullptr && mCameraProvider && Context->GetEditorCamera() != mCameraProvider());
     }
+
+	bool Editor::FEditorContext::HasUnsavedSceneEdits() const {
+		return mSceneEditChanged || mSceneRevision != mSavedSceneRevision;
+	}
 
     /**
      * @brief 현재 연결된 프로젝트의 비소유 주소를 반환합니다.

@@ -313,24 +313,24 @@ namespace Engine::PhysicsBodyDrawing {
             return;
         }
 
-        const Engine::ULevel* Level{World.GetPersistentLevel()};
+		for (const Engine::ULevel* Level : World.GetActiveLevels()) {
+			if (Level == nullptr) {
+				continue;
+			}
 
-        if (Level == nullptr) {
-            return;
-        }
+			for (const auto& Actor : Level->GetActors()) {
+				if (Actor->IsPendingDestroy()) {
+					continue;
+				}
 
-        for (const auto& Actor : Level->GetActors()) {
-            if (Actor->IsPendingDestroy()) {
-                continue;
-            }
+				for (const auto& Component : Actor->GetComponents()) {
+					const Engine::UPrimitiveComponent* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())};
 
-            for (const auto& Component : Actor->GetComponents()) {
-                const auto* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())};
-
-                if (Primitive != nullptr && Primitive->IsRegistered() && Primitive->ShouldCreatePhysicsState()) {
-                    DrawComponentBodies(Draw, *Primitive, Thickness);
-                }
-            }
-        }
+					if (Primitive != nullptr && Primitive->IsRegistered() && Primitive->ShouldCreatePhysicsState()) {
+						DrawComponentBodies(Draw, *Primitive, Thickness);
+					}
+				}
+			}
+		}
     }
 }

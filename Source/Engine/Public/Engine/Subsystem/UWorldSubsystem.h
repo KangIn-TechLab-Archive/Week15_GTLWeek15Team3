@@ -27,6 +27,9 @@ namespace Engine {
 
 		// 월드의 BeginPlay 직후 서브시스템별 런타임 복원 훅
 		virtual void OnWorldBeginPlay() {}
+
+		// 실행 중인 월드의 안전한 프레임 경계에서 호출되는 서브시스템 갱신 훅
+		virtual void Tick(float) {}
     };
 
 }

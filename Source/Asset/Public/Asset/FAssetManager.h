@@ -135,6 +135,9 @@ namespace Asset {
 		// 단일 월드 전환 시 이전 맵의 에셋 캐시와 은퇴 목록을 비워 피크 메모리를 낮춤
 		void ReleaseLevelCaches();
 
+		// 활성 월드에서 참조하지 않는 정적 및 스켈레탈 메시 캐시만 선택 회수
+		Uint32 PruneUnusedMeshes(const Core::TArray<const CoreUObject::UObject*>& ActiveMeshAssets);
+
         /**
          * @brief 이 관리자가 보유한 메시의 경로를 조회합니다.
          * @param Mesh 조회할 메시의 비소유 주소입니다.

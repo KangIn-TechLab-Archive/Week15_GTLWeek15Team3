@@ -3350,4 +3350,32 @@ namespace Asset {
 		mRetired.clear();
 	}
 
+	Uint32 Asset::FAssetManager::PruneUnusedMeshes(const Core::TArray<const CoreUObject::UObject*>& ActiveMeshAssets) {
+		Uint32 RemovedCount{};
+
+		for (Core::TMap<Core::FString, std::unique_ptr<Asset::UStaticMesh>>::iterator It{mMeshes.begin()}; It != mMeshes.end();) {
+			const CoreUObject::UObject* Raw{It->second.get()};
+
+			if (Raw != nullptr && std::find(ActiveMeshAssets.begin(), ActiveMeshAssets.end(), Raw) == ActiveMeshAssets.end()) {
+				It = mMeshes.erase(It);
+				++RemovedCount;
+			} else {
+				++It;
+			}
+		}
+
+		for (Core::TMap<Core::FString, std::unique_ptr<Asset::USkeletalMesh>>::iterator It{mSkeletalMeshes.begin()}; It != mSkeletalMeshes.end();) {
+			const CoreUObject::UObject* Raw{It->second.get()};
+
+			if (Raw != nullptr && std::find(ActiveMeshAssets.begin(), ActiveMeshAssets.end(), Raw) == ActiveMeshAssets.end()) {
+				It = mSkeletalMeshes.erase(It);
+				++RemovedCount;
+			} else {
+				++It;
+			}
+		}
+
+		return RemovedCount;
+	}
+
 }

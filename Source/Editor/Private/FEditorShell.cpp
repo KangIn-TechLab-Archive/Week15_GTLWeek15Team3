@@ -72,7 +72,11 @@ FLevelEditorToolkit::FEditorShell::FEditorShell(FLevelEditorToolkit& Toolkit)
           mToolkit.mLevelEditor->RequestStop();
       }},
 	  mSimulateButton{"Simulate", {}, [this]() {
-          mToolkit.mLevelEditor->RequestSimulate();
+		  if (mToolkit.mPlaySession->IsActive()) {
+			  mToolkit.mPlaySession->ToggleEject();
+		  } else {
+			  mToolkit.mLevelEditor->RequestSimulate(&mToolkit.mPlatform->GetInput());
+		  }
       }},
 	  mPlayOptionsButton{"PlayOptions", {}, []() {
           ImGui::OpenPopup("PlayOptionsMenu");
@@ -306,7 +310,11 @@ void FLevelEditorToolkit::FEditorShell::DrawMenu() {
     if (!ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
         if (Input.IsDown(EKey::Alt) && Input.WasPressed(EKey::P) && mToolkit.mViewportLayout.CanChangeLayout()) {
             mToolkit.mCommands->RequestPlay();
-        } else if (mToolkit.mPlaySession->IsActive() && !mToolkit.mDrawers->HasOpenDrawer() && Input.WasPressed(EKey::Escape)) {
+        } else if (Input.IsDown(EKey::Alt) && Input.WasPressed(EKey::S) && !mToolkit.mPlaySession->IsActive() && mToolkit.mViewportLayout.CanChangeLayout()) {
+			mToolkit.mLevelEditor->RequestSimulate(&mToolkit.mPlatform->GetInput());
+		} else if (mToolkit.mPlaySession->CanToggleEject() && Input.WasPressed(EKey::F8)) {
+			mToolkit.mPlaySession->ToggleEject();
+		} else if (mToolkit.mPlaySession->IsActive() && !mToolkit.mDrawers->HasOpenDrawer() && Input.WasPressed(EKey::Escape)) {
             mToolkit.mLevelEditor->RequestStop();
         }
     }
@@ -641,7 +649,10 @@ void FLevelEditorToolkit::FEditorShell::DrawPlayControls() {
     mStopButton.Draw(0.0f);
 
     ImGui::SameLine(0.0f, 0.0f);
-    mSimulateButton.SetEnabled(CanStartSession && mToolkit.mPlaySession->CanStart(FPlayInEditorSession::EMode::Simulate));
+    const bool CanToggleEject{Active && mToolkit.mPlaySession->CanToggleEject()};
+	const char* SimulateTooltip{Active ? (Simulating ? "플레이어 빙의 - Possess (F8)" : "카메라 분리 - Eject (F8)") : "시뮬레이션 시작 - SIE (Alt+S)"};
+    mSimulateButton.SetEnabled(CanToggleEject || (CanStartSession && mToolkit.mPlaySession->CanStart(FPlayInEditorSession::EMode::Simulate)));
+	mSimulateButton.SetToolTip(SimulateTooltip);
     mSimulateButton.SetSelected(Simulating);
     mSimulateButton.Draw(0.0f);
 

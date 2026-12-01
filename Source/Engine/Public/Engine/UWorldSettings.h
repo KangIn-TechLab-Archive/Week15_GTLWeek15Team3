@@ -1,9 +1,11 @@
 #pragma once
 
+#include "Core/Math/FVector.h"
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "CoreUObject/UObject.h"
 #include "Engine/ELevelTransitionMode.h"
+#include "Engine/WorldPartition/FWorldPartitionTypes.h"
 #include "UWorldSettings.generated.h"
 
 namespace Engine {
@@ -59,6 +61,34 @@ namespace Engine {
 		const Core::FString& GetDefaultLoadingWidget() const;
 		bool SetDefaultLoadingWidget(const Core::FString& WidgetPath);
 
+		// 월드 파티션 설정 구조체 조회 및 일괄 반영
+		Engine::FWorldPartitionSettings GetWorldPartitionSettings() const;
+		void SetWorldPartitionSettings(const Engine::FWorldPartitionSettings& Settings);
+
+		bool IsWorldPartitionEnabled() const;
+		bool SetWorldPartitionEnabled(bool Enabled);
+
+		const FVector& GetWorldPartitionGridOrigin() const;
+		bool SetWorldPartitionGridOrigin(const FVector& Origin);
+
+		float GetWorldPartitionCellSize() const;
+		bool SetWorldPartitionCellSize(float CellSize);
+
+		float GetWorldPartitionActivationRange() const;
+		bool SetWorldPartitionActivationRange(float Range);
+
+		float GetWorldPartitionLoadRange() const;
+		bool SetWorldPartitionLoadRange(float Range);
+
+		float GetWorldPartitionUnloadRange() const;
+		bool SetWorldPartitionUnloadRange(float Range);
+
+		float GetWorldPartitionStreamingBudgetMs() const;
+		bool SetWorldPartitionStreamingBudgetMs(float BudgetMs);
+
+		Int32 GetWorldPartitionMaxConcurrentLoadJobs() const;
+		bool SetWorldPartitionMaxConcurrentLoadJobs(Int32 MaxJobs);
+
 	private:
 		UPROPERTY(Edit, Serialize, Category = "Game Mode", Getter = GetGameModeOverride, Setter = SetGameModeOverride)
 		Core::FString mGameModeOverride{};
@@ -98,6 +128,30 @@ namespace Engine {
 
 		UPROPERTY(Edit, Serialize, Category = "Level Transition", Meta = (AssetType = "Widget", EmptyLabel = "Default Loading Screen"), Getter = GetDefaultLoadingWidget, Setter = SetDefaultLoadingWidget)
 		Core::FString mDefaultLoadingWidget{};
+
+		UPROPERTY(Edit, Serialize, Category = "World Partition", Getter = IsWorldPartitionEnabled, Setter = SetWorldPartitionEnabled)
+		bool mWorldPartitionEnabled{};
+
+		UPROPERTY(Edit, Serialize, Category = "World Partition", Getter = GetWorldPartitionGridOrigin, Setter = SetWorldPartitionGridOrigin)
+		FVector mWorldPartitionGridOrigin{};
+
+		UPROPERTY(Edit, Serialize, Category = "World Partition", Getter = GetWorldPartitionCellSize, Setter = SetWorldPartitionCellSize)
+		float mWorldPartitionCellSize{128.0f};
+
+		UPROPERTY(Edit, Serialize, Category = "World Partition", Getter = GetWorldPartitionActivationRange, Setter = SetWorldPartitionActivationRange)
+		float mWorldPartitionActivationRange{256.0f};
+
+		UPROPERTY(Edit, Serialize, Category = "World Partition", Getter = GetWorldPartitionLoadRange, Setter = SetWorldPartitionLoadRange)
+		float mWorldPartitionLoadRange{384.0f};
+
+		UPROPERTY(Edit, Serialize, Category = "World Partition", Getter = GetWorldPartitionUnloadRange, Setter = SetWorldPartitionUnloadRange)
+		float mWorldPartitionUnloadRange{512.0f};
+
+		UPROPERTY(Edit, Serialize, Category = "World Partition", Getter = GetWorldPartitionStreamingBudgetMs, Setter = SetWorldPartitionStreamingBudgetMs)
+		float mWorldPartitionStreamingBudgetMs{3.0f};
+
+		UPROPERTY(Edit, Serialize, Category = "World Partition", Getter = GetWorldPartitionMaxConcurrentLoadJobs, Setter = SetWorldPartitionMaxConcurrentLoadJobs)
+		Int32 mWorldPartitionMaxConcurrentLoadJobs{4};
 	};
 
 }

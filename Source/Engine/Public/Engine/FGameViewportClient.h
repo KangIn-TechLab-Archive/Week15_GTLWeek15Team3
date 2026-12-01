@@ -53,6 +53,9 @@ namespace Engine {
         void SetDepthOfFieldShowFlag(bool Enabled);
         void SetPhysicsBodiesView(bool Enabled, float LineThickness);
 
+		// 게임 뷰포트에서 월드 파티션 셀 시각화 모드 활성 여부를 설정
+		void SetWorldPartitionCellsView(bool Enabled);
+
         /**
          * @brief 게임 뷰포트가 연결된 월드에 프레임 입력을 전달합니다.
          * @param[in] Input 키·마우스 상태를 조회할 공통 입력입니다.
@@ -78,6 +81,7 @@ namespace Engine {
         Engine::FWorldHandle mWorld{};
         bool mShowDepthOfField{true};
         float mPhysicsBodyLineThickness{};
+		bool mShowWorldPartitionCells{};
 		FVector2 mLastViewportSize{};
 		Engine::FWidgetDrawList mWidgetDrawList{};
     };

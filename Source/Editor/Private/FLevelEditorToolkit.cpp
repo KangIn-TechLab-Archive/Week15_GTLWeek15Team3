@@ -48,6 +48,7 @@ FLevelEditorToolkit::FLevelEditorToolkit(FEditorContext* Context, FEditorViewpor
 	  mOutlinerWidget{Context},
 	  mDetailsWidget{Context},
 	  mWorldSettingsWidget{Context},
+	  mWorldPartitionWidget{Context, PlaySession},
 	  mConsoleWidget{Context},
 	  mSequencerWidget{Context},
 	  mAnimGraphWidget{Context} {
@@ -130,6 +131,7 @@ void FLevelEditorToolkit::RegisterTabs() {
     mTabs.RegisterWidget("Outliner", "Outliner", mOutlinerWidget, EEditorDockRegion::Outliner, EEditorTabRole::Panel, false, "Outliner###World Outliner");
     mTabs.RegisterWidget("Details", "Details", mDetailsWidget, EEditorDockRegion::Details, EEditorTabRole::Panel, false);
 	mTabs.RegisterWidget("WorldSettings", "World Settings", mWorldSettingsWidget, EEditorDockRegion::Details, EEditorTabRole::Panel, false);
+	mTabs.RegisterWidget("WorldPartition", "World Partition", mWorldPartitionWidget, EEditorDockRegion::Details, EEditorTabRole::Panel, true);
     mTabs.RegisterWidget("Console", "Output Log", mConsoleWidget, EEditorDockRegion::Bottom, EEditorTabRole::Drawer, true, "Output Log###Console");
     mTabs.RegisterWidget("Sequencer", "Sequencer", mSequencerWidget);
     mTabs.RegisterWidget("AnimGraph", "Anim Graph", mAnimGraphWidget);
@@ -142,11 +144,13 @@ void FLevelEditorToolkit::RegisterTabs() {
     mTabs.FindTab("Outliner")->SetIcon(EEditorIcon::Outliner);
     mTabs.FindTab("Details")->SetIcon(EEditorIcon::Details);
 	mTabs.FindTab("WorldSettings")->SetIcon(EEditorIcon::World);
+	mTabs.FindTab("WorldPartition")->SetIcon(EEditorIcon::World);
     mTabs.FindTab("Console")->SetIcon(EEditorIcon::Log);
     mTabs.FindTab("Sequencer")->SetIcon(EEditorIcon::Sequence);
     mTabs.FindTab("AnimGraph")->SetIcon(EEditorIcon::Component);
     mTabs.FindTab("Content")->SetIcon(EEditorIcon::Folder);
     mTabs.SetDefaultVisible("PlaceActors", false);
+	mTabs.SetDefaultVisible("WorldPartition", false);
     mTabs.SetDefaultVisible("Sequencer", false);
     mTabs.SetDefaultVisible("AnimGraph", false);
 }

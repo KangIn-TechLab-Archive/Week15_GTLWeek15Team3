@@ -11,7 +11,10 @@
 #include "Engine/Engine.h"
 #include "Engine/FProject.h"
 #include "Engine/UWorld.h"
+#include "Engine/APlayerCameraManager.h"
 #include "Engine/UWorldSettings.h"
+#include "Engine/WorldPartition/FCellSerializer.h"
+#include "WorldPartition/FWorldPartitionBuilder.h"
 #include "Engine/AGameMode.h"
 #include "Engine/ULevel.h"
 #include "Engine/AActor.h"
@@ -125,24 +128,56 @@ namespace Editor {
         const Editor::FEditorViewportClient* ViewportClient{mViewport->GetClient()};
         mGameClient.SetDepthOfFieldShowFlag(ViewportClient->GetShowFlags().mDepthOfField);
         mGameClient.SetPhysicsBodiesView(ViewportClient->GetViewMode() == Engine::EViewMode::PhysicsBodies, ViewportClient->GetLineThickness());
+		mGameClient.SetWorldPartitionCellsView(ViewportClient->GetViewMode() == Engine::EViewMode::WorldPartitionCells);
 
         Engine::UWorld* Source{mContext->GetWorld()};
-        Core::TArray<std::pair<const CoreUObject::UObject*, CoreUObject::TObjectRef<CoreUObject::UObject>>> Originals{{Source, CoreUObject::MakeObjectRef(Source)}, {Source->GetPersistentLevel(), CoreUObject::MakeObjectRef(Source->GetPersistentLevel())}};
-
-        for (CoreUObject::TObjectRef<CoreUObject::UObject> Handle : mContext->GetActorRefs()) {
-            const Engine::AActor* Actor{CoreUObject::Cast<Engine::AActor>(mContext->ResolveObject(Handle))};
-
-            Originals.push_back({Actor, Handle});
-
-            for (const auto& Component : Actor->GetComponents()) {
-                Originals.push_back({Component.get(), CoreUObject::MakeObjectRef(Component)});
-            }
-        }
-
         Core::FString Error{};
         CoreUObject::FObjectDuplicationContext Duplication{};
+        Core::TArray<std::pair<const CoreUObject::UObject*, CoreUObject::TObjectRef<CoreUObject::UObject>>> Originals{};
 
-        mPlayWorld = mEngine->DuplicateWorld(mContext->GetWorldHandle(), Engine::EWorldType::PIE, Error, &Duplication);
+		const bool PartitionEnabled{Source->GetWorldSettings() != nullptr && Source->GetWorldSettings()->IsWorldPartitionEnabled()};
+
+		if (PartitionEnabled) {
+			// 파티션 활성 씬은 전체 에디터 월드를 복제하지 않고 빌드된 영속 씬과 Manifest로 시작
+			const Engine::EWorldPartitionBuildStatus BuildStatus{Editor::FWorldPartitionBuilder::EvaluateBuildStatus(*mContext)};
+
+			if (BuildStatus != Engine::EWorldPartitionBuildStatus::Ready) {
+				mContext->AddLog(BuildStatus == Engine::EWorldPartitionBuildStatus::Dirty
+					? "World Partition build is dirty. Save the scene and run Build World Partition before PIE."
+					: "World Partition is not built. Save the scene and run Build World Partition before PIE.");
+				mTransitioning = false;
+				mContext->mPlayLocked = false;
+
+				return false;
+			}
+
+			std::unique_ptr<Engine::FWorldContext> PartitionContext{};
+			bool HandledPartition{};
+
+			if (!Engine::FCellSerializer::TryLoadPartitionedScene(mContext->GetScenePath(), Source->GetAssets(), Engine::EWorldType::PIE, true, PartitionContext, HandledPartition, Error)) {
+				mContext->AddLog("Cannot start World Partition PIE: " + (Error.empty() ? Core::FString{"Unknown error"} : Error));
+				mTransitioning = false;
+				mContext->mPlayLocked = false;
+
+				return false;
+			}
+
+			mPlayWorld = mEngine->RegisterWorld(std::move(PartitionContext));
+		} else {
+			Originals = {{Source, CoreUObject::MakeObjectRef(Source)}, {Source->GetPersistentLevel(), CoreUObject::MakeObjectRef(Source->GetPersistentLevel())}};
+
+			for (CoreUObject::TObjectRef<CoreUObject::UObject> Handle : mContext->GetActorRefs()) {
+				const Engine::AActor* Actor{CoreUObject::Cast<Engine::AActor>(mContext->ResolveObject(Handle))};
+
+				Originals.push_back({Actor, Handle});
+
+				for (const auto& Component : Actor->GetComponents()) {
+					Originals.push_back({Component.get(), CoreUObject::MakeObjectRef(Component)});
+				}
+			}
+
+			mPlayWorld = mEngine->DuplicateWorld(mContext->GetWorldHandle(), Engine::EWorldType::PIE, Error, &Duplication);
+		}
 
         Engine::UWorld* World{mEngine->GetWorld(mPlayWorld)};
         bool Ready{World != nullptr && !mStopRequested && mInspectionContext.SetWorld(mPlayWorld) && (!Playing || mGameClient.SetWorld(mPlayWorld))};
@@ -199,14 +234,14 @@ namespace Editor {
             }
         }
 
-        if (Ready && Playing) {
+        if (Ready) {
             mInput = Input;
 
             if (mInput != nullptr) {
                 mInput->SetGameInputEnabled(false);
             }
 
-            if (mPlayWindow == nullptr) {
+            if (Playing && mPlayWindow == nullptr) {
                 mViewport->SetPlayClient(&mGameClient);
 
                 if (mOptions.mCaptureInput && !mOptions.mStartPaused) {
@@ -258,10 +293,10 @@ namespace Editor {
 
         const bool Simulating{IsSimulating()};
 
-        if (!Simulating) {
-            mViewport->SetPlayClient(nullptr);
-            mGameClient.SetWorld({});
-        }
+		// Eject나 Possess를 거친 세션도 항상 플레이 클라이언트 연결을 정리
+		mViewport->ReleasePlayInput();
+		mViewport->SetPlayClient(nullptr);
+		mGameClient.SetWorld({});
 
         mInspectionContext.Reset();
 
@@ -336,6 +371,7 @@ namespace Editor {
             const Editor::FEditorViewportClient* ViewportClient{mViewport->GetClient()};
             mGameClient.SetDepthOfFieldShowFlag(ViewportClient->GetShowFlags().mDepthOfField);
             mGameClient.SetPhysicsBodiesView(ViewportClient->GetViewMode() == Engine::EViewMode::PhysicsBodies, ViewportClient->GetLineThickness());
+			mGameClient.SetWorldPartitionCellsView(ViewportClient->GetViewMode() == Engine::EViewMode::WorldPartitionCells);
         }
 
         Engine::FWorldHandle Replacement{};
@@ -383,7 +419,7 @@ namespace Editor {
         }
 
         const Engine::UWorld* World{mEngine->GetWorld(mPlayWorld)};
-        const bool Playing{World != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing && !mStopRequested};
+        const bool Playing{!IsSimulating() && World != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing && !mStopRequested};
 
         if (!Playing) {
             if (mPlayWindow != nullptr) {
@@ -412,6 +448,84 @@ namespace Editor {
     bool Editor::FPlayInEditorSession::IsSimulating() const {
         return IsActive() && mMode == EMode::Simulate;
     }
+
+	bool Editor::FPlayInEditorSession::CanToggleEject() const {
+		return IsActive() && !mTransitioning && mPlayWindow == nullptr && mViewport != nullptr && mEngine != nullptr;
+	}
+
+	bool Editor::FPlayInEditorSession::ToggleEject() {
+		if (!CanToggleEject()) {
+			return false;
+		}
+
+		Engine::UWorld* World{mEngine->GetWorld(mPlayWorld)};
+		const Engine::FWorldContext* Context{mEngine->GetWorldContext(mPlayWorld)};
+		const bool LoadingScene{Context != nullptr && Context->IsLoadingScene()};
+
+		if (mMode == EMode::Play) {
+			// 플레이어 카메라의 현재 위치와 회전을 에디터 자유 카메라로 이어받아 Eject
+			if (World != nullptr) {
+				Engine::FEditorCameraState NextCamera{mViewport->GetClient()->GetPerspectiveCamera()};
+				bool HasPlayerCamera{};
+				FVector Location{};
+				FRotator Rotation{};
+				Core::FAngle FieldOfView{NextCamera.GetFieldOfView()};
+
+				if (const Engine::APlayerCameraManager* CameraManager{World->GetPlayerCameraManager()}; CameraManager != nullptr && CameraManager->HasCameraCache()) {
+					const Engine::FMinimalViewInfo& CachedView{CameraManager->GetCameraCacheView()};
+					Location = CachedView.mLocation;
+					Rotation = CachedView.mRotation.Rotator();
+					FieldOfView = CachedView.mFieldOfView;
+					HasPlayerCamera = true;
+				} else if (const Engine::UCameraComponent* ActiveCamera{World->GetActiveCamera()}) {
+					const Engine::FMinimalViewInfo CameraView{ActiveCamera->GetCameraViewInfo()};
+					Location = CameraView.mLocation;
+					Rotation = CameraView.mRotation.Rotator();
+					FieldOfView = CameraView.mFieldOfView;
+					HasPlayerCamera = true;
+				}
+
+				if (HasPlayerCamera && NextCamera.Set(Location, Rotation, FieldOfView, NextCamera.GetNearClip(), NextCamera.GetFarClip())) {
+					mViewport->GetClient()->SetPerspectiveCamera(NextCamera);
+				}
+			}
+
+			if (mInput != nullptr) {
+				mInput->SetGameInputEnabled(false);
+			}
+
+			mViewport->ReleasePlayInput();
+			mViewport->SetPlayClient(nullptr);
+			mMode = EMode::Simulate;
+			mContext->AddLog("Ejected from player (SIE mode)");
+
+			return true;
+		}
+
+		// 다시 플레이어 카메라로 복귀하려면 활성 카메라 또는 로딩 컨텍스트가 필요
+		if (!LoadingScene && (World == nullptr || World->GetActiveCamera() == nullptr)) {
+			mContext->AddLog("Cannot possess player without an active camera");
+
+			return false;
+		}
+
+		if (!mGameClient.SetWorld(mPlayWorld)) {
+			mContext->AddLog("Cannot attach game viewport client for possess");
+
+			return false;
+		}
+
+		mMode = EMode::Play;
+		mViewport->SetPlayClient(&mGameClient);
+
+		if (mOptions.mCaptureInput && !IsPaused()) {
+			mViewport->CapturePlayInput();
+		}
+
+		mContext->AddLog("Possessed player (PIE mode)");
+
+		return true;
+	}
 
     /**
      * @brief PIE 실행 월드의 일시정지 여부를 반환합니다.

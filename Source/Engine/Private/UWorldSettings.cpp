@@ -23,6 +23,14 @@ namespace Engine {
 		mDefaultTransitionMode = Engine::ELevelTransitionMode::Direct;
 		mDefaultTargetMap.clear();
 		mDefaultLoadingWidget.clear();
+		mWorldPartitionEnabled = false;
+		mWorldPartitionGridOrigin = {};
+		mWorldPartitionCellSize = 128.0f;
+		mWorldPartitionActivationRange = 256.0f;
+		mWorldPartitionLoadRange = 384.0f;
+		mWorldPartitionUnloadRange = 512.0f;
+		mWorldPartitionStreamingBudgetMs = 3.0f;
+		mWorldPartitionMaxConcurrentLoadJobs = 4;
 	}
 
 	const Core::FString& UWorldSettings::GetGameModeOverride() const {
@@ -187,6 +195,148 @@ namespace Engine {
 		}
 
 		mDefaultLoadingWidget = WidgetPath;
+
+		return true;
+	}
+
+	Engine::FWorldPartitionSettings UWorldSettings::GetWorldPartitionSettings() const {
+		Engine::FWorldPartitionSettings Settings{};
+		Settings.mEnabled = mWorldPartitionEnabled;
+		Settings.mGridOrigin = mWorldPartitionGridOrigin;
+		Settings.mCellSize = mWorldPartitionCellSize;
+		Settings.mActivationRange = mWorldPartitionActivationRange;
+		Settings.mLoadRange = mWorldPartitionLoadRange;
+		Settings.mUnloadRange = mWorldPartitionUnloadRange;
+		Settings.mStreamingBudgetMs = mWorldPartitionStreamingBudgetMs;
+		Settings.mMaxConcurrentLoadJobs = mWorldPartitionMaxConcurrentLoadJobs;
+
+		return Settings;
+	}
+
+	void UWorldSettings::SetWorldPartitionSettings(const Engine::FWorldPartitionSettings& Settings) {
+		SetWorldPartitionEnabled(Settings.mEnabled);
+		SetWorldPartitionGridOrigin(Settings.mGridOrigin);
+		SetWorldPartitionCellSize(Settings.mCellSize);
+		SetWorldPartitionActivationRange(Settings.mActivationRange);
+		SetWorldPartitionLoadRange(Settings.mLoadRange);
+		SetWorldPartitionUnloadRange(Settings.mUnloadRange);
+		SetWorldPartitionStreamingBudgetMs(Settings.mStreamingBudgetMs);
+		SetWorldPartitionMaxConcurrentLoadJobs(Settings.mMaxConcurrentLoadJobs);
+	}
+
+	bool UWorldSettings::IsWorldPartitionEnabled() const {
+		return mWorldPartitionEnabled;
+	}
+
+	bool UWorldSettings::SetWorldPartitionEnabled(bool Enabled) {
+		mWorldPartitionEnabled = Enabled;
+
+		return true;
+	}
+
+	const FVector& UWorldSettings::GetWorldPartitionGridOrigin() const {
+		return mWorldPartitionGridOrigin;
+	}
+
+	bool UWorldSettings::SetWorldPartitionGridOrigin(const FVector& Origin) {
+		if (!Origin.IsFinite()) {
+			return false;
+		}
+
+		mWorldPartitionGridOrigin = Origin;
+
+		return true;
+	}
+
+	float UWorldSettings::GetWorldPartitionCellSize() const {
+		return mWorldPartitionCellSize;
+	}
+
+	bool UWorldSettings::SetWorldPartitionCellSize(float CellSize) {
+		if (!std::isfinite(CellSize)) {
+			return false;
+		}
+
+		mWorldPartitionCellSize = std::clamp(CellSize, 4.0f, 16384.0f);
+
+		return true;
+	}
+
+	float UWorldSettings::GetWorldPartitionActivationRange() const {
+		return mWorldPartitionActivationRange;
+	}
+
+	bool UWorldSettings::SetWorldPartitionActivationRange(float Range) {
+		if (!std::isfinite(Range)) {
+			return false;
+		}
+
+		mWorldPartitionActivationRange = std::clamp(Range, 4.0f, 100000.0f);
+
+		if (mWorldPartitionLoadRange < mWorldPartitionActivationRange) {
+			mWorldPartitionLoadRange = mWorldPartitionActivationRange;
+		}
+
+		if (mWorldPartitionUnloadRange <= mWorldPartitionLoadRange) {
+			mWorldPartitionUnloadRange = mWorldPartitionLoadRange + std::max(8.0f, mWorldPartitionCellSize * 0.5f);
+		}
+
+		return true;
+	}
+
+	float UWorldSettings::GetWorldPartitionLoadRange() const {
+		return mWorldPartitionLoadRange;
+	}
+
+	bool UWorldSettings::SetWorldPartitionLoadRange(float Range) {
+		if (!std::isfinite(Range)) {
+			return false;
+		}
+
+		mWorldPartitionLoadRange = std::clamp(Range, mWorldPartitionActivationRange, 120000.0f);
+
+		if (mWorldPartitionUnloadRange <= mWorldPartitionLoadRange) {
+			mWorldPartitionUnloadRange = mWorldPartitionLoadRange + std::max(8.0f, mWorldPartitionCellSize * 0.5f);
+		}
+
+		return true;
+	}
+
+	float UWorldSettings::GetWorldPartitionUnloadRange() const {
+		return mWorldPartitionUnloadRange;
+	}
+
+	bool UWorldSettings::SetWorldPartitionUnloadRange(float Range) {
+		if (!std::isfinite(Range)) {
+			return false;
+		}
+
+		const float MinUnload{mWorldPartitionLoadRange + 1.0f};
+		mWorldPartitionUnloadRange = std::clamp(Range, MinUnload, 150000.0f);
+
+		return true;
+	}
+
+	float UWorldSettings::GetWorldPartitionStreamingBudgetMs() const {
+		return mWorldPartitionStreamingBudgetMs;
+	}
+
+	bool UWorldSettings::SetWorldPartitionStreamingBudgetMs(float BudgetMs) {
+		if (!std::isfinite(BudgetMs)) {
+			return false;
+		}
+
+		mWorldPartitionStreamingBudgetMs = std::clamp(BudgetMs, 0.25f, 33.0f);
+
+		return true;
+	}
+
+	Int32 UWorldSettings::GetWorldPartitionMaxConcurrentLoadJobs() const {
+		return mWorldPartitionMaxConcurrentLoadJobs;
+	}
+
+	bool UWorldSettings::SetWorldPartitionMaxConcurrentLoadJobs(Int32 MaxJobs) {
+		mWorldPartitionMaxConcurrentLoadJobs = std::clamp(MaxJobs, 1, 16);
 
 		return true;
 	}
