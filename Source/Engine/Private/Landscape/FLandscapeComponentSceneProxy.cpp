@@ -2,6 +2,7 @@
 #include "Engine/Landscape/ULandscapeComponent.h"
 #include "Asset/UStaticMesh.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "PhysicsRuntime/UBodySetup.h"
 
 #include <mutex>
 #include <utility>
@@ -16,7 +17,7 @@ namespace {
      * @param[in] Quads 한 변의 쿼드 수입니다.
      * @return 각 쿼드를 위쪽을 향하는 삼각형 두 개로 나눈 메시 데이터입니다.
      */
-    Asset::FMeshData BuildGrid(Uint32 Quads) {
+    Asset::FMeshData BuildGrid(Uint32 Quads, bool SetTessFlag, std::span<const Uint8> QuadHoleMasks) {
         constexpr float QuadSize{Engine::LandscapeQuadSize.GetBase()};
         // 격자 양 끝을 포함하므로 한 변의 정점 수는 Quad 수보다 하나 많습니다.
         const Uint32 Side{Quads + 1};
@@ -43,19 +44,54 @@ namespace {
         // 기본 Plane과 같은 정점 순서로 각 Quad를 위쪽을 향하는 삼각형 두 개로 나눕니다.
         for (Uint32 Y{}; Y < Quads; ++Y) {
             for (Uint32 X{}; X < Quads; ++X) {
-                const Uint32 Start{Y * Side + X};
-                Indices.insert(Indices.end(), {Start, Start + 1, Start + Side + 1, Start, Start + Side + 1, Start + Side});
+                const Uint32 A{Y * Side + X};
+                const Uint32 B{A + 1};
+                const Uint32 D{A + Side};
+                const Uint32 C{D + 1};
+                const Uint8 HoleMask{QuadHoleMasks.empty() ? Uint8{0} : QuadHoleMasks[Y * Quads + X]};
+                if (HoleMask == 0) {
+                    Indices.insert(Indices.end(), {A, B, C, A, C, D});
+                } else if (HoleMask == PhysicsRuntime::HeightFieldTriangle0Hole) {
+                    if (SetTessFlag) {
+                        Indices.insert(Indices.end(), {A, B, C});
+                    } else {
+                        Indices.insert(Indices.end(), {B, C, D});
+                    }
+                } else if (HoleMask == PhysicsRuntime::HeightFieldTriangle1Hole) {
+                    if (SetTessFlag) {
+                        Indices.insert(Indices.end(), {A, C, D});
+                    } else {
+                        Indices.insert(Indices.end(), {A, B, D});
+                    }
+                }
             }
+        }
+
+        return Mesh;
+    }
+
+    std::shared_ptr<Asset::UStaticMesh> CreateGrid(Uint32 Quads, bool SetTessFlag, std::span<const Uint8> QuadHoleMasks) {
+        auto Data{BuildGrid(Quads, SetTessFlag, QuadHoleMasks)};
+        if (Data.GetIndices().empty()) {
+            return {};
+        }
+
+        std::shared_ptr<Asset::UStaticMesh> Mesh{CoreUObject::NewObject<Asset::UStaticMesh>()};
+        if (Mesh == nullptr || !Mesh->SetMeshData(std::move(Data))) {
+            return {};
         }
 
         return Mesh;
     }
 }
 
-std::shared_ptr<Asset::UStaticMesh> Engine::AcquireLandscapeGrid(Uint32 Quads) {
+std::shared_ptr<Asset::UStaticMesh> Engine::AcquireLandscapeGrid(Uint32 Quads, bool SetTessFlag, std::span<const Uint8> QuadHoleMasks) {
     constexpr Uint32 MaxQuads{1024};
     if (Quads == 0 || Quads > MaxQuads) {
         return {};
+    }
+    if (!QuadHoleMasks.empty()) {
+        return QuadHoleMasks.size() == static_cast<Index_t>(Quads) * Quads ? CreateGrid(Quads, SetTessFlag, QuadHoleMasks) : nullptr;
     }
 
     // 타일 위치를 별도로 적용하므로 Quad 수가 같으면 격자를 공유할 수 있습니다.
@@ -69,11 +105,7 @@ std::shared_ptr<Asset::UStaticMesh> Engine::AcquireLandscapeGrid(Uint32 Quads) {
         return Existing;
     }
 
-    std::shared_ptr<Asset::UStaticMesh> Mesh{CoreUObject::NewObject<Asset::UStaticMesh>()};
-    if (!Mesh->SetMeshData(BuildGrid(Quads))) {
-        return {};
-    }
-
+    auto Mesh{CreateGrid(Quads, true, {})};
     Grid = Mesh;
 
     return Mesh;

@@ -13,6 +13,7 @@
 #include "Engine/UWorld.h"
 #include "PhysicsRuntime/UBodySetup.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace Engine {
@@ -33,7 +34,7 @@ namespace Engine {
     }
 
     FBox ULandscapeComponent::GetWorldBounds() const {
-        return ShouldCreateRenderState() ? mLocalBounds.Transformed(GetWorldMatrix()) : Engine::UPrimitiveComponent::GetWorldBounds();
+        return mBaseGrid != nullptr && mHeightmapRegion.mTexture.IsValid() ? mLocalBounds.Transformed(GetWorldMatrix()) : Engine::UPrimitiveComponent::GetWorldBounds();
     }
 
     bool ULandscapeComponent::Raycast(const FRay& Ray, float& Distance) const {
@@ -69,11 +70,8 @@ namespace Engine {
             }
         }};
 
-        for (Index_t Index{}; Index < Indices.size(); Index += 6) {
-            const FVector A{GetPosition(Indices[Index])};
-            const FVector C{GetPosition(Indices[Index + 2])};
-            TestTriangle(A, GetPosition(Indices[Index + 1]), C);
-            TestTriangle(A, C, GetPosition(Indices[Index + 5]));
+        for (Index_t Index{}; Index < Indices.size(); Index += 3) {
+            TestTriangle(GetPosition(Indices[Index]), GetPosition(Indices[Index + 1]), GetPosition(Indices[Index + 2]));
         }
 
         return Found;
@@ -112,6 +110,28 @@ namespace Engine {
         return Owner == nullptr || Owner->mSetCollisionTessFlag;
     }
 
+    Uint8 ULandscapeComponent::GetQuadHoleMask(Uint32 X, Uint32 Y) const {
+        const Index_t Index{static_cast<Index_t>(Y) * mQuadsPerSide + X};
+        return X < mQuadsPerSide && Y < mQuadsPerSide && Index < mQuadHoleMasks.size() ? mQuadHoleMasks[Index] : Uint8{0};
+    }
+
+    bool ULandscapeComponent::SetQuadHoleMasks(Core::TArray<Uint8> QuadHoleMasks) {
+        if (QuadHoleMasks == mQuadHoleMasks) {
+            return true;
+        }
+
+        std::shared_ptr<Asset::UStaticMesh> Grid{};
+        if (!BuildRenderGrid(QuadHoleMasks, Grid)) {
+            return false;
+        }
+
+        mQuadHoleMasks = std::move(QuadHoleMasks);
+        mGrid = std::move(Grid);
+        MarkRenderStateDirty();
+        RecreatePhysicsState();
+        return true;
+    }
+
     Int32 ULandscapeComponent::GetTileX() const {
         return mTileX;
     }
@@ -141,7 +161,11 @@ namespace Engine {
     }
 
     void ULandscapeComponent::OnRegister() {
-        mGrid = Engine::AcquireLandscapeGrid(mQuadsPerSide);
+        mBaseGrid = Engine::AcquireLandscapeGrid(mQuadsPerSide);
+        if (!BuildRenderGrid(mQuadHoleMasks, mGrid)) {
+            mQuadHoleMasks.clear();
+            mGrid = mBaseGrid;
+        }
         UpdateTile(false);
 
         if (auto* Subsystem{GetLandscapeSubsystem()}; Subsystem != nullptr) {
@@ -156,6 +180,7 @@ namespace Engine {
 
         mHeightmapRegion = {};
         mGrid.reset();
+        mBaseGrid.reset();
     }
 
     bool ULandscapeComponent::ShouldCreatePhysicsState() const {
@@ -184,7 +209,7 @@ namespace Engine {
         }
 
         Setup->SetName(GetName() + "BodySetup");
-        Setup->SetHeightField(std::move(Samples), Side, LandscapeQuadSize.GetBase(), Region.mHeightEncoding.mMinimum, Region.mHeightEncoding.mMaximum, UsesCollisionTessFlag());
+        Setup->SetHeightField(std::move(Samples), Side, LandscapeQuadSize.GetBase(), Region.mHeightEncoding.mMinimum, Region.mHeightEncoding.mMaximum, UsesCollisionTessFlag(), mQuadHoleMasks);
         mBodySetup = std::move(Setup);
         UPrimitiveComponent::OnCreatePhysicsState();
     }
@@ -229,7 +254,7 @@ namespace Engine {
     void ULandscapeComponent::UpdateTile(bool RefreshPhysics) {
         auto* Owner{CoreUObject::Cast<Engine::ALandscapeProxy>(GetOwner())};
 
-        if (mGrid == nullptr || Owner == nullptr) {
+        if (mBaseGrid == nullptr || Owner == nullptr) {
             return;
         }
 
@@ -241,7 +266,7 @@ namespace Engine {
         }
 
         if (const auto* Texture{mHeightmapRegion.mTexture.Get()}; Texture != nullptr) {
-            mLocalBounds = mHeightmapRegion.GetBounds(*Texture, mGrid->GetMeshData().GetBounds());
+            mLocalBounds = mHeightmapRegion.GetBounds(*Texture, mBaseGrid->GetMeshData().GetBounds());
         }
 
         UpdateTilePlacement();
@@ -251,10 +276,29 @@ namespace Engine {
         }
     }
 
+    bool ULandscapeComponent::BuildRenderGrid(const Core::TArray<Uint8>& QuadHoleMasks, std::shared_ptr<Asset::UStaticMesh>& Grid) const {
+        if (!QuadHoleMasks.empty() && (QuadHoleMasks.size() != static_cast<Index_t>(mQuadsPerSide) * mQuadsPerSide ||
+            std::ranges::any_of(QuadHoleMasks, [](Uint8 Mask) { return Mask > PhysicsRuntime::HeightFieldQuadHole; }))) {
+            return false;
+        }
+
+        Grid = mBaseGrid;
+        if (mBaseGrid == nullptr || std::ranges::none_of(QuadHoleMasks, [](Uint8 Mask) { return Mask != 0; })) {
+            return true;
+        }
+        if (std::ranges::all_of(QuadHoleMasks, [](Uint8 Mask) { return Mask == PhysicsRuntime::HeightFieldQuadHole; })) {
+            Grid.reset();
+            return true;
+        }
+
+        Grid = Engine::AcquireLandscapeGrid(mQuadsPerSide, UsesCollisionTessFlag(), QuadHoleMasks);
+        return Grid != nullptr;
+    }
+
     void ULandscapeComponent::UpdateTilePlacement() {
         auto* Owner{GetOwner()};
 
-        if (Owner == nullptr || mGrid == nullptr) {
+        if (Owner == nullptr || mBaseGrid == nullptr) {
             return;
         }
 

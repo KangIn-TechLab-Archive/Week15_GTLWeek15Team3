@@ -9,6 +9,8 @@
 #include "Engine/FPrimitiveSceneProxy.h"
 #include "Engine/Landscape/FLandscapeHeightmapRegion.h"
 
+#include <span>
+
 namespace Asset {
     class UTexture2D;
 }
@@ -17,9 +19,11 @@ namespace Engine {
     /**
      * @brief 타일 해상도에 맞는 평면 격자 메시를 생성하거나 재사용합니다.
      * @param[in] Quads 한 변의 쿼드 수입니다. 1~1024 범위를 지원합니다.
-     * @return 격자 메시의 공유 소유권입니다. 해상도가 잘못되었거나 메시 생성에 실패하면 빈 포인터입니다.
+     * @param[in] SetTessFlag 홀이 있는 쿼드에 사용할 PhysX 대각선 방향입니다.
+     * @param[in] QuadHoleMasks 행 우선 순서로 배치한 쿼드별 홀 비트입니다.
+     * @return 격자 메시의 공유 소유권입니다. 그릴 면이 없거나 메시 생성에 실패하면 빈 포인터입니다.
      */
-    std::shared_ptr<Asset::UStaticMesh> AcquireLandscapeGrid(Uint32 Quads);
+    std::shared_ptr<Asset::UStaticMesh> AcquireLandscapeGrid(Uint32 Quads, bool SetTessFlag = true, std::span<const Uint8> QuadHoleMasks = {});
 
     /** @brief 타일의 렌더링에 필요한 격자와 높이맵 텍스처의 수명을 유지하는 씬 프록시입니다. */
     class FLandscapeComponentSceneProxy final : public Engine::FPrimitiveSceneProxy {

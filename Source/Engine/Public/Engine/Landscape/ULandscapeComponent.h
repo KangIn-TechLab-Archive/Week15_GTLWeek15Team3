@@ -33,7 +33,7 @@ namespace Engine {
          */
         Engine::EPrimitiveType GetPrimitiveType() const override;
         /**
-         * @brief 타일 해상도에 맞춰 공유하는 평면 격자 메시를 조회합니다.
+         * @brief 타일에서 실제로 그리는 평면 격자 메시를 조회합니다.
          * @return 컴포넌트가 공유 소유하는 메시의 비소유 주소입니다. 준비되기 전에는 nullptr입니다.
          */
         Asset::UStaticMesh* GetStaticMesh() const override;
@@ -76,6 +76,16 @@ namespace Engine {
 
         /** @brief 타일의 충돌 쿼드를 시작 꼭짓점에서 반대편 꼭짓점으로 나눌지 반환합니다. */
         bool UsesCollisionTessFlag() const;
+
+        /** @brief 로컬 쿼드에서 PhysX 재질 슬롯 0과 1에 대응하는 두 홀 비트를 조회합니다. */
+        Uint8 GetQuadHoleMask(Uint32 X, Uint32 Y) const;
+
+        /**
+         * @brief 쿼드별 홀 마스크를 저장하고 등록된 타일의 렌더링과 충돌을 갱신합니다.
+         * @param[in] QuadHoleMasks 로컬 Y, X 순서로 배치한 쿼드당 1바이트입니다. 빈 배열로 전체를 복원합니다.
+         * @return 배열 크기와 비트가 유효하고 격자 갱신이 가능하면 true입니다.
+         */
+        bool SetQuadHoleMasks(Core::TArray<Uint8> QuadHoleMasks);
 
         /**
          * @brief 전체 지형에서 타일의 X축 위치를 조회합니다.
@@ -140,6 +150,8 @@ namespace Engine {
         Engine::ULandscapeSubsystem* GetLandscapeSubsystem() const;
         /** @brief 타일을 갱신합니다. 최초 등록에서는 기반 클래스가 물리 상태를 만듭니다. */
         void UpdateTile(bool RefreshPhysics = true);
+        /** @brief 홀 마스크를 검증하고 해당 마스크로 그릴 격자를 준비합니다. */
+        bool BuildRenderGrid(const Core::TArray<Uint8>& QuadHoleMasks, std::shared_ptr<Asset::UStaticMesh>& Grid) const;
         /** @brief 필요하면 프록시 루트에 부착하고 영역 원점을 기준으로 타일을 배치합니다. */
         void UpdateTilePlacement();
 
@@ -156,7 +168,11 @@ namespace Engine {
         UPROPERTY(Serialize)
         Uint32 mQuadsPerSide{}; ///< 등록 시 확보할 평면 격자의 한 변 쿼드 수입니다.
 
-        std::shared_ptr<Asset::UStaticMesh> mGrid{}; ///< 등록한 타일이 사용하는 평면 격자 메시의 공유 소유권입니다.
+        UPROPERTY(Serialize)
+        Core::TArray<Uint8> mQuadHoleMasks{}; ///< 로컬 쿼드별 삼각형 홀 비트입니다. 빈 배열은 전체가 막힌 지형입니다.
+
+        std::shared_ptr<Asset::UStaticMesh> mBaseGrid{}; ///< 원본 격자와 타일 전체 경계를 유지합니다.
+        std::shared_ptr<Asset::UStaticMesh> mGrid{}; ///< 렌더링과 피킹에 사용하는 격자입니다.
         Engine::FLandscapeHeightmapRegion mHeightmapRegion{}; ///< 높이맵 텍스처에서 이 타일이 읽는 영역입니다.
         std::shared_ptr<PhysicsRuntime::UBodySetup> mBodySetup{}; ///< 물리 상태가 사용하는 타일 충돌 데이터입니다.
         FBox mLocalBounds{}; ///< 높이맵을 적용한 타일의 로컬 경계 상자입니다.
