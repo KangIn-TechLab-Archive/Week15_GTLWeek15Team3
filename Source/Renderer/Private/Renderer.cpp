@@ -1395,12 +1395,13 @@ namespace Renderer {
     /**
      * @brief 머티리얼별 GPU 파이프라인을 반환합니다.
      */
-    Renderer::FMaterialPipeline* Renderer::FRenderer::GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, Engine::EVertexFactoryType FactoryType, bool ReceiveShadows, bool Cloth) {
+    Renderer::FMaterialPipeline* Renderer::FRenderer::GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, Engine::EVertexFactoryType FactoryType, bool ReceiveShadows, bool Cloth, bool LandscapeHoles) {
         const Renderer::FVertexFactory& VertexFactory{Renderer::FVertexFactory::Get(FactoryType)};
         const bool Skinned{VertexFactory.IsSkinned()};
         const bool Instanced{VertexFactory.IsInstanced()};
         const bool ParticleMesh{FactoryType == Engine::EVertexFactoryType::Particle};
         Cloth = Cloth && Skinned;
+        LandscapeHoles = LandscapeHoles && FactoryType == Engine::EVertexFactoryType::Landscape;
 
         if (Engine::IsBufferVisualization(Mode) && Mode != Engine::EViewMode::WorldNormal && Mode != Engine::EViewMode::SceneDepth) {
             Mode = Engine::EViewMode::Lit_Phong;
@@ -1426,7 +1427,7 @@ namespace Renderer {
         const Renderer::EMeshPass Pass{Translucent ? Renderer::EMeshPass::TranslucencyMeshPass : Renderer::EMeshPass::OpaqueMeshPass};
         const auto ShaderHandle{Shader->GetHandle()};
         // 같은 머티리얼도 정점 입력 방식이 다르면 별도의 파이프라인을 캐시합니다.
-        const Core::FString Key{Shader->GetGuid().ToString() + "|" + std::to_string(ShaderHandle.mIndex) + ":" + std::to_string(ShaderHandle.mGeneration) + "|" + ShaderPath + "|" + Shader->GetEntryPoint() + (Shader->WritesGBuffer() ? "|GBuffer" : "|Forward") + (Material.IsTwoSided() ? "|TwoSided" : "|OneSided") + "|" + std::to_string(static_cast<Uint32>(PixelMode)) + (NormalMap ? "|NormalMap" : "|VertexNormal") + "|" + VertexFactory.GetSurfaceShader() + (Cloth ? "|Cloth" : "") + (Shadowed ? "|Shadowed" : "|Unshadowed") + (Translucent ? "|Translucent" : "|Opaque")};
+        const Core::FString Key{Shader->GetGuid().ToString() + "|" + std::to_string(ShaderHandle.mIndex) + ":" + std::to_string(ShaderHandle.mGeneration) + "|" + ShaderPath + "|" + Shader->GetEntryPoint() + (Shader->WritesGBuffer() ? "|GBuffer" : "|Forward") + (Material.IsTwoSided() ? "|TwoSided" : "|OneSided") + "|" + std::to_string(static_cast<Uint32>(PixelMode)) + (NormalMap ? "|NormalMap" : "|VertexNormal") + "|" + VertexFactory.GetSurfaceShader() + (Cloth ? "|Cloth" : "") + (Shadowed ? "|Shadowed" : "|Unshadowed") + (Translucent ? "|Translucent" : "|Opaque") + (LandscapeHoles ? "|LandscapeHoles" : "")};
         const auto Existing{mMaterialPipelines.find(Key)};
 
         if (Existing != mMaterialPipelines.end()) {
@@ -1483,6 +1484,10 @@ namespace Renderer {
         PixelDescription.mIncludeDirectories.push_back(mShaderDirectory);
         PixelDescription.mEntryPoint = OverridePixel ? "PixelMain" : Shader->GetEntryPoint();
         PixelDescription.mTargetProfile = "ps_5_0";
+
+        if (LandscapeHoles) {
+            PixelDescription.mPixelCoverageInclude = mShaderDirectory / "LandscapeHoleMask.hlsli";
+        }
 
         if (WritesGBuffer) {
             PixelDescription.mMacros.push_back({"MACAW_GBUFFER", "1"});
@@ -1546,13 +1551,14 @@ namespace Renderer {
     /**
      * @brief 그림자 아틀라스 깊이 패스에 사용할 깊이 전용 파이프라인을 반환합니다.
      */
-    Renderer::FMaterialPipeline* Renderer::FRenderer::GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth) {
+    Renderer::FMaterialPipeline* Renderer::FRenderer::GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles) {
         const Renderer::FVertexFactory& VertexFactory{Renderer::FVertexFactory::Get(FactoryType)};
         const bool Skinned{VertexFactory.IsSkinned()};
         const bool Instanced{VertexFactory.IsInstanced()};
         Cloth = Cloth && Skinned;
 
-        const Core::FString Key{Core::FString{VertexFactory.GetDepthShader()} + "|Depth" + (Skinned ? "|Skinned" : "") + (Cloth ? "|Cloth" : "")};
+        LandscapeHoles = LandscapeHoles && FactoryType == Engine::EVertexFactoryType::Landscape;
+        const Core::FString Key{Core::FString{VertexFactory.GetDepthShader()} + "|Depth" + (Skinned ? "|Skinned" : "") + (Cloth ? "|Cloth" : "") + (LandscapeHoles ? "|LandscapeHoles" : "")};
         const auto Existing{mMaterialPipelines.find(Key)};
 
         if (Existing != mMaterialPipelines.end()) {
@@ -1583,10 +1589,18 @@ namespace Renderer {
 #endif
 
         std::shared_ptr<Renderer::FShaderInstance> Vertex{GetShaderInstance(Description, Renderer::EMeshPass::ShadowDepth, Instanced, Skinned)};
+        std::shared_ptr<Renderer::FShaderInstance> Pixel{};
+
+        if (LandscapeHoles) {
+            Description.mEntryPoint = "PixelMain";
+            Description.mTargetProfile = "ps_5_0";
+            Pixel = GetShaderInstance(Description, Renderer::EMeshPass::ShadowDepth, false, false);
+        }
+
         std::unique_ptr<Renderer::FMaterialPipeline> Pipeline{};
 
-        if (Vertex != nullptr) {
-            Pipeline = std::make_unique<Renderer::FMaterialPipeline>(Renderer::EMeshPass::ShadowDepth, std::move(Vertex), nullptr, true, VertexFactory);
+        if (Vertex != nullptr && (!LandscapeHoles || Pixel != nullptr)) {
+            Pipeline = std::make_unique<Renderer::FMaterialPipeline>(Renderer::EMeshPass::ShadowDepth, std::move(Vertex), std::move(Pixel), true, VertexFactory);
 
             Core::FString Diagnostics{};
 
@@ -1723,13 +1737,15 @@ namespace Renderer {
         const Renderer::FMaterialPipeline* DepthPipeline{Maps.empty() ? nullptr : GetDepthPipeline()};
         bool HasSkinned{};
         bool HasLandscape{};
+        bool HasLandscapeHoles{};
 
         for (const Renderer::FScenePrimitive& Primitive : Scene.GetPrimitives()) {
             const Engine::EVertexFactoryType FactoryType{Primitive.mProxy->GetVertexFactoryType()};
             HasSkinned |= FactoryType == Engine::EVertexFactoryType::Skinned;
-            HasLandscape |= FactoryType == Engine::EVertexFactoryType::Landscape;
+            HasLandscape |= FactoryType == Engine::EVertexFactoryType::Landscape && Primitive.mLandscapeHoleMask == nullptr;
+            HasLandscapeHoles |= Primitive.mLandscapeHoleMask != nullptr;
 
-            if (HasSkinned && HasLandscape) {
+            if (HasSkinned && HasLandscape && HasLandscapeHoles) {
                 break;
             }
         }
@@ -1738,7 +1754,14 @@ namespace Renderer {
         const Renderer::FMaterialPipeline* LandscapeDepthPipeline{!Maps.empty() && HasLandscape ? GetDepthPipeline(Engine::EVertexFactoryType::Landscape) : nullptr};
 
         // 깊이 셰이더 중 하나가 바뀌면 이전 실루엣을 캐시에서 재사용하지 않습니다.
-        const Uint64 DepthShaderRevision{std::max({DepthPipeline != nullptr ? DepthPipeline->GetVertexRevision() : 0, SkinDepthPipeline != nullptr ? SkinDepthPipeline->GetVertexRevision() : 0, LandscapeDepthPipeline != nullptr ? LandscapeDepthPipeline->GetVertexRevision() : 0})};
+        const Renderer::FMaterialPipeline* LandscapeHoleDepthPipeline{!Maps.empty() && HasLandscapeHoles ? GetDepthPipeline(Engine::EVertexFactoryType::Landscape, false, true) : nullptr};
+        Uint64 DepthShaderRevision{};
+
+        for (const auto* Pipeline : {DepthPipeline, SkinDepthPipeline, LandscapeDepthPipeline, LandscapeHoleDepthPipeline}) {
+            if (Pipeline != nullptr) {
+                DepthShaderRevision = std::max(DepthShaderRevision, Pipeline->GetShaderRevision());
+            }
+        }
 
         for (Index_t Index{}; Index < Maps.size(); ++Index) {
             const Renderer::FShadowTileStamp Stamp{mShadowResources->MakeTileStamp(Index, DepthShaderRevision, LandscapeLods.mShadowRevision)};

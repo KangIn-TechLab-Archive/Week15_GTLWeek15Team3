@@ -127,6 +127,12 @@ namespace Engine::PhysicsBodyDrawing {
             constexpr float QuadSize{Engine::LandscapeQuadSize.GetBase()};
             const FMatrix World{Component.GetWorldMatrix()};
             const bool SetTessFlag{Component.UsesCollisionTessFlag()};
+            const Uint8 BottomFace{SetTessFlag ? PhysicsRuntime::HeightFieldTriangle1Hole : PhysicsRuntime::HeightFieldTriangle0Hole};
+            const Uint8 TopFace{SetTessFlag ? PhysicsRuntime::HeightFieldTriangle0Hole : PhysicsRuntime::HeightFieldTriangle1Hole};
+            const Uint32 Quads{Side - 1};
+            const auto HasFace{[&](Uint32 X, Uint32 Y, Uint8 HoleBit) {
+                return X < Quads && Y < Quads && (Component.GetQuadHoleMask(X, Y) & HoleBit) == 0;
+            }};
             Core::TArray<FVector> PreviousRow(Side);
             Core::TArray<FVector> CurrentRow(Side);
             for (Uint32 Y{}; Y < Side; ++Y) {
@@ -134,16 +140,18 @@ namespace Engine::PhysicsBodyDrawing {
                     const FVector Position{World.TransformPosition({QuadSize * X, QuadSize * Y, Region.ReadHeight(*Texture, X, Y)})};
                     CurrentRow[X] = Position;
 
-                    if (X != 0) {
+                    // 둘 중 한쪽에 면이 있으면 공유 모서리를 한 번 그립니다.
+                    if (X != 0 && (HasFace(X - 1, Y, BottomFace) || (Y != 0 && HasFace(X - 1, Y - 1, TopFace)))) {
                         Draw.DrawLine(CurrentRow[X - 1], Position, StaticColor, false, Thickness);
                     }
-                    if (Y != 0) {
+                    if (Y != 0 && (HasFace(X, Y - 1, PhysicsRuntime::HeightFieldTriangle0Hole) ||
+                        (X != 0 && HasFace(X - 1, Y - 1, PhysicsRuntime::HeightFieldTriangle1Hole)))) {
                         Draw.DrawLine(PreviousRow[X], Position, StaticColor, false, Thickness);
-                        if (X != 0) {
-                            const FVector& First{SetTessFlag ? PreviousRow[X - 1] : PreviousRow[X]};
-                            const FVector& Second{SetTessFlag ? Position : CurrentRow[X - 1]};
-                            Draw.DrawLine(First, Second, StaticColor, false, Thickness);
-                        }
+                    }
+                    if (X != 0 && Y != 0 && Component.GetQuadHoleMask(X - 1, Y - 1) != PhysicsRuntime::HeightFieldQuadHole) {
+                        const FVector& First{SetTessFlag ? PreviousRow[X - 1] : PreviousRow[X]};
+                        const FVector& Second{SetTessFlag ? Position : CurrentRow[X - 1]};
+                        Draw.DrawLine(First, Second, StaticColor, false, Thickness);
                     }
                 }
 
