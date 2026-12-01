@@ -104,6 +104,23 @@ namespace Engine {
 
             return true;
         }
+
+        bool AddBakedTile(dtNavMesh& Mesh, std::span<const Uint8> Bytes, dtTileRef TileRef, Core::FString& Error) {
+            std::unique_ptr<Uint8, decltype(&dtFree)> Tile{static_cast<Uint8*>(dtAlloc(Bytes.size(), DT_ALLOC_PERM)), dtFree};
+            if (Tile == nullptr) {
+                Error = "Cannot allocate the baked Detour tile";
+                return false;
+            }
+
+            std::memcpy(Tile.get(), Bytes.data(), Bytes.size());
+            if (dtStatusFailed(Mesh.addTile(Tile.get(), static_cast<int>(Bytes.size()), DT_TILE_FREE_DATA, TileRef, nullptr))) {
+                Error = "Cannot add the baked Detour tile";
+                return false;
+            }
+
+            Tile.release();
+            return true;
+        }
     }
 
     class FPImplRecastNavMesh {
@@ -297,14 +314,36 @@ namespace Engine {
     }
 
     bool ARecastNavMesh::PostDuplicate(const CoreUObject::UObject* Source, const CoreUObject::FObjectDuplicationContext* Context) {
+        // PIE 에는 복사한 복사본을 넘긴다. 
         if (!Engine::ANavigationData::PostDuplicate(Source, Context)) {
             return false;
         }
 
         const auto* NavMesh{CoreUObject::Cast<Engine::ARecastNavMesh>(Source)};
+        const auto SourceMesh{NavMesh->GetBakedNavMesh()};
         Core::FString Error{};
+        if (SourceMesh == nullptr) {
+            return SetBakedNavMesh(nullptr, Error);
+        }
 
-        return SetBakedNavMesh(NavMesh->GetBakedNavMesh(), Error);
+        Engine::FDetourNavMeshPtr Mesh{dtAllocNavMesh(), dtFreeNavMesh};
+        if (Mesh == nullptr || dtStatusFailed(Mesh->init(SourceMesh->getParams()))) {
+            return false;
+        }
+
+        // 원본 타일을 돌며 복사본에 같은 타일을 추가. 
+        for (int Index{}; Index < SourceMesh->getMaxTiles(); ++Index) {
+            const auto* Tile{SourceMesh->getTile(Index)};
+            if (Tile->header == nullptr) {
+                continue;
+            }
+
+            if (!AddBakedTile(*Mesh, {Tile->data, static_cast<std::size_t>(Tile->dataSize)}, SourceMesh->getTileRef(Tile), Error)) {
+                return false;
+            }
+        }
+
+        return SetBakedNavMesh(std::move(Mesh), Error);
     }
 
     Engine::ARecastNavMesh::FBakedNavMesh ARecastNavMesh::GetBakedNavMesh() const {
@@ -407,6 +446,8 @@ namespace Engine {
             return;
         }
 
+        Core::FString Error{};
+
         // 타일 읽기
         for (Uint32 Index{}; Index < TileCount; ++Index) {
             Uint32 Size{};
@@ -417,22 +458,12 @@ namespace Engine {
                 return;
             }
 
-            std::unique_ptr<Uint8, decltype(&dtFree)> Tile{static_cast<Uint8*>(dtAlloc(Size, DT_ALLOC_PERM)), dtFree};
-            if (Tile == nullptr) {
-                Archive.SetError("Cannot allocate the baked Detour tile");
+            if (!AddBakedTile(*Mesh, Bytes, 0, Error)) {
+                Archive.SetError(Error);
                 return;
             }
-
-            std::memcpy(Tile.get(), Bytes.data(), Bytes.size());
-            if (dtStatusFailed(Mesh->addTile(Tile.get(), static_cast<int>(Size), DT_TILE_FREE_DATA, 0, nullptr))) {
-                Archive.SetError("Cannot add the baked Detour tile");
-                return;
-            }
-
-            Tile.release();
         }
 
-        Core::FString Error{};
         if (!SetBakedNavMesh(std::move(Mesh), Error)) {
             Archive.SetError(Error);
         }
