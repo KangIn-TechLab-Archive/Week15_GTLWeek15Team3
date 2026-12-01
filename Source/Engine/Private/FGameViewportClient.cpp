@@ -8,6 +8,7 @@
 #include "Engine/AHUD.h"
 #include "Engine/APlayerController.h"
 #include "Engine/Engine.h"
+#include "Engine/FWorldContext.h"
 #include "Engine/Subsystem/ULoadingScreenSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
@@ -33,11 +34,19 @@ namespace Engine {
      * @brief 엔진에서 월드 핸들을 검증하고 실행 뷰포트의 대상을 교체합니다.
      */
     bool Engine::FGameViewportClient::SetWorld(Engine::FWorldHandle World) {
-        const Engine::UWorld* Target{mEngine != nullptr ? mEngine->GetWorld(World) : nullptr};
+		if (World.IsValid()) {
+			const Engine::FWorldContext* Context{mEngine != nullptr ? mEngine->GetWorldContext(World) : nullptr};
 
-        if (World.IsValid() && (Target == nullptr || (Target->GetWorldType() != Engine::EWorldType::Game && Target->GetWorldType() != Engine::EWorldType::PIE))) {
-            return false;
-        }
+			if (Context == nullptr) {
+				return false;
+			}
+
+			const Engine::EWorldType TargetType{Context->GetWorldType()};
+
+			if (TargetType != Engine::EWorldType::Game && TargetType != Engine::EWorldType::PIE) {
+				return false;
+			}
+		}
 
         mWorld = World;
 
@@ -79,7 +88,8 @@ namespace Engine {
      * @brief 게임 뷰포트가 연결된 월드에 프레임 입력을 전달합니다.
      */
     void Engine::FGameViewportClient::ProcessInput(const Core::FInput& Input, float DeltaTime) {
-        Engine::UWorld* World{mEngine != nullptr ? mEngine->GetWorld(mWorld) : nullptr};
+		Engine::FWorldContext* Context{mEngine != nullptr ? mEngine->GetWorldContext(mWorld) : nullptr};
+        Engine::UWorld* World{Context != nullptr ? Context->GetWorld() : nullptr};
 
         if (World != nullptr) {
 			Engine::AHUD* Hud{World->GetHUD()};
@@ -107,61 +117,62 @@ namespace Engine {
      * @brief 뷰포트 또는 패널의 현재 내용을 그립니다.
      */
     void Engine::FGameViewportClient::Draw(Engine::FSceneViewport* Viewport) {
-        Engine::UWorld* World{mEngine != nullptr ? mEngine->GetWorld(mWorld) : nullptr};
-        RenderCore::IRendererModule* Renderer{mEngine != nullptr ? mEngine->GetRenderer() : nullptr};
-        Engine::FSceneView View{};
+		if (Viewport == nullptr || mEngine == nullptr) {
+			return;
+		}
 
-        if (Viewport == nullptr || World == nullptr || World->GetScene() == nullptr || Renderer == nullptr) {
-            return;
-        }
-
+		RenderCore::IRendererModule* Renderer{mEngine->GetRenderer()};
+		Engine::FRenderTarget* Target{Viewport->GetRenderTarget()};
 		const FVector2 ViewportSize{Viewport->GetSize()};
-		const Engine::UGameInstance* GameInstance{World->GetGameInstance()};
-		const Engine::ULoadingScreenSubsystem* LoadingScreen{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::ULoadingScreenSubsystem>() : nullptr};
-		const bool HasSceneView{CalcSceneView(ViewportSize, View)};
 
-		if (!HasSceneView) {
-			if (LoadingScreen == nullptr || !LoadingScreen->IsLoadingScreenVisible() || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
-				return;
-			}
-
-			// 선해제 로딩 공백 중 활성 카메라가 없을 때도 로딩 화면 UI를 출력할 기본 뷰 구성
-			View.mSize = ViewportSize;
-			View.mOrthographic = true;
-			View.mView = FMatrix::Identity();
-			View.mProjection = FMatrix::Identity();
-			View.mViewProjection = FMatrix::Identity();
+		if (Renderer == nullptr || Target == nullptr || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
+			return;
 		}
 
 		mLastViewportSize = ViewportSize;
+
+		Engine::FWorldContext* Context{mEngine->GetWorldContext(mWorld)};
+		Engine::UWorld* World{Context != nullptr ? Context->GetWorld() : nullptr};
+		Engine::FSceneView View{};
+		const bool CanRenderScene{World != nullptr && World->GetScene() != nullptr && CalcSceneView(ViewportSize, View)};
+
+		// 씬과 카메라가 모두 유효할 때만 월드 패스를 실행하고 아니면 배경을 초기화
+		if (CanRenderScene) {
+			Engine::FSceneViewFamily Family{World->GetScene(), Target, View, nullptr};
+			Engine::FPrimitiveDrawInterface PhysicsBodies{};
+			Family.mShowFlags.mDepthOfField = mShowDepthOfField;
+
+			if (mPhysicsBodyLineThickness > 0.0f) {
+				Engine::PhysicsBodyDrawing::DrawWorldBodies(PhysicsBodies, *World, mPhysicsBodyLineThickness);
+				Family.mEditorElements = &PhysicsBodies;
+				Family.mViewMode = Engine::EViewMode::PhysicsBodies;
+			}
+
+			Renderer->BeginRenderingViewFamily(Family);
+		} else {
+			Renderer->ClearViewportRenderTarget(Target);
+		}
+
+		// 월드 유무와 무관하게 뷰포트 UI 드로우 명령을 수집해 출력
 		mWidgetDrawList.Clear();
 
-		if (HasSceneView) {
+		if (World != nullptr) {
 			if (const Engine::AHUD* Hud{World->GetHUD()}) {
 				Hud->CollectHUDDrawCommands(mWidgetDrawList, ViewportSize);
 			}
 		}
 
+		const Engine::UGameInstance* GameInstance{Context != nullptr ? Context->GetGameInstance() : nullptr};
+		const Engine::ULoadingScreenSubsystem* LoadingScreen{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::ULoadingScreenSubsystem>() : nullptr};
+
 		if (LoadingScreen != nullptr) {
 			LoadingScreen->CollectLoadingDrawCommands(mWidgetDrawList, ViewportSize);
 		}
 
-        Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, nullptr};
-        Engine::FPrimitiveDrawInterface PhysicsBodies{};
-        Family.mShowFlags.mDepthOfField = mShowDepthOfField;
-
-        if (mPhysicsBodyLineThickness > 0.0f) {
-            Engine::PhysicsBodyDrawing::DrawWorldBodies(PhysicsBodies, *World, mPhysicsBodyLineThickness);
-            Family.mEditorElements = &PhysicsBodies;
-            Family.mViewMode = Engine::EViewMode::PhysicsBodies;
-        }
-
 		if (!mWidgetDrawList.IsEmpty()) {
 			mWidgetDrawList.SortByZOrder();
-			Family.mGameUI = &mWidgetDrawList;
+			Renderer->RenderViewportUI(Target, mWidgetDrawList, ViewportSize);
 		}
-
-        Renderer->BeginRenderingViewFamily(Family);
     }
 
 }

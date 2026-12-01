@@ -3,7 +3,6 @@
 #include "Asset/UTexture2D.h"
 #include "Core/Math/FVector2.h"
 #include "Engine/FDrawText.h"
-#include "Engine/FSceneView.h"
 #include "Engine/UI/FWidgetDrawList.h"
 
 #include <cmath>
@@ -54,13 +53,13 @@ namespace Renderer {
 		return true;
 	}
 
-	Uint32 FGameUIRenderer::Render(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawList& DrawList, const Engine::FSceneView& View, Renderer::FTextRenderer* TextRenderer, ID3D11BlendState* BlendState, ID3D11DepthStencilState* DepthDisabledState) {
-		if (Context == nullptr || DrawList.IsEmpty() || View.mSize.x <= 0.0f || View.mSize.y <= 0.0f) {
+	Uint32 FGameUIRenderer::Render(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize, Renderer::FTextRenderer* TextRenderer, ID3D11BlendState* BlendState, ID3D11DepthStencilState* DepthDisabledState) {
+		if (Context == nullptr || DrawList.IsEmpty() || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
 			return 0u;
 		}
 
 		// 이전 후처리나 그림자 패스의 뷰포트 상태와 무관하게 전체 화면 뷰포트를 명시적으로 바인딩
-		const D3D11_VIEWPORT FullViewport{0.0f, 0.0f, View.mSize.x, View.mSize.y, 0.0f, 1.0f};
+		const D3D11_VIEWPORT FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y, 0.0f, 1.0f};
 		Context->RSSetViewports(1u, &FullViewport);
 		Context->RSSetScissorRects(0u, nullptr);
 
@@ -108,7 +107,7 @@ namespace Renderer {
 				DrawText.mColor = Command.mColor;
 				DrawText.mScreenSpace = true;
 
-				if (TextRenderer->Draw(Context, DrawText, View)) {
+				if (TextRenderer->DrawScreenSpace(Context, DrawText, ViewportSize)) {
 					++DrawCalls;
 				}
 
@@ -131,10 +130,10 @@ namespace Renderer {
 				UseTexture = TextureSRV != nullptr;
 			}
 
-			const float LeftNDC{2.0f * Command.mRect.mX / View.mSize.x - 1.0f};
-			const float RightNDC{2.0f * (Command.mRect.mX + Command.mRect.mWidth) / View.mSize.x - 1.0f};
-			const float TopNDC{1.0f - 2.0f * Command.mRect.mY / View.mSize.y};
-			const float BottomNDC{1.0f - 2.0f * (Command.mRect.mY + Command.mRect.mHeight) / View.mSize.y};
+			const float LeftNDC{2.0f * Command.mRect.mX / ViewportSize.x - 1.0f};
+			const float RightNDC{2.0f * (Command.mRect.mX + Command.mRect.mWidth) / ViewportSize.x - 1.0f};
+			const float TopNDC{1.0f - 2.0f * Command.mRect.mY / ViewportSize.y};
+			const float BottomNDC{1.0f - 2.0f * (Command.mRect.mY + Command.mRect.mHeight) / ViewportSize.y};
 
 			FGameUIConstants Constants{};
 			Constants.mRectNDC = {LeftNDC, TopNDC, RightNDC, BottomNDC};

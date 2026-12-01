@@ -16,7 +16,6 @@ namespace Engine {
     class FSceneInterface;
     class FRenderTarget;
     class FPrimitiveDrawInterface;
-	struct FWidgetDrawList;
 
     /**
      * @brief 렌더링할 장면, 출력 타깃, 뷰와 에디터 보조 도형을 묶습니다.
@@ -71,9 +70,6 @@ namespace Engine {
         bool mPreviewSky{};
 
         bool mCheckerboardBackground{};
-
-		// 후처리 이후 뷰포트 위에 출력할 게임 UI 드로우 리스트
-		const Engine::FWidgetDrawList* mGameUI{};
     };
 
 }

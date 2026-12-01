@@ -259,6 +259,9 @@ namespace Engine {
 		// 점진적 로딩이 완료된 월드를 컨텍스트에 장착하고 실행 시작
 		bool CompleteLoadedSceneContext(Engine::FWorldContext& Context, std::unique_ptr<Engine::FWorldContext> LoadedContext, const Core::FString& ScenePath, const Core::FString& PlayerStartTag, bool RequireActiveCamera, bool RestorePaused, Core::FString& Error);
 
+		// 전환 실패 시 직전 씬을 다시 로드해 복구를 시도
+		bool TryRestorePreviousScene(Engine::FWorldContext& Context, Engine::EWorldType WorldType, const Core::FString& PreviousScenePath);
+
         /**
          * @brief 필요한 렌더 장면을 준비하고 컨텍스트를 빈 슬롯에 인수합니다.
          * @param[in] Context 엔진이 단독 소유권을 넘겨받을 컨텍스트입니다.

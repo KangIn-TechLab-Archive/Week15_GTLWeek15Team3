@@ -176,6 +176,8 @@ namespace Engine {
 
         for (const auto& Context : mWorldContexts) {
             if (Context != nullptr) {
+				Context->CancelSceneLoadJob();
+
 				if (Context->GetWorld() != nullptr) {
                 	Context->GetWorld()->Shutdown();
 				}
@@ -219,24 +221,32 @@ namespace Engine {
 		++mFrameStepCounter;
         mUpdating = true;
 
-        const auto Handles{GetWorldHandles()};
+        const Core::TArray<Engine::FWorldHandle> Handles{GetWorldHandles()};
 
         for (const Engine::FWorldHandle Handle : Handles) {
             if (mShutdownRequested) {
                 break;
             }
 
-            if (Engine::UWorld* World{GetWorld(Handle)}) {
-                if (!TickEditorWorlds && (World->GetWorldType() == Engine::EWorldType::Editor || World->GetWorldType() == Engine::EWorldType::EditorPreview)) {
-                    continue;
-                }
+			Engine::FWorldContext* Context{FindContext(Handle)};
 
+			if (Context == nullptr) {
+				continue;
+			}
+
+			const Engine::EWorldType WorldType{Context->GetWorldType()};
+
+			if (!TickEditorWorlds && (WorldType == Engine::EWorldType::Editor || WorldType == Engine::EWorldType::EditorPreview)) {
+				continue;
+			}
+
+            if (Engine::UWorld* World{Context->GetWorld()}) {
                 World->Tick(DeltaTime);
-
-				if (Engine::UGameInstance* GameInstance{World->GetGameInstance()}) {
-					GameInstance->Tick(DeltaTime.GetBase());
-				}
             }
+
+			if (Engine::UGameInstance* GameInstance{Context->GetGameInstance()}) {
+				GameInstance->Tick(DeltaTime.GetBase());
+			}
         }
 
         mUpdating = false;
@@ -358,6 +368,8 @@ namespace Engine {
         }
 
         mUpdating = true;
+
+		Context->CancelSceneLoadJob();
 
 		if (Context->GetWorld() != nullptr) {
         	Context->GetWorld()->Shutdown();
@@ -667,53 +679,10 @@ namespace Engine {
 				Error = "Scene transition was cancelled by shutdown";
 			}
 
-			bool RolledBack{};
-
 			// 새 씬 로드에 실패하면 직전 씬으로 안전하게 복구 시도
-			if (!mShutdownRequested && !PreviousScenePath.empty() && Assets != nullptr) {
-				Core::FString RollbackError{};
-				const std::filesystem::path RollbackPath{Assets->ResolvePath(Core::FilePath::FromUtf8(PreviousScenePath), RollbackError)};
-
-				if (!RollbackPath.empty()) {
-					mUpdating = true;
-					std::unique_ptr<Engine::FWorldContext> RollbackContext{Engine::FSceneSerializer::Load(RollbackPath, RollbackError, Assets, WorldType)};
-					mUpdating = false;
-
-					if (RollbackContext != nullptr && RollbackContext->GetWorld() != nullptr) {
-						Context.AttachWorld(std::move(RollbackContext->mWorld));
-						Engine::UWorld* RestoredWorld{Context.GetWorld()};
-						Assets->SetPhysicsRuntime(&mPhysicsRuntime);
-						RestoredWorld->SetClothingSystem(&mClothingSystem);
-						RestoredWorld->SetProject(mProject);
-						RestoredWorld->SetAssets(Assets);
-						RestoredWorld->SetPhysicsRuntime(&mPhysicsRuntime);
-
-						if (mRenderer == nullptr || RestoredWorld->AttachScene(mRenderer->AllocateScene())) {
-							if (GameInstance != nullptr) {
-								GameInstance->OnWorldChanged(nullptr, RestoredWorld);
-							}
-
-							mUpdating = true;
-							RestoredWorld->BeginPlay();
-							mUpdating = false;
-							++mWorldGeneration;
-							RolledBack = true;
-						}
-					}
-				}
-			}
+			const bool RolledBack{TryRestorePreviousScene(Context, WorldType, PreviousScenePath)};
 
 			if (!RolledBack && Context.GetWorld() == nullptr) {
-				Engine::FWorldContext FallbackContext{WorldType};
-				Context.AttachWorld(FallbackContext.DetachWorld());
-
-				if (Engine::UWorld* FallbackWorld{Context.GetWorld()}) {
-					FallbackWorld->SetClothingSystem(&mClothingSystem);
-					FallbackWorld->SetProject(mProject);
-					FallbackWorld->SetAssets(Assets);
-					FallbackWorld->SetPhysicsRuntime(&mPhysicsRuntime);
-				}
-
 				++mWorldGeneration;
 
 				return true;
@@ -815,6 +784,7 @@ namespace Engine {
 		mUpdating = false;
 
 		Context.AttachWorld(std::move(LoadedContext->mWorld));
+		MACAW_LOG(LogEngine, Log, "[SceneTransition] Destination World Attached");
 
 		Engine::UWorld* NextWorld{Context.GetWorld()};
 
@@ -854,9 +824,64 @@ namespace Engine {
 			return false;
 		}
 
+		MACAW_LOG(LogEngine, Log, "[SceneTransition] Destination BeginPlay");
+
 		if (RestorePaused) {
 			NextWorld->SetPaused(true);
 		}
+
+		return true;
+	}
+
+	// 전환 실패 후 이전 씬 경로가 남아 있으면 복구를 시도
+	bool Engine::UEngine::TryRestorePreviousScene(Engine::FWorldContext& Context, Engine::EWorldType WorldType, const Core::FString& PreviousScenePath) {
+		Asset::FAssetManager* Assets{mProject != nullptr ? mProject->GetAssets() : nullptr};
+
+		if (mShutdownRequested || PreviousScenePath.empty() || Assets == nullptr) {
+			return false;
+		}
+
+		Core::FString RollbackError{};
+		const std::filesystem::path RollbackPath{Assets->ResolvePath(Core::FilePath::FromUtf8(PreviousScenePath), RollbackError)};
+
+		if (RollbackPath.empty()) {
+			return false;
+		}
+
+		mUpdating = true;
+		std::unique_ptr<Engine::FWorldContext> RollbackContext{Engine::FSceneSerializer::Load(RollbackPath, RollbackError, Assets, WorldType)};
+		mUpdating = false;
+
+		if (RollbackContext == nullptr || RollbackContext->GetWorld() == nullptr) {
+			return false;
+		}
+
+		Context.AttachWorld(std::move(RollbackContext->mWorld));
+		Engine::UWorld* RestoredWorld{Context.GetWorld()};
+		Assets->SetPhysicsRuntime(&mPhysicsRuntime);
+		RestoredWorld->SetClothingSystem(&mClothingSystem);
+		RestoredWorld->SetProject(mProject);
+		RestoredWorld->SetAssets(Assets);
+		RestoredWorld->SetPhysicsRuntime(&mPhysicsRuntime);
+
+		if (mRenderer != nullptr && !RestoredWorld->AttachScene(mRenderer->AllocateScene())) {
+			std::unique_ptr<Engine::UWorld> FailedWorld{Context.DetachWorld()};
+
+			if (FailedWorld != nullptr) {
+				FailedWorld->Shutdown();
+			}
+
+			return false;
+		}
+
+		if (Engine::UGameInstance* GameInstance{Context.GetGameInstance()}) {
+			GameInstance->OnWorldChanged(nullptr, RestoredWorld);
+		}
+
+		mUpdating = true;
+		RestoredWorld->BeginPlay();
+		mUpdating = false;
+		++mWorldGeneration;
 
 		return true;
 	}
@@ -868,24 +893,24 @@ namespace Engine {
 		Engine::FWorldContext* Context{FindContext(Source)};
 		Engine::UWorld* World{Context != nullptr ? Context->GetWorld() : nullptr};
 
-        if (!mInitialized || mShutdownRequested || IsDispatching() || Context == nullptr || World == nullptr) {
+        if (!mInitialized || mShutdownRequested || IsDispatching() || Context == nullptr) {
             return false;
         }
 
 		const bool LoadingInProgress{Context->IsLoadingScene()};
 
-		if (!LoadingInProgress && !World->CanBeginActor()) {
+		if (!LoadingInProgress && (World == nullptr || !World->CanBeginActor())) {
 			return false;
 		}
 
-		const bool Paused{World->GetPlayState() == Engine::EWorldPlayState::Paused};
+		const bool Paused{World != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Paused};
 		Engine::FLevelTransitionState& State{Context->GetTransitionState()};
 		Engine::UGameInstance* GameInstance{Context->GetGameInstance()};
 		Engine::ULoadingScreenSubsystem* LoadingScreen{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::ULoadingScreenSubsystem>() : nullptr};
-		Asset::FAssetManager* Assets{mProject != nullptr ? mProject->GetAssets() : World->GetAssets()};
+		Asset::FAssetManager* Assets{mProject != nullptr ? mProject->GetAssets() : (World != nullptr ? World->GetAssets() : nullptr)};
 
 		// 새 전환 요청이 들어온 경우 선택된 모드에 따라 즉시 이동 또는 로딩창 예약
-		if (!LoadingInProgress && (World->mHasPendingTransitionRequest || !World->mPendingScenePath.empty())) {
+		if (!LoadingInProgress && World != nullptr && (World->mHasPendingTransitionRequest || !World->mPendingScenePath.empty())) {
 			Engine::FLevelTransitionRequest Request{std::exchange(World->mPendingTransitionRequest, Engine::FLevelTransitionRequest{})};
 			const Core::FString FallbackPath{std::exchange(World->mPendingScenePath, Core::FString{})};
 			World->mHasPendingTransitionRequest = false;
@@ -956,7 +981,8 @@ namespace Engine {
 			}
 
 			const Engine::FLevelTransitionRequest PendingRequest{State.mPendingRequest};
-			const Engine::EWorldType TargetWorldType{World->GetWorldType()};
+			const Engine::EWorldType TargetWorldType{Context->GetWorldType()};
+			const Core::FString PreviousScenePath{State.mCurrentScenePath};
 			const std::filesystem::path ResolvedPath{Assets != nullptr ? Assets->ResolvePath(Core::FilePath::FromUtf8(PendingRequest.mTargetScenePath), Error) : std::filesystem::path{}};
 			Asset::EAssetType AssetType{};
 
@@ -974,8 +1000,9 @@ namespace Engine {
 				return false;
 			}
 
-			// 피크 메모리를 막기 위해 기존 월드를 먼저 해제하고 경량 임시 월드로 로딩 UI 표시 유지
+			// 피크 메모리를 막기 위해 기존 월드를 완전히 해제하고 월드가 없는 상태에서 로딩 UI를 유지
 			std::unique_ptr<Engine::UWorld> PreviousWorld{Context->DetachWorld()};
+			MACAW_LOG(LogEngine, Log, "[SceneTransition] Previous World Detached");
 
 			mUpdating = true;
 
@@ -985,6 +1012,8 @@ namespace Engine {
 			}
 
 			mUpdating = false;
+			MACAW_LOG(LogEngine, Log, "[SceneTransition] Previous World Released");
+			MACAW_LOG(LogEngine, Log, "[SceneTransition] Active World = nullptr");
 
 			if (TargetWorldType == Engine::EWorldType::Game && Assets != nullptr) {
 				bool HasOtherActiveWorld{};
@@ -998,20 +1027,11 @@ namespace Engine {
 
 				if (!HasOtherActiveWorld) {
 					Assets->ReleaseLevelCaches();
-				}
-			}
 
-			Engine::FWorldContext Placeholder{TargetWorldType};
-			Context->AttachWorld(Placeholder.DetachWorld());
-
-			if (Engine::UWorld* PlaceholderWorld{Context->GetWorld()}) {
-				PlaceholderWorld->SetClothingSystem(&mClothingSystem);
-				PlaceholderWorld->SetProject(mProject);
-				PlaceholderWorld->SetAssets(Assets);
-				PlaceholderWorld->SetPhysicsRuntime(&mPhysicsRuntime);
-
-				if (mRenderer != nullptr) {
-					PlaceholderWorld->AttachScene(mRenderer->AllocateScene());
+					// 캐시 정리 이후 커스텀 로딩 위젯 텍스처 참조를 즉시 복원
+					if (LoadingScreen != nullptr && LoadingScreen->IsLoadingScreenVisible() && !PendingRequest.mLoadingWidgetAssetPath.empty()) {
+						LoadingScreen->BeginLoadingWithAsset(Assets, PendingRequest.mLoadingWidgetAssetPath, PendingRequest.mLoadingTitle, PendingRequest.mLoadingSubtitle);
+					}
 				}
 			}
 
@@ -1027,12 +1047,15 @@ namespace Engine {
 				}
 
 				Context->ResetTransitionState();
+				TryRestorePreviousScene(*Context, TargetWorldType, PreviousScenePath);
+				Replacement = Source;
 
 				return true;
 			}
 
 			Context->SetSceneLoadJob(std::move(Job));
 			State.mPhase = Engine::ELevelTransitionPhase::LoadingSceneAsync;
+			MACAW_LOG(LogEngine, Log, "[SceneTransition] Loading Job Started");
 
 			if (LoadingScreen != nullptr) {
 				LoadingScreen->SetLoadingProgress(0.08f, "Reading destination scene...", false);
@@ -1066,12 +1089,15 @@ namespace Engine {
 
 			if (Job->HasFailed()) {
 				Error = Job->GetError();
+				const Engine::EWorldType TargetWorldType{Context->GetWorldType()};
+				const Core::FString PreviousScenePath{State.mCurrentScenePath};
 
 				if (LoadingScreen != nullptr) {
 					LoadingScreen->HideLoadingImmediate();
 				}
 
 				Context->ResetTransitionState();
+				TryRestorePreviousScene(*Context, TargetWorldType, PreviousScenePath);
 				Replacement = Source;
 
 				return true;
@@ -1081,6 +1107,10 @@ namespace Engine {
 				return false;
 			}
 
+			MACAW_LOG(LogEngine, Log, "[SceneTransition] Destination World Ready");
+
+			const Engine::EWorldType TargetWorldType{Context->GetWorldType()};
+			const Core::FString PreviousScenePath{State.mCurrentScenePath};
 			const Core::FString TargetPath{State.mPendingRequest.mTargetScenePath};
 			const Core::FString TargetTag{State.mPendingRequest.mTargetPlayerStartTag};
 			const bool RestorePaused{State.mRestorePaused};
@@ -1092,6 +1122,10 @@ namespace Engine {
 					LoadingScreen->HideLoadingImmediate();
 				}
 
+				if (Context->GetWorld() == nullptr) {
+					TryRestorePreviousScene(*Context, TargetWorldType, PreviousScenePath);
+				}
+
 				Replacement = Source;
 
 				return true;
@@ -1100,6 +1134,8 @@ namespace Engine {
 			if (LoadingScreen != nullptr) {
 				LoadingScreen->FinishLoadingWithFade(0.25f);
 			}
+
+			MACAW_LOG(LogEngine, Log, "[SceneTransition] Completed");
 
 			Replacement = Source;
 
@@ -1138,7 +1174,7 @@ namespace Engine {
         }
 
         for (const auto& Context : mWorldContexts) {
-            if (Context != nullptr && Context->GetWorld()->IsDispatching()) {
+            if (Context != nullptr && Context->GetWorld() != nullptr && Context->GetWorld()->IsDispatching()) {
                 return true;
             }
         }

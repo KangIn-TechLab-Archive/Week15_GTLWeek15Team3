@@ -75,7 +75,9 @@ namespace Game {
 
             mPlatform.GetInput().SetGameInputEnabled(true);
 
-            if (mEngine.GetWorld()->GetPlayState() == Engine::EWorldPlayState::Playing) {
+			Engine::UWorld* InputWorld{mEngine.GetWorld()};
+
+            if (InputWorld != nullptr && InputWorld->GetPlayState() == Engine::EWorldPlayState::Playing) {
                 mGameClient.ProcessInput(mPlatform.GetInput(), DeltaTime.GetBase());
             }
 
@@ -90,22 +92,27 @@ namespace Game {
             }
 
             if (!TransitionError.empty()) {
-                if (SceneChanged) {
+                if (SceneChanged && mEngine.GetWorld() == nullptr) {
                     return ReportFailure(TransitionError);
                 }
 
                 Core::ErrorHandler::Report("Scene transition", TransitionError, Core::ErrorHandler::EErrorLevel::Warning);
             }
 
-            Engine::UWorld* World{mEngine.GetWorld()};
+			const Engine::FWorldContext* ActiveContext{mEngine.GetWorldContext(mEngine.GetWorldHandle())};
+			const bool LoadingScene{ActiveContext != nullptr && ActiveContext->IsLoadingScene()};
+            Engine::UWorld* World{ActiveContext != nullptr ? ActiveContext->GetWorld() : nullptr};
 
-            if (World == nullptr || World->GetActiveCamera() == nullptr) {
-                return ReportFailure("The game world has no active camera");
-            }
+			// 비동기 로딩 중에는 월드가 비어 있어도 로딩 UI 출력을 계속 진행
+			if (!LoadingScene) {
+				if (World == nullptr || World->GetActiveCamera() == nullptr) {
+					return ReportFailure("The game world has no active camera");
+				}
 
-            if (World->GetPlayState() == Engine::EWorldPlayState::Stopped) {
-                break;
-            }
+				if (World->GetPlayState() == Engine::EWorldPlayState::Stopped) {
+					break;
+				}
+			}
 
             mEngine.SynchronizeWorld();
             mViewport->Draw();

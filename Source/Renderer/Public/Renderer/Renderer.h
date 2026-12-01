@@ -178,6 +178,12 @@ namespace Renderer {
          */
         void BeginRenderingViewFamily(const Engine::FSceneViewFamily& Family) override;
 
+		// 씬 없이 뷰포트 렌더 타깃을 기본 배경색으로 초기화
+		void ClearViewportRenderTarget(Engine::FRenderTarget* Target) override;
+
+		// 씬이나 카메라 없이 지정한 렌더 타깃에 뷰포트 UI를 출력
+		void RenderViewportUI(Engine::FRenderTarget* Target, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize) override;
+
         /**
          * @brief UI 렌더링에 사용할 백 버퍼와 뷰포트를 설정합니다.
          */

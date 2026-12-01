@@ -567,11 +567,6 @@ namespace Renderer {
 
         mStats.mDrawCalls += mTranslucencyMeshPass->RenderOverlayTexts(Family, TranslucencyParameters);
 
-		if (Family.mGameUI != nullptr && mGameUIRenderer != nullptr && !Family.mGameUI->IsEmpty()) {
-			mContext->OMSetRenderTargets(1u, &RenderTarget, nullptr);
-			mStats.mDrawCalls += mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), *Family.mGameUI, Family.mView, mTextRenderer.get(), mOverlayBlend.Get(), mDepthDisabled.Get());
-		}
-
         mStats.mGpuBytes = Scene->GetPrimitiveCount() * sizeof(Renderer::FObjectConstants) + sizeof(FMatrix) + sizeof(Renderer::FEditorMeshConstants) + mLineBuffer.GetResourceBytes() + Target->GetResourceBytes();
         mStats.mGpuBytes += mTextRenderer != nullptr ? mTextRenderer->GetResourceBytes() : 0;
 		mStats.mGpuBytes += mGameUIRenderer != nullptr ? mGameUIRenderer->GetResourceBytes() : 0;
@@ -606,6 +601,72 @@ namespace Renderer {
         Renderer::RendererStats::PointLights.Add(mStats.mPointLights);
         Renderer::RendererStats::SpotLights.Add(mStats.mSpotLights);
     }
+
+	// 씬 렌더링을 생략할 때 뷰포트 렌더 타깃을 안전하게 초기화
+	void Renderer::FRenderer::ClearViewportRenderTarget(Engine::FRenderTarget* Target) {
+		if (mContext == nullptr || Target == nullptr) {
+			return;
+		}
+
+		Renderer::FDXRenderTarget* Native{dynamic_cast<Renderer::FDXRenderTarget*>(Target)};
+
+		if (Native == nullptr) {
+			return;
+		}
+
+		ID3D11RenderTargetView* RenderTarget{Native->GetRenderTargetView()};
+
+		if (RenderTarget == nullptr) {
+			return;
+		}
+
+		ID3D11ShaderResourceView* NullSRVs[8]{};
+		mContext->PSSetShaderResources(0u, 8u, NullSRVs);
+		mContext->OMSetRenderTargets(0u, nullptr, nullptr);
+
+		const float ClearColor[4]{0.065f, 0.078f, 0.10f, 1.0f};
+		mContext->ClearRenderTargetView(RenderTarget, ClearColor);
+
+		if (ID3D11DepthStencilView* DepthView{Native->GetDepthView()}; DepthView != nullptr) {
+			mContext->ClearDepthStencilView(DepthView, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0u);
+		}
+	}
+
+	// 후처리 완료 타깃 또는 초기화된 타깃 위에 뷰포트 UI를 독립 출력
+	void Renderer::FRenderer::RenderViewportUI(Engine::FRenderTarget* Target, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize) {
+		if (mDevice == nullptr || mContext == nullptr || mGameUIRenderer == nullptr || Target == nullptr || DrawList.IsEmpty() || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
+			return;
+		}
+
+		Renderer::FDXRenderTarget* Native{dynamic_cast<Renderer::FDXRenderTarget*>(Target)};
+
+		if (Native == nullptr) {
+			return;
+		}
+
+		ID3D11RenderTargetView* RenderTarget{Native->GetRenderTargetView()};
+
+		if (RenderTarget == nullptr) {
+			return;
+		}
+
+		// 이전 패스의 셰이더 리소스 바인딩을 해제해 출력 타깃 충돌을 방지
+		ID3D11ShaderResourceView* NullSRVs[8]{};
+		mContext->PSSetShaderResources(0u, 8u, NullSRVs);
+		mContext->OMSetRenderTargets(1u, &RenderTarget, nullptr);
+
+		const Uint32 UIDrawCalls{mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), DrawList, ViewportSize, mTextRenderer.get(), mOverlayBlend.Get(), mDepthDisabled.Get())};
+		mStats.mDrawCalls += UIDrawCalls;
+
+		if (mStats.mGpuBytes == 0) {
+			mStats.mGpuBytes = Native->GetResourceBytes() + (mTextRenderer != nullptr ? mTextRenderer->GetResourceBytes() : 0) + mGameUIRenderer->GetResourceBytes();
+		}
+
+		mContext->PSSetShaderResources(0u, 8u, NullSRVs);
+		mContext->OMSetRenderTargets(0u, nullptr, nullptr);
+		mContext->VSSetShader(nullptr, nullptr, 0u);
+		mContext->PSSetShader(nullptr, nullptr, 0u);
+	}
 
     /**
      * @brief UI 렌더링에 사용할 백 버퍼와 뷰포트를 설정합니다.

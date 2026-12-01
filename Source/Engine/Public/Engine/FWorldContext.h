@@ -78,6 +78,9 @@ namespace Engine {
          */
         Engine::UWorld* GetWorld() const;
 
+		// 월드가 분리된 상태에서도 유지되는 컨텍스트의 월드 용도를 반환
+		Engine::EWorldType GetWorldType() const;
+
         /**
          * @brief 엔진에 등록된 컨텍스트의 월드 핸들을 반환합니다.
          * @return 엔진 등록 전에는 무효인 비소유 핸들입니다.
@@ -138,6 +141,9 @@ namespace Engine {
          * @brief 컨텍스트가 소유한 월드입니다.
          */
         std::unique_ptr<Engine::UWorld> mWorld{};
+
+		// 월드 분리 중에도 유지되는 컨텍스트 용도
+		Engine::EWorldType mWorldType{Engine::EWorldType::Editor};
 
 		// 컨텍스트 수명 동안 레벨 전환을 가로질러 유지되는 게임 인스턴스
 		std::unique_ptr<Engine::UGameInstance> mGameInstance{};

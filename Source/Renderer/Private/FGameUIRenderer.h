@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/Math/FVector2.h"
 #include "Core/Math/FVector4.h"
 #include "Core/Types.h"
 #include "RenderCore/TConstantBuffer.h"
@@ -9,7 +10,6 @@
 #include <span>
 
 namespace Engine {
-	struct FSceneView;
 	struct FWidgetDrawList;
 }
 
@@ -34,7 +34,7 @@ namespace Renderer {
 	public:
 		bool Initialize(ID3D11Device* Device);
 		bool CreateShaders(ID3D11Device* Device, std::span<const Uint8> VertexCode, std::span<const Uint8> PixelCode);
-		Uint32 Render(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawList& DrawList, const Engine::FSceneView& View, Renderer::FTextRenderer* TextRenderer, ID3D11BlendState* BlendState, ID3D11DepthStencilState* DepthDisabledState);
+		Uint32 Render(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize, Renderer::FTextRenderer* TextRenderer, ID3D11BlendState* BlendState, ID3D11DepthStencilState* DepthDisabledState);
 		std::size_t GetResourceBytes() const;
 
 	private:

@@ -351,7 +351,12 @@ namespace Editor {
             mObjectPairs.clear();
             mInspectionContext.Reset();
 
-            Ready = mInspectionContext.SetWorld(mPlayWorld) && (!Playing || mGameClient.SetWorld(mPlayWorld));
+			const Engine::FWorldContext* UpdatedContext{mEngine->GetWorldContext(mPlayWorld)};
+			const bool StillLoading{UpdatedContext != nullptr && UpdatedContext->IsLoadingScene()};
+			// 로딩 공백 동안에는 월드가 비어 있으므로 검사 컨텍스트 연결을 로딩 완료 시점까지 보류
+			const bool InspectionReady{StillLoading || mInspectionContext.SetWorld(mPlayWorld)};
+			const bool ClientReady{!Playing || mGameClient.SetWorld(mPlayWorld)};
+            Ready = InspectionReady && ClientReady;
 
             if (!Ready && Error.empty()) {
                 Error = "Cannot connect the new PIE scene";
@@ -364,7 +369,7 @@ namespace Editor {
             mContext->AddLog("Scene transition failed: " + Error);
         }
 
-        if (Changed && (!Ready || !Error.empty() || mStopRequested)) {
+        if (Changed && (!Ready || (!Error.empty() && mEngine->GetWorld(mPlayWorld) == nullptr) || mStopRequested)) {
             Stop();
         }
     }

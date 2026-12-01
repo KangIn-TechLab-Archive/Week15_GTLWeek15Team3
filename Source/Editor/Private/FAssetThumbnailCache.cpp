@@ -381,27 +381,15 @@ std::unique_ptr<Viewer::FViewerCapture> FAssetThumbnailCache::CaptureThumbnail(c
 		Instance->CollectDrawCommands({0.0f, 0.0f, SizeFloat, SizeFloat}, 1.0f, 0, DrawList);
 		DrawList.SortByZOrder();
 
-		std::unique_ptr<Engine::FSceneInterface> EmptyScene{mRenderer->AllocateScene()};
 		std::unique_ptr<Engine::FRenderTarget> Target{mRenderer->CreateRenderTarget(ThumbnailSize, ThumbnailSize)};
 
-		if (EmptyScene == nullptr || Target == nullptr) {
+		if (Target == nullptr) {
 			return nullptr;
 		}
 
-		Engine::FSceneView View{};
-		View.mSize = {SizeFloat, SizeFloat};
-		View.mOrthographic = true;
-		View.mView = FMatrix::Identity();
-		View.mProjection = FMatrix::Identity();
-		View.mViewProjection = FMatrix::Identity();
-
-		Engine::FSceneViewFamily Family{EmptyScene.get(), Target.get(), View, nullptr};
-		Family.mShowFlags.mSky = false;
-		Family.mShowFlags.mFog = false;
-		Family.mShowFlags.mDepthOfField = false;
-		Family.mShowFlags.mFXAA = false;
-		Family.mGameUI = &DrawList;
-		mRenderer->BeginRenderingViewFamily(Family);
+		// 빈 씬이나 가짜 카메라 없이 UI 전용 패스로 썸네일을 렌더링
+		mRenderer->ClearViewportRenderTarget(Target.get());
+		mRenderer->RenderViewportUI(Target.get(), DrawList, {SizeFloat, SizeFloat});
 
 		std::unique_ptr<Asset::UTexture2D> Texture{mRenderer->CaptureRenderTarget(*Target, Error)};
 

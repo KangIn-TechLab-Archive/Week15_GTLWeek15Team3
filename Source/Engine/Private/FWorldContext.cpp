@@ -20,7 +20,8 @@ namespace Engine {
     /**
      * @brief FWorldContext의 초기 상태와 전달받은 의존성을 구성합니다.
      */
-    Engine::FWorldContext::FWorldContext(Engine::EWorldType Type) {
+    Engine::FWorldContext::FWorldContext(Engine::EWorldType Type)
+		: mWorldType{Type} {
         Engine::ReflectionModules::RegisterEngine();
 
         mWorld = CoreUObject::NewObject<Engine::UWorld>();
@@ -60,6 +61,10 @@ namespace Engine {
         return mWorld.get();
     }
 
+	Engine::EWorldType Engine::FWorldContext::GetWorldType() const {
+		return mWorld != nullptr ? mWorld->GetWorldType() : mWorldType;
+	}
+
     /**
      * @brief 엔진에 등록된 컨텍스트의 월드 핸들을 반환합니다.
      */
@@ -72,7 +77,10 @@ namespace Engine {
      */
     void Engine::FWorldContext::SetHandle(Engine::FWorldHandle Handle) {
         mHandle = Handle;
-        mWorld->mWorldHandle = Handle;
+
+		if (mWorld != nullptr) {
+			mWorld->mWorldHandle = Handle;
+		}
     }
 
     /**
@@ -198,6 +206,7 @@ namespace Engine {
 		mWorld = std::move(NextWorld);
 
 		if (mWorld != nullptr) {
+			mWorldType = mWorld->GetWorldType();
 			mWorld->mWorldHandle = mHandle;
 			mWorld->mGameInstance = mGameInstance.get();
 		}
