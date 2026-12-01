@@ -68,7 +68,12 @@ namespace Asset {
         }
 
         mLandscapeLayers = std::move(Layers);
+        mLandscapeLayerTextures = {};
         return true;
+    }
+
+    const Asset::UMaterial::FLandscapeLayerTextures& Asset::UMaterial::GetLandscapeLayerTextures() const {
+        return mLandscapeLayerTextures;
     }
 
     /**
@@ -242,6 +247,23 @@ namespace Asset {
             return false;
         }
 
+        FLandscapeLayerTextures LandscapeTextures{};
+        for (Index_t LayerIndex{}; LayerIndex < mLandscapeLayers.size(); ++LayerIndex) {
+            const auto& Layer{mLandscapeLayers[LayerIndex]};
+            auto* Albedo{Assets.LoadTexture(Core::FilePath::FromUtf8(Layer.mAlbedoTexturePath), Error)};
+            if (Albedo == nullptr) {
+                return false;
+            }
+
+            auto* Normal{Assets.LoadNormalMap(Core::FilePath::FromUtf8(Layer.mNormalTexturePath), Error)};
+            if (Normal == nullptr) {
+                return false;
+            }
+
+            LandscapeTextures[LayerIndex] = Albedo;
+            LandscapeTextures[LandscapeLayerCount + LayerIndex] = Normal;
+        }
+
         mSpecularTexture = SpecularTexture;
         mEmissiveTexture = EmissiveTexture;
         mReflectionTexture = ReflectionTexture;
@@ -249,6 +271,7 @@ namespace Asset {
 
         mBaseColorTexture = BaseTexture;
         mNormalMapTexture = NormalTexture;
+        mLandscapeLayerTextures = std::move(LandscapeTextures);
 
         return true;
     }
@@ -267,6 +290,14 @@ namespace Asset {
         for (Index_t Index{}; Index < Textures.size(); ++Index) {
             if ((!Paths[Index]->empty() && Textures[Index] == nullptr) || (Textures[Index] != nullptr && !Textures[Index]->CreateResources(Device))) {
                 return false;
+            }
+        }
+
+        if (!mLandscapeLayers.empty()) {
+            for (const auto& Texture : mLandscapeLayerTextures) {
+                if (Texture == nullptr || !Texture->CreateResources(Device) || Texture->GetShaderResourceView() == nullptr) {
+                    return false;
+                }
             }
         }
 

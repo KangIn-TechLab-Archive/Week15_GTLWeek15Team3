@@ -54,9 +54,11 @@ namespace Asset {
 
     public:
         static constexpr Index_t LandscapeLayerCount{4};
+        using FLandscapeLayerTextures = Core::TStaticArray<CoreUObject::TObjectRef<Asset::UTexture2D>, LandscapeLayerCount * 2>;
 
         const Core::TArray<Asset::FLandscapeMaterialLayer>& GetLandscapeLayers() const;
         bool SetLandscapeLayers(Core::TArray<Asset::FLandscapeMaterialLayer> Layers);
+        const FLandscapeLayerTextures& GetLandscapeLayerTextures() const;
 
         /**
          * @brief 머티리얼의 셰이더 객체 참조를 반환합니다.
@@ -348,6 +350,7 @@ namespace Asset {
 
     private:
         Core::TArray<Asset::FLandscapeMaterialLayer> mLandscapeLayers{};
+        FLandscapeLayerTextures mLandscapeLayerTextures{}; ///< 머티리얼 순서의 알베도 네 장과 노멀 네 장입니다.
 
         /**
          * @brief 머티리얼이 사용하는 셰이더 객체 참조입니다.

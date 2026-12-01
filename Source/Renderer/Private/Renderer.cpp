@@ -245,6 +245,7 @@ namespace Renderer {
         mDefaultMaterialTexture.reset();
         mCheckerboardBackground.Reset();
         mMaterialSampler.Reset();
+        mLandscapeWeightmapSampler.Reset();
 
         mLineVertexShader.Reset();
         mLinePixelShader.Reset();
@@ -1086,6 +1087,13 @@ namespace Renderer {
             return false;
         }
 
+        Sampler.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+        Sampler.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        Sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        if (FAILED(mDevice->CreateSamplerState(&Sampler, mLandscapeWeightmapSampler.GetAddressOf()))) {
+            return false;
+        }
+
         Core::FString BufferError{};
 
         if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError) ||
@@ -1340,6 +1348,16 @@ namespace Renderer {
             return nullptr;
         }
 
+        const bool LandscapeSplat{
+            FactoryType == Engine::EVertexFactoryType::Landscape &&
+            Shader == RenderCore::UShader::GetDefault() &&
+            Material.GetLandscapeLayers().size() == Asset::UMaterial::LandscapeLayerCount,
+        };
+        // 레이어 노멀을 조명에 적용하려면 지형의 표면 조명을 픽셀에서 평가합니다.
+        if (LandscapeSplat && Mode == Engine::EViewMode::Lit_Gouraud) {
+            Mode = Engine::EViewMode::Lit_Phong;
+        }
+
         const std::filesystem::path RelativePath{Core::FilePath::FromUtf8(Shader->GetSourcePath()).lexically_normal()};
         Core::FString ShaderPath{Core::FilePath::ToGenericUtf8(RelativePath)};
         std::transform(ShaderPath.begin(), ShaderPath.end(), ShaderPath.begin(), [](unsigned char Character) {
@@ -1354,7 +1372,7 @@ namespace Renderer {
         const Renderer::EMeshPass Pass{Translucent ? Renderer::EMeshPass::TranslucencyMeshPass : Renderer::EMeshPass::OpaqueMeshPass};
         const auto ShaderHandle{Shader->GetHandle()};
         // 같은 머티리얼도 정점 입력 방식이 다르면 별도의 파이프라인을 캐시합니다.
-        const Core::FString Key{Shader->GetGuid().ToString() + "|" + std::to_string(ShaderHandle.mIndex) + ":" + std::to_string(ShaderHandle.mGeneration) + "|" + ShaderPath + "|" + Shader->GetEntryPoint() + (Shader->WritesGBuffer() ? "|GBuffer" : "|Forward") + (Material.IsTwoSided() ? "|TwoSided" : "|OneSided") + "|" + std::to_string(static_cast<Uint32>(PixelMode)) + (NormalMap ? "|NormalMap" : "|VertexNormal") + "|" + VertexFactory.GetSurfaceShader() + (Cloth ? "|Cloth" : "") + (Shadowed ? "|Shadowed" : "|Unshadowed") + (Translucent ? "|Translucent" : "|Opaque")};
+        const Core::FString Key{Shader->GetGuid().ToString() + "|" + std::to_string(ShaderHandle.mIndex) + ":" + std::to_string(ShaderHandle.mGeneration) + "|" + ShaderPath + "|" + Shader->GetEntryPoint() + (Shader->WritesGBuffer() ? "|GBuffer" : "|Forward") + (Material.IsTwoSided() ? "|TwoSided" : "|OneSided") + "|" + std::to_string(static_cast<Uint32>(PixelMode)) + (NormalMap ? "|NormalMap" : "|VertexNormal") + "|" + VertexFactory.GetSurfaceShader() + (Cloth ? "|Cloth" : "") + (Shadowed ? "|Shadowed" : "|Unshadowed") + (Translucent ? "|Translucent" : "|Opaque") + (LandscapeSplat ? "|LandscapeSplat" : "")};
         const auto Existing{mMaterialPipelines.find(Key)};
 
         if (Existing != mMaterialPipelines.end()) {
@@ -1414,6 +1432,10 @@ namespace Renderer {
 
         if (WritesGBuffer) {
             PixelDescription.mMacros.push_back({"MACAW_GBUFFER", "1"});
+        }
+
+        if (LandscapeSplat) {
+            PixelDescription.mMacros.push_back({"MACAW_LANDSCAPE_SPLAT", "1"});
         }
 
         if (PixelMode == Engine::EViewMode::Unlit) {
@@ -1744,6 +1766,8 @@ namespace Renderer {
      */
     Uint32 Renderer::FRenderer::SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers) {
         constexpr UINT WeightmapTextureSlot{20};
+        constexpr UINT LandscapeLayerTextureSlot{21};
+        constexpr UINT WeightmapSamplerSlot{2};
         constexpr Index_t WeightmapConstantsSlot{8};
         const bool OpaquePass{Pass == Renderer::EMeshPass::OpaqueMeshPass};
         const bool TranslucencyPass{Pass == Renderer::EMeshPass::TranslucencyMeshPass};
@@ -1853,6 +1877,20 @@ namespace Renderer {
                 mContext->VSSetSamplers(0, 1, &Sampler);
                 mContext->PSSetSamplers(0, 1, &Sampler);
 
+                if (SurfacePass && Command.mPrimitive->mProxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape) {
+                    const auto& Textures{Command.mMaterial->GetLandscapeLayerTextures()};
+                    Core::TStaticArray<ID3D11ShaderResourceView*, Asset::UMaterial::LandscapeLayerCount * 2> Views{};
+                    for (Index_t Index{}; Index < Views.size(); ++Index) {
+                        const auto* LayerTexture{Textures[Index].Get()};
+                        Views[Index] = LayerTexture != nullptr ? LayerTexture->GetShaderResourceView() : nullptr;
+                    }
+
+                    // 공용 레이어 텍스처는 머티리얼 전환 시 바인딩하고, 가중치는 타일별로 바인딩합니다.
+                    ID3D11SamplerState* WeightmapSampler{mLandscapeWeightmapSampler.Get()};
+                    mContext->PSSetShaderResources(LandscapeLayerTextureSlot, static_cast<UINT>(Views.size()), Views.data());
+                    mContext->PSSetSamplers(WeightmapSamplerSlot, 1, &WeightmapSampler);
+                }
+
                 LastMaterial = Command.mMaterial;
             }
 
@@ -1945,8 +1983,12 @@ namespace Renderer {
 
         if (SurfacePass) {
             ID3D11ShaderResourceView* Empty{};
+            ID3D11SamplerState* EmptySampler{};
+            const Core::TStaticArray<ID3D11ShaderResourceView*, Asset::UMaterial::LandscapeLayerCount * 2> EmptyLayerResources{};
 
             mContext->PSSetShaderResources(WeightmapTextureSlot, 1, &Empty);
+            mContext->PSSetShaderResources(LandscapeLayerTextureSlot, static_cast<UINT>(EmptyLayerResources.size()), EmptyLayerResources.data());
+            mContext->PSSetSamplers(WeightmapSamplerSlot, 1, &EmptySampler);
             mLandscapeWeightmapBuffer.Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, WeightmapConstantsSlot);
             mContext->PSSetShaderResources(0, 1, &Empty);
             mContext->VSSetShaderResources(1, 1, &Empty);
