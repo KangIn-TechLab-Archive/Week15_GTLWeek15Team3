@@ -79,6 +79,7 @@ namespace Engine {
         float MinHeight{std::numeric_limits<float>::infinity()};
         float MaxHeight{-std::numeric_limits<float>::infinity()};
 
+		// Box 를 Recast 좌표계로 변환하고, 최소/최대 높이를 계산합니다.
         for (const auto& Box : Bounds) {
             if (!Box.mMinimum.IsFinite() || !Box.mMaximum.IsFinite() || Box.mMinimum.x >= Box.mMaximum.x || Box.mMinimum.y >= Box.mMaximum.y || Box.mMinimum.z >= Box.mMaximum.z) {
                 Error = "Invalid NavMesh bounds.";
@@ -95,6 +96,7 @@ namespace Engine {
 
         std::set<std::pair<int, int>> Tiles{};
 
+        // Recast 좌표계에서 타일 후보를 수집합니다. 
         if (!CollectTiles(RecastBounds, Settings.mTileWorldSize, Tiles)) {
             Error = "NavMesh bounds exceed the Detour tile coordinate or tile count limits.";
 
@@ -115,6 +117,7 @@ namespace Engine {
         Core::TArray<FRecastGeometry> Geometry{};
         Core::TArray<FRecastHeightField> HeightFields{};
 
+		// Recast 좌표계에서 충돌 지오메트리를 수집합니다.
         if (!CollectRecastGeometry(World, Geometry, HeightFields, Error)) {
             return false;
         }
@@ -139,6 +142,7 @@ namespace Engine {
         bool HasWalkableTiles{};
 
         for (const auto& [X, Y] : Tiles) {
+			// Recast 좌표계에서 타일을 생성합니다.
             if (!FRecastTileGenerator::Build(Settings, RecastBounds, Geometry, HeightFields, X, Y, *Mesh, Error)) {
                 Error = "NavMesh tile (" + std::to_string(X) + ", " + std::to_string(Y) + "): " + Error;
 
