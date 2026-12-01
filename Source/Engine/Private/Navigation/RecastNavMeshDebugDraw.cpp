@@ -1,7 +1,7 @@
 #include "Navigation/RecastNavMeshDebugDraw.h"
 
 #include "Engine/FPrimitiveDrawInterface.h"
-#include "Navigation/RecastNavMeshGenerator.h"
+#include "Navigation/RecastHelpers.h"
 
 #include <recastnavigation/DebugDraw.h>
 #include <recastnavigation/DetourDebugDraw.h>

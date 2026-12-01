@@ -1,6 +1,7 @@
 #include "Engine/Navigation/ARecastNavMesh.h"
 
 #include "Core/Literals/UnitLiterals.h"
+#include "Navigation/RecastHelpers.h"
 #include "Navigation/RecastNavMeshDebugDraw.h"
 #include "Navigation/RecastNavMeshGenerator.h"
 
@@ -24,25 +25,17 @@ namespace Engine {
         void Draw(Engine::FPrimitiveDrawInterface& DrawInterface) const;
 
     private:
+        static bool IsQueryLimitExceeded(dtStatus Status);
+        static bool IsWithinProjectionExtent(const float* Position, const float* Projected, const float* Extents);
+
+    private:
+        static constexpr int mMaxQueryNodes{4096};
+
         Engine::FDetourNavMeshPtr mMesh{nullptr, dtFreeNavMesh};
         std::unique_ptr<dtNavMeshQuery, decltype(&dtFreeNavMeshQuery)> mQuery{nullptr, dtFreeNavMeshQuery};
         float mHorizontalExtent{};
         float mVerticalExtent{};
     };
-
-    namespace {
-
-        constexpr int MaxQueryNodes{4096};
-
-        bool IsQueryLimitExceeded(dtStatus Status) {
-            return dtStatusDetail(Status, DT_BUFFER_TOO_SMALL) || dtStatusDetail(Status, DT_OUT_OF_NODES);
-        }
-
-        bool IsWithinProjectionExtent(const float* Position, const float* Projected, const float* Extents) {
-            return std::abs(Projected[0] - Position[0]) <= Extents[0] && std::abs(Projected[1] - Position[1]) <= Extents[1] && std::abs(Projected[2] - Position[2]) <= Extents[2];
-        }
-
-    }
 
     FPImplRecastNavMesh::FPImplRecastNavMesh(Engine::FDetourNavMeshPtr Mesh, float HorizontalExtent, float VerticalExtent)
 		: mMesh{std::move(Mesh)},
@@ -52,7 +45,7 @@ namespace Engine {
     }
 
     bool FPImplRecastNavMesh::InitializeQuery() {
-        return mQuery != nullptr && dtStatusSucceed(mQuery->init(mMesh.get(), MaxQueryNodes));
+        return mQuery != nullptr && dtStatusSucceed(mQuery->init(mMesh.get(), mMaxQueryNodes));
     }
 
     Engine::FNavigationPath FPImplRecastNavMesh::FindPath(const FVector& Start, const FVector& Goal) const {
@@ -88,9 +81,9 @@ namespace Engine {
         }
 
         Core::TArray<dtPolyRef> Corridor{};
-        Corridor.resize(MaxQueryNodes);
+        Corridor.resize(mMaxQueryNodes);
         int CorridorCount{};
-        const dtStatus PathStatus{mQuery->findPath(StartRef, GoalRef, ProjectedStart, ProjectedGoal, &Filter, Corridor.data(), &CorridorCount, MaxQueryNodes)};
+        const dtStatus PathStatus{mQuery->findPath(StartRef, GoalRef, ProjectedStart, ProjectedGoal, &Filter, Corridor.data(), &CorridorCount, mMaxQueryNodes)};
 
         if (IsQueryLimitExceeded(PathStatus)) {
             return {Engine::ENavigationPathStatus::QueryLimitExceeded};
@@ -138,6 +131,14 @@ namespace Engine {
 
     void FPImplRecastNavMesh::Draw(Engine::FPrimitiveDrawInterface& DrawInterface) const {
         Engine::DrawRecastNavMesh(DrawInterface, *mMesh);
+    }
+
+    bool FPImplRecastNavMesh::IsQueryLimitExceeded(dtStatus Status) {
+        return dtStatusDetail(Status, DT_BUFFER_TOO_SMALL) || dtStatusDetail(Status, DT_OUT_OF_NODES);
+    }
+
+    bool FPImplRecastNavMesh::IsWithinProjectionExtent(const float* Position, const float* Projected, const float* Extents) {
+        return std::abs(Projected[0] - Position[0]) <= Extents[0] && std::abs(Projected[1] - Position[1]) <= Extents[1] && std::abs(Projected[2] - Position[2]) <= Extents[2];
     }
 
     ARecastNavMesh::ARecastNavMesh()
