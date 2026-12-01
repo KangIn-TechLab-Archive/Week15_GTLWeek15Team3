@@ -57,7 +57,8 @@ namespace Engine {
 
             constexpr float ByteScale{1.0f / 255.0f};
             const FVector4 Rgba{static_cast<float>(Color & 0xffu) * ByteScale, static_cast<float>((Color >> 8) & 0xffu) * ByteScale, static_cast<float>((Color >> 16) & 0xffu) * ByteScale, static_cast<float>(Color >> 24) * ByteScale};
-            mVertices[mVertexCount++] = {Engine::FromRecastPosition(Position), Rgba};
+            const FVector DrawOffset{0.0f, 0.0f, 0.1f};
+            mVertices[mVertexCount++] = {Engine::FromRecastPosition(Position) + DrawOffset, Rgba};
 
             if (mPrimitive == DU_DRAW_LINES && mVertexCount == 2) {
                 const auto& FirstColor{mVertices[0].mColor};
