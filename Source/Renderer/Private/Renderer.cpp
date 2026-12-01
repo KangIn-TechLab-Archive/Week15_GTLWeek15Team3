@@ -30,6 +30,7 @@
 #include "RenderTarget.h"
 #include "FScene.h"
 #include "FLandscapeRenderSystem.h"
+#include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
 #include "FMeshPassParameters.h"
 #include "FMeshDrawCommand.h"
 #include "FShadowDepthPass.h"
@@ -225,6 +226,7 @@ namespace Renderer {
         mAdditiveBlend.Reset();
         mViewBuffer.Reset();
         mLandscapeLodBuffer.Reset();
+        mLandscapeWeightmapBuffer.Reset();
         mLineViewBuffer.Reset();
         mLineBuffer.Reset();
         mMeshInstanceBuffer.Reset();
@@ -1086,7 +1088,8 @@ namespace Renderer {
 
         Core::FString BufferError{};
 
-        if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError)) {
+        if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError) ||
+            !mLandscapeWeightmapBuffer.Create(mDevice.Get(), BufferError)) {
             return false;
         }
 
@@ -1740,6 +1743,8 @@ namespace Renderer {
      * @brief 정렬된 드로 목록을 상태 변경을 줄여 제출하고 인스턴스를 묶어 그립니다.
      */
     Uint32 Renderer::FRenderer::SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers) {
+        constexpr UINT WeightmapTextureSlot{20};
+        constexpr Index_t WeightmapConstantsSlot{8};
         const bool OpaquePass{Pass == Renderer::EMeshPass::OpaqueMeshPass};
         const bool TranslucencyPass{Pass == Renderer::EMeshPass::TranslucencyMeshPass};
         const bool SurfacePass{Pass != Renderer::EMeshPass::ShadowDepth};
@@ -1882,6 +1887,25 @@ namespace Renderer {
                 // 표면과 그림자가 같은 드로우 제출 경로에서 동일한 b7 값을 받습니다.
                 mLandscapeLodBuffer.Update(mContext.Get(), Constants);
                 mLandscapeLodBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 7);
+
+                if (SurfacePass) {
+                    const auto& Landscape{static_cast<const Engine::FLandscapeComponentSceneProxy&>(*Command.mPrimitive->mProxy)};
+                    const auto& Weightmap{Landscape.GetWeightmapData()};
+                    const auto* Material{Weightmap.mMaterial.Get()};
+                    ID3D11ShaderResourceView* View{};
+                    FLandscapeWeightmapConstants WeightConstants{};
+
+                    // 머티리얼을 공유하는 타일도 각각의 Weightmap과 채널 배치를 바인딩합니다.
+                    if (Weightmap.mTexture != nullptr && Material != nullptr && Command.mMaterial == Material) {
+                        View = Weightmap.mTexture->GetShaderResourceView();
+                        WeightConstants.mChannelsByMaterialLayer = Weightmap.mChannelsByMaterialLayer;
+                        WeightConstants.mEnabled = (View != nullptr ? 1u : 0u);
+                    }
+
+                    mContext->PSSetShaderResources(WeightmapTextureSlot, 1, &View);
+                    mLandscapeWeightmapBuffer.Update(mContext.Get(), WeightConstants);
+                    mLandscapeWeightmapBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Pixel, WeightmapConstantsSlot);
+                }
             }
 
             if (Command.mPipeline->IsInstanced()) {
@@ -1910,6 +1934,8 @@ namespace Renderer {
         if (SurfacePass) {
             ID3D11ShaderResourceView* Empty{};
 
+            mContext->PSSetShaderResources(WeightmapTextureSlot, 1, &Empty);
+            mLandscapeWeightmapBuffer.Unbind(mContext.Get(), RenderCore::EShaderStage::Pixel, WeightmapConstantsSlot);
             mContext->PSSetShaderResources(0, 1, &Empty);
             mContext->VSSetShaderResources(1, 1, &Empty);
             mContext->PSSetShaderResources(1, 1, &Empty);

@@ -99,8 +99,9 @@ namespace Engine {
         const Uint32 BaseQuads{mSections.size() == 1u ? mQuadsPerSide : 0u};
         const Engine::FLandscapeTileLocation TileLocation{Landscape != nullptr ? Landscape->GetGuid() : Core::FGuid{}, mTileX, mTileY, BaseQuads};
         auto LodGrids{BaseQuads != 0u ? Engine::AcquireLandscapeGridLods(BaseQuads) : nullptr};
-        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids), TileLocation)};
+        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids), TileLocation, mWeightmapData)};
         InitializeSceneProxy(*Proxy);
+        Proxy->mMaterial = mWeightmapData.mMaterial;
 
         return Proxy;
     }

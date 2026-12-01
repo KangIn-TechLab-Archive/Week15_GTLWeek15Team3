@@ -9,6 +9,7 @@
 #include "Core/Types.h"
 #include "Engine/FPrimitiveSceneProxy.h"
 #include "Engine/Landscape/FLandscapeHeightmapRegion.h"
+#include "Engine/Landscape/FLandscapeWeightmapData.h"
 
 #include <memory>
 
@@ -52,8 +53,9 @@ namespace Engine {
          * @param[in] HeightEncoding 저장된 높이를 복원할 최소·최대 범위입니다.
          * @param[in] GridLods 타일 크기를 공유하는 LOD 메시 목록입니다.
          * @param[in] TileLocation 이웃 타일을 찾기 위한 루트 ID와 전체 지형 좌표입니다.
+         * @param[in] WeightmapData 타일의 가중치 텍스처와 머티리얼 레이어 배치입니다.
          */
-        FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding, std::shared_ptr<const FLandscapeGridLods> GridLods, const FLandscapeTileLocation& TileLocation);
+        FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding, std::shared_ptr<const FLandscapeGridLods> GridLods, const FLandscapeTileLocation& TileLocation, const FLandscapeWeightmapData& WeightmapData);
 
     public:
         /**
@@ -76,6 +78,7 @@ namespace Engine {
          * @return 프록시가 보관하는 높이 인코딩의 참조입니다.
          */
         const Engine::FLandscapeHeightEncoding& GetHeightEncoding() const;
+        const Engine::FLandscapeWeightmapData& GetWeightmapData() const;
 
         // nullptr이면 렌더러는 기존 기본 그리드를 사용합니다.
         const FLandscapeGridLods* GetGridLods() const { return mGridLods.get(); }
@@ -89,5 +92,6 @@ namespace Engine {
         // 프록시가 공유 LOD 목록과 그 안의 메시를 참조하는 동안 수명을 유지합니다.
         std::shared_ptr<const FLandscapeGridLods> mGridLods{};
         FLandscapeTileLocation mTileLocation{};
+        Engine::FLandscapeWeightmapData mWeightmapData{}; ///< 프록시가 타일의 가중치 텍스처를 공유 소유합니다.
     };
 }
