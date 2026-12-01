@@ -19,6 +19,8 @@
 #include <functional>
 #include <memory>
 
+class dtNavMesh;
+
 namespace PhysicsRuntime {
     class FClothingSimulationNv;
 }
@@ -80,6 +82,8 @@ namespace Editor {
              * @brief 장면을 직렬화한 바이트 배열입니다.
              */
             Core::TArray<Uint8> mBytes{};
+
+            Core::TArray<std::pair<Core::FGuid, std::shared_ptr<const dtNavMesh>>> mBakedNavMeshes{};
 
             /**
              * @brief 복원할 선택 액터 GUID 목록입니다.

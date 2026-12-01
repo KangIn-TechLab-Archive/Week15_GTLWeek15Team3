@@ -7,6 +7,12 @@
 
 #include "ARecastNavMesh.generated.h"
 
+class dtNavMesh;
+
+namespace Serialization {
+    class FMemoryArchive;
+}
+
 namespace Engine {
 
     class FPImplRecastNavMesh;
@@ -14,6 +20,9 @@ namespace Engine {
     UCLASS()
     class ARecastNavMesh final : public Engine::ANavigationData {
         GENERATED_BODY()
+
+    public:
+        using FBakedNavMesh = std::shared_ptr<const dtNavMesh>;
 
     public:
         ARecastNavMesh();
@@ -30,8 +39,13 @@ namespace Engine {
         Int32 GetTileSizeInCells() const;
 
         bool BuildNavigation(const Core::TArray<FBox>& Bounds, Core::FString& Error) override;
+        bool PostDuplicate(const CoreUObject::UObject* Source, const CoreUObject::FObjectDuplicationContext* Context) override;
         Engine::FNavigationPath FindPath(const FVector& Start, const FVector& Goal) const override;
         void DrawNavigation(Engine::FPrimitiveDrawInterface& DrawInterface) const override;
+
+        Engine::ARecastNavMesh::FBakedNavMesh GetBakedNavMesh() const;
+        bool SetBakedNavMesh(Engine::ARecastNavMesh::FBakedNavMesh Mesh, Core::FString& Error);
+        void SerializeBakedNavMesh(Serialization::FMemoryArchive& Archive);
 
     private:
         UPROPERTY(Edit, Serialize, Category = "Agent")

@@ -1,26 +1,118 @@
 #include "Engine/Navigation/ARecastNavMesh.h"
 
 #include "Core/Literals/UnitLiterals.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Navigation/RecastHelpers.h"
 #include "Navigation/RecastNavMeshDebugDraw.h"
 #include "Navigation/RecastNavMeshGenerator.h"
+#include "Serialization/MemoryArchive.h"
 
 #include <recastnavigation/DetourNavMeshQuery.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <utility>
 
 using namespace Core::Literals;
 
 namespace Engine {
 
+    namespace {
+        constexpr Uint32 BakedNavMeshVersion{1};
+        constexpr Int32 MaxBakedTiles{1 << 14};
+        constexpr Int32 MaxTileAndPolyBits{22};
+
+        std::size_t AlignTileSize(std::size_t Size) {
+            return (Size + 3) & ~std::size_t{3};
+        }
+
+        bool ValidateTile(std::span<const Uint8> Bytes, const dtNavMeshParams& Params) {
+            dtMeshHeader Header{};
+            if (Bytes.size() < sizeof(Header) || Bytes.size() > std::numeric_limits<Int32>::max()) {
+                return false;
+            }
+
+            std::memcpy(&Header, Bytes.data(), sizeof(Header));
+            if (Header.magic != DT_NAVMESH_MAGIC || Header.version != DT_NAVMESH_VERSION || Header.polyCount <= 0 || Header.polyCount > Params.maxPolys || Header.vertCount <= 0 || Header.maxLinkCount <= 0 || Header.detailMeshCount < 0 || Header.detailVertCount < 0 || Header.detailTriCount < 0 || Header.bvNodeCount < 0 || Header.offMeshConCount < 0 || Header.offMeshConCount > Header.polyCount || Header.offMeshBase != Header.polyCount - Header.offMeshConCount || Header.detailMeshCount != Header.offMeshBase) {
+                return false;
+            }
+
+            if (Header.x == std::numeric_limits<Int32>::min() || Header.x == std::numeric_limits<Int32>::max() || Header.y == std::numeric_limits<Int32>::min() || Header.y == std::numeric_limits<Int32>::max() || Header.layer < 0 || !std::isfinite(Header.bvQuantFactor) || Header.bvQuantFactor <= 0.0f) {
+                return false;
+            }
+
+            const std::size_t PolygonOffset{AlignTileSize(sizeof(Header)) + AlignTileSize(sizeof(float) * 3 * Header.vertCount)};
+            const std::size_t DetailMeshOffset{PolygonOffset + AlignTileSize(sizeof(dtPoly) * Header.polyCount) + AlignTileSize(sizeof(dtLink) * Header.maxLinkCount)};
+            const std::size_t DetailTriOffset{DetailMeshOffset + AlignTileSize(sizeof(dtPolyDetail) * Header.detailMeshCount) + AlignTileSize(sizeof(float) * 3 * Header.detailVertCount)};
+            const std::size_t TreeOffset{DetailTriOffset + AlignTileSize(sizeof(Uint8) * 4 * Header.detailTriCount)};
+            const std::size_t OffMeshOffset{TreeOffset + AlignTileSize(sizeof(dtBVNode) * Header.bvNodeCount)};
+            if (OffMeshOffset + AlignTileSize(sizeof(dtOffMeshConnection) * Header.offMeshConCount) != Bytes.size()) {
+                return false;
+            }
+
+            for (int Index{}; Index < Header.polyCount; ++Index) {
+                dtPoly Polygon{};
+                std::memcpy(&Polygon, Bytes.data() + PolygonOffset + sizeof(Polygon) * Index, sizeof(Polygon));
+                const bool IsOffMesh{Index >= Header.offMeshBase};
+                if (Polygon.vertCount < (IsOffMesh ? 2 : 3) || Polygon.vertCount > DT_VERTS_PER_POLYGON || Polygon.getType() != (IsOffMesh ? DT_POLYTYPE_OFFMESH_CONNECTION : DT_POLYTYPE_GROUND)) {
+                    return false;
+                }
+
+                for (int Edge{}; Edge < Polygon.vertCount; ++Edge) {
+                    const unsigned short Neighbor{Polygon.neis[Edge]};
+                    if (Polygon.verts[Edge] >= Header.vertCount || ((Neighbor & DT_EXT_LINK) != 0 ? Neighbor > (DT_EXT_LINK | 7) : Neighbor > Header.polyCount)) {
+                        return false;
+                    }
+                }
+
+                if (!IsOffMesh) {
+                    dtPolyDetail Detail{};
+                    std::memcpy(&Detail, Bytes.data() + DetailMeshOffset + sizeof(Detail) * Index, sizeof(Detail));
+                    if (static_cast<Uint64>(Detail.vertBase) + Detail.vertCount > static_cast<Uint64>(Header.detailVertCount) || static_cast<Uint64>(Detail.triBase) + Detail.triCount > static_cast<Uint64>(Header.detailTriCount)) {
+                        return false;
+                    }
+
+                    for (Uint32 Triangle{}; Triangle < Detail.triCount; ++Triangle) {
+                        const auto* Indices{Bytes.data() + DetailTriOffset + (static_cast<std::size_t>(Detail.triBase) + Triangle) * 4};
+                        const int VertexCount{Polygon.vertCount + Detail.vertCount};
+                        if (Indices[0] >= VertexCount || Indices[1] >= VertexCount || Indices[2] >= VertexCount) {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            for (int Index{}; Index < Header.bvNodeCount; ++Index) {
+                dtBVNode Node{};
+                std::memcpy(&Node, Bytes.data() + TreeOffset + sizeof(Node) * Index, sizeof(Node));
+                if (Node.i >= Header.offMeshBase || static_cast<std::int64_t>(Node.i) < static_cast<std::int64_t>(Index) - Header.bvNodeCount) {
+                    return false;
+                }
+            }
+
+            for (int Index{}; Index < Header.offMeshConCount; ++Index) {
+                dtOffMeshConnection Connection{};
+                std::memcpy(&Connection, Bytes.data() + OffMeshOffset + sizeof(Connection) * Index, sizeof(Connection));
+                if (Connection.poly < Header.offMeshBase || Connection.poly >= Header.polyCount || (Connection.side > 7 && Connection.side != 0xff)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
     class FPImplRecastNavMesh {
     public:
-        FPImplRecastNavMesh(Engine::FDetourNavMeshPtr Mesh, float HorizontalExtent, float VerticalExtent);
+        FPImplRecastNavMesh(Engine::ARecastNavMesh::FBakedNavMesh Mesh, float HorizontalExtent, float VerticalExtent);
 
     public:
         bool InitializeQuery();
+        const Engine::ARecastNavMesh::FBakedNavMesh& GetMesh() const;
         Engine::FNavigationPath FindPath(const FVector& Start, const FVector& Goal) const;
         void Draw(Engine::FPrimitiveDrawInterface& DrawInterface) const;
 
@@ -31,13 +123,13 @@ namespace Engine {
     private:
         static constexpr int mMaxQueryNodes{4096};
 
-        Engine::FDetourNavMeshPtr mMesh{nullptr, dtFreeNavMesh};
+        Engine::ARecastNavMesh::FBakedNavMesh mMesh{};
         std::unique_ptr<dtNavMeshQuery, decltype(&dtFreeNavMeshQuery)> mQuery{nullptr, dtFreeNavMeshQuery};
         float mHorizontalExtent{};
         float mVerticalExtent{};
     };
 
-    FPImplRecastNavMesh::FPImplRecastNavMesh(Engine::FDetourNavMeshPtr Mesh, float HorizontalExtent, float VerticalExtent)
+    FPImplRecastNavMesh::FPImplRecastNavMesh(Engine::ARecastNavMesh::FBakedNavMesh Mesh, float HorizontalExtent, float VerticalExtent)
 		: mMesh{std::move(Mesh)},
 		  mQuery{dtAllocNavMeshQuery(), dtFreeNavMeshQuery},
 		  mHorizontalExtent{HorizontalExtent},
@@ -46,6 +138,10 @@ namespace Engine {
 
     bool FPImplRecastNavMesh::InitializeQuery() {
         return mQuery != nullptr && dtStatusSucceed(mQuery->init(mMesh.get(), mMaxQueryNodes));
+    }
+
+    const Engine::ARecastNavMesh::FBakedNavMesh& FPImplRecastNavMesh::GetMesh() const {
+        return mMesh;
     }
 
     Engine::FNavigationPath FPImplRecastNavMesh::FindPath(const FVector& Start, const FVector& Goal) const {
@@ -197,6 +293,25 @@ namespace Engine {
             return false;
         }
 
+        return SetBakedNavMesh(std::move(Mesh), Error);
+    }
+
+    bool ARecastNavMesh::PostDuplicate(const CoreUObject::UObject* Source, const CoreUObject::FObjectDuplicationContext* Context) {
+        if (!Engine::ANavigationData::PostDuplicate(Source, Context)) {
+            return false;
+        }
+
+        const auto* NavMesh{CoreUObject::Cast<Engine::ARecastNavMesh>(Source)};
+        Core::FString Error{};
+
+        return SetBakedNavMesh(NavMesh->GetBakedNavMesh(), Error);
+    }
+
+    Engine::ARecastNavMesh::FBakedNavMesh ARecastNavMesh::GetBakedNavMesh() const {
+        return mImpl != nullptr ? mImpl->GetMesh() : Engine::ARecastNavMesh::FBakedNavMesh{};
+    }
+
+    bool ARecastNavMesh::SetBakedNavMesh(Engine::ARecastNavMesh::FBakedNavMesh Mesh, Core::FString& Error) {
         if (Mesh == nullptr) {
             mImpl.reset();
 
@@ -214,6 +329,113 @@ namespace Engine {
         mImpl = std::move(Impl);
 
         return true;
+    }
+
+    void ARecastNavMesh::SerializeBakedNavMesh(Serialization::FMemoryArchive& Archive) {
+        const auto Existing{GetBakedNavMesh()};
+        // Detour 파라미터 로드
+        dtNavMeshParams Params{Existing != nullptr ? *Existing->getParams() : dtNavMeshParams{}};
+        
+        // 1. 헤더 작성 ( NavMesh 의 버전 , Detour 파라미터 ) 
+        Uint32 Version{BakedNavMeshVersion};
+        Uint32 DetourVersion{DT_NAVMESH_VERSION};
+        Uint32 PolyRefSize{sizeof(dtPolyRef)};
+        Uint32 TileCount{};
+
+        Archive.Serialize("NavMeshVersion", Version);
+        Archive.Serialize("DetourVersion", DetourVersion);
+        Archive.Serialize("PolyRefSize", PolyRefSize);
+        // 로드할때 
+        if (Version != BakedNavMeshVersion || DetourVersion != DT_NAVMESH_VERSION || PolyRefSize != sizeof(dtPolyRef)) {
+            Archive.SetError("Unsupported baked NavMesh format");
+            return;
+        }
+
+        // 타일 원점 저장
+        for (float& Coordinate : Params.orig) {
+            Archive.Serialize("Origin", Coordinate);
+        }
+
+        // 타일 너비, 최대 개수 , 최대 폴리곤 개수 
+        Archive.Serialize("TileWidth", Params.tileWidth);
+        Archive.Serialize("TileHeight", Params.tileHeight);
+        Archive.Serialize("MaxTiles", Params.maxTiles);
+        Archive.Serialize("MaxPolygons", Params.maxPolys);
+
+        if (!Archive.IsLoading()) {
+            // 타일 개수 세기 
+            if (Existing == nullptr) {
+                Archive.SetError("Cannot serialize an unbuilt NavMesh");
+                return;
+            }
+
+            for (int Index{}; Index < Params.maxTiles; ++Index) {
+                TileCount += Existing->getTile(Index)->header != nullptr;
+            }
+
+            Archive.Serialize("TileCount", TileCount);
+
+            // 타일 개수 쓰기 
+            for (int Index{}; Index < Params.maxTiles; ++Index) {
+                const auto* Tile{Existing->getTile(Index)};
+                if (Tile->header != nullptr) {
+                    Uint32 Size{static_cast<Uint32>(Tile->dataSize)};
+                    Archive.Serialize("TileSize", Size);
+                    Archive.WriteBytes({Tile->data, Size});
+                }
+            }
+            
+            // write 완료 
+            return;
+        }
+
+        // 여기부터는 로드 
+        Archive.Serialize("TileCount", TileCount);
+        const auto MaxTiles{static_cast<Uint32>(Params.maxTiles)};
+        const auto MaxPolygons{static_cast<Uint32>(Params.maxPolys)};
+
+        // 유효성 검사 
+        if (Archive.HasError() || Params.tileWidth <= 0.0f || Params.tileHeight <= 0.0f || MaxTiles > MaxBakedTiles || !std::has_single_bit(MaxTiles) || !std::has_single_bit(MaxPolygons) || std::bit_width(MaxTiles) + std::bit_width(MaxPolygons) > MaxTileAndPolyBits + 2 || TileCount == 0 || TileCount > MaxTiles || TileCount > Archive.GetRemainingBytes() / (sizeof(Uint32) + sizeof(dtMeshHeader))) {
+            Archive.SetError("Invalid baked NavMesh parameters");
+            return;
+        }
+
+		// Detour NavMesh 생성
+        Engine::FDetourNavMeshPtr Mesh{dtAllocNavMesh(), dtFreeNavMesh};
+        if (Mesh == nullptr || dtStatusFailed(Mesh->init(&Params))) {
+            Archive.SetError("Cannot initialize the baked Detour NavMesh");
+            return;
+        }
+
+        // 타일 읽기
+        for (Uint32 Index{}; Index < TileCount; ++Index) {
+            Uint32 Size{};
+            Archive.Serialize("TileSize", Size);
+            const auto Bytes{Archive.ReadBytes(Size)};
+            if (Archive.HasError() || !ValidateTile(Bytes, Params)) {
+                Archive.SetError("Invalid baked Detour tile");
+                return;
+            }
+
+            std::unique_ptr<Uint8, decltype(&dtFree)> Tile{static_cast<Uint8*>(dtAlloc(Size, DT_ALLOC_PERM)), dtFree};
+            if (Tile == nullptr) {
+                Archive.SetError("Cannot allocate the baked Detour tile");
+                return;
+            }
+
+            std::memcpy(Tile.get(), Bytes.data(), Bytes.size());
+            if (dtStatusFailed(Mesh->addTile(Tile.get(), static_cast<int>(Size), DT_TILE_FREE_DATA, 0, nullptr))) {
+                Archive.SetError("Cannot add the baked Detour tile");
+                return;
+            }
+
+            Tile.release();
+        }
+
+        Core::FString Error{};
+        if (!SetBakedNavMesh(std::move(Mesh), Error)) {
+            Archive.SetError(Error);
+        }
     }
 
     Engine::FNavigationPath ARecastNavMesh::FindPath(const FVector& Start, const FVector& Goal) const {
