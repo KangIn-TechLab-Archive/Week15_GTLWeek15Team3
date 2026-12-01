@@ -19,6 +19,7 @@ namespace Asset {
 
 namespace Engine {
     class FLandscapeHeightmapSource;
+    class FLandscapeSplatMapSource;
 
 
     /** @brief 컴포넌트 안의 섹션 배치를 지정합니다. */
@@ -132,6 +133,16 @@ namespace Engine {
     private:
         friend class ALandscapeProxy; ///< 프록시가 타일을 베이크할 때 루트의 높이맵 원본을 조회할 수 있게 합니다.
 
+        struct FSplatData {
+            std::shared_ptr<Engine::FLandscapeSplatMapSource> mSource{};
+            CoreUObject::TObjectRef<Asset::UMaterial> mMaterial{};
+            Core::TStaticArray<Uint32, LandscapeWeightmapChannelCount> mChannelsByMaterialLayer{};
+            bool mResolved{};
+        };
+
+        void ResolveSplatData(Asset::FAssetManager& Assets);
+        Engine::FLandscapeWeightmapData BakeComponentWeightmap(Asset::FAssetManager& Assets, Uint32 TileX, Uint32 TileY, Uint32 Quads, Uint64 TotalQuadsX, Uint64 TotalQuadsY);
+
         /**
          * @brief 높이맵이 필요할 때 원본을 읽고 성공 또는 실패 결과를 캐시합니다.
          * @param[in] Assets 높이맵 텍스처를 읽을 에셋 관리자입니다.
@@ -164,6 +175,7 @@ namespace Engine {
         bool mSynchronizingProxies{}; ///< 프록시 변환 동기화 중 재진입을 방지합니다.
         std::shared_ptr<Engine::FLandscapeHeightmapSource> mHeightmapSource{}; ///< 로드한 높이맵의 CPU 샘플을 공유 소유합니다.
         Core::FString mHeightmapError{}; ///< 캐시된 높이맵 로드 실패 메시지입니다.
+        FSplatData mSplatData{}; ///< 같은 지형의 컴포넌트가 공유하는 원본 및 레이어 배치입니다.
 
         UPROPERTY(Serialize)
         Core::FString mHeightmapPath{}; ///< 높이맵 원본 텍스처의 경로입니다.

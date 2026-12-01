@@ -117,6 +117,10 @@ namespace Engine {
         return mHeightmapRegion;
     }
 
+    const Engine::FLandscapeWeightmapData& ULandscapeComponent::GetWeightmapData() const {
+        return mWeightmapData;
+    }
+
     bool ULandscapeComponent::UsesCollisionTessFlag() const {
         const auto* Owner{CoreUObject::Cast<Engine::ALandscapeProxy>(GetOwner())};
         return Owner == nullptr || Owner->mSetCollisionTessFlag;
@@ -165,6 +169,7 @@ namespace Engine {
         }
 
         mHeightmapRegion = {};
+        mWeightmapData = {};
         mGrid.reset();
     }
 
@@ -245,7 +250,10 @@ namespace Engine {
 
         DestroyPhysicsState();
         const auto PreviousTexture{mHeightmapRegion.mTexture};
-        mHeightmapRegion = Owner->AcquireHeightmapRegion(static_cast<Uint32>(mTileX), static_cast<Uint32>(mTileY), mQuadsPerSide);
+        const Uint32 TileX{static_cast<Uint32>(mTileX)};
+        const Uint32 TileY{static_cast<Uint32>(mTileY)};
+        mHeightmapRegion = Owner->AcquireHeightmapRegion(TileX, TileY, mQuadsPerSide);
+        mWeightmapData = Owner->AcquireWeightmap(TileX, TileY, mQuadsPerSide);
         if (PreviousTexture != mHeightmapRegion.mTexture) {
             Owner->ReleaseUnusedHeightmap(PreviousTexture);
         }
