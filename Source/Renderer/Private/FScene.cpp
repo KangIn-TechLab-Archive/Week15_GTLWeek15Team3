@@ -192,6 +192,7 @@ namespace Renderer {
         }
 
         RenderCore::TConstantBuffer<Renderer::FLandscapeHeightmapConstants> LandscapeHeightmapConstants{};
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> LandscapeHoleMask{};
 
         if (Proxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape) {
             Core::FString Error{};
@@ -205,7 +206,31 @@ namespace Renderer {
             const auto& LandscapeProxy{static_cast<const Engine::FLandscapeComponentSceneProxy&>(*Proxy)};
             const auto& Origin{LandscapeProxy.GetHeightmapOrigin()};
             const auto& Encoding{LandscapeProxy.GetHeightEncoding()};
-            LandscapeHeightmapConstants.Update(mContext, {{Origin.x, Origin.y, 1.0f / Engine::LandscapeQuadSize.GetBase(), 0.0f}, {Encoding.mMinimum, Encoding.mMaximum, 0.0f, 0.0f}});
+            const Engine::FLandscapeHoleMask& Mask{LandscapeProxy.GetHoleMask()};
+            LandscapeHeightmapConstants.Update(mContext, {{Origin.x, Origin.y, 1.0f / Engine::LandscapeQuadSize.GetBase(), 0.0f}, {Encoding.mMinimum, Encoding.mMaximum, static_cast<float>(Mask.mQuadsPerSide), Mask.mSetTessFlag ? 1.0f : 0.0f}});
+
+            if (!Mask.mQuadMasks.empty()) {
+                D3D11_TEXTURE2D_DESC Description{};
+                Description.Width = Mask.mQuadsPerSide;
+                Description.Height = Mask.mQuadsPerSide;
+                Description.MipLevels = 1;
+                Description.ArraySize = 1;
+                Description.Format = DXGI_FORMAT_R8_UINT;
+                Description.SampleDesc.Count = 1;
+                Description.Usage = D3D11_USAGE_IMMUTABLE;
+                Description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+                D3D11_SUBRESOURCE_DATA Data{};
+                Data.pSysMem = Mask.mQuadMasks.data();
+                Data.SysMemPitch = Mask.mQuadsPerSide;
+                Microsoft::WRL::ComPtr<ID3D11Texture2D> Texture{};
+
+                if (FAILED(mDevice->CreateTexture2D(&Description, &Data, Texture.GetAddressOf())) || FAILED(mDevice->CreateShaderResourceView(Texture.Get(), nullptr, LandscapeHoleMask.GetAddressOf()))) {
+                    Core::ErrorHandler::Report("Landscape", "Cannot create the landscape hole mask texture", Core::ErrorHandler::EErrorLevel::Error);
+
+                    return;
+                }
+            }
         }
 
         const Core::FGuid Id{Proxy->mId};
@@ -219,11 +244,13 @@ namespace Renderer {
             CasterChanged = CasterChanged || IsShadowCaster(*Primitive.mProxy);
             Primitive.mProxy = std::move(Proxy);
             Primitive.mLandscapeHeightmapConstants = std::move(LandscapeHeightmapConstants);
+            Primitive.mLandscapeHoleMask = std::move(LandscapeHoleMask);
 
             Upload(Primitive);
         } else {
             Renderer::FScenePrimitive Primitive{std::move(Proxy)};
             Primitive.mLandscapeHeightmapConstants = std::move(LandscapeHeightmapConstants);
+            Primitive.mLandscapeHoleMask = std::move(LandscapeHoleMask);
 
             Upload(Primitive);
 

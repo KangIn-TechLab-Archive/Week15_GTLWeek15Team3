@@ -33,12 +33,12 @@ namespace Engine {
          */
         Engine::EPrimitiveType GetPrimitiveType() const override;
         /**
-         * @brief 타일에서 실제로 그리는 평면 격자 메시를 조회합니다.
+         * @brief 타일의 원본 해상도 피킹용 평면 격자 메시를 조회합니다.
          * @return 컴포넌트가 공유 소유하는 메시의 비소유 주소입니다. 준비되기 전에는 nullptr입니다.
          */
         Asset::UStaticMesh* GetStaticMesh() const override;
         /**
-         * @brief 타일을 렌더링하는 데 사용하는 평면 격자 데이터를 조회합니다.
+         * @brief 타일의 홀을 제외한 평면 격자 데이터를 조회합니다.
          * @return 격자 메시 데이터의 참조입니다. 메시가 없으면 빈 데이터입니다.
          */
         const Asset::FMeshData& GetMeshData() const override;
@@ -150,8 +150,8 @@ namespace Engine {
         Engine::ULandscapeSubsystem* GetLandscapeSubsystem() const;
         /** @brief 타일을 갱신합니다. 최초 등록에서는 기반 클래스가 물리 상태를 만듭니다. */
         void UpdateTile(bool RefreshPhysics = true);
-        /** @brief 홀 마스크를 검증하고 해당 마스크로 그릴 격자를 준비합니다. */
-        bool BuildRenderGrid(const Core::TArray<Uint8>& QuadHoleMasks, std::shared_ptr<Asset::UStaticMesh>& Grid) const;
+        /** @brief 홀 마스크를 검증하고 원본 해상도의 피킹 격자를 준비합니다. */
+        bool BuildPickingGrid(const Core::TArray<Uint8>& QuadHoleMasks, std::shared_ptr<Asset::UStaticMesh>& Grid) const;
         /** @brief 필요하면 프록시 루트에 부착하고 영역 원점을 기준으로 타일을 배치합니다. */
         void UpdateTilePlacement();
 
@@ -172,7 +172,7 @@ namespace Engine {
         Core::TArray<Uint8> mQuadHoleMasks{}; ///< 로컬 쿼드별 삼각형 홀 비트입니다. 빈 배열은 전체가 막힌 지형입니다.
 
         std::shared_ptr<Asset::UStaticMesh> mBaseGrid{}; ///< 원본 격자와 타일 전체 경계를 유지합니다.
-        std::shared_ptr<Asset::UStaticMesh> mGrid{}; ///< 렌더링과 피킹에 사용하는 격자입니다.
+        std::shared_ptr<Asset::UStaticMesh> mGrid{}; ///< 원본 해상도에서 피킹에 사용하는 홀 필터링 격자입니다.
         Engine::FLandscapeHeightmapRegion mHeightmapRegion{}; ///< 높이맵 텍스처에서 이 타일이 읽는 영역입니다.
         std::shared_ptr<PhysicsRuntime::UBodySetup> mBodySetup{}; ///< 물리 상태가 사용하는 타일 충돌 데이터입니다.
         FBox mLocalBounds{}; ///< 높이맵을 적용한 타일의 로컬 경계 상자입니다.

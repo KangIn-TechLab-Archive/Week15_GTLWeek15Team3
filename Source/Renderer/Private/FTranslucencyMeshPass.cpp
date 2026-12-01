@@ -283,7 +283,7 @@ namespace Renderer {
 
             // 천 섹션은 정점을 입자 위치로 옮기는 천 변형 셰이더로 그립니다.
             const Index_t ClothAssetIndex{GetClothAssetIndex(Primitive, SubMeshIndex)};
-            Renderer::FMaterialPipeline* Pipeline{mRenderer->GetMaterialPipeline(*Material, Family.mViewMode, FactoryType, ReceiveShadows, ClothAssetIndex != InvalidIndex)};
+            Renderer::FMaterialPipeline* Pipeline{mRenderer->GetMaterialPipeline(*Material, Family.mViewMode, FactoryType, ReceiveShadows, ClothAssetIndex != InvalidIndex, Primitive.mLandscapeHoleMask != nullptr)};
 
             if (Pipeline != nullptr) {
                 Commands.emplace_back(Pipeline, Material, &Mesh, &Primitive, SubMesh.GetFirstIndex(), SubMesh.GetIndexCount(), ClothAssetIndex);

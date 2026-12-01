@@ -95,10 +95,19 @@ namespace Engine {
 
         // 1×1 섹션에서 LOD 모핑을 적용합니다. 0은 기본 높이 처리 경로를 뜻합니다.
         const Uint32 BaseQuads{mSections.size() == 1u ? mQuadsPerSide : 0u};
+        const bool HasHoles{mGrid != mBaseGrid};
+        const bool SetTessFlag{UsesCollisionTessFlag()};
+        auto SurfaceGrid{HasHoles && !SetTessFlag ? Engine::CreateLandscapeSurfaceGrid(mQuadsPerSide, mQuadHoleMasks) : mBaseGrid};
+        if (SurfaceGrid == nullptr) {
+            return {};
+        }
+
         const Engine::FLandscapeTileLocation TileLocation{Landscape != nullptr ? Landscape->GetGuid() : Core::FGuid{}, mTileX, mTileY, BaseQuads};
         auto LodGrids{BaseQuads != 0u ? Engine::AcquireLandscapeGridLods(BaseQuads) : nullptr};
-        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids), TileLocation)};
+        Engine::FLandscapeHoleMask HoleMask{HasHoles ? Engine::FLandscapeHoleMask{mQuadHoleMasks, mQuadsPerSide, SetTessFlag} : Engine::FLandscapeHoleMask{}};
+        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(SurfaceGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids), TileLocation, std::move(HoleMask))};
         InitializeSceneProxy(*Proxy);
+        Proxy->mMesh = SurfaceGrid.get();
 
         return Proxy;
     }
@@ -131,7 +140,7 @@ namespace Engine {
         }
 
         std::shared_ptr<Asset::UStaticMesh> Grid{};
-        if (!BuildRenderGrid(QuadHoleMasks, Grid)) {
+        if (!BuildPickingGrid(QuadHoleMasks, Grid)) {
             return false;
         }
 
@@ -172,7 +181,7 @@ namespace Engine {
 
     void ULandscapeComponent::OnRegister() {
         mBaseGrid = Engine::AcquireLandscapeGrid(mQuadsPerSide);
-        if (!BuildRenderGrid(mQuadHoleMasks, mGrid)) {
+        if (!BuildPickingGrid(mQuadHoleMasks, mGrid)) {
             mQuadHoleMasks.clear();
             mGrid = mBaseGrid;
         }
@@ -286,7 +295,7 @@ namespace Engine {
         }
     }
 
-    bool ULandscapeComponent::BuildRenderGrid(const Core::TArray<Uint8>& QuadHoleMasks, std::shared_ptr<Asset::UStaticMesh>& Grid) const {
+    bool ULandscapeComponent::BuildPickingGrid(const Core::TArray<Uint8>& QuadHoleMasks, std::shared_ptr<Asset::UStaticMesh>& Grid) const {
         if (!QuadHoleMasks.empty() && (QuadHoleMasks.size() != static_cast<Index_t>(mQuadsPerSide) * mQuadsPerSide ||
             std::ranges::any_of(QuadHoleMasks, [](Uint8 Mask) { return Mask > PhysicsRuntime::HeightFieldQuadHole; }))) {
             return false;

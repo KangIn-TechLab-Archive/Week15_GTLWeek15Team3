@@ -27,6 +27,9 @@ namespace Engine {
      */
     std::shared_ptr<Asset::UStaticMesh> AcquireLandscapeGrid(Uint32 Quads, bool SetTessFlag = true, std::span<const Uint8> QuadHoleMasks = {});
 
+    /** @brief 셰이더로 홀을 잘라낼 수 있도록 두 면을 유지하면서 홀 쿼드의 대각선을 맞춥니다. */
+    std::shared_ptr<Asset::UStaticMesh> CreateLandscapeSurfaceGrid(Uint32 Quads, std::span<const Uint8> QuadHoleMasks);
+
     struct FLandscapeGridLod {
         Uint32 mQuadsPerSide{};
         std::shared_ptr<Asset::UStaticMesh> mMesh{};
@@ -44,6 +47,12 @@ namespace Engine {
         Uint32 mBaseQuads{};
     };
 
+    struct FLandscapeHoleMask {
+        Core::TArray<Uint8> mQuadMasks{};
+        Uint32 mQuadsPerSide{};
+        bool mSetTessFlag{true};
+    };
+
     /** @brief 타일의 렌더링에 필요한 격자와 높이맵 텍스처의 수명을 유지하는 씬 프록시입니다. */
     class FLandscapeComponentSceneProxy final : public Engine::FPrimitiveSceneProxy {
     public:
@@ -55,8 +64,9 @@ namespace Engine {
          * @param[in] HeightEncoding 저장된 높이를 복원할 최소·최대 범위입니다.
          * @param[in] GridLods 타일 크기를 공유하는 LOD 메시 목록입니다.
          * @param[in] TileLocation 이웃 타일을 찾기 위한 루트 ID와 전체 지형 좌표입니다.
+         * @param[in] HoleMask 픽셀 셰이더에 전달할 원본 해상도의 홀 마스크입니다.
          */
-        FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding, std::shared_ptr<const FLandscapeGridLods> GridLods, const FLandscapeTileLocation& TileLocation);
+        FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding, std::shared_ptr<const FLandscapeGridLods> GridLods, const FLandscapeTileLocation& TileLocation, FLandscapeHoleMask HoleMask);
 
     public:
         /**
@@ -83,6 +93,7 @@ namespace Engine {
         // nullptr이면 렌더러는 기존 기본 그리드를 사용합니다.
         const FLandscapeGridLods* GetGridLods() const { return mGridLods.get(); }
         const FLandscapeTileLocation& GetTileLocation() const { return mTileLocation; }
+        const FLandscapeHoleMask& GetHoleMask() const { return mHoleMask; }
 
     private:
         std::shared_ptr<Asset::UStaticMesh> mGrid{}; ///< 렌더 중 사용되는 타일 평면 격자의 공유 소유권입니다.
@@ -92,5 +103,6 @@ namespace Engine {
         // 프록시가 공유 LOD 목록과 그 안의 메시를 참조하는 동안 수명을 유지합니다.
         std::shared_ptr<const FLandscapeGridLods> mGridLods{};
         FLandscapeTileLocation mTileLocation{};
+        FLandscapeHoleMask mHoleMask{};
     };
 }

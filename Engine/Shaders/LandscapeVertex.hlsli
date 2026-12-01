@@ -1,9 +1,6 @@
-Texture2D<float4> LandscapeHeightmap : register(t13);
+#include "LandscapeHeightmapConstants.hlsli"
 
-cbuffer LandscapeHeightmapConstants : register(b6) {
-    float4 LandscapeHeightmapOriginAndQuadsPerMeter;
-    float2 LandscapeHeightRange;
-};
+Texture2D<float4> LandscapeHeightmap : register(t13);
 
 float4 ReadLandscapeHeightmap(float2 Position) {
     uint Width = {0};
