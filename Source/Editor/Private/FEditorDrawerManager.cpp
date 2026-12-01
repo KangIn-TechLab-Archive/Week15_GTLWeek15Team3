@@ -305,7 +305,11 @@ void FEditorDrawerManager::Draw(float DeltaTime) {
 
     const ImGuiWindowFlags Flags{ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | (Open ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoInputs)};
 
-    if (ImGui::Begin(Active->mTab->GetName().c_str(), nullptr, Flags)) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    const bool Expanded{ImGui::Begin(Active->mTab->GetName().c_str(), nullptr, Flags)};
+    ImGui::PopStyleVar();
+
+    if (Expanded) {
         if (!PopupOpen) {
             ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
             ImDrawList* Shadow{ImGui::GetWindowDrawList()};
