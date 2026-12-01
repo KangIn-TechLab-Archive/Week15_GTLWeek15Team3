@@ -49,6 +49,10 @@ namespace Engine {
          * @param[in] Path 프로젝트 텍스처 경로입니다. 비우면 평평한 지형을 사용합니다.
          */
         void SetHeightmapPath(Core::FString Path);
+        /** @brief 다음 빌드에서 전체 높이맵의 Y축을 뒤집을지 지정합니다. */
+        void SetFlipHeightmapY(bool Flip);
+        /** @brief 다음 빌드에서 PhysX 충돌 쿼드의 대각선을 지정합니다. */
+        void SetCollisionTessFlag(bool Set);
 
         /**
          * @brief 지형 전체의 X축 타일 수를 조회합니다.

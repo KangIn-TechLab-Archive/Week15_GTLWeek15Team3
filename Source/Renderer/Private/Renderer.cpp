@@ -30,6 +30,7 @@
 #include "Core/Base/ErrorHandler.h"
 #include "RenderTarget.h"
 #include "FScene.h"
+#include "FLandscapeRenderSystem.h"
 #include "FMeshPassParameters.h"
 #include "FMeshDrawCommand.h"
 #include "FShadowDepthPass.h"
@@ -226,12 +227,14 @@ namespace Renderer {
         mOverlayBlend.Reset();
         mAdditiveBlend.Reset();
         mViewBuffer.Reset();
+        mLandscapeLodBuffer.Reset();
         mLineViewBuffer.Reset();
         mLineBuffer.Reset();
         mMeshInstanceBuffer.Reset();
 
         mShadowDepthPass.reset();
         mOpaqueMeshPass.reset();
+        mLandscapeRenderSystem.reset();
         mTranslucencyMeshPass.reset();
         mDecalPass.reset();
         mDeferredLightingPass.reset();
@@ -449,6 +452,9 @@ namespace Renderer {
             Core::ErrorHandler::Fatal("Renderer", "Invalid scene view family");
         }
 
+        // 카메라 뷰로 한 번 결정한 LOD를 표면과 그림자 패스가 함께 사용합니다.
+        const auto LandscapeLods{mLandscapeRenderSystem->PrepareView(*Scene, Family.mView, mDevice.Get())};
+
         ID3D11ShaderResourceView* Empty{};
 
         mContext->PSSetShaderResources(0, 1, &Empty);
@@ -462,7 +468,7 @@ namespace Renderer {
                 Core::ErrorHandler::Report("Shadow", "Shadow atlas preparation failed", Core::ErrorHandler::EErrorLevel::Error);
             }
 
-            DrawShadowDepths(*Scene, Family);
+            DrawShadowDepths(*Scene, Family, LandscapeLods);
             mShadowResources->Finish(mContext.Get(), Family);
             mShadowResources->Bind(mContext.Get());
         }
@@ -473,6 +479,7 @@ namespace Renderer {
         OpaqueParameters.mTarget = SceneTarget;
         OpaqueParameters.mColorAttachments = {&SceneTarget.mColor, 1};
         OpaqueParameters.mViewProjection = Family.mView.mViewProjection;
+        OpaqueParameters.mLandscapeLods = &LandscapeLods;
         Core::TStaticArray<ID3D11RenderTargetView*, Renderer::GBuffer::AttachmentCount> Attachments{};
 
         if (!mForwardShading) {
@@ -524,7 +531,7 @@ namespace Renderer {
 
         mLineViewBuffer.Update(mContext.Get(), LineView);
 
-        const Renderer::FTranslucencyMeshPass::FRenderParameters TranslucencyParameters{mSpriteRenderer.get(), mTextRenderer.get(), mParticleRenderer.get(), mOverlayBlend.Get(), mDepthReadOnly.Get(), mDepthDisabled.Get(), mRasterizer.Get(), mWireframeRasterizer.Get()};
+        const Renderer::FTranslucencyMeshPass::FRenderParameters TranslucencyParameters{mSpriteRenderer.get(), mTextRenderer.get(), mParticleRenderer.get(), mOverlayBlend.Get(), mDepthReadOnly.Get(), mDepthDisabled.Get(), mRasterizer.Get(), mWireframeRasterizer.Get(), &LandscapeLods};
 
         if (!Visualization) {
             const auto Translucency{mTranslucencyMeshPass->Render(Family, false, TranslucencyParameters)};
@@ -1066,6 +1073,7 @@ namespace Renderer {
      * @brief 메시·선분·기즈모 셰이더, 입력 레이아웃과 고정 파이프라인 상태를 생성합니다.
      */
     bool Renderer::FRenderer::CreatePipeline() {
+        mLandscapeRenderSystem = std::make_unique<FLandscapeRenderSystem>();
         mLightingResources = std::make_unique<Renderer::FLightingResources>();
         mShadowResources = std::make_unique<Renderer::FShadowResources>();
         mShadowDepthPass = std::make_unique<Renderer::FShadowDepthPass>(*this, mDevice.Get(), mContext.Get(), mMeshes);
@@ -1152,6 +1160,10 @@ namespace Renderer {
         }
 
         Core::FString BufferError{};
+
+        if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError)) {
+            return false;
+        }
 
         if (!mViewBuffer.Create(mDevice.Get(), BufferError)) {
             Core::ErrorHandler::Fatal("Renderer", "View buffer allocation failed");
@@ -1706,7 +1718,7 @@ namespace Renderer {
     /**
      * @brief 그림자 맵마다 캐시된 아틀라스 타일이 현재 상태와 다를 때만 타일을 지우고 깊이를 다시 그립니다.
      */
-    void Renderer::FRenderer::DrawShadowDepths(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family) {
+    void Renderer::FRenderer::DrawShadowDepths(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const FLandscapeViewLods& LandscapeLods) {
         const std::span<const Renderer::FGpuShadow> Maps{mShadowResources->GetMaps()};
         const Renderer::FMaterialPipeline* DepthPipeline{Maps.empty() ? nullptr : GetDepthPipeline()};
         bool HasSkinned{};
@@ -1729,7 +1741,7 @@ namespace Renderer {
         const Uint64 DepthShaderRevision{std::max({DepthPipeline != nullptr ? DepthPipeline->GetVertexRevision() : 0, SkinDepthPipeline != nullptr ? SkinDepthPipeline->GetVertexRevision() : 0, LandscapeDepthPipeline != nullptr ? LandscapeDepthPipeline->GetVertexRevision() : 0})};
 
         for (Index_t Index{}; Index < Maps.size(); ++Index) {
-            const Renderer::FShadowTileStamp Stamp{mShadowResources->MakeTileStamp(Index, DepthShaderRevision)};
+            const Renderer::FShadowTileStamp Stamp{mShadowResources->MakeTileStamp(Index, DepthShaderRevision, LandscapeLods.mShadowRevision)};
 
             if (mShadowResources->IsTileCurrent(Index, Stamp)) {
                 ++mStats.mShadowCachedTiles;
@@ -1743,6 +1755,7 @@ namespace Renderer {
             ShadowParameters.mTarget = mShadowResources->GetTarget(Index);
             ShadowParameters.mViewProjection = Maps[Index].mViewProjection;
             ShadowParameters.mRasterizer = mShadowDepthPass->GetRasterizer(Stamp.mBiasPreset, Stamp.mSlopeBiasPreset);
+            ShadowParameters.mLandscapeLods = &LandscapeLods;
 
             if (DepthPipeline != nullptr && DrawMeshPass(*mShadowDepthPass, Scene, Family, ShadowParameters)) {
                 mShadowResources->CommitTile(Index, Stamp);
@@ -1777,7 +1790,7 @@ namespace Renderer {
 
         Core::TArray<Renderer::FMeshDrawCommand> Commands{};
         Uint32 Primitives{};
-        const bool Built{Pass.BuildCommands(Scene, Family, Parameters.mViewProjection, Commands, Primitives)};
+        const bool Built{Pass.BuildCommands(Scene, Family, Parameters.mViewProjection, Parameters.mLandscapeLods, Commands, Primitives)};
 
         if (Built) {
             ID3D11RasterizerState* Rasterizer{OpaquePass && Family.mViewMode == Engine::EViewMode::Wireframe ? mWireframeRasterizer.Get() : Parameters.mRasterizer};
@@ -1931,6 +1944,21 @@ namespace Renderer {
                 continue;
             }
 
+            if (Command.mPrimitive->mProxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape) {
+                FLandscapeLodConstants Constants{};
+                if (const auto* TileLod{Command.mLandscapeLod}; TileLod != nullptr) {
+                    Constants.mBaseQuads = TileLod->mBaseQuads;
+                    Constants.mDrawLod = static_cast<Uint32>(TileLod->GetMeshLod());
+                    Constants.mMaxLod = TileLod->mMaxLod;
+                    Constants.mInteriorLod = TileLod->mInteriorLod;
+                    Constants.mEdgeLods = TileLod->mEdgeLods;
+                }
+
+                // 표면과 그림자가 같은 드로우 제출 경로에서 동일한 b7 값을 받습니다.
+                mLandscapeLodBuffer.Update(mContext.Get(), Constants);
+                mLandscapeLodBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 7);
+            }
+
             if (Command.mPipeline->IsInstanced()) {
                 mContext->DrawIndexedInstanced(Command.mIndexCount, InstanceCount, FirstIndex, 0, static_cast<UINT>(First));
             } else {
@@ -1948,6 +1976,7 @@ namespace Renderer {
         }
 
         mMeshInstanceBuffer.Unbind(mContext.Get(), 4);
+        mLandscapeLodBuffer.Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex, 7);
 
         if (LastPipeline != nullptr) {
             LastPipeline->GetVertexFactory().UnbindResources(mContext.Get());

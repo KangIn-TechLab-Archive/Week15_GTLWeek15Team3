@@ -24,6 +24,7 @@ namespace Renderer {
     class FMeshPass;
     class FMaterialPipeline;
     struct FScenePrimitive;
+    struct FLandscapeTileLod;
 
     /**
      * @brief 파이프라인·머티리얼·메시·객체 상수 버퍼의 비소유 드로 묶음입니다.
@@ -78,6 +79,9 @@ namespace Renderer {
          * @brief 객체 행렬과 UV 변환을 가진 렌더 프리미티브입니다.
          */
         const Renderer::FScenePrimitive* mPrimitive{};
+
+        // 현재 뷰의 테이블이 소유하는 지형 LOD 데이터입니다.
+        const FLandscapeTileLod* mLandscapeLod{};
 
         const Engine::FParticleMeshInstance* mParticleInstance{};
 

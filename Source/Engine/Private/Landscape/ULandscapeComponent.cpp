@@ -5,11 +5,14 @@
 #include "Core/Math/FRay.h"
 #include "Core/Math/MathUtility.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/EPrimitiveType.h"
+#include "Engine/Landscape/ALandscape.h"
 #include "Engine/Landscape/ALandscapeStreamingProxy.h"
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
 #include "Engine/Landscape/ULandscapeSubsystem.h"
 #include "Engine/UWorld.h"
+#include "PhysicsRuntime/UBodySetup.h"
 
 #include <utility>
 
@@ -87,7 +90,16 @@ namespace Engine {
         }
 
         const FVector2 Origin{static_cast<float>(Region.mOriginX), static_cast<float>(Region.mOriginY)};
-        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mGrid, std::move(Texture), Origin, Region.mHeightEncoding)};
+
+        // 루트 Landscape ID와 전역 타일 좌표로 StreamingProxy를 넘어 이웃을 찾습니다.
+        const auto* StreamingProxy{CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(Owner)};
+        const Engine::ALandscape* Landscape{StreamingProxy != nullptr ? StreamingProxy->GetLandscapeActor().Get() : CoreUObject::Cast<Engine::ALandscape>(Owner)};
+
+        // 1×1 섹션에서 LOD 모핑을 적용합니다. 0은 기본 높이 처리 경로를 뜻합니다.
+        const Uint32 BaseQuads{mSections.size() == 1u ? mQuadsPerSide : 0u};
+        const Engine::FLandscapeTileLocation TileLocation{Landscape != nullptr ? Landscape->GetGuid() : Core::FGuid{}, mTileX, mTileY, BaseQuads};
+        auto LodGrids{BaseQuads != 0u ? Engine::AcquireLandscapeGridLods(BaseQuads) : nullptr};
+        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(mGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids), TileLocation)};
         InitializeSceneProxy(*Proxy);
 
         return Proxy;
@@ -97,8 +109,17 @@ namespace Engine {
         return mGrid != nullptr && mHeightmapRegion.mTexture.IsValid();
     }
 
+    const PhysicsRuntime::UBodySetup* ULandscapeComponent::GetBodySetup() const {
+        return mBodySetup.get();
+    }
+
     const Engine::FLandscapeHeightmapRegion& ULandscapeComponent::GetHeightmapRegion() const {
         return mHeightmapRegion;
+    }
+
+    bool ULandscapeComponent::UsesCollisionTessFlag() const {
+        const auto* Owner{CoreUObject::Cast<Engine::ALandscapeProxy>(GetOwner())};
+        return Owner == nullptr || Owner->mSetCollisionTessFlag;
     }
 
     Int32 ULandscapeComponent::GetTileX() const {
@@ -131,7 +152,7 @@ namespace Engine {
 
     void ULandscapeComponent::OnRegister() {
         mGrid = Engine::AcquireLandscapeGrid(mQuadsPerSide);
-        UpdateTile();
+        UpdateTile(false);
 
         if (auto* Subsystem{GetLandscapeSubsystem()}; Subsystem != nullptr) {
             Subsystem->RegisterLandscapeComponent(*this);
@@ -145,6 +166,42 @@ namespace Engine {
 
         mHeightmapRegion = {};
         mGrid.reset();
+    }
+
+    bool ULandscapeComponent::ShouldCreatePhysicsState() const {
+        return mHeightmapRegion.mSamplesPerSide >= 2 && mHeightmapRegion.mTexture.IsValid();
+    }
+
+    void ULandscapeComponent::OnCreatePhysicsState() {
+        const auto& Region{mHeightmapRegion};
+        const auto* Texture{Region.mTexture.Get()};
+        if (Texture == nullptr) {
+            return;
+        }
+
+        const Uint32 Side{Region.mSamplesPerSide};
+        Core::TArray<std::uint16_t> Samples{};
+        Samples.reserve(static_cast<Index_t>(Side) * Side);
+        for (Uint32 Y{}; Y < Side; ++Y) {
+            for (Uint32 X{}; X < Side; ++X) {
+                Samples.push_back(Region.ReadPackedHeight(*Texture, X, Y));
+            }
+        }
+
+        auto Setup{CoreUObject::NewObject<PhysicsRuntime::UBodySetup>()};
+        if (Setup == nullptr) {
+            return;
+        }
+
+        Setup->SetName(GetName() + "BodySetup");
+        Setup->SetHeightField(std::move(Samples), Side, LandscapeQuadSize.GetBase(), Region.mHeightEncoding.mMinimum, Region.mHeightEncoding.mMaximum, UsesCollisionTessFlag());
+        mBodySetup = std::move(Setup);
+        UPrimitiveComponent::OnCreatePhysicsState();
+    }
+
+    void ULandscapeComponent::OnDestroyPhysicsState() {
+        UPrimitiveComponent::OnDestroyPhysicsState();
+        mBodySetup.reset();
     }
 
     bool ULandscapeComponent::SetTileCoordinates(Int32 X, Int32 Y) {
@@ -179,13 +236,14 @@ namespace Engine {
         return World != nullptr ? World->GetSubsystem<Engine::ULandscapeSubsystem>() : nullptr;
     }
 
-    void ULandscapeComponent::UpdateTile() {
+    void ULandscapeComponent::UpdateTile(bool RefreshPhysics) {
         auto* Owner{CoreUObject::Cast<Engine::ALandscapeProxy>(GetOwner())};
 
         if (mGrid == nullptr || Owner == nullptr) {
             return;
         }
 
+        DestroyPhysicsState();
         const auto PreviousTexture{mHeightmapRegion.mTexture};
         mHeightmapRegion = Owner->AcquireHeightmapRegion(static_cast<Uint32>(mTileX), static_cast<Uint32>(mTileY), mQuadsPerSide);
         if (PreviousTexture != mHeightmapRegion.mTexture) {
@@ -198,6 +256,9 @@ namespace Engine {
 
         UpdateTilePlacement();
         MarkRenderStateDirty();
+        if (RefreshPhysics) {
+            CreatePhysicsState();
+        }
     }
 
     void ULandscapeComponent::UpdateTilePlacement() {
