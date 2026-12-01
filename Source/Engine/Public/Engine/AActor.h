@@ -23,6 +23,7 @@ namespace Core {
 
 namespace Engine {
 
+    class UGameInstance;
     class UWorld;
     class ULevel;
     class UActorComponent;
@@ -65,6 +66,9 @@ namespace Engine {
          * @return 조회한 값의 비소유 주소이며, 해당 값이 없으면 nullptr입니다.
          */
         Engine::UWorld* GetWorld() const;
+
+		// 소속 월드의 게임 인스턴스 조회
+		Engine::UGameInstance* GetGameInstance() const;
 
         /**
          * @brief 액터의 직접 외부 객체가 레벨이면 해당 레벨을 반환합니다.

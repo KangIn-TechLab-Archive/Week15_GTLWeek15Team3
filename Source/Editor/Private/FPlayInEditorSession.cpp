@@ -11,6 +11,8 @@
 #include "Engine/Engine.h"
 #include "Engine/FProject.h"
 #include "Engine/UWorld.h"
+#include "Engine/UWorldSettings.h"
+#include "Engine/AGameMode.h"
 #include "Engine/ULevel.h"
 #include "Engine/AActor.h"
 #include "Engine/Component/UActorComponent.h"
@@ -72,7 +74,30 @@ namespace Editor {
      * @brief 편집 월드와 뷰포트 상태가 PIE 시작 조건을 만족하는지 검사합니다.
      */
     bool Editor::FPlayInEditorSession::CanStart(EMode Mode) const {
-        return mEngine != nullptr && mContext != nullptr && mViewport != nullptr && !IsActive() && !mEngine->IsDispatching() && !mContext->IsChangingState() && !mContext->IsSceneEditActive() && mContext->CanEditWorld() && mContext->GetWorld()->GetPersistentLevel() != nullptr && (Mode == EMode::Simulate || mContext->GetWorld()->GetActiveCamera() != nullptr) && !mViewport->GetClient()->GetGizmo().IsDragging();
+		if (mEngine == nullptr || mContext == nullptr || mViewport == nullptr || IsActive() || mEngine->IsDispatching() || mContext->IsChangingState() || mContext->IsSceneEditActive() || !mContext->CanEditWorld() || mContext->GetWorld()->GetPersistentLevel() == nullptr || mViewport->GetClient()->GetGizmo().IsDragging()) {
+			return false;
+		}
+
+		if (Mode == EMode::Simulate || mContext->GetWorld()->GetActiveCamera() != nullptr) {
+			return true;
+		}
+
+		// 게임 모드 스폰으로 플레이어 카메라가 생성될 수 있는 씬은 BeginPlay 이후 카메라 검사를 진행
+		if (const Engine::UWorldSettings* Settings{mContext->GetWorld()->GetWorldSettings()}; Settings != nullptr && !Settings->GetGameModeOverride().empty()) {
+			return true;
+		}
+
+		if (const Engine::FProject* Project{mEngine->GetProject()}; Project != nullptr && !Project->GetDefaultGameMode().empty()) {
+			return true;
+		}
+
+		for (const auto& Actor : mContext->GetWorld()->GetPersistentLevel()->GetActors()) {
+			if (!Actor->IsPendingDestroy() && CoreUObject::Cast<Engine::AGameMode>(Actor.get()) != nullptr) {
+				return true;
+			}
+		}
+
+		return false;
     }
 
     /**
@@ -291,10 +316,13 @@ namespace Editor {
         }
 
         const Engine::UWorld* World{mEngine->GetWorld(mPlayWorld)};
+		const Engine::FWorldContext* Context{mEngine->GetWorldContext(mPlayWorld)};
+		const bool LoadingScene{Context != nullptr && Context->IsLoadingScene()};
         const bool Playing{mMode == EMode::Play};
-        const bool CameraMissing{Playing && World != nullptr && World->GetActiveCamera() == nullptr};
+        const bool CameraMissing{Playing && !LoadingScene && World != nullptr && World->GetActiveCamera() == nullptr};
+		const bool WorldStopped{!LoadingScene && (World == nullptr || World->GetPlayState() == Engine::EWorldPlayState::Stopped)};
 
-        if (mStopRequested || World == nullptr || World->GetPlayState() == Engine::EWorldPlayState::Stopped || CameraMissing || (mPlayWindow != nullptr && (!mPlayWindow->IsOpen() || mPlayWindow->GetInput().WasPressed(Core::EKey::Escape)))) {
+        if (mStopRequested || WorldStopped || CameraMissing || (mPlayWindow != nullptr && (!mPlayWindow->IsOpen() || mPlayWindow->GetInput().WasPressed(Core::EKey::Escape)))) {
             if (CameraMissing) {
                 mContext->AddLog("PIE stopped because its active camera was removed");
             }

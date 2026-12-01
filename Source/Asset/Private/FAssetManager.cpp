@@ -3333,4 +3333,21 @@ namespace Asset {
         return Result;
     }
 
+	void Asset::FAssetManager::ReleaseLevelCaches() {
+		mMeshes.clear();
+		mSkeletalMeshes.clear();
+		mSkeletons.clear();
+		mLegacySkeletons.clear();
+		mPhysicsAssets.clear();
+		mAnimSequences.clear();
+		mTextures.clear();
+		mNormalMaps.clear();
+		mMaterials.clear();
+		mSequences.clear();
+		mBlendSpaces.clear();
+		mAnimGraphs.clear();
+		mRegisteredAssets.clear();
+		mRetired.clear();
+	}
+
 }

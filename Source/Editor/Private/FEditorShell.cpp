@@ -315,7 +315,7 @@ void FLevelEditorToolkit::FEditorShell::DrawMenu() {
         const bool AssetEditorFocused{mToolkit.mAssetEditors->IsFocused()};
         const ImGuiWindow* Focused{ImGui::GetCurrentContext()->NavWindow};
         const ImGuiWindow* Root{Focused != nullptr ? Focused->RootWindow : nullptr};
-        const bool SceneFocused{Root != nullptr && (Root == ImGui::FindWindowByName(mToolkit.mViewport->GetName().c_str()) || Root == ImGui::FindWindowByName(mToolkit.mTabs.FindTab("Outliner")->GetName().c_str()) || Root == ImGui::FindWindowByName(mToolkit.mTabs.FindTab("Details")->GetName().c_str()) || Root == ImGui::FindWindowByName(mToolkit.mTabs.FindTab("PlaceActors")->GetName().c_str()) || Root == ImGui::FindWindowByName(mToolkit.mTabs.FindTab("Landscape")->GetName().c_str()))};
+        const bool SceneFocused{Root != nullptr && (Root == ImGui::FindWindowByName(mToolkit.mViewport->GetName().c_str()) || Root == ImGui::FindWindowByName(mToolkit.mTabs.FindTab("Outliner")->GetName().c_str()) || Root == ImGui::FindWindowByName(mToolkit.mTabs.FindTab("Details")->GetName().c_str()) || Root == ImGui::FindWindowByName(mToolkit.mTabs.FindTab("WorldSettings")->GetName().c_str()) || Root == ImGui::FindWindowByName(mToolkit.mTabs.FindTab("PlaceActors")->GetName().c_str()) || Root == ImGui::FindWindowByName(mToolkit.mTabs.FindTab("Landscape")->GetName().c_str()))};
 
         if (SceneFocused && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
             if (Input.WasPressed(EKey::Y) || (Input.WasPressed(EKey::Z) && Input.IsDown(EKey::Shift))) {

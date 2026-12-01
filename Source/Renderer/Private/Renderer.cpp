@@ -20,6 +20,7 @@
 #include "Engine/FDrawLine.h"
 #include "Engine/FPrimitiveDrawInterface.h"
 #include "Engine/FSceneViewFamily.h"
+#include "Engine/UI/FWidgetDrawList.h"
 #include "Engine/EPrimitiveType.h"
 #include "RenderCore/FRenderStats.h"
 #include "FObjectConstants.h"
@@ -38,6 +39,7 @@
 #include "FDeferredLightingPass.h"
 #include "FMaterialPipeline.h"
 #include "FVertexFactory.h"
+#include "FGameUIRenderer.h"
 #include "FShaderInstance.h"
 #include "FLightingResources.h"
 #include "FShadowResources.h"
@@ -212,6 +214,7 @@ namespace Renderer {
         mEditorMeshes = {};
         mLineVertices = Core::TArray<Renderer::FLineVertex>{};
         mTextRenderer.reset();
+		mGameUIRenderer.reset();
         mSpriteRenderer.reset();
         mParticleRenderer.reset();
         mPostProcessResources.reset();
@@ -564,8 +567,14 @@ namespace Renderer {
 
         mStats.mDrawCalls += mTranslucencyMeshPass->RenderOverlayTexts(Family, TranslucencyParameters);
 
+		if (Family.mGameUI != nullptr && mGameUIRenderer != nullptr && !Family.mGameUI->IsEmpty()) {
+			mContext->OMSetRenderTargets(1u, &RenderTarget, nullptr);
+			mStats.mDrawCalls += mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), *Family.mGameUI, Family.mView, mTextRenderer.get(), mOverlayBlend.Get(), mDepthDisabled.Get());
+		}
+
         mStats.mGpuBytes = Scene->GetPrimitiveCount() * sizeof(Renderer::FObjectConstants) + sizeof(FMatrix) + sizeof(Renderer::FEditorMeshConstants) + mLineBuffer.GetResourceBytes() + Target->GetResourceBytes();
         mStats.mGpuBytes += mTextRenderer != nullptr ? mTextRenderer->GetResourceBytes() : 0;
+		mStats.mGpuBytes += mGameUIRenderer != nullptr ? mGameUIRenderer->GetResourceBytes() : 0;
         mStats.mGpuBytes += mSpriteRenderer != nullptr ? mSpriteRenderer->GetResourceBytes() : 0;
         mStats.mGpuBytes += mParticleRenderer != nullptr ? mParticleRenderer->GetResourceBytes() : 0;
         mStats.mGpuBytes += mStats.mShadowAtlasBytes;
@@ -870,6 +879,10 @@ namespace Renderer {
             return false;
         }
 
+		if (!Compile("GameUI.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("GameUI.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mGameUIRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
+			return false;
+		}
+
         if (!Compile("Sprite.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("Sprite.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mSpriteRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
             return false;
         }
@@ -998,6 +1011,7 @@ namespace Renderer {
         mOpaqueMeshPass = std::make_unique<Renderer::FOpaqueMeshPass>(*this, mDevice.Get(), mContext.Get(), mMeshes);
         mTranslucencyMeshPass = std::make_unique<Renderer::FTranslucencyMeshPass>(*this, mDevice.Get(), mContext.Get(), mMeshes);
         mTextRenderer = std::make_unique<Renderer::FTextRenderer>();
+		mGameUIRenderer = std::make_unique<Renderer::FGameUIRenderer>();
         mSpriteRenderer = std::make_unique<Renderer::FSpriteRenderer>();
         mParticleRenderer = std::make_unique<Renderer::FParticleRenderer>();
         mPostProcessResources = std::make_unique<Renderer::FPostProcessResources>();
@@ -1049,7 +1063,7 @@ namespace Renderer {
             return false;
         }
 
-        if (!mTextRenderer->Initialize(mDevice.Get(), EngineContent / "Fonts/Default.json")) {
+        if (!mTextRenderer->Initialize(mDevice.Get(), EngineContent / "Fonts/Default.json") || !mGameUIRenderer->Initialize(mDevice.Get())) {
             return false;
         }
 

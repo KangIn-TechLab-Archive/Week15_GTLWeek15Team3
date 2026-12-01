@@ -13,6 +13,10 @@
 #include "Asset/FAssetManager.h"
 #include "Asset/UTexture2D.h"
 #include "Engine/AActor.h"
+#include "Engine/AGameMode.h"
+#include "Engine/AHUD.h"
+#include "Engine/APlayerCameraManager.h"
+#include "Engine/APlayerController.h"
 #include "Engine/Landscape/ALandscapeProxy.h"
 #include "CoreUObject/Reflection/FReflectionRegistry.h"
 #include "CoreUObject/Reflection/UClass.h"
@@ -110,7 +114,12 @@ namespace Editor {
         }
 
         for (const CoreUObject::UClass* Class : CoreUObject::FReflectionRegistry::GetDerivedClasses(Engine::AActor::StaticClass())) {
-            if (!Class->CanCreate() || Class->IsChildOf(Engine::ALandscapeProxy::StaticClass())) {
+            if (!Class->CanCreate()
+				|| Class->IsChildOf(Engine::ALandscapeProxy::StaticClass())
+				|| Class->IsChildOf(Engine::AGameMode::StaticClass())
+				|| Class->IsChildOf(Engine::AHUD::StaticClass())
+				|| Class->IsChildOf(Engine::APlayerController::StaticClass())
+				|| Class->IsChildOf(Engine::APlayerCameraManager::StaticClass())) {
                 continue;
             }
 

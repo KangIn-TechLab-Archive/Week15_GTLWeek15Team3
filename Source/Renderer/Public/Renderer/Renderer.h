@@ -39,6 +39,7 @@ namespace Renderer {
     class FTextRenderer;
     class FSpriteRenderer;
     class FParticleRenderer;
+	class FGameUIRenderer;
     class FMaterialPipeline;
     class FShaderInstance;
     class FLightingResources;
@@ -514,6 +515,9 @@ namespace Renderer {
          * @brief 폰트 아틀라스 텍스트 렌더러입니다.
          */
         std::unique_ptr<Renderer::FTextRenderer> mTextRenderer{};
+
+		// 스크린 공간 게임 UI 위젯 렌더러
+		std::unique_ptr<Renderer::FGameUIRenderer> mGameUIRenderer{};
 
         /**
          * @brief 투명 텍스처 쿼드 렌더러입니다.

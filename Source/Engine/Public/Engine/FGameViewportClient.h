@@ -10,6 +10,7 @@
 #include "Core/Input.h"
 #include "Engine/FWorldHandle.h"
 #include "Engine/FSceneView.h"
+#include "Engine/UI/FWidgetDrawList.h"
 
 namespace Engine {
 
@@ -77,6 +78,8 @@ namespace Engine {
         Engine::FWorldHandle mWorld{};
         bool mShowDepthOfField{true};
         float mPhysicsBodyLineThickness{};
+		FVector2 mLastViewportSize{};
+		Engine::FWidgetDrawList mWidgetDrawList{};
     };
 
 }

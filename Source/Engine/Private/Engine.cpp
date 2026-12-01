@@ -12,11 +12,16 @@
 #include "Engine/EngineStats.h"
 #include "Engine/ULevel.h"
 #include "Engine/FProject.h"
+#include "Asset/FAssetFile.h"
 #include "Asset/FAssetManager.h"
 #include "Engine/FSceneInterface.h"
+#include "Engine/Subsystem/ULoadingScreenSubsystem.h"
+#include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
+#include "Engine/UWorldSettings.h"
 #include "Engine/Subsystem/UEngineSubsystem.h"
 #include "Engine/FWorldContext.h"
+#include "Engine/FSceneLoadJob.h"
 #include "Engine/FWorldCloner.h"
 #include "Engine/EPrimitiveType.h"
 #include "CoreUObject/FObjectDuplicationContext.h"
@@ -24,9 +29,11 @@
 #include "Engine/Reflection/RegisterEngine.h"
 #include "Engine/PrimitiveMesh.h"
 #include "Engine/AActor.h"
+#include "Engine/Landscape/ULandscapeComponent.h"
 #include "CoreUObject/FObjectRegistry.h"
 #include "CoreUObject/Reflection/Cast.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -169,7 +176,11 @@ namespace Engine {
 
         for (const auto& Context : mWorldContexts) {
             if (Context != nullptr) {
-                Context->GetWorld()->Shutdown();
+				if (Context->GetWorld() != nullptr) {
+                	Context->GetWorld()->Shutdown();
+				}
+
+				Context->ShutdownGameInstance();
             }
         }
 
@@ -205,6 +216,7 @@ namespace Engine {
 
         const Core::FScopedStatTimer StatTimer{Engine::EngineStats::EngineTick};
 
+		++mFrameStepCounter;
         mUpdating = true;
 
         const auto Handles{GetWorldHandles()};
@@ -220,6 +232,10 @@ namespace Engine {
                 }
 
                 World->Tick(DeltaTime);
+
+				if (Engine::UGameInstance* GameInstance{World->GetGameInstance()}) {
+					GameInstance->Tick(DeltaTime.GetBase());
+				}
             }
         }
 
@@ -297,6 +313,7 @@ namespace Engine {
 
         // 에셋을 연결하면 스켈레탈 메시가 메시를 해석하며 천을 만들므로 천 시스템을 먼저 연결합니다.
         Context->GetWorld()->SetClothingSystem(&mClothingSystem);
+		Context->GetWorld()->SetProject(mProject);
         Context->GetWorld()->SetAssets(Assets);
         Context->GetWorld()->SetPhysicsRuntime(&mPhysicsRuntime);
 
@@ -314,6 +331,12 @@ namespace Engine {
         const Engine::FWorldHandle Handle{static_cast<Int32>(Index), Generation};
 
         Context->SetHandle(Handle);
+
+		const Engine::EWorldType AdoptedType{Context->GetWorld()->GetWorldType()};
+
+		if (AdoptedType == Engine::EWorldType::Game || AdoptedType == Engine::EWorldType::PIE) {
+			Context->InitializeGameInstance();
+		}
 
         if (Index == mWorldContexts.size()) {
             mWorldContexts.push_back(std::move(Context));
@@ -336,7 +359,11 @@ namespace Engine {
 
         mUpdating = true;
 
-        Context->GetWorld()->Shutdown();
+		if (Context->GetWorld() != nullptr) {
+        	Context->GetWorld()->Shutdown();
+		}
+
+		Context->ShutdownGameInstance();
         mWorldContexts[Handle.GetIndex()].reset();
         mUpdating = false;
 
@@ -531,87 +558,555 @@ namespace Engine {
         return true;
     }
 
+	bool Engine::UEngine::TransitionContextToScene(Engine::FWorldContext& Context, const Core::FString& ScenePath, const Core::FString& PlayerStartTag, bool RequireActiveCamera, bool RestorePaused, Core::FString& Error) {
+		Engine::UWorld* SourceWorld{Context.GetWorld()};
+
+		if (SourceWorld == nullptr) {
+			Error = "Scene transition requires a valid source world";
+
+			return false;
+		}
+
+		Asset::FAssetManager* Assets{SourceWorld->GetAssets()};
+		const std::filesystem::path ResolvedPath{Assets != nullptr ? Assets->ResolvePath(Core::FilePath::FromUtf8(ScenePath), Error) : std::filesystem::path{}};
+
+		if (ResolvedPath.empty()) {
+			if (Error.empty()) {
+				Error = "Scene transition requires project assets";
+			}
+
+			return false;
+		}
+
+		// 이전 월드를 건드리기 전에 헤더만 읽어 씬 파일 유효성을 선검증
+		Asset::EAssetType AssetType{};
+
+		if (!Asset::FAssetFile::GetType(ResolvedPath, AssetType, Error) || AssetType != Asset::EAssetType::Scene) {
+			if (Error.empty()) {
+				Error = "The transition target is not a valid scene asset";
+			}
+
+			return false;
+		}
+
+		const Engine::EWorldType WorldType{SourceWorld->GetWorldType()};
+		Engine::FLevelTransitionState& TransitionState{Context.GetTransitionState()};
+		const Core::FString PreviousScenePath{TransitionState.mCurrentScenePath};
+		Engine::UGameInstance* GameInstance{Context.GetGameInstance()};
+		Engine::ULoadingScreenSubsystem* LoadingScreen{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::ULoadingScreenSubsystem>() : nullptr};
+
+		if (LoadingScreen != nullptr && LoadingScreen->IsLoadingScreenVisible()) {
+			LoadingScreen->SetLoadingProgress(0.25f, "Unloading previous scene", true);
+		}
+
+		Index_t OldActorCount{};
+		Index_t OldLandscapeTiles{};
+
+		if (const Engine::ULevel* OldLevel{SourceWorld->GetPersistentLevel()}) {
+			OldActorCount = OldLevel->GetActors().size();
+
+			for (const auto& Actor : OldLevel->GetActors()) {
+				for (const auto& Component : Actor->GetComponents()) {
+					if (CoreUObject::Cast<Engine::ULandscapeComponent>(Component.get()) != nullptr) {
+						++OldLandscapeTiles;
+					}
+				}
+			}
+		}
+
+		// 피크 메모리를 막기 위해 새 씬 로드 전에 이전 월드의 CPU, GPU, 물리 자원을 먼저 완전히 해제
+		std::unique_ptr<Engine::UWorld> PreviousWorld{Context.DetachWorld()};
+
+		mUpdating = true;
+
+		if (PreviousWorld != nullptr) {
+			PreviousWorld->Shutdown();
+			PreviousWorld.reset();
+		}
+
+		mUpdating = false;
+
+		// 단독 게임 월드만 존재할 때는 이전 맵의 에셋 캐시도 함께 정리
+		if (WorldType == Engine::EWorldType::Game && Assets != nullptr) {
+			bool HasOtherActiveWorld{};
+
+			for (const auto& OtherContext : mWorldContexts) {
+				if (OtherContext != nullptr && OtherContext.get() != &Context && OtherContext->GetWorld() != nullptr) {
+					HasOtherActiveWorld = true;
+					break;
+				}
+			}
+
+			if (!HasOtherActiveWorld) {
+				Assets->ReleaseLevelCaches();
+			}
+		}
+
+		if (LoadingScreen != nullptr && LoadingScreen->IsLoadingScreenVisible()) {
+			LoadingScreen->SetLoadingProgress(0.40f, "Loading destination scene", true);
+			LoadingScreen->SetProgressRange(0.40f, 0.90f);
+			LoadingScreen->AttachLoadingStatusSink();
+		}
+
+		mUpdating = true;
+
+		std::unique_ptr<Engine::FWorldContext> LoadedContext{Engine::FSceneSerializer::Load(ResolvedPath, Error, Assets, WorldType)};
+
+		mUpdating = false;
+
+		if (LoadingScreen != nullptr) {
+			LoadingScreen->DetachLoadingStatusSink();
+		}
+
+		if (mShutdownRequested || LoadedContext == nullptr || LoadedContext->GetWorld() == nullptr) {
+			if (LoadingScreen != nullptr) {
+				LoadingScreen->HideLoadingImmediate();
+			}
+
+			if (Error.empty()) {
+				Error = "Scene transition was cancelled by shutdown";
+			}
+
+			bool RolledBack{};
+
+			// 새 씬 로드에 실패하면 직전 씬으로 안전하게 복구 시도
+			if (!mShutdownRequested && !PreviousScenePath.empty() && Assets != nullptr) {
+				Core::FString RollbackError{};
+				const std::filesystem::path RollbackPath{Assets->ResolvePath(Core::FilePath::FromUtf8(PreviousScenePath), RollbackError)};
+
+				if (!RollbackPath.empty()) {
+					mUpdating = true;
+					std::unique_ptr<Engine::FWorldContext> RollbackContext{Engine::FSceneSerializer::Load(RollbackPath, RollbackError, Assets, WorldType)};
+					mUpdating = false;
+
+					if (RollbackContext != nullptr && RollbackContext->GetWorld() != nullptr) {
+						Context.AttachWorld(std::move(RollbackContext->mWorld));
+						Engine::UWorld* RestoredWorld{Context.GetWorld()};
+						Assets->SetPhysicsRuntime(&mPhysicsRuntime);
+						RestoredWorld->SetClothingSystem(&mClothingSystem);
+						RestoredWorld->SetProject(mProject);
+						RestoredWorld->SetAssets(Assets);
+						RestoredWorld->SetPhysicsRuntime(&mPhysicsRuntime);
+
+						if (mRenderer == nullptr || RestoredWorld->AttachScene(mRenderer->AllocateScene())) {
+							if (GameInstance != nullptr) {
+								GameInstance->OnWorldChanged(nullptr, RestoredWorld);
+							}
+
+							mUpdating = true;
+							RestoredWorld->BeginPlay();
+							mUpdating = false;
+							++mWorldGeneration;
+							RolledBack = true;
+						}
+					}
+				}
+			}
+
+			if (!RolledBack && Context.GetWorld() == nullptr) {
+				Engine::FWorldContext FallbackContext{WorldType};
+				Context.AttachWorld(FallbackContext.DetachWorld());
+
+				if (Engine::UWorld* FallbackWorld{Context.GetWorld()}) {
+					FallbackWorld->SetClothingSystem(&mClothingSystem);
+					FallbackWorld->SetProject(mProject);
+					FallbackWorld->SetAssets(Assets);
+					FallbackWorld->SetPhysicsRuntime(&mPhysicsRuntime);
+				}
+
+				++mWorldGeneration;
+
+				return true;
+			}
+
+			return false;
+		}
+
+		if (LoadingScreen != nullptr && LoadingScreen->IsLoadingScreenVisible()) {
+			LoadingScreen->SetLoadingProgress(0.92f, "Starting destination level", true);
+		}
+
+		Context.AttachWorld(std::move(LoadedContext->mWorld));
+
+		Engine::UWorld* NextWorld{Context.GetWorld()};
+
+		if (Assets != nullptr) {
+			Assets->SetPhysicsRuntime(&mPhysicsRuntime);
+		}
+
+		NextWorld->SetClothingSystem(&mClothingSystem);
+		NextWorld->SetProject(mProject);
+		NextWorld->SetAssets(Assets);
+		NextWorld->SetPhysicsRuntime(&mPhysicsRuntime);
+
+		if (mRenderer != nullptr && !NextWorld->AttachScene(mRenderer->AllocateScene())) {
+			if (LoadingScreen != nullptr) {
+				LoadingScreen->HideLoadingImmediate();
+			}
+
+			Error = "Could not attach the destination scene";
+
+			return true;
+		}
+
+		NextWorld->mIncomingPlayerStartTag = PlayerStartTag;
+		TransitionState.mLastScenePath = PreviousScenePath;
+		TransitionState.mCurrentScenePath = ScenePath;
+		++mWorldGeneration;
+
+		if (GameInstance != nullptr) {
+			GameInstance->OnWorldChanged(nullptr, NextWorld);
+		}
+
+		mUpdating = true;
+
+		const bool Started{!mShutdownRequested && NextWorld->BeginPlay() && NextWorld->GetPlayState() == Engine::EWorldPlayState::Playing && (!RequireActiveCamera || NextWorld->GetActiveCamera() != nullptr) && !mShutdownRequested};
+
+		mUpdating = false;
+
+		if (!Started) {
+			Error = (RequireActiveCamera && NextWorld->GetActiveCamera() == nullptr) ? "Scene transition requires an active camera in the destination scene" : "The destination scene could not start";
+		} else if (RestorePaused) {
+			NextWorld->SetPaused(true);
+		}
+
+		Index_t NewActorCount{};
+		Index_t NewLandscapeTiles{};
+
+		if (const Engine::ULevel* NewLevel{NextWorld->GetPersistentLevel()}) {
+			NewActorCount = NewLevel->GetActors().size();
+
+			for (const auto& Actor : NewLevel->GetActors()) {
+				for (const auto& Component : Actor->GetComponents()) {
+					if (CoreUObject::Cast<Engine::ULandscapeComponent>(Component.get()) != nullptr) {
+						++NewLandscapeTiles;
+					}
+				}
+			}
+		}
+
+		MACAW_LOG(LogEngine, Log, "Level transition '{}' (actors={}, landscapeTiles={}) -> '{}' (actors={}, landscapeTiles={}, playerStart='{}')",
+			TransitionState.mLastScenePath, OldActorCount, OldLandscapeTiles, ScenePath, NewActorCount, NewLandscapeTiles, PlayerStartTag);
+
+		return true;
+	}
+
+	bool Engine::UEngine::CompleteLoadedSceneContext(Engine::FWorldContext& Context, std::unique_ptr<Engine::FWorldContext> LoadedContext, const Core::FString& ScenePath, const Core::FString& PlayerStartTag, bool RequireActiveCamera, bool RestorePaused, Core::FString& Error) {
+		if (LoadedContext == nullptr || LoadedContext->GetWorld() == nullptr) {
+			Error = "Loaded scene context is invalid";
+
+			return false;
+		}
+
+		Engine::FLevelTransitionState& TransitionState{Context.GetTransitionState()};
+		const Core::FString PreviousScenePath{TransitionState.mCurrentScenePath};
+		Engine::UGameInstance* GameInstance{Context.GetGameInstance()};
+		Asset::FAssetManager* Assets{mProject != nullptr ? mProject->GetAssets() : nullptr};
+
+		std::unique_ptr<Engine::UWorld> PreviousWorld{Context.DetachWorld()};
+
+		mUpdating = true;
+
+		if (PreviousWorld != nullptr) {
+			PreviousWorld->Shutdown();
+			PreviousWorld.reset();
+		}
+
+		mUpdating = false;
+
+		Context.AttachWorld(std::move(LoadedContext->mWorld));
+
+		Engine::UWorld* NextWorld{Context.GetWorld()};
+
+		if (Assets != nullptr) {
+			Assets->SetPhysicsRuntime(&mPhysicsRuntime);
+		}
+
+		NextWorld->SetClothingSystem(&mClothingSystem);
+		NextWorld->SetProject(mProject);
+		NextWorld->SetAssets(Assets);
+		NextWorld->SetPhysicsRuntime(&mPhysicsRuntime);
+
+		if (mRenderer != nullptr && !NextWorld->AttachScene(mRenderer->AllocateScene())) {
+			Error = "Could not attach the destination scene";
+
+			return false;
+		}
+
+		NextWorld->mIncomingPlayerStartTag = PlayerStartTag;
+		TransitionState.mLastScenePath = PreviousScenePath;
+		TransitionState.mCurrentScenePath = ScenePath;
+		++mWorldGeneration;
+
+		if (GameInstance != nullptr) {
+			GameInstance->OnWorldChanged(nullptr, NextWorld);
+		}
+
+		mUpdating = true;
+
+		const bool Started{!mShutdownRequested && NextWorld->BeginPlay() && NextWorld->GetPlayState() == Engine::EWorldPlayState::Playing && (!RequireActiveCamera || NextWorld->GetActiveCamera() != nullptr) && !mShutdownRequested};
+
+		mUpdating = false;
+
+		if (!Started) {
+			Error = (RequireActiveCamera && NextWorld->GetActiveCamera() == nullptr) ? "Scene transition requires an active camera in the destination scene" : "The destination scene could not start";
+
+			return false;
+		}
+
+		if (RestorePaused) {
+			NextWorld->SetPaused(true);
+		}
+
+		return true;
+	}
+
     bool Engine::UEngine::ProcessSceneTransition(Engine::FWorldHandle Source, Engine::FWorldHandle& Replacement, Core::FString& Error, bool RequireActiveCamera) {
         Replacement = {};
         Error.clear();
 
-        Engine::UWorld* World{GetWorld(Source)};
+		Engine::FWorldContext* Context{FindContext(Source)};
+		Engine::UWorld* World{Context != nullptr ? Context->GetWorld() : nullptr};
 
-        if (!mInitialized || mShutdownRequested || IsDispatching() || World == nullptr || !World->CanBeginActor() || World->mPendingScenePath.empty()) {
+        if (!mInitialized || mShutdownRequested || IsDispatching() || Context == nullptr || World == nullptr) {
             return false;
         }
 
-        const Core::FString ScenePath{std::exchange(World->mPendingScenePath, Core::FString{})};
-        Asset::FAssetManager* Assets{World->GetAssets()};
-        const auto Path{Assets != nullptr ? Assets->ResolvePath(Core::FilePath::FromUtf8(ScenePath), Error) : std::filesystem::path{}};
+		const bool LoadingInProgress{Context->IsLoadingScene()};
 
-        if (Path.empty()) {
-            if (Error.empty()) {
-                Error = "Scene transition requires project assets";
-            }
+		if (!LoadingInProgress && !World->CanBeginActor()) {
+			return false;
+		}
 
-            return false;
-        }
+		const bool Paused{World->GetPlayState() == Engine::EWorldPlayState::Paused};
+		Engine::FLevelTransitionState& State{Context->GetTransitionState()};
+		Engine::UGameInstance* GameInstance{Context->GetGameInstance()};
+		Engine::ULoadingScreenSubsystem* LoadingScreen{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::ULoadingScreenSubsystem>() : nullptr};
+		Asset::FAssetManager* Assets{mProject != nullptr ? mProject->GetAssets() : World->GetAssets()};
 
-        const bool Paused{World->GetPlayState() == Engine::EWorldPlayState::Paused};
-        const bool Current{mCurrentWorld == Source};
+		// 새 전환 요청이 들어온 경우 선택된 모드에 따라 즉시 이동 또는 로딩창 예약
+		if (!LoadingInProgress && (World->mHasPendingTransitionRequest || !World->mPendingScenePath.empty())) {
+			Engine::FLevelTransitionRequest Request{std::exchange(World->mPendingTransitionRequest, Engine::FLevelTransitionRequest{})};
+			const Core::FString FallbackPath{std::exchange(World->mPendingScenePath, Core::FString{})};
+			World->mHasPendingTransitionRequest = false;
 
-        mUpdating = true;
+			if (Request.mTargetScenePath.empty()) {
+				Request.mTargetScenePath = FallbackPath;
+			}
 
-        auto Context{Engine::FSceneSerializer::Load(Path, Error, Assets, World->GetWorldType())};
+			if (Request.mTargetScenePath.empty()) {
+				return false;
+			}
 
-        mUpdating = false;
+			// 볼륨에 비어 있는 대상 맵과 로딩 UI 경로는 월드 설정 기본값으로 보완
+			if (const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()}) {
+				if (Request.mTargetScenePath.empty()) {
+					Request.mTargetScenePath = WorldSettings->GetDefaultTargetMap();
+				}
 
-        if (mShutdownRequested || Context == nullptr) {
-            if (Error.empty()) {
-                Error = "Scene transition was cancelled by shutdown";
-            }
+				if (Request.mLoadingWidgetAssetPath.empty()) {
+					Request.mLoadingWidgetAssetPath = WorldSettings->GetDefaultLoadingWidget();
+				}
+			}
 
-            return false;
-        }
+			if (Request.mMode == Engine::ELevelTransitionMode::LoadingScreen) {
+				State.mPhase = Engine::ELevelTransitionPhase::PendingLoadingScreen;
+				State.mPendingRequest = Request;
+				State.mLoadingTitle = Request.mLoadingTitle;
+				State.mLoadingSubtitle = Request.mLoadingSubtitle;
+				State.mLoadingWidgetAssetPath = Request.mLoadingWidgetAssetPath;
+				State.mTransitionFramesRendered = 0u;
+				State.mLastStepTick = mFrameStepCounter;
+				State.mRestorePaused = Paused;
 
-        if (RequireActiveCamera && Context->GetWorld()->GetActiveCamera() == nullptr) {
-            Error = "Scene transition requires an active camera in the destination scene";
+				if (LoadingScreen != nullptr) {
+					LoadingScreen->BeginLoadingWithAsset(Assets, Request.mLoadingWidgetAssetPath, Request.mLoadingTitle, Request.mLoadingSubtitle);
+				}
 
-            return false;
-        }
+				return false;
+			}
 
-        const Engine::FWorldHandle Handle{RegisterWorld(std::move(Context))};
+			if (LoadingScreen != nullptr) {
+				LoadingScreen->HideLoadingImmediate();
+			}
 
-        if (!Handle.IsValid()) {
-            Error = "Could not attach the destination scene";
+			Context->ResetTransitionState();
 
-            return false;
-        }
+			if (!TransitionContextToScene(*Context, Request.mTargetScenePath, Request.mTargetPlayerStartTag, RequireActiveCamera, Paused, Error)) {
+				return false;
+			}
 
-        if (!DestroyWorld(Source)) {
-            DestroyWorld(Handle);
-            Error = "Could not release the previous scene";
+			Replacement = Source;
 
-            return false;
-        }
+			return true;
+		}
 
-        Replacement = Handle;
+		// 한 프레임에 여러 번 호출되어도 실제 렌더 프레임마다 한 번만 상태 전이
+		if (State.mPhase != Engine::ELevelTransitionPhase::Idle && State.mLastStepTick == mFrameStepCounter) {
+			return false;
+		}
 
-        if (Current) {
-            SetCurrentWorld(Handle);
-        }
+		// 로딩창 모드는 첫 프레임에 로딩 UI를 그린 뒤 이전 월드를 선해제하고 점진적 로드 작업 시작
+		if (State.mPhase == Engine::ELevelTransitionPhase::PendingLoadingScreen) {
+			State.mLastStepTick = mFrameStepCounter;
+			++State.mTransitionFramesRendered;
 
-        Engine::UWorld* NextWorld{GetWorld(Handle)};
+			if (State.mTransitionFramesRendered < 1u) {
+				return false;
+			}
 
-        mUpdating = true;
+			const Engine::FLevelTransitionRequest PendingRequest{State.mPendingRequest};
+			const Engine::EWorldType TargetWorldType{World->GetWorldType()};
+			const std::filesystem::path ResolvedPath{Assets != nullptr ? Assets->ResolvePath(Core::FilePath::FromUtf8(PendingRequest.mTargetScenePath), Error) : std::filesystem::path{}};
+			Asset::EAssetType AssetType{};
 
-        const bool Started{!mShutdownRequested && NextWorld->BeginPlay() && NextWorld->GetPlayState() == Engine::EWorldPlayState::Playing && (!RequireActiveCamera || NextWorld->GetActiveCamera() != nullptr) && !mShutdownRequested};
+			if (ResolvedPath.empty() || !Asset::FAssetFile::GetType(ResolvedPath, AssetType, Error) || AssetType != Asset::EAssetType::Scene) {
+				if (Error.empty()) {
+					Error = "The transition target is not a valid scene asset";
+				}
 
-        mUpdating = false;
+				if (LoadingScreen != nullptr) {
+					LoadingScreen->HideLoadingImmediate();
+				}
 
-        if (!Started) {
-            Error = "The destination scene could not start";
-        } else if (Paused) {
-            NextWorld->SetPaused(true);
-        }
+				Context->ResetTransitionState();
 
-        return true;
+				return false;
+			}
+
+			// 피크 메모리를 막기 위해 기존 월드를 먼저 해제하고 경량 임시 월드로 로딩 UI 표시 유지
+			std::unique_ptr<Engine::UWorld> PreviousWorld{Context->DetachWorld()};
+
+			mUpdating = true;
+
+			if (PreviousWorld != nullptr) {
+				PreviousWorld->Shutdown();
+				PreviousWorld.reset();
+			}
+
+			mUpdating = false;
+
+			if (TargetWorldType == Engine::EWorldType::Game && Assets != nullptr) {
+				bool HasOtherActiveWorld{};
+
+				for (const auto& OtherContext : mWorldContexts) {
+					if (OtherContext != nullptr && OtherContext.get() != Context && OtherContext->GetWorld() != nullptr) {
+						HasOtherActiveWorld = true;
+						break;
+					}
+				}
+
+				if (!HasOtherActiveWorld) {
+					Assets->ReleaseLevelCaches();
+				}
+			}
+
+			Engine::FWorldContext Placeholder{TargetWorldType};
+			Context->AttachWorld(Placeholder.DetachWorld());
+
+			if (Engine::UWorld* PlaceholderWorld{Context->GetWorld()}) {
+				PlaceholderWorld->SetClothingSystem(&mClothingSystem);
+				PlaceholderWorld->SetProject(mProject);
+				PlaceholderWorld->SetAssets(Assets);
+				PlaceholderWorld->SetPhysicsRuntime(&mPhysicsRuntime);
+
+				if (mRenderer != nullptr) {
+					PlaceholderWorld->AttachScene(mRenderer->AllocateScene());
+				}
+			}
+
+			++mWorldGeneration;
+
+			std::unique_ptr<Engine::FSceneLoadJob> Job{std::make_unique<Engine::FSceneLoadJob>()};
+
+			if (!Job->Start(ResolvedPath, mProject, Assets, &mPhysicsRuntime, &mClothingSystem, TargetWorldType)) {
+				Error = Job->GetError();
+
+				if (LoadingScreen != nullptr) {
+					LoadingScreen->HideLoadingImmediate();
+				}
+
+				Context->ResetTransitionState();
+
+				return true;
+			}
+
+			Context->SetSceneLoadJob(std::move(Job));
+			State.mPhase = Engine::ELevelTransitionPhase::LoadingSceneAsync;
+
+			if (LoadingScreen != nullptr) {
+				LoadingScreen->SetLoadingProgress(0.08f, "Reading destination scene...", false);
+			}
+
+			Replacement = Source;
+
+			return true;
+		}
+
+		// 점진적 맵 로드 진행 중이면 매 프레임 일정 시간 예산만큼 실제 로드하고 진행률 갱신
+		if (State.mPhase == Engine::ELevelTransitionPhase::LoadingSceneAsync) {
+			State.mLastStepTick = mFrameStepCounter;
+			Engine::FSceneLoadJob* Job{Context->GetSceneLoadJob()};
+
+			if (Job == nullptr) {
+				if (LoadingScreen != nullptr) {
+					LoadingScreen->HideLoadingImmediate();
+				}
+
+				Context->ResetTransitionState();
+
+				return false;
+			}
+
+			Job->Step(8.0f);
+
+			if (LoadingScreen != nullptr) {
+				LoadingScreen->SetLoadingProgress(Job->GetProgress(), Job->GetStatusText(), false);
+			}
+
+			if (Job->HasFailed()) {
+				Error = Job->GetError();
+
+				if (LoadingScreen != nullptr) {
+					LoadingScreen->HideLoadingImmediate();
+				}
+
+				Context->ResetTransitionState();
+				Replacement = Source;
+
+				return true;
+			}
+
+			if (!Job->IsReady()) {
+				return false;
+			}
+
+			const Core::FString TargetPath{State.mPendingRequest.mTargetScenePath};
+			const Core::FString TargetTag{State.mPendingRequest.mTargetPlayerStartTag};
+			const bool RestorePaused{State.mRestorePaused};
+			std::unique_ptr<Engine::FWorldContext> LoadedContext{Job->TakeContext()};
+			Context->ResetTransitionState();
+
+			if (!CompleteLoadedSceneContext(*Context, std::move(LoadedContext), TargetPath, TargetTag, RequireActiveCamera, RestorePaused, Error)) {
+				if (LoadingScreen != nullptr) {
+					LoadingScreen->HideLoadingImmediate();
+				}
+
+				Replacement = Source;
+
+				return true;
+			}
+
+			if (LoadingScreen != nullptr) {
+				LoadingScreen->FinishLoadingWithFade(0.25f);
+			}
+
+			Replacement = Source;
+
+			return true;
+		}
+
+		return false;
     }
 
     /**

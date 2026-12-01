@@ -38,6 +38,10 @@ namespace Engine {
         return mWorld;
     }
 
+	Engine::UGameInstance* Engine::AActor::GetGameInstance() const {
+		return mWorld != nullptr ? mWorld->GetGameInstance() : nullptr;
+	}
+
     /**
      * @brief 액터의 직접 외부 객체에서 Tick을 등록할 레벨을 찾습니다.
      */

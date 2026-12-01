@@ -171,6 +171,10 @@ namespace Game {
             return false;
         }
 
+		if (Engine::FWorldContext* ActiveContext{mEngine.GetWorldContext(mEngine.GetWorldHandle())}) {
+			ActiveContext->GetTransitionState().mCurrentScenePath = Startup;
+		}
+
         mViewport = std::make_unique<Engine::FSceneViewport>(&mRenderer, &mGameClient);
 
         MACAW_LOG(LogGame, Log, "Game world started from '{}'.", Startup);

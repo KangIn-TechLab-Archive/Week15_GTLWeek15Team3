@@ -7,6 +7,10 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/FReflectionRegistry.h"
 #include "Engine/AActor.h"
+#include "Engine/AGameMode.h"
+#include "Engine/AHUD.h"
+#include "Engine/APlayerController.h"
+#include "Engine/UGameInstance.h"
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/UBillboardTextComponent.h"
 #include "Engine/Component/UCameraComponent.h"
@@ -575,6 +579,67 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         auto* Camera{static_cast<Engine::UCameraComponent*>(FindComponent(Ref.Resolve(), Engine::UCameraComponent::StaticClass()))};
         return Camera != nullptr && mWorld.SetActiveCamera(Camera);
     };
+	World["OpenScene"] = [this](const Core::FString& ScenePath) {
+		return mWorld.OpenScene(ScenePath);
+	};
+	World["RequestLevelTransition"] = [this](const Core::FString& TargetScenePath, sol::optional<Core::FString> TargetTag) {
+		return mWorld.RequestLevelTransition(TargetScenePath, TargetTag.value_or(Core::FString{}));
+	};
+	World["RequestLevelTransitionWithLoadingScreen"] = [this](const Core::FString& TargetScenePath, sol::optional<Core::FString> TargetTag, sol::optional<Core::FString> WidgetAssetPath) {
+		Engine::FLevelTransitionRequest Request{};
+		Request.mMode = Engine::ELevelTransitionMode::LoadingScreen;
+		Request.mTargetScenePath = TargetScenePath;
+		Request.mTargetPlayerStartTag = TargetTag.value_or(Core::FString{});
+		Request.mLoadingWidgetAssetPath = WidgetAssetPath.value_or(Core::FString{});
+
+		return mWorld.RequestLevelTransitionWithConfig(Request);
+	};
+	World["GetGameMode"] = [this]() -> sol::optional<FActorRef> {
+		if (Engine::AGameMode* Mode{mWorld.GetAuthGameMode()}) {
+			return FActorRef{CoreUObject::MakeObjectRef(Mode)};
+		}
+
+		return sol::nullopt;
+	};
+	World["GetPlayerController"] = [this]() -> sol::optional<FActorRef> {
+		if (Engine::APlayerController* Controller{mWorld.GetFirstPlayerController()}) {
+			return FActorRef{CoreUObject::MakeObjectRef(Controller)};
+		}
+
+		return sol::nullopt;
+	};
+	World["GetHUD"] = [this]() -> sol::optional<FActorRef> {
+		if (Engine::AHUD* Hud{mWorld.GetHUD()}) {
+			return FActorRef{CoreUObject::MakeObjectRef(Hud)};
+		}
+
+		return sol::nullopt;
+	};
+	World["GetSelectedPlayerPawnClass"] = [this]() -> Core::FString {
+		const Engine::UGameInstance* GameInstance{mWorld.GetGameInstance()};
+
+		return GameInstance != nullptr ? GameInstance->GetSelectedPlayerPawnClassName() : Core::FString{};
+	};
+	World["SetSelectedPlayerPawnClass"] = [this](const Core::FString& ClassName) {
+		Engine::UGameInstance* GameInstance{mWorld.GetGameInstance()};
+
+		return GameInstance != nullptr && GameInstance->SetSelectedPlayerPawnClassName(ClassName);
+	};
+	World["GetSessionValue"] = [this](const Core::FString& Key) -> sol::optional<Core::FString> {
+		const Engine::UGameInstance* GameInstance{mWorld.GetGameInstance()};
+		Core::FString Value{};
+
+		if (GameInstance != nullptr && GameInstance->TryGetSessionValue(Key, Value)) {
+			return Value;
+		}
+
+		return sol::nullopt;
+	};
+	World["SetSessionValue"] = [this](const Core::FString& Key, const Core::FString& Value) {
+		Engine::UGameInstance* GameInstance{mWorld.GetGameInstance()};
+
+		return GameInstance != nullptr && GameInstance->SetSessionValue(Key, Value);
+	};
 
     Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight}});
 

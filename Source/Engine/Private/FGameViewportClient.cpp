@@ -5,7 +5,11 @@
  */
 
 #include "Engine/FGameViewportClient.h"
+#include "Engine/AHUD.h"
+#include "Engine/APlayerController.h"
 #include "Engine/Engine.h"
+#include "Engine/Subsystem/ULoadingScreenSubsystem.h"
+#include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/APlayerCameraManager.h"
@@ -78,6 +82,23 @@ namespace Engine {
         Engine::UWorld* World{mEngine != nullptr ? mEngine->GetWorld(mWorld) : nullptr};
 
         if (World != nullptr) {
+			Engine::AHUD* Hud{World->GetHUD()};
+			Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+			const bool RouteUI{Hud != nullptr && mLastViewportSize.x > 0.0f && mLastViewportSize.y > 0.0f && (Controller == nullptr || Controller->ShouldShowMouseCursor() || Controller->GetInputMode() != Engine::EPlayerInputMode::GameOnly)};
+
+			if (RouteUI) {
+				const FVector2 Pointer{Input.GetMousePosition(Core::EInputRoute::Application)};
+				Hud->HandlePointerMove(Pointer, mLastViewportSize);
+
+				if (Input.WasPressed(Core::EKey::MouseLeft, Core::EInputRoute::Application)) {
+					Hud->HandlePointerDown(Pointer, mLastViewportSize);
+				}
+
+				if (Input.WasReleased(Core::EKey::MouseLeft, Core::EInputRoute::Application)) {
+					Hud->HandlePointerUp(Pointer, mLastViewportSize);
+				}
+			}
+
             World->Input(Input, DeltaTime);
         }
     }
@@ -90,9 +111,40 @@ namespace Engine {
         RenderCore::IRendererModule* Renderer{mEngine != nullptr ? mEngine->GetRenderer() : nullptr};
         Engine::FSceneView View{};
 
-        if (Viewport == nullptr || World == nullptr || World->GetScene() == nullptr || Renderer == nullptr || !CalcSceneView(Viewport->GetSize(), View)) {
+        if (Viewport == nullptr || World == nullptr || World->GetScene() == nullptr || Renderer == nullptr) {
             return;
         }
+
+		const FVector2 ViewportSize{Viewport->GetSize()};
+		const Engine::UGameInstance* GameInstance{World->GetGameInstance()};
+		const Engine::ULoadingScreenSubsystem* LoadingScreen{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::ULoadingScreenSubsystem>() : nullptr};
+		const bool HasSceneView{CalcSceneView(ViewportSize, View)};
+
+		if (!HasSceneView) {
+			if (LoadingScreen == nullptr || !LoadingScreen->IsLoadingScreenVisible() || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
+				return;
+			}
+
+			// 선해제 로딩 공백 중 활성 카메라가 없을 때도 로딩 화면 UI를 출력할 기본 뷰 구성
+			View.mSize = ViewportSize;
+			View.mOrthographic = true;
+			View.mView = FMatrix::Identity();
+			View.mProjection = FMatrix::Identity();
+			View.mViewProjection = FMatrix::Identity();
+		}
+
+		mLastViewportSize = ViewportSize;
+		mWidgetDrawList.Clear();
+
+		if (HasSceneView) {
+			if (const Engine::AHUD* Hud{World->GetHUD()}) {
+				Hud->CollectHUDDrawCommands(mWidgetDrawList, ViewportSize);
+			}
+		}
+
+		if (LoadingScreen != nullptr) {
+			LoadingScreen->CollectLoadingDrawCommands(mWidgetDrawList, ViewportSize);
+		}
 
         Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, nullptr};
         Engine::FPrimitiveDrawInterface PhysicsBodies{};
@@ -103,6 +155,11 @@ namespace Engine {
             Family.mEditorElements = &PhysicsBodies;
             Family.mViewMode = Engine::EViewMode::PhysicsBodies;
         }
+
+		if (!mWidgetDrawList.IsEmpty()) {
+			mWidgetDrawList.SortByZOrder();
+			Family.mGameUI = &mWidgetDrawList;
+		}
 
         Renderer->BeginRenderingViewFamily(Family);
     }

@@ -7,16 +7,45 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Core/Guid.h"
+#include "Core/GuidHash.h"
 #include "Core/ReflectionMacros.h"
+
+#include <memory>
+#include <utility>
 
 namespace Core {
     class FArchive;
+}
+
+namespace CoreUObject {
+	class UObject;
 }
 
 namespace Engine {
 
     class FWorldContext;
     class AActor;
+	class USceneComponent;
+
+	// 프레임 분할 점진적 월드 로드가 유지하는 중간 직렬화 상태
+	struct FWorldIncrementalLoadState {
+		FWorldIncrementalLoadState();
+		~FWorldIncrementalLoadState();
+		FWorldIncrementalLoadState(Engine::FWorldIncrementalLoadState&&) noexcept;
+		Engine::FWorldIncrementalLoadState& operator=(Engine::FWorldIncrementalLoadState&&) noexcept;
+
+		Core::TMap<Core::FGuid, CoreUObject::UObject*, Core::FGuidHash> mObjects{};
+		Core::TArray<std::pair<Engine::USceneComponent*, Core::FGuid>> mAttachments{};
+		Core::TArray<std::unique_ptr<Engine::AActor>> mPendingActors{};
+		Uint32 mTotalActors{};
+		Uint32 mDeserializedActors{};
+		Uint32 mRegisteredActors{};
+		bool mActorsArrayOpen{};
+		bool mLevelObjectOpen{};
+		bool mWorldObjectOpen{};
+		bool mReferencesBound{};
+	};
 
     /**
      * @brief 월드 액터와 컴포넌트의 직렬화 및 객체 참조 복원을 담당합니다.
@@ -43,6 +72,21 @@ namespace Engine {
          * @return 로드한 액터들의 단독 소유 목록이며 오류는 아카이브에서 조회합니다.
          */
         static Core::TArray<std::unique_ptr<Engine::AActor>> LoadActors(Core::FArchive& Archive);
+
+		// 점진적 월드 로드를 시작하고 전체 액터 수를 확보
+		static bool BeginIncrementalLoad(Core::FArchive& Archive, const Engine::FWorldContext* Context, Engine::FWorldIncrementalLoadState& State);
+
+		// 다음 액터 하나의 직렬화 데이터를 역직렬화
+		static bool StepDeserializeActor(Core::FArchive& Archive, Engine::FWorldIncrementalLoadState& State, Core::FString& OutActorLabel);
+
+		// 역직렬화된 모든 액터의 계층 부착과 객체 참조 바인딩 마무리
+		static bool FinalizeDeserializedActors(Core::FArchive& Archive, Engine::FWorldIncrementalLoadState& State);
+
+		// 다음 액터 하나를 영속 레벨에 등록하며 관련 에셋을 로드
+		static bool StepRegisterActor(Core::FArchive& Archive, const Engine::FWorldContext* Context, Engine::FWorldIncrementalLoadState& State, Core::FString& OutActorLabel);
+
+		// 월드 참조와 월드 설정을 복원하고 컨테이너 닫기
+		static bool EndIncrementalLoad(Core::FArchive& Archive, const Engine::FWorldContext* Context, Engine::FWorldIncrementalLoadState& State);
     };
 
 }

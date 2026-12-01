@@ -22,6 +22,15 @@
 #include "Engine/Component/UBillboardComponent.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/APlayerCameraManager.h"
+#include "Engine/AGameMode.h"
+#include "Engine/AHUD.h"
+#include "Engine/APlayerController.h"
+#include "Engine/APlayerStart.h"
+#include "Engine/FProject.h"
+#include "Engine/UGameInstance.h"
+#include "Engine/UWorldSettings.h"
+#include "Engine/APawn.h"
+#include "Engine/Component/UMovementComponent.h"
 #include "Core/Input.h"
 #include "Core/Math.h"
 #include "Engine/Component/UPrimitiveComponent.h"
@@ -32,6 +41,7 @@
 #include "Engine/FWorldHit.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Core/Math/FMatrix.h"
+#include "Core/Math/FTransform.h"
 #include "Core/Math/FRay.h"
 #include "Asset/FMeshData.h"
 #include "Engine/FSceneInterface.h"
@@ -41,6 +51,7 @@
 #include "Engine/PrimitiveMesh.h"
 
 #include "CoreUObject/FObjectRegistry.h"
+#include "CoreUObject/Reflection/FReflectionRegistry.h"
 #include "CoreUObject/Reflection/UClass.h"
 #include "Core/Log/Log.h"
 #include "PhysicsRuntime/FPhysicsRuntime.h"
@@ -75,22 +86,127 @@ namespace Engine {
     }
 
     bool Engine::UWorld::OpenScene(const Core::FString& ScenePath) {
-        if ((mWorldType != Engine::EWorldType::Game && mWorldType != Engine::EWorldType::PIE) || !mWorldHandle.IsValid() || !CanBeginActor() || mAssets == nullptr || ScenePath.empty() || ScenePath.find('\0') != Core::FString::npos) {
-            return false;
-        }
-
-        Core::FString Error{};
-        const auto Path{mAssets->ResolvePath(Core::FilePath::FromUtf8(ScenePath), Error)};
-        std::error_code Code{};
-
-        if (Path.empty() || !std::filesystem::is_regular_file(Path, Code)) {
-            return false;
-        }
-
-        mPendingScenePath = ScenePath;
-
-        return true;
+		return RequestLevelTransition(ScenePath, {});
     }
+
+	bool Engine::UWorld::RequestLevelTransition(const Core::FString& TargetScenePath, const Core::FString& TargetPlayerStartTag) {
+		Engine::FLevelTransitionRequest Request{};
+		Request.mMode = Engine::ELevelTransitionMode::Direct;
+		Request.mTargetScenePath = TargetScenePath;
+		Request.mTargetPlayerStartTag = TargetPlayerStartTag;
+
+		return RequestLevelTransitionWithConfig(Request);
+	}
+
+	bool Engine::UWorld::RequestLevelTransitionWithConfig(const Engine::FLevelTransitionRequest& Request) {
+		if ((mWorldType != Engine::EWorldType::Game && mWorldType != Engine::EWorldType::PIE) || !mWorldHandle.IsValid() || !CanBeginActor() || mAssets == nullptr || Request.mTargetScenePath.empty() || Request.mTargetScenePath.find('\0') != Core::FString::npos) {
+			return false;
+		}
+
+		Core::FString Error{};
+		const std::filesystem::path ResolvedTarget{mAssets->ResolvePath(Core::FilePath::FromUtf8(Request.mTargetScenePath), Error)};
+		std::error_code Code{};
+
+		if (ResolvedTarget.empty() || !std::filesystem::is_regular_file(ResolvedTarget, Code)) {
+			return false;
+		}
+
+		mPendingScenePath = Request.mTargetScenePath;
+		mPendingTransitionRequest = Request;
+		mHasPendingTransitionRequest = true;
+
+		return true;
+	}
+
+	Engine::UGameInstance* Engine::UWorld::GetGameInstance() const {
+		return mGameInstance;
+	}
+
+	Engine::AGameMode* Engine::UWorld::GetAuthGameMode() const {
+		Engine::AGameMode* Mode{CoreUObject::Cast<Engine::AGameMode>(mGameMode.Get())};
+
+		return Mode != nullptr && !Mode->IsPendingDestroy() ? Mode : nullptr;
+	}
+
+	Engine::APlayerController* Engine::UWorld::GetFirstPlayerController() const {
+		Engine::APlayerController* Controller{CoreUObject::Cast<Engine::APlayerController>(mPlayerController.Get())};
+
+		return Controller != nullptr && !Controller->IsPendingDestroy() ? Controller : nullptr;
+	}
+
+	Engine::AHUD* Engine::UWorld::GetHUD() const {
+		Engine::AHUD* Hud{CoreUObject::Cast<Engine::AHUD>(mHUD.Get())};
+
+		return Hud != nullptr && !Hud->IsPendingDestroy() ? Hud : nullptr;
+	}
+
+	Engine::UWorldSettings* Engine::UWorld::GetWorldSettings() const {
+		if (mWorldSettings == nullptr) {
+			mWorldSettings = CoreUObject::NewObject<Engine::UWorldSettings>();
+
+			if (mWorldSettings != nullptr) {
+				mWorldSettings->SetName("WorldSettings");
+				mWorldSettings->SetOuter(const_cast<Engine::UWorld*>(this));
+			}
+		}
+
+		return mWorldSettings.get();
+	}
+
+	float Engine::UWorld::GetGravityZ() const {
+		if (mWorldSettings != nullptr && mWorldSettings->IsOverrideWorldGravity()) {
+			return mWorldSettings->GetGlobalGravityZ();
+		}
+
+		return -9.81f;
+	}
+
+	bool Engine::UWorld::TeleportActorToPlayerStart(Engine::AActor* Actor, const Core::FString& PlayerStartTag) {
+		if (Actor == nullptr || Actor->IsPendingDestroy() || mPersistentLevel == nullptr) {
+			return false;
+		}
+
+		Engine::APlayerStart* FirstStart{};
+		Engine::APlayerStart* MatchedStart{};
+
+		for (const auto& Candidate : mPersistentLevel->GetActors()) {
+			Engine::APlayerStart* Start{CoreUObject::Cast<Engine::APlayerStart>(Candidate.get())};
+
+			if (Start == nullptr || Start->IsPendingDestroy()) {
+				continue;
+			}
+
+			if (FirstStart == nullptr) {
+				FirstStart = Start;
+			}
+
+			if (!PlayerStartTag.empty() && Start->GetPlayerStartTag() == PlayerStartTag) {
+				MatchedStart = Start;
+				break;
+			}
+		}
+
+		Engine::APlayerStart* Chosen{MatchedStart != nullptr ? MatchedStart : FirstStart};
+
+		if (Chosen == nullptr) {
+			return false;
+		}
+
+		FTransform TargetTransform{Chosen->GetActorTransform()};
+		TargetTransform.mScale = Actor->GetActorTransform().mScale;
+
+		if (!Actor->SetActorTransform(TargetTransform)) {
+			return false;
+		}
+
+		for (const auto& Component : Actor->GetComponents()) {
+			if (Engine::UMovementComponent* Movement{CoreUObject::Cast<Engine::UMovementComponent>(Component.get())}) {
+				Movement->StopMovementImmediately();
+			}
+		}
+
+		return true;
+	}
 
     /**
      * @brief 월드의 에셋 로드에 사용할 관리자의 비소유 주소를 설정합니다.
@@ -140,6 +256,14 @@ namespace Engine {
     Asset::FAssetManager* Engine::UWorld::GetAssets() const {
         return mAssets;
     }
+
+	void Engine::UWorld::SetProject(Engine::FProject* Project) {
+		mProject = Project;
+	}
+
+	Engine::FProject* Engine::UWorld::GetProject() const {
+		return mProject;
+	}
 
     /**
      * @brief 물리 장면 생성에 사용할 PhysX 런타임의 비소유 주소를 설정합니다.
@@ -661,6 +785,9 @@ namespace Engine {
         mActiveCamera = {};
         mInputTarget = {};
         mPlayerCameraManager = {};
+		mGameMode = {};
+		mPlayerController = {};
+		mHUD = {};
         mPersistentLevel.reset();
         mScene.reset();
     }
@@ -733,6 +860,115 @@ namespace Engine {
             }
         }
 
+		// 게임 모드가 배치되어 있으면 컨트롤러, HUD, 기본 폰을 구성하고 없으면 기존 배치 액터를 유지
+		mGameMode = {};
+		mPlayerController = {};
+		mHUD = {};
+
+		if (mPersistentLevel != nullptr) {
+			for (const auto& Actor : mPersistentLevel->GetActors()) {
+				if (Actor->IsPendingDestroy()) {
+					continue;
+				}
+
+				if (Engine::AGameMode* Mode{CoreUObject::Cast<Engine::AGameMode>(Actor.get())}) {
+					mGameMode = Mode;
+					break;
+				}
+			}
+
+			// 씬에 배치된 게임 모드가 없으면 월드 설정 재정의 또는 프로젝트 기본 게임 모드로 자동 스폰
+			if (mGameMode.Get() == nullptr) {
+				const bool HasWorldOverride{mWorldSettings != nullptr && !mWorldSettings->GetGameModeOverride().empty()};
+				Core::FString ModeClassName{};
+
+				if (HasWorldOverride) {
+					ModeClassName = mWorldSettings->GetGameModeOverride();
+				} else if (mProject != nullptr && !mProject->GetDefaultGameMode().empty()) {
+					ModeClassName = mProject->GetDefaultGameMode();
+				}
+
+				if (!ModeClassName.empty()) {
+					const CoreUObject::UClass* ModeClass{CoreUObject::FReflectionRegistry::FindClass(ModeClassName)};
+
+					if (ModeClass == nullptr && ModeClassName.find("::") == Core::FString::npos) {
+						ModeClass = CoreUObject::FReflectionRegistry::FindClass("Engine::" + ModeClassName);
+					}
+
+					if (ModeClass != nullptr && ModeClass->CanCreate() && ModeClass->IsChildOf(Engine::AGameMode::StaticClass())) {
+						std::unique_ptr<CoreUObject::UObject> Object{ModeClass->CreateInstance()};
+						Engine::AGameMode* RawMode{CoreUObject::Cast<Engine::AGameMode>(Object.get())};
+
+						if (RawMode != nullptr) {
+							std::unique_ptr<Engine::AActor> ModeActor{static_cast<Engine::AActor*>(Object.release())};
+							ModeActor->SetName(ModeClass->GetName());
+							ModeActor->InitializeDefaultComponents();
+
+							if (HasWorldOverride) {
+								if (!mWorldSettings->GetDefaultPawnClass().empty()) {
+									RawMode->SetDefaultPawnClassName(mWorldSettings->GetDefaultPawnClass());
+								}
+
+								if (!mWorldSettings->GetPlayerControllerClass().empty()) {
+									RawMode->SetPlayerControllerClassName(mWorldSettings->GetPlayerControllerClass());
+								}
+
+								if (!mWorldSettings->GetHUDClass().empty()) {
+									RawMode->SetHUDClassName(mWorldSettings->GetHUDClass());
+								}
+
+								RawMode->SetRespectGameInstancePawnSelection(mWorldSettings->ShouldRespectGameInstancePawnSelection());
+							}
+
+							if (mPersistentLevel->AddActor(std::move(ModeActor))) {
+								mGameMode = RawMode;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if (Engine::AGameMode* Mode{GetAuthGameMode()}) {
+			Mode->InitGame(mIncomingPlayerStartTag);
+		} else {
+			// 전달받은 시작 태그에 해당하는 PlayerStart로 플레이어를 배치
+			ApplyIncomingPlayerStart();
+		}
+
+		// 레벨 내 활성 플레이어 컨트롤러와 HUD 참조를 수집
+		if (mPersistentLevel != nullptr) {
+			for (const auto& Actor : mPersistentLevel->GetActors()) {
+				if (Actor->IsPendingDestroy()) {
+					continue;
+				}
+
+				if (mPlayerController.Get() == nullptr) {
+					if (Engine::APlayerController* Controller{CoreUObject::Cast<Engine::APlayerController>(Actor.get())}) {
+						mPlayerController = Controller;
+					}
+				}
+
+				if (mHUD.Get() == nullptr) {
+					if (Engine::AHUD* Hud{CoreUObject::Cast<Engine::AHUD>(Actor.get())}) {
+						mHUD = Hud;
+					}
+				}
+			}
+
+			if (Engine::APlayerController* Controller{GetFirstPlayerController()}) {
+				if (Controller->GetPlayerCameraManager() == nullptr) {
+					Controller->SetPlayerCameraManager(GetPlayerCameraManager());
+				}
+
+				if (Controller->GetHUD() == nullptr && GetHUD() != nullptr) {
+					Controller->SetHUD(GetHUD());
+				}
+			}
+		}
+
+		mSubsystems.NotifyWorldBeginPlay();
+
         const auto Handles{GetActorRefs()};
 
         for (const CoreUObject::TObjectRef<Engine::AActor> Handle : Handles) {
@@ -756,6 +992,9 @@ namespace Engine {
             CameraManager->UpdateCamera({});
         }
 
+		// 스폰 직후 이미 겹친 볼륨이 즉시 재전환되지 않도록 초기 겹침 상태를 기록
+		SyncInitialOverlaps();
+
         mPlayState = Engine::EWorldPlayState::Playing;
 
         return true;
@@ -766,6 +1005,8 @@ namespace Engine {
      */
     void Engine::UWorld::EndPlay() {
         mPendingScenePath.clear();
+		mPendingTransitionRequest = {};
+		mHasPendingTransitionRequest = false;
 
         if (mDispatchDepth != 0) {
             mEndPlayRequested = true;
@@ -793,6 +1034,9 @@ namespace Engine {
 
         DestroyActor(mPlayerCameraManager);
         mPlayerCameraManager = {};
+		mGameMode = {};
+		mPlayerController = {};
+		mHUD = {};
         mLuaRuntime.reset();
         DestroyPhysicsScene();
         mPlayState = Engine::EWorldPlayState::Stopped;
@@ -805,6 +1049,10 @@ namespace Engine {
         const bool EditorTick{mPlayState == Engine::EWorldPlayState::Stopped && (mWorldType == Engine::EWorldType::Editor || mWorldType == Engine::EWorldType::EditorPreview)};
 
         const bool PauseTick{mPlayState == Engine::EWorldPlayState::Paused};
+
+		if (mPlayState == Engine::EWorldPlayState::Playing && mWorldSettings != nullptr) {
+			DeltaTime = DeltaTime * mWorldSettings->GetTimeDilation();
+		}
 
         return (mPlayState == Engine::EWorldPlayState::Playing || EditorTick || PauseTick) && TickActors(DeltaTime, EditorTick, PauseTick);
     }
@@ -921,6 +1169,17 @@ namespace Engine {
         if (mLuaRuntime != nullptr) {
             mLuaRuntime->SetFrameInput(Input);
         }
+
+		if (Engine::APlayerController* Controller{GetFirstPlayerController()}) {
+			if (!Input.IsGameInputEnabled() || !Controller->HasBegunPlay()) {
+				return false;
+			}
+
+			FDispatchScope Scope{this};
+			Controller->Input(Input, DeltaTime);
+
+			return true;
+		}
 
         Engine::AActor* Actor{GetInputTarget()};
         if (!Input.IsGameInputEnabled() || Actor == nullptr || !Actor->HasBegunPlay()) {
@@ -1078,6 +1337,67 @@ namespace Engine {
             }
         }
     }
+
+	void Engine::UWorld::SyncInitialOverlaps() {
+		using FOverlapPair = std::pair<CoreUObject::TObjectRef<Engine::UPrimitiveComponent>, CoreUObject::TObjectRef<Engine::UPrimitiveComponent>>;
+
+		mOverlaps.clear();
+
+		if (mPhysicsScene == nullptr || mPersistentLevel == nullptr) {
+			return;
+		}
+
+		Core::TArray<PhysicsRuntime::FBodyInstance*> Bodies{};
+
+		for (const auto& Actor : mPersistentLevel->GetActors()) {
+			if (Actor->IsPendingDestroy()) {
+				continue;
+			}
+
+			for (const auto& Component : Actor->GetComponents()) {
+				Engine::UPrimitiveComponent* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())};
+
+				if (Primitive == nullptr || !Primitive->GetGenerateOverlapEvents() || !Primitive->ComponentOverlapMulti(Bodies)) {
+					continue;
+				}
+
+				for (const PhysicsRuntime::FBodyInstance* Body : Bodies) {
+					Engine::UPrimitiveComponent* Other{Body->GetOwnerComponent()};
+
+					if (Other == nullptr || Other == Primitive || !Other->GetGenerateOverlapEvents() || Other->GetOwner() == Primitive->GetOwner()) {
+						continue;
+					}
+
+					FOverlapPair Pair{std::less<>{}(Primitive, Other) ? FOverlapPair{Primitive, Other} : FOverlapPair{Other, Primitive}};
+
+					if (std::find(mOverlaps.begin(), mOverlaps.end(), Pair) == mOverlaps.end()) {
+						mOverlaps.push_back(std::move(Pair));
+					}
+				}
+			}
+		}
+	}
+
+	void Engine::UWorld::ApplyIncomingPlayerStart() {
+		if (mPersistentLevel == nullptr) {
+			return;
+		}
+
+		Engine::AActor* Target{GetInputTarget()};
+
+		if (Target == nullptr) {
+			for (const auto& Actor : mPersistentLevel->GetActors()) {
+				if (!Actor->IsPendingDestroy() && CoreUObject::Cast<Engine::APawn>(Actor.get()) != nullptr) {
+					Target = Actor.get();
+					break;
+				}
+			}
+		}
+
+		if (Target != nullptr) {
+			TeleportActorToPlayerStart(Target, mIncomingPlayerStartTag);
+		}
+	}
 
     /**
      * @brief 전달 깊이를 줄이고 안전한 경계에서 지연 작업을 처리합니다.

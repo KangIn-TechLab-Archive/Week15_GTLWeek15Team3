@@ -17,6 +17,7 @@
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
+#include "Engine/UWorldSettings.h"
 #include "Engine/FWorldContext.h"
 #include "CoreUObject/UObject.h"
 #include "Core/GuidHash.h"
@@ -379,6 +380,15 @@ namespace Engine {
 
         SerializeWorldReferences(Archive, World, &Objects);
 
+		if (Engine::UWorldSettings* Settings{World->GetWorldSettings()}) {
+			if (!Archive.IsLoading() || Archive.HasField("WorldSettings")) {
+				if (Archive.BeginObject("WorldSettings")) {
+					Settings->GetClass()->SerializeClassProperties(Settings, Archive, CoreUObject::UObject::StaticClass()->FindClassProperty("Id"));
+					Archive.EndObject();
+				}
+			}
+		}
+
         Archive.EndObject();
     }
 
@@ -420,5 +430,184 @@ namespace Engine {
 
         return Actors;
     }
+
+	FWorldIncrementalLoadState::FWorldIncrementalLoadState() = default;
+
+	FWorldIncrementalLoadState::~FWorldIncrementalLoadState() = default;
+
+	FWorldIncrementalLoadState::FWorldIncrementalLoadState(Engine::FWorldIncrementalLoadState&&) noexcept = default;
+
+	Engine::FWorldIncrementalLoadState& FWorldIncrementalLoadState::operator=(Engine::FWorldIncrementalLoadState&&) noexcept = default;
+
+	bool Engine::FWorldSerializer::BeginIncrementalLoad(Core::FArchive& Archive, const Engine::FWorldContext* Context, Engine::FWorldIncrementalLoadState& State) {
+		State = {};
+
+		Engine::UWorld* World{Context != nullptr ? Context->GetWorld() : nullptr};
+
+		if (!Archive.IsLoading() || World == nullptr || World->GetPersistentLevel() == nullptr) {
+			Archive.SetError("Cannot start incremental load for an invalid world");
+
+			return false;
+		}
+
+		Uint32 Version{1u};
+		Archive.Serialize("Version", Version);
+
+		if (Archive.HasError() || Version != 1u) {
+			if (!Archive.HasError()) {
+				Archive.SetError("Unsupported scene version");
+			}
+
+			return false;
+		}
+
+		if (!Archive.BeginObject("World")) {
+			return false;
+		}
+
+		State.mWorldObjectOpen = true;
+		SerializeHeader(Archive, World, &State.mObjects);
+
+		if (Archive.HasError()) {
+			return false;
+		}
+
+		Engine::ULevel* Level{World->GetPersistentLevel()};
+
+		if (!Level->GetActors().empty()) {
+			Archive.SetError("Cannot load a scene into a populated level");
+
+			return false;
+		}
+
+		if (Archive.BeginObject("PersistentLevel")) {
+			State.mLevelObjectOpen = true;
+			SerializeHeader(Archive, Level, &State.mObjects);
+
+			if (Archive.HasError()) {
+				return false;
+			}
+
+			if (Archive.BeginArray("Actors", State.mTotalActors)) {
+				State.mActorsArrayOpen = true;
+				State.mPendingActors.reserve(State.mTotalActors);
+			}
+		}
+
+		return !Archive.HasError();
+	}
+
+	bool Engine::FWorldSerializer::StepDeserializeActor(Core::FArchive& Archive, Engine::FWorldIncrementalLoadState& State, Core::FString& OutActorLabel) {
+		OutActorLabel.clear();
+
+		if (!State.mActorsArrayOpen || State.mDeserializedActors >= State.mTotalActors || Archive.HasError()) {
+			return false;
+		}
+
+		const Uint32 Index{State.mDeserializedActors};
+
+		if (!Archive.BeginObject(std::to_string(Index))) {
+			return false;
+		}
+
+		std::unique_ptr<CoreUObject::UObject> Object{CreateSerializedObject(Archive, &State.mObjects, Engine::AActor::StaticClass())};
+
+		if (Object != nullptr && !Archive.HasError()) {
+			std::unique_ptr<Engine::AActor> Actor{static_cast<Engine::AActor*>(Object.release())};
+			OutActorLabel = !Actor->GetName().empty() ? Actor->GetName() : Actor->GetClass()->GetName();
+			SerializeComponents(Archive, Actor.get(), &State.mObjects, State.mAttachments);
+			State.mPendingActors.push_back(std::move(Actor));
+		}
+
+		Archive.EndObject();
+		++State.mDeserializedActors;
+
+		return !Archive.HasError();
+	}
+
+	bool Engine::FWorldSerializer::FinalizeDeserializedActors(Core::FArchive& Archive, Engine::FWorldIncrementalLoadState& State) {
+		if (State.mActorsArrayOpen) {
+			Archive.EndArray();
+			State.mActorsArrayOpen = false;
+		}
+
+		if (Archive.HasError()) {
+			return false;
+		}
+
+		if (!State.mReferencesBound) {
+			RestoreAttachments(Archive, State.mObjects, State.mAttachments);
+
+			if (Archive.HasError()) {
+				return false;
+			}
+
+			BindObjectReferences(State.mObjects);
+			State.mReferencesBound = true;
+		}
+
+		return !Archive.HasError();
+	}
+
+	bool Engine::FWorldSerializer::StepRegisterActor(Core::FArchive& Archive, const Engine::FWorldContext* Context, Engine::FWorldIncrementalLoadState& State, Core::FString& OutActorLabel) {
+		OutActorLabel.clear();
+
+		Engine::UWorld* World{Context != nullptr ? Context->GetWorld() : nullptr};
+		Engine::ULevel* Level{World != nullptr ? World->GetPersistentLevel() : nullptr};
+
+		if (Level == nullptr || State.mRegisteredActors >= State.mPendingActors.size() || Archive.HasError()) {
+			return false;
+		}
+
+		std::unique_ptr<Engine::AActor>& Pending{State.mPendingActors[State.mRegisteredActors]};
+
+		if (Pending != nullptr) {
+			OutActorLabel = !Pending->GetName().empty() ? Pending->GetName() : Pending->GetClass()->GetName();
+
+			if (!Level->AddActor(std::move(Pending))) {
+				Archive.SetError("Actor ownership is invalid");
+
+				return false;
+			}
+		}
+
+		++State.mRegisteredActors;
+
+		return !Archive.HasError();
+	}
+
+	bool Engine::FWorldSerializer::EndIncrementalLoad(Core::FArchive& Archive, const Engine::FWorldContext* Context, Engine::FWorldIncrementalLoadState& State) {
+		Engine::UWorld* World{Context != nullptr ? Context->GetWorld() : nullptr};
+
+		if (State.mActorsArrayOpen) {
+			Archive.EndArray();
+			State.mActorsArrayOpen = false;
+		}
+
+		if (State.mLevelObjectOpen) {
+			Archive.EndObject();
+			State.mLevelObjectOpen = false;
+		}
+
+		if (!Archive.HasError() && World != nullptr) {
+			SerializeWorldReferences(Archive, World, &State.mObjects);
+
+			if (Engine::UWorldSettings* Settings{World->GetWorldSettings()}) {
+				if (!Archive.IsLoading() || Archive.HasField("WorldSettings")) {
+					if (Archive.BeginObject("WorldSettings")) {
+						Settings->GetClass()->SerializeClassProperties(Settings, Archive, CoreUObject::UObject::StaticClass()->FindClassProperty("Id"));
+						Archive.EndObject();
+					}
+				}
+			}
+		}
+
+		if (State.mWorldObjectOpen) {
+			Archive.EndObject();
+			State.mWorldObjectOpen = false;
+		}
+
+		return !Archive.HasError();
+	}
 
 }
