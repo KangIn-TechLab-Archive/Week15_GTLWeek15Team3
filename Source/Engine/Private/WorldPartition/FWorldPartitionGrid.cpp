@@ -41,6 +41,7 @@ namespace Engine {
 
 	void FWorldPartitionGrid::Clear() {
 		mCells.clear();
+		mMaxBoundsPadding = 0.0f;
 	}
 
 	const FVector& FWorldPartitionGrid::GetOrigin() const {
@@ -52,6 +53,13 @@ namespace Engine {
 	}
 
 	bool FWorldPartitionGrid::RegisterCell(const Engine::FWorldPartitionCellDesc& Desc) {
+		const FBox Nominal{ComputeCellBounds(Desc.mIndex, mOrigin, mCellSize)};
+		const float PadMinX{std::max(0.0f, Nominal.mMinimum.x - Desc.mBounds.mMinimum.x)};
+		const float PadMaxX{std::max(0.0f, Desc.mBounds.mMaximum.x - Nominal.mMaximum.x)};
+		const float PadMinY{std::max(0.0f, Nominal.mMinimum.y - Desc.mBounds.mMinimum.y)};
+		const float PadMaxY{std::max(0.0f, Desc.mBounds.mMaximum.y - Nominal.mMaximum.y)};
+		const float CellPad{std::max(std::max(PadMinX, PadMaxX), std::max(PadMinY, PadMaxY))};
+		mMaxBoundsPadding = std::max(mMaxBoundsPadding, CellPad);
 		mCells[Desc.mIndex] = Desc;
 
 		return true;
@@ -99,9 +107,10 @@ namespace Engine {
 			return Result;
 		}
 
+		const float SearchRadius{Radius + mMaxBoundsPadding};
 		const FBox QueryBox{
-			FVector{Center.x - Radius, Center.y - Radius, Center.z},
-			FVector{Center.x + Radius, Center.y + Radius, Center.z}
+			FVector{Center.x - SearchRadius, Center.y - SearchRadius, Center.z},
+			FVector{Center.x + SearchRadius, Center.y + SearchRadius, Center.z}
 		};
 		const Engine::FCellIndex MinCell{ComputeCellIndex(QueryBox.mMinimum, mOrigin, mCellSize)};
 		const Engine::FCellIndex MaxCell{ComputeCellIndex(QueryBox.mMaximum, mOrigin, mCellSize)};
@@ -123,8 +132,15 @@ namespace Engine {
 
 	Core::TArray<Engine::FCellIndex> FWorldPartitionGrid::GetOverlappingCellIndices(const FBox& Bounds) const {
 		Core::TArray<Engine::FCellIndex> Result{};
+		// 격자 경계선에 정확히 닿는 경우 인접 셀로 오판하지 않도록 미세 여유를 차감
+		const float BoundaryEpsilon{0.001f};
+		const FVector AdjustedMax{
+			std::max(Bounds.mMinimum.x, Bounds.mMaximum.x - BoundaryEpsilon),
+			std::max(Bounds.mMinimum.y, Bounds.mMaximum.y - BoundaryEpsilon),
+			Bounds.mMaximum.z
+		};
 		const Engine::FCellIndex MinCell{ComputeCellIndex(Bounds.mMinimum, mOrigin, mCellSize)};
-		const Engine::FCellIndex MaxCell{ComputeCellIndex(Bounds.mMaximum, mOrigin, mCellSize)};
+		const Engine::FCellIndex MaxCell{ComputeCellIndex(AdjustedMax, mOrigin, mCellSize)};
 
 		for (Int32 Y{MinCell.Y}; Y <= MaxCell.Y; ++Y) {
 			for (Int32 X{MinCell.X}; X <= MaxCell.X; ++X) {

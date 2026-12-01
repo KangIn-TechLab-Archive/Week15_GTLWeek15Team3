@@ -335,8 +335,9 @@ namespace Editor {
 
 		for (const auto& Entry : Grid.GetCells()) {
 			const Engine::FWorldPartitionCellDesc& Cell{Entry.second};
-			const ImVec2 TopLeft{ProjectWorldXY(Center, Settings.mGridOrigin, PixelsPerMeter, Cell.mBounds.mMinimum.x, Cell.mBounds.mMaximum.y)};
-			const ImVec2 BottomRight{ProjectWorldXY(Center, Settings.mGridOrigin, PixelsPerMeter, Cell.mBounds.mMaximum.x, Cell.mBounds.mMinimum.y)};
+			const FBox GridBounds{Engine::FWorldPartitionGrid::ComputeCellBounds(Cell.mIndex, Settings.mGridOrigin, Settings.mCellSize)};
+			const ImVec2 TopLeft{ProjectWorldXY(Center, Settings.mGridOrigin, PixelsPerMeter, GridBounds.mMinimum.x, GridBounds.mMaximum.y)};
+			const ImVec2 BottomRight{ProjectWorldXY(Center, Settings.mGridOrigin, PixelsPerMeter, GridBounds.mMaximum.x, GridBounds.mMinimum.y)};
 			const bool Selected{mHasSelectedCell && mSelectedCell == Cell.mIndex};
 			const ImU32 FillColor{Selected ? IM_COL32(75, 165, 240, 215) : IM_COL32(55, 115, 175, 165)};
 
@@ -494,8 +495,9 @@ namespace Editor {
 
 		for (const auto& Entry : Partition->GetRuntimeCells()) {
 			const Engine::UWorldPartitionSubsystem::FRuntimeCell& Cell{Entry.second};
-			const ImVec2 TopLeft{ProjectWorldXY(Center, Anchor, PixelsPerMeter, Cell.mDesc.mBounds.mMinimum.x, Cell.mDesc.mBounds.mMaximum.y)};
-			const ImVec2 BottomRight{ProjectWorldXY(Center, Anchor, PixelsPerMeter, Cell.mDesc.mBounds.mMaximum.x, Cell.mDesc.mBounds.mMinimum.y)};
+			const FBox GridBounds{Engine::FWorldPartitionGrid::ComputeCellBounds(Cell.mDesc.mIndex, Settings.mGridOrigin, Settings.mCellSize)};
+			const ImVec2 TopLeft{ProjectWorldXY(Center, Anchor, PixelsPerMeter, GridBounds.mMinimum.x, GridBounds.mMaximum.y)};
+			const ImVec2 BottomRight{ProjectWorldXY(Center, Anchor, PixelsPerMeter, GridBounds.mMaximum.x, GridBounds.mMinimum.y)};
 			const bool Selected{mHasSelectedCell && mSelectedCell == Cell.mDesc.mIndex};
 
 			DrawList->AddRectFilled(TopLeft, BottomRight, CellStateColor(Cell.mState));

@@ -124,22 +124,8 @@ namespace Engine {
 		}
 
 		const Core::TArray<Engine::FCellIndex> InitialCells{mGrid.QueryCellsInRadiusXY(Position, mSettings.mActivationRange)};
-		Core::TArray<Engine::FCellIndex> RequiredCells{InitialCells};
-
-		// 의존 셀까지 함께 수집해 초기 충돌체 누락을 방지
-		for (std::size_t Index{}; Index < RequiredCells.size(); ++Index) {
-			const Core::TMap<Engine::FCellIndex, FRuntimeCell, Engine::FCellIndexHash>::iterator Found{mRuntimeCells.find(RequiredCells[Index])};
-
-			if (Found == mRuntimeCells.end()) {
-				continue;
-			}
-
-			for (const Engine::FCellIndex& Dep : Found->second.mDesc.mDependencies) {
-				if (std::find(RequiredCells.begin(), RequiredCells.end(), Dep) == RequiredCells.end()) {
-					RequiredCells.push_back(Dep);
-				}
-			}
-		}
+		// 각 셀은 콘텐츠 바운드와 초기 위치의 거리만으로 독립 활성화
+		const Core::TArray<Engine::FCellIndex>& RequiredCells{InitialCells};
 
 		Uint32 ActivatedCount{};
 
@@ -490,36 +476,7 @@ namespace Engine {
 	}
 
 	void UWorldPartitionSubsystem::PropagateCellDependencies() {
-		Core::TArray<Engine::FCellIndex> ActiveRequests{};
-
-		for (const auto& Entry : mRuntimeCells) {
-			if (StateRank(Entry.second.mDesiredState) > 0 && !Entry.second.mDesc.mDependencies.empty()) {
-				ActiveRequests.push_back(Entry.first);
-			}
-		}
-
-		for (std::size_t Index{}; Index < ActiveRequests.size(); ++Index) {
-			const Core::TMap<Engine::FCellIndex, FRuntimeCell, Engine::FCellIndexHash>::iterator SourceIt{mRuntimeCells.find(ActiveRequests[Index])};
-
-			if (SourceIt == mRuntimeCells.end()) {
-				continue;
-			}
-
-			const Engine::EWorldPartitionCellState RequiredState{SourceIt->second.mDesiredState};
-
-			for (const Engine::FCellIndex& DepIndex : SourceIt->second.mDesc.mDependencies) {
-				const Core::TMap<Engine::FCellIndex, FRuntimeCell, Engine::FCellIndexHash>::iterator DepIt{mRuntimeCells.find(DepIndex)};
-
-				if (DepIt == mRuntimeCells.end() || DepIt->second.mForcedUnloaded) {
-					continue;
-				}
-
-				if (StateRank(RequiredState) > StateRank(DepIt->second.mDesiredState)) {
-					DepIt->second.mDesiredState = RequiredState;
-					ActiveRequests.push_back(DepIndex);
-				}
-			}
-		}
+		// 셀 간 연쇄 전파 없이 각 셀의 콘텐츠 바운드와 스트리밍 소스 거리만으로 독립 결정
 	}
 
 	void UWorldPartitionSubsystem::RequestCellLoads() {

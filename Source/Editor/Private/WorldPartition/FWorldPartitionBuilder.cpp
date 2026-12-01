@@ -263,35 +263,18 @@ namespace Editor {
 			Cell->mActorCount = static_cast<Uint32>(Cell->mActorGuids.size());
 
 			if (Desc.mHasValidBounds) {
+				// 소속 액터의 실제 바운드를 포함하도록 셀 콘텐츠 바운드를 확장
+				Cell->mBounds.mMinimum.x = std::min(Cell->mBounds.mMinimum.x, Desc.mBounds.mMinimum.x);
+				Cell->mBounds.mMinimum.y = std::min(Cell->mBounds.mMinimum.y, Desc.mBounds.mMinimum.y);
 				Cell->mBounds.mMinimum.z = std::min(Cell->mBounds.mMinimum.z, Desc.mBounds.mMinimum.z);
+				Cell->mBounds.mMaximum.x = std::max(Cell->mBounds.mMaximum.x, Desc.mBounds.mMaximum.x);
+				Cell->mBounds.mMaximum.y = std::max(Cell->mBounds.mMaximum.y, Desc.mBounds.mMaximum.y);
 				Cell->mBounds.mMaximum.z = std::max(Cell->mBounds.mMaximum.z, Desc.mBounds.mMaximum.z);
 			}
 		}
 
-		// 여러 셀에 걸친 액터는 겹치는 이웃 셀이 소유 셀을 함께 요청하도록 의존성 기록
-		for (const Engine::FWorldPartitionActorDesc& Desc : OutDescriptors) {
-			if (!Desc.mIsSpatiallyLoaded) {
-				continue;
-			}
-
-			const Core::TMap<Core::FGuid, Core::TArray<Engine::FCellIndex>, Core::FGuidHash>::const_iterator OverlapIt{OverlapCellsByActor.find(Desc.mActorGuid)};
-
-			if (OverlapIt == OverlapCellsByActor.end()) {
-				continue;
-			}
-
-			for (const Engine::FCellIndex& OverlapCell : OverlapIt->second) {
-				if (OverlapCell == Desc.mOwnerCell) {
-					continue;
-				}
-
-				if (Engine::FWorldPartitionCellDesc* Neighbor{OutGrid.FindCellMutable(OverlapCell)}) {
-					if (std::find(Neighbor->mDependencies.begin(), Neighbor->mDependencies.end(), Desc.mOwnerCell) == Neighbor->mDependencies.end()) {
-						Neighbor->mDependencies.push_back(Desc.mOwnerCell);
-					}
-				}
-			}
-		}
+		// 여러 셀에 걸친 액터는 셀 간 의존성 사슬 대신 위에서 확장한 셀 콘텐츠 바운드 거리 판정으로 처리
+		(void)OverlapCellsByActor;
 
 		return true;
 	}

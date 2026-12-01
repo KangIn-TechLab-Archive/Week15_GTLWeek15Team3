@@ -41,6 +41,8 @@ namespace Engine {
 	private:
 		FVector mOrigin{};
 		float mCellSize{128.0f};
+		// 셀 콘텐츠 바운드가 기본 격자 칸을 넘어선 최대 평면 여유 거리
+		float mMaxBoundsPadding{0.0f};
 		Core::TMap<Engine::FCellIndex, Engine::FWorldPartitionCellDesc, Engine::FCellIndexHash> mCells{};
 	};
 
