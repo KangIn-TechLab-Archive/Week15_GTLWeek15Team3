@@ -1,7 +1,7 @@
 #include "Engine/Navigation/ARecastNavMesh.h"
 
 #include "Core/Literals/UnitLiterals.h"
-#include "Engine/FPrimitiveDrawInterface.h"
+#include "Navigation/RecastNavMeshDebugDraw.h"
 #include "Navigation/RecastNavMeshGenerator.h"
 
 #include <recastnavigation/DetourNavMeshQuery.h>
@@ -137,29 +137,7 @@ namespace Engine {
     }
 
     void FPImplRecastNavMesh::Draw(Engine::FPrimitiveDrawInterface& DrawInterface) const {
-        const dtNavMesh& Mesh{*mMesh};
-        const FVector Offset{0.0f, 0.0f, (0.03_m).GetBase()};
-        const FVector PolygonColor{0.26f, 0.83f, 0.38f};
-        const FVector TileColor{0.28f, 0.75f, 1.0f};
-
-        for (int TileIndex{}; TileIndex < Mesh.getMaxTiles(); ++TileIndex) {
-            const dtMeshTile* Tile{Mesh.getTile(TileIndex)};
-
-            if (Tile->header == nullptr) {
-                continue;
-            }
-
-            for (int PolygonIndex{}; PolygonIndex < Tile->header->polyCount; ++PolygonIndex) {
-                const dtPoly& Polygon{Tile->polys[PolygonIndex]};
-
-                for (int Edge{}; Edge < Polygon.vertCount; ++Edge) {
-                    const FVector A{Engine::FromRecastPosition(Tile->verts + Polygon.verts[Edge] * 3) + Offset};
-                    const FVector B{Engine::FromRecastPosition(Tile->verts + Polygon.verts[(Edge + 1) % Polygon.vertCount] * 3) + Offset};
-                    const bool TileEdge{(Polygon.neis[Edge] & DT_EXT_LINK) != 0};
-                    DrawInterface.DrawLine(A, B, TileEdge ? TileColor : PolygonColor, true, TileEdge ? 2.0f : 1.0f);
-                }
-            }
-        }
+        Engine::DrawRecastNavMesh(DrawInterface, *mMesh);
     }
 
     ARecastNavMesh::ARecastNavMesh()

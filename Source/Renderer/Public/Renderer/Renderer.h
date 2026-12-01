@@ -11,6 +11,7 @@
 #include "Engine/FSceneInterface.h"
 #include "Engine/FRenderTarget.h"
 #include "Engine/FSceneViewFamily.h"
+#include "Engine/FDrawVertex.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/EVertexFactoryType.h"
 #include "Engine/EEditorMesh.h"
@@ -376,7 +377,8 @@ namespace Renderer {
          * @param[in] Elements 이번 프레임의 에디터 보조 도형입니다.
          * @param[in] DepthTest 깊이 검사를 적용할지 지정합니다.
          */
-        void DrawLines(const Engine::FPrimitiveDrawInterface* Elements, bool DepthTest);
+        void DrawLines(const Engine::FPrimitiveDrawInterface* Elements, bool DepthTest, bool DepthWrite = true);
+        void DrawTriangles(const Engine::FPrimitiveDrawInterface* Elements);
 
         /**
          * @brief 깊이 검사 단계에 해당하는 에디터 메시들을 GPU에 제출합니다.
@@ -600,6 +602,9 @@ namespace Renderer {
          */
         Microsoft::WRL::ComPtr<ID3D11InputLayout> mLineLayout{};
 
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> mTriangleVertexShader{};
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> mTriangleLayout{};
+
         /**
          * @brief 뷰·투영 상수 버퍼입니다.
          */
@@ -625,6 +630,8 @@ namespace Renderer {
          * @brief 보조 선분용 동적 정점 버퍼입니다.
          */
         RenderCore::TVertexBuffer<Renderer::FLineVertex> mLineBuffer{};
+
+        RenderCore::TVertexBuffer<Engine::FDrawVertex> mTriangleBuffer{};
 
         /**
          * @brief 메시 인스턴스의 객체 상수를 업로드하는 인스턴스 버퍼입니다.

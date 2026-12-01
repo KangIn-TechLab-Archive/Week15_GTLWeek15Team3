@@ -238,6 +238,7 @@ namespace Renderer {
         mLandscapeLodBuffer.Reset();
         mLineViewBuffer.Reset();
         mLineBuffer.Reset();
+        mTriangleBuffer.Reset();
         mMeshInstanceBuffer.Reset();
 
         mShadowDepthPass.reset();
@@ -258,6 +259,8 @@ namespace Renderer {
         mLineVertexShader.Reset();
         mLinePixelShader.Reset();
         mLineLayout.Reset();
+        mTriangleVertexShader.Reset();
+        mTriangleLayout.Reset();
 
         mGizmoVertexShader.Reset();
         mGizmoPixelShader.Reset();
@@ -564,7 +567,9 @@ namespace Renderer {
         mStats.mVisiblePrimitives += Editor.mVisiblePrimitives;
 
         if (Family.mEditorElements != nullptr) {
+            DrawTriangles(Family.mEditorElements);
             DrawMeshes(Family.mEditorElements, true);
+            DrawLines(Family.mEditorElements, true, false);
             DrawLines(Family.mEditorElements, true);
         }
 
@@ -583,6 +588,7 @@ namespace Renderer {
         mStats.mDrawCalls += mTranslucencyMeshPass->RenderOverlayTexts(Family, TranslucencyParameters);
 
         mStats.mGpuBytes = Scene->GetPrimitiveCount() * sizeof(Renderer::FObjectConstants) + sizeof(FMatrix) + sizeof(Renderer::FEditorMeshConstants) + mLineBuffer.GetResourceBytes() + Target->GetResourceBytes();
+        mStats.mGpuBytes += mTriangleBuffer.GetResourceBytes();
         mStats.mGpuBytes += mTextRenderer != nullptr ? mTextRenderer->GetResourceBytes() : 0;
 		mStats.mGpuBytes += mGameUIRenderer != nullptr ? mGameUIRenderer->GetResourceBytes() : 0;
         mStats.mGpuBytes += mSpriteRenderer != nullptr ? mSpriteRenderer->GetResourceBytes() : 0;
@@ -920,6 +926,8 @@ namespace Renderer {
         Microsoft::WRL::ComPtr<ID3D11VertexShader> LineVertex{};
         Microsoft::WRL::ComPtr<ID3D11PixelShader> LinePixel{};
         Microsoft::WRL::ComPtr<ID3D11InputLayout> LineLayout{};
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> TriangleVertex{};
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> TriangleLayout{};
         Microsoft::WRL::ComPtr<ID3D11VertexShader> GizmoVertex{};
         Microsoft::WRL::ComPtr<ID3D11PixelShader> GizmoPixel{};
         Microsoft::WRL::ComPtr<ID3D11InputLayout> OverlayLayout{};
@@ -938,6 +946,18 @@ namespace Renderer {
 
         VertexCode.Reset();
         PixelCode.Reset();
+
+        if (!Compile(LineShader, "TriangleVertexMain", "vs_5_0", VertexCode)) {
+            return false;
+        }
+
+        const Core::TStaticArray<D3D11_INPUT_ELEMENT_DESC, 2> TriangleElements{{{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Engine::FDrawVertex, mPosition), D3D11_INPUT_PER_VERTEX_DATA, 0}, {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Engine::FDrawVertex, mColor), D3D11_INPUT_PER_VERTEX_DATA, 0}}};
+
+        if (FAILED(mDevice->CreateVertexShader(VertexCode->GetByteCode().data(), VertexCode->GetByteCode().size(), nullptr, TriangleVertex.GetAddressOf())) || FAILED(mDevice->CreateInputLayout(TriangleElements.data(), static_cast<UINT>(TriangleElements.size()), VertexCode->GetByteCode().data(), VertexCode->GetByteCode().size(), TriangleLayout.GetAddressOf()))) {
+            Core::ErrorHandler::Report("Renderer", "Triangle overlay pipeline allocation failed", Core::ErrorHandler::EErrorLevel::Error);
+
+            return false;
+        }
 
         if (!Compile(GizmoShader, "VertexMain", "vs_5_0", VertexCode) || !Compile(GizmoShader, "PixelMain", "ps_5_0", PixelCode)) {
             return false;
@@ -1038,6 +1058,8 @@ namespace Renderer {
         mLineVertexShader = std::move(LineVertex);
         mLinePixelShader = std::move(LinePixel);
         mLineLayout = std::move(LineLayout);
+        mTriangleVertexShader = std::move(TriangleVertex);
+        mTriangleLayout = std::move(TriangleLayout);
         mGizmoVertexShader = std::move(GizmoVertex);
         mGizmoPixelShader = std::move(GizmoPixel);
         mOverlayLayout = std::move(OverlayLayout);
@@ -1253,12 +1275,12 @@ namespace Renderer {
     /**
      * @brief 월드 선은 깊이를 기록하고 편집 오버레이 선은 깊이 검사 없이 그립니다.
      */
-    void Renderer::FRenderer::DrawLines(const Engine::FPrimitiveDrawInterface* Elements, bool DepthTest) {
+    void Renderer::FRenderer::DrawLines(const Engine::FPrimitiveDrawInterface* Elements, bool DepthTest, bool DepthWrite) {
         mContext->RSSetState(mRasterizer.Get());
         mLineVertices.clear();
 
         for (const Engine::FDrawLine& Line : Elements->GetLines()) {
-            if (Line.mDepthTest == DepthTest) {
+            if (Line.mDepthTest == DepthTest && (!DepthTest || Line.mDepthWrite == DepthWrite)) {
                 mLineVertices.emplace_back(Line);
             }
         }
@@ -1287,12 +1309,43 @@ namespace Renderer {
         mLineViewBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 0);
         mViewBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 1);
         mContext->OMSetBlendState(mOverlayBlend.Get(), nullptr, 0xFFFFFFFFu);
-        mContext->OMSetDepthStencilState(DepthTest ? mDepthEnabled.Get() : mDepthDisabled.Get(), 0);
+        mContext->OMSetDepthStencilState(DepthTest ? (DepthWrite ? mDepthEnabled.Get() : mDepthReadOnly.Get()) : mDepthDisabled.Get(), 0);
 
         mContext->DrawInstanced(6, Count, 0, 0);
         Renderer::RendererStats::Triangles.Add(static_cast<double>(Count) * 2.0);
         mContext->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
 
+        ++mStats.mDrawCalls;
+    }
+
+    void Renderer::FRenderer::DrawTriangles(const Engine::FPrimitiveDrawInterface* Elements) {
+        const auto& Vertices{Elements->GetTriangleVertices()};
+
+        if (Vertices.empty()) {
+            return;
+        }
+
+        Core::FString Error{};
+
+        if (!mTriangleBuffer.Upload(mContext.Get(), Vertices, Error)) {
+            Core::ErrorHandler::Fatal("Renderer", Error);
+
+            return;
+        }
+
+        mContext->RSSetState(mRasterizer.Get());
+        mContext->IASetInputLayout(mTriangleLayout.Get());
+        mContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        mTriangleBuffer.Bind(mContext.Get(), 0);
+        mContext->VSSetShader(mTriangleVertexShader.Get(), nullptr, 0);
+        mContext->PSSetShader(mLinePixelShader.Get(), nullptr, 0);
+        mViewBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 1);
+        mContext->OMSetBlendState(mOverlayBlend.Get(), nullptr, 0xFFFFFFFFu);
+        mContext->OMSetDepthStencilState(mDepthReadOnly.Get(), 0);
+
+        mContext->Draw(static_cast<Uint32>(Vertices.size()), 0);
+        mContext->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+        Renderer::RendererStats::Triangles.Add(static_cast<double>(Vertices.size() / 3));
         ++mStats.mDrawCalls;
     }
 
