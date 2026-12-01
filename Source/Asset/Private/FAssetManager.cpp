@@ -3272,6 +3272,11 @@ namespace Asset {
      * @brief 캐시 객체의 주소를 유지하면서 머티리얼 설정과 텍스처 참조를 갱신합니다.
      */
     bool Asset::FAssetManager::ApplyMaterialSettings(Asset::UMaterial& Target, const Asset::UMaterial& Source, Core::FString& Error) {
+        if (!Target.SetLandscapeLayers(Source.GetLandscapeLayers())) {
+            Error = "Invalid landscape material layers";
+            return false;
+        }
+
         Target.SetName(Source.GetName());
         Target.SetShader(Source.GetShader());
         Target.SetBaseColor(Source.GetBaseColor());

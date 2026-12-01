@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "Core/FName.h"
 #include "CoreUObject/TObjectRef.h"
 #include "CoreUObject/Reflection/TNativeEnum.h"
 #include "Engine/Landscape/ALandscapeProxy.h"
@@ -49,6 +50,12 @@ namespace Engine {
          * @param[in] Path 프로젝트 텍스처 경로입니다. 비우면 평평한 지형을 사용합니다.
          */
         void SetHeightmapPath(Core::FString Path);
+
+        const Core::FString& GetLandscapeMaterialPath() const;
+        const Core::FString& GetSplatMapPath() const;
+        /** @brief 원본 SplatMap의 R, G, B, A 순서로 연결할 레이어 이름을 반환합니다. */
+        Core::TStaticArray<Core::FName, 4> GetSplatLayerNamesByChannel() const;
+
         /** @brief 다음 빌드에서 전체 높이맵의 Y축을 뒤집을지 지정합니다. */
         void SetFlipHeightmapY(bool Flip);
         /** @brief 다음 빌드에서 PhysX 충돌 쿼드의 대각선을 지정합니다. */
@@ -160,6 +167,24 @@ namespace Engine {
 
         UPROPERTY(Serialize)
         Core::FString mHeightmapPath{}; ///< 높이맵 원본 텍스처의 경로입니다.
+
+        UPROPERTY(Edit, Serialize, Category = "Landscape Splat", Name = "Landscape Material", Meta = (AssetType = "Material"))
+        Core::FString mLandscapeMaterialPath{};
+
+        UPROPERTY(Edit, Serialize, Category = "Landscape Splat", Name = "Splat Map", Meta = (AssetType = "Texture"))
+        Core::FString mSplatMapPath{};
+
+        UPROPERTY(Edit, Serialize, Category = "Landscape Splat", Name = "R Layer")
+        Core::FString mSplatLayerR{"Grass"};
+
+        UPROPERTY(Edit, Serialize, Category = "Landscape Splat", Name = "G Layer")
+        Core::FString mSplatLayerG{"Dirt"};
+
+        UPROPERTY(Edit, Serialize, Category = "Landscape Splat", Name = "B Layer")
+        Core::FString mSplatLayerB{"Rock"};
+
+        UPROPERTY(Edit, Serialize, Category = "Landscape Splat", Name = "A Layer")
+        Core::FString mSplatLayerA{"Sand"}; ///< A 채널은 네 번째 레이어의 가중치입니다.
 
         UPROPERTY(Edit, Serialize, Category = "Landscape", Getter = GetComponentCountX, Setter = SetComponentCountX)
         Int32 mComponentCountX{ 8 }; ///< 지형을 구성할 X축 타일 수입니다.

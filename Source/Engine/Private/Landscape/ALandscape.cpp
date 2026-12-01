@@ -126,6 +126,23 @@ namespace Engine {
         mHeightmapError.clear();
     }
 
+    const Core::FString& ALandscape::GetLandscapeMaterialPath() const {
+        return mLandscapeMaterialPath;
+    }
+
+    const Core::FString& ALandscape::GetSplatMapPath() const {
+        return mSplatMapPath;
+    }
+
+    Core::TStaticArray<Core::FName, 4> ALandscape::GetSplatLayerNamesByChannel() const {
+        return {
+            Core::FName{mSplatLayerR},
+            Core::FName{mSplatLayerG},
+            Core::FName{mSplatLayerB},
+            Core::FName{mSplatLayerA},
+        };
+    }
+
     void ALandscape::SetFlipHeightmapY(bool Flip) {
         mFlipHeightmapY = Flip;
     }

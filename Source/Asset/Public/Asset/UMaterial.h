@@ -10,6 +10,7 @@
 #include "RenderCore/Shader/UShader.h"
 
 #include "Core/Types.h"
+#include "Core/FName.h"
 #include "Core/FRevision.h"
 #include "Asset/EBlendMode.h"
 #include "CoreUObject/UObject.h"
@@ -24,6 +25,14 @@ namespace Asset {
 
     class FAssetManager;
     class UTexture2D;
+
+    /** @brief 이름으로 연결하는 지형 레이어의 표면 텍스처와 반복 배율입니다. */
+    struct FLandscapeMaterialLayer {
+        Core::FName mLayerName{};
+        Core::FString mAlbedoTexturePath{};
+        Core::FString mNormalTexturePath{};
+        float mTilesPerMeter{1.0f}; ///< 월드 공간 1미터당 텍스처 반복 횟수입니다.
+    };
 
     /**
      * @brief 셰이더 참조·기본색·텍스처·양면 정책과 GPU 상수를 관리합니다.
@@ -44,6 +53,11 @@ namespace Asset {
         ~UMaterial() override;
 
     public:
+        static constexpr Index_t LandscapeLayerCount{4};
+
+        const Core::TArray<Asset::FLandscapeMaterialLayer>& GetLandscapeLayers() const;
+        bool SetLandscapeLayers(Core::TArray<Asset::FLandscapeMaterialLayer> Layers);
+
         /**
          * @brief 머티리얼의 셰이더 객체 참조를 반환합니다.
          * @return 이 객체가 보관하는 값의 참조입니다.
@@ -333,6 +347,8 @@ namespace Asset {
         Asset::UTexture2D* GetReflectionTexture() const;
 
     private:
+        Core::TArray<Asset::FLandscapeMaterialLayer> mLandscapeLayers{};
+
         /**
          * @brief 머티리얼이 사용하는 셰이더 객체 참조입니다.
          */

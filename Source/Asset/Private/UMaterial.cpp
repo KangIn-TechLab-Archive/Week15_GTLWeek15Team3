@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <unordered_set>
+#include <utility>
 
 namespace Asset {
 
@@ -41,6 +43,32 @@ namespace Asset {
      */
     Asset::UMaterial::UMaterial()
 		: mShader{RenderCore::UShader::GetDefault()} {
+    }
+
+    const Core::TArray<Asset::FLandscapeMaterialLayer>& Asset::UMaterial::GetLandscapeLayers() const {
+        return mLandscapeLayers;
+    }
+
+    bool Asset::UMaterial::SetLandscapeLayers(Core::TArray<Asset::FLandscapeMaterialLayer> Layers) {
+        // 일반 머티리얼은 목록이 비어 있고 Splat 머티리얼은 RGBA 네 레이어를 정의합니다.
+        if (!Layers.empty() && Layers.size() != LandscapeLayerCount) {
+            return false;
+        }
+
+        std::unordered_set<Core::FName, Core::FNameHash> LayerNames{};
+        for (const auto& Layer : Layers) {
+            if (Layer.mLayerName.IsNone() ||
+                Layer.mLayerName.ToString().find('\0') != Core::FString::npos ||
+                !IsContentPath(Layer.mAlbedoTexturePath) ||
+                !IsContentPath(Layer.mNormalTexturePath) ||
+                !std::isfinite(Layer.mTilesPerMeter) || Layer.mTilesPerMeter <= 0.0f ||
+                !LayerNames.insert(Layer.mLayerName).second) {
+                return false;
+            }
+        }
+
+        mLandscapeLayers = std::move(Layers);
+        return true;
     }
 
     /**

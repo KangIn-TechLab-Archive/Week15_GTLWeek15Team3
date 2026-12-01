@@ -39,18 +39,20 @@ namespace Asset {
 		  mShininess{Material.GetShininess()},
 		  mNormalStrength{Material.GetNormalStrength()},
 		  mTwoSided{Material.IsTwoSided()},
-		  mBlendMode{Material.GetBlendMode()} {
+		  mBlendMode{Material.GetBlendMode()},
+		  mLandscapeLayers{Material.GetLandscapeLayers()} {
     }
 
     /**
      * @brief 재질 설정을 바이너리 아카이브에 기록하거나 읽고 지원하지 않는 버전을 거부합니다.
      */
     void Asset::FMaterialAssetData::Serialize(Serialization::FMemoryArchive& Archive) {
-        Uint32 Version{4};
+        constexpr Uint32 LandscapeLayersVersion{5};
+        Uint32 Version{LandscapeLayersVersion};
 
         Archive.Serialize("Version", Version);
 
-        if (Archive.HasError() || Version < 1 || Version > 4) {
+        if (Archive.HasError() || Version < 1 || Version > LandscapeLayersVersion) {
             Archive.SetError("Unsupported material asset version");
 
             return;
@@ -103,6 +105,38 @@ namespace Asset {
                 mBlendMode = static_cast<Asset::EBlendMode>(BlendMode);
             }
         }
+
+        // 구버전 파일은 기존 필드에서 끝납니다.
+        if (Version < LandscapeLayersVersion) {
+            mLandscapeLayers.clear();
+            return;
+        }
+
+        Uint32 LayerCount{static_cast<Uint32>(mLandscapeLayers.size())};
+        if (!Archive.BeginArray("LandscapeLayers", LayerCount)) {
+            return;
+        }
+        if (LayerCount != 0 && LayerCount != Asset::UMaterial::LandscapeLayerCount) {
+            Archive.SetError("Invalid landscape material layer count");
+            return;
+        }
+        if (Archive.IsLoading()) {
+            mLandscapeLayers.resize(LayerCount);
+        }
+
+        for (auto& Layer : mLandscapeLayers) {
+            Core::FString LayerName{Layer.mLayerName.ToString()};
+            Archive.Serialize("LandscapeLayerName", LayerName);
+            // 기존 키를 사용해 콘텐츠 이동 시 레이어의 텍스처 참조도 함께 갱신합니다.
+            Archive.Serialize("BaseColorTexture", Layer.mAlbedoTexturePath);
+            Archive.Serialize("NormalMap", Layer.mNormalTexturePath);
+            Archive.Serialize("TilesPerMeter", Layer.mTilesPerMeter);
+
+            if (Archive.IsLoading() && !Archive.HasError()) {
+                Layer.mLayerName = Core::FName{LayerName};
+            }
+        }
+        Archive.EndArray();
     }
 
     /**
@@ -131,6 +165,11 @@ namespace Asset {
             return false;
         }
 
+        if (!Material.SetLandscapeLayers(mLandscapeLayers)) {
+            Error = "Invalid landscape material layers";
+            return false;
+        }
+
         return true;
     }
 
@@ -147,6 +186,14 @@ namespace Asset {
         for (const Core::FString* Reference : {&mLegacyShaderPath, &mBaseColorTexturePath, &mNormalMapTexturePath, &mSpecularTexturePath, &mEmissiveTexturePath, &mReflectionTexturePath}) {
             if (!Reference->empty() && Assets.ResolvePath(Core::FilePath::FromUtf8(*Reference), Error).empty()) {
                 return false;
+            }
+        }
+
+        for (const auto& Layer : mLandscapeLayers) {
+            for (const Core::FString* Path : {&Layer.mAlbedoTexturePath, &Layer.mNormalTexturePath}) {
+                if (Assets.ResolvePath(Core::FilePath::FromUtf8(*Path), Error).empty()) {
+                    return false;
+                }
             }
         }
 

@@ -9,6 +9,7 @@
 #include "Core/Types.h"
 #include "Core/Guid.h"
 #include "Asset/EBlendMode.h"
+#include "Asset/UMaterial.h"
 #include "Core/ReflectionMacros.h"
 #include "Core/Math/FVector4.h"
 
@@ -19,7 +20,6 @@ namespace Serialization {
 namespace Asset {
 
     class FAssetManager;
-    class UMaterial;
 
     /**
      * @brief 재질의 저장 가능한 설정을 보관하고 직렬화·참조 검증·런타임 재질 적용을 처리합니다.
@@ -151,6 +151,8 @@ namespace Asset {
          * @brief 머티리얼 표면의 불투명·반투명 블렌드 방식입니다.
          */
         Asset::EBlendMode mBlendMode{Asset::EBlendMode::Opaque};
+
+        Core::TArray<Asset::FLandscapeMaterialLayer> mLandscapeLayers{};
     };
 
 }
