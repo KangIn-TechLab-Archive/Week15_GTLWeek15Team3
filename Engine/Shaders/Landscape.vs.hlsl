@@ -1,4 +1,5 @@
 #include "LandscapeVertex.hlsli"
+#include "LandscapeWeightmap.hlsli"
 #include "MeshVertex.hlsli"
 
 FPixelInput VertexMain(FMeshVertexInput Input) {
@@ -15,5 +16,10 @@ FPixelInput VertexMain(FMeshVertexInput Input) {
     Input.mNormal = Normal;
     Input.mTangent = float4(dot(Tangent, Tangent) > 0.0f ? Tangent : float3(1.0f, 0.0f, 0.0f), 1.0f);
 
-    return BuildPixelInput(Input);
+    FPixelInput Output = BuildPixelInput(Input);
+    const float2 LocalQuads = Input.mPosition.xy * LandscapeHeightmapOriginAndQuadsPerMeter.z;
+
+    // LOD 모핑이 반영된 격자점을 Weightmap의 텍셀 중심에 맞춥니다.
+    Output.mWeightmapUV = (LocalQuads + 0.5f) * LandscapeInverseWeightmapSize;
+    return Output;
 }

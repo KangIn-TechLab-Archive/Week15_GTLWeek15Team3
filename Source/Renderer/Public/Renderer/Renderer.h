@@ -607,10 +607,12 @@ namespace Renderer {
 
         struct alignas(16) FLandscapeWeightmapConstants {
             Core::TStaticArray<Uint32, 4> mChannelsByMaterialLayer{};
+            Core::TStaticArray<float, 2> mInverseWeightmapSize{};
             Uint32 mEnabled{};
-            Core::TStaticArray<Uint32, 3> mPadding{};
+            Uint32 mPadding{};
+            Core::TStaticArray<float, 4> mLayerTilesPerMeter{};
         };
-        static_assert(sizeof(FLandscapeWeightmapConstants) == 32);
+        static_assert(sizeof(FLandscapeWeightmapConstants) == 48);
         RenderCore::TConstantBuffer<FLandscapeWeightmapConstants> mLandscapeWeightmapBuffer{};
 
         /**

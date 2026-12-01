@@ -1897,14 +1897,26 @@ namespace Renderer {
 
                     // 머티리얼을 공유하는 타일도 각각의 Weightmap과 채널 배치를 바인딩합니다.
                     if (Weightmap.mTexture != nullptr && Material != nullptr && Command.mMaterial == Material) {
-                        View = Weightmap.mTexture->GetShaderResourceView();
-                        WeightConstants.mChannelsByMaterialLayer = Weightmap.mChannelsByMaterialLayer;
-                        WeightConstants.mEnabled = (View != nullptr ? 1u : 0u);
+                        const auto& Layers{Material->GetLandscapeLayers()};
+                        if (Layers.size() == WeightConstants.mLayerTilesPerMeter.size()) {
+                            View = Weightmap.mTexture->GetShaderResourceView();
+                            WeightConstants.mChannelsByMaterialLayer = Weightmap.mChannelsByMaterialLayer;
+                            WeightConstants.mInverseWeightmapSize = {
+                                1.0f / static_cast<float>(Weightmap.mTexture->GetSizeX()),
+                                1.0f / static_cast<float>(Weightmap.mTexture->GetSizeY()),
+                            };
+                            WeightConstants.mEnabled = (View != nullptr ? 1u : 0u);
+
+                            // 반복 배율은 채널 배치와 같은 머티리얼 레이어 순서로 전달합니다.
+                            for (Index_t LayerIndex{}; LayerIndex < Layers.size(); ++LayerIndex) {
+                                WeightConstants.mLayerTilesPerMeter[LayerIndex] = Layers[LayerIndex].mTilesPerMeter;
+                            }
+                        }
                     }
 
                     mContext->PSSetShaderResources(WeightmapTextureSlot, 1, &View);
                     mLandscapeWeightmapBuffer.Update(mContext.Get(), WeightConstants);
-                    mLandscapeWeightmapBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Pixel, WeightmapConstantsSlot);
+                    mLandscapeWeightmapBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, WeightmapConstantsSlot);
                 }
             }
 
@@ -1935,7 +1947,7 @@ namespace Renderer {
             ID3D11ShaderResourceView* Empty{};
 
             mContext->PSSetShaderResources(WeightmapTextureSlot, 1, &Empty);
-            mLandscapeWeightmapBuffer.Unbind(mContext.Get(), RenderCore::EShaderStage::Pixel, WeightmapConstantsSlot);
+            mLandscapeWeightmapBuffer.Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, WeightmapConstantsSlot);
             mContext->PSSetShaderResources(0, 1, &Empty);
             mContext->VSSetShaderResources(1, 1, &Empty);
             mContext->PSSetShaderResources(1, 1, &Empty);
