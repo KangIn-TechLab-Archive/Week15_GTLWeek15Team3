@@ -42,7 +42,8 @@ namespace {
 
     private:
         static constexpr UINT mHeightmapSlot{13}; ///< 정점 셰이더의 높이맵 SRV 슬롯입니다.
-        static constexpr UINT mHeightmapConstantsSlot{6}; ///< 정점 셰이더의 타일 높이맵 상수 버퍼 슬롯입니다.
+        static constexpr UINT mHeightmapConstantsSlot{6}; ///< 타일 높이 범위와 홀 마스크 상수 버퍼 슬롯입니다.
+        static constexpr UINT mHoleMaskSlot{20}; ///< 픽셀 셰이더의 원본 홀 마스크 SRV 슬롯입니다.
     };
 
     FStaticMeshVertexFactory::FStaticMeshVertexFactory()
@@ -105,13 +106,21 @@ namespace {
         Primitive.mLandscapeHeightmapConstants.Bind(Context, RenderCore::EShaderStage::Vertex, mHeightmapConstantsSlot);
         Context->VSSetShaderResources(mHeightmapSlot, 1, &View);
 
+        ID3D11ShaderResourceView* Mask{Primitive.mLandscapeHoleMask.Get()};
+        Context->PSSetShaderResources(mHoleMaskSlot, 1, &Mask);
+
+        if (Mask != nullptr) {
+            Primitive.mLandscapeHeightmapConstants.Bind(Context, RenderCore::EShaderStage::Pixel, mHeightmapConstantsSlot);
+        }
+
         return true;
     }
 
     void FLandscapeVertexFactory::UnbindResources(ID3D11DeviceContext* Context) const {
         ID3D11ShaderResourceView* Empty{};
         Context->VSSetShaderResources(mHeightmapSlot, 1, &Empty);
-        RenderCore::TConstantBuffer<FVector4>::Unbind(Context, RenderCore::EShaderStage::Vertex, mHeightmapConstantsSlot);
+        Context->PSSetShaderResources(mHoleMaskSlot, 1, &Empty);
+        RenderCore::TConstantBuffer<Renderer::FLandscapeHeightmapConstants>::Unbind(Context, RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, mHeightmapConstantsSlot);
     }
 }
 

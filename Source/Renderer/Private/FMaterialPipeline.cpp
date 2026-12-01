@@ -9,6 +9,7 @@
 #include "FShaderInstance.h"
 #include "FVertexFactory.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace Renderer {
@@ -60,10 +61,10 @@ namespace Renderer {
     }
 
     /**
-     * @brief GPU 파이프라인을 만들 때 사용한 정점 셰이더의 리비전을 반환합니다.
+     * @brief GPU 파이프라인에 적용된 가장 최근 셰이더 리비전을 반환합니다.
      */
-    Uint64 Renderer::FMaterialPipeline::GetVertexRevision() const {
-        return mVertexShader != nullptr ? mVertexShader->GetRevision() : 0;
+    Uint64 Renderer::FMaterialPipeline::GetShaderRevision() const {
+        return std::max(mVertexShader != nullptr ? mVertexShader->GetRevision() : 0, mPixelShader != nullptr ? mPixelShader->GetRevision() : 0);
     }
 
     /**

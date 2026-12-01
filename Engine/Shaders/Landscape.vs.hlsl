@@ -1,7 +1,12 @@
 #include "LandscapeVertex.hlsli"
 #include "MeshVertex.hlsli"
 
-FPixelInput VertexMain(FMeshVertexInput Input) {
+struct FLandscapeSurfaceVertex {
+    FPixelInput mSurface;
+    float2 mQuadPosition : TEXCOORD15;
+};
+
+FLandscapeSurfaceVertex VertexMain(FMeshVertexInput Input) {
     Input.mPosition = ApplyLandscapeGeometry(Input.mPosition);
     const float4 Texel = ReadLandscapeHeightmap(Input.mPosition.xy);
     const float3 Normal = {DecodeLandscapeNormal(Texel.ba)};
@@ -15,5 +20,8 @@ FPixelInput VertexMain(FMeshVertexInput Input) {
     Input.mNormal = Normal;
     Input.mTangent = float4(dot(Tangent, Tangent) > 0.0f ? Tangent : float3(1.0f, 0.0f, 0.0f), 1.0f);
 
-    return BuildPixelInput(Input);
+    FLandscapeSurfaceVertex Output;
+    Output.mSurface = BuildPixelInput(Input);
+    Output.mQuadPosition = Input.mPosition.xy * LandscapeHeightmapOriginAndQuadsPerMeter.z;
+    return Output;
 }

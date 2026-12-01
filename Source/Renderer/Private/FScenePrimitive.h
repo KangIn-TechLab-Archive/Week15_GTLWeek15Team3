@@ -23,7 +23,7 @@ namespace Renderer {
     /** @brief 정점 셰이더가 타일 격자를 높이맵 텍셀에 대응시키고 높이를 복원하는 상수입니다. */
     struct FLandscapeHeightmapConstants {
         FVector4 mOriginAndQuadsPerMeter{}; ///< XY는 페이지 안의 시작 텍셀이며 Z는 미터당 쿼드 수입니다.
-        FVector4 mHeightRange{}; ///< XY는 16비트 높이를 복원할 때 사용하는 최소·최대 높이입니다.
+        FVector4 mHeightRangeAndHoleMask{}; ///< XY는 높이 범위, Z는 홀 마스크의 한 변 길이, W는 HeightField 대각선 플래그입니다.
     };
 
     /**
@@ -72,7 +72,8 @@ namespace Renderer {
          */
         Renderer::FObjectConstants mObjectConstants{};
 
-        RenderCore::TConstantBuffer<Renderer::FLandscapeHeightmapConstants> mLandscapeHeightmapConstants{}; ///< 표면·깊이 정점 셰이더에 연결할 타일별 높이맵 상수 버퍼입니다.
+        RenderCore::TConstantBuffer<Renderer::FLandscapeHeightmapConstants> mLandscapeHeightmapConstants{};
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> mLandscapeHoleMask{}; ///< 원본 쿼드당 홀 삼각형 비트를 하나의 텍셀에 저장합니다.
 
         /**
          * @brief 객체별 스키닝 행렬과 법선용 역전치 행렬을 담아 정점 셰이더에서 읽는 구조화 버퍼입니다.
