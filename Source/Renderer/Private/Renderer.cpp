@@ -1526,8 +1526,9 @@ namespace Renderer {
             Shader == RenderCore::UShader::GetDefault() &&
             Material.GetLandscapeLayers().size() == Asset::UMaterial::LandscapeLayerCount,
         };
+        const bool GraphNormal{Graph && Material.GetMaterialGraphProgram().mNormal != 0};
         // 레이어 노멀을 조명에 적용하려면 지형의 표면 조명을 픽셀에서 평가합니다.
-        if (LandscapeSplat && Mode == Engine::EViewMode::Lit_Gouraud) {
+        if ((LandscapeSplat || GraphNormal) && Mode == Engine::EViewMode::Lit_Gouraud) {
             Mode = Engine::EViewMode::Lit_Phong;
         }
 

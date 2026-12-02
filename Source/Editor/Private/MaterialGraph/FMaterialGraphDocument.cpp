@@ -19,6 +19,7 @@ namespace {
 
     constexpr FNodeId MaterialOutput{0x80000000u};
     constexpr Uint32 FirstInput{7};
+    constexpr Core::TStaticArray<FMaterialExpressionInput FMaterialGraph::*, 3> MaterialOutputInputs{&FMaterialGraph::mBaseColor, &FMaterialGraph::mEmissive, &FMaterialGraph::mNormal};
     constexpr char TexturePinType[]{"Texture2D"};
     constexpr Uint32 TexturePinColor{0xffd7bb78u};
     constexpr Core::TStaticArray<Uint32, FMaterialExpression::MaxInputs> TextureSampleInputOrder{0, FMaterialExpression::TextureInputIndex, 1, 2, 3};
@@ -55,11 +56,7 @@ namespace {
         const auto Index{Pin.mPin.Get() - FirstInput};
 
         if (Pin.mNode == MaterialOutput) {
-            if (Index < 2) {
-                return Index == 0 ? &Graph.mBaseColor : &Graph.mEmissive;
-            }
-
-            return nullptr;
+            return Index < MaterialOutputInputs.size() ? &(Graph.*MaterialOutputInputs[Index]) : nullptr;
         }
 
         FMaterialExpression* Expression{FindExpression(Graph, Pin.mNode)};
@@ -374,9 +371,10 @@ FEditResult FMaterialGraphDocument::ApplyEdit(const FDeleteSelection& Edit) {
             continue;
         }
 
-        for (FMaterialExpressionInput* Output : {&mGraph.mBaseColor, &mGraph.mEmissive}) {
-            if (Output->mExpression == NodeId->Get()) {
-                *Output = {};
+        for (const auto Input : MaterialOutputInputs) {
+            auto& Output{mGraph.*Input};
+            if (Output.mExpression == NodeId->Get()) {
+                Output = {};
             }
         }
 
@@ -466,8 +464,9 @@ FEditResult FMaterialGraphDocument::ApplyEdit(const FSetProperty& Edit) {
 
 FEditResult FMaterialGraphDocument::ApplyEdit(const FDisconnectInputs& Edit) {
     if (Edit.mNode == MaterialOutput) {
-        mGraph.mBaseColor = {};
-        mGraph.mEmissive = {};
+        for (const auto Input : MaterialOutputInputs) {
+            mGraph.*Input = {};
+        }
     } else if (FMaterialExpression* Expression{FindExpression(mGraph, Edit.mNode)}) {
         Expression->mInputs = {};
     }
@@ -482,10 +481,12 @@ void FMaterialGraphDocument::Refresh() {
     Output.mDeletable = false;
     Output.mPins.push_back({{FirstInput}, EPinDirection::Input, "Base Color", "Float3", FPropertyValue{std::string{"White"}}});
     Output.mPins.push_back({{FirstInput + 1}, EPinDirection::Input, "Emissive", "Float3", FPropertyValue{std::string{"Black"}}});
+    Output.mPins.push_back({{FirstInput + 2}, EPinDirection::Input, "Normal", "Float3", FPropertyValue{std::string{"Vertex Normal"}}});
     Output.mProperties.push_back(MakeProperty("Two Sided", mGraph.mTwoSided));
     Nodes.push_back(std::move(Output));
-    AppendLink(Links, mGraph.mBaseColor, MaterialOutput, 0);
-    AppendLink(Links, mGraph.mEmissive, MaterialOutput, 1);
+    for (Uint32 Index{}; Index < MaterialOutputInputs.size(); ++Index) {
+        AppendLink(Links, mGraph.*MaterialOutputInputs[Index], MaterialOutput, Index);
+    }
 
     for (const FMaterialExpression& Expression : mGraph.mExpressions) {
         Nodes.push_back(MakeNode(Expression, mGraph.GetTextureSource(Expression)));

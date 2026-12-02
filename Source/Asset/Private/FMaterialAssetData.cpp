@@ -23,6 +23,7 @@ namespace Asset {
         constexpr Uint32 TaggedMaterialVersion{8};
         constexpr Uint32 GraphParameterIdVersion{9};
         constexpr Uint32 TextureParameterGraphVersion{10};
+        constexpr Uint32 NormalOutputGraphVersion{11};
 
         void SerializeInput(Serialization::FMemoryArchive& Archive, Asset::FMaterialExpressionInput& Input) {
             Archive.Serialize("Expression", Input.mExpression);
@@ -35,6 +36,9 @@ namespace Asset {
             Archive.Serialize("TwoSided", Graph.mTwoSided);
             SerializeInput(Archive, Graph.mBaseColor);
             SerializeInput(Archive, Graph.mEmissive);
+            if (Version >= NormalOutputGraphVersion) {
+                SerializeInput(Archive, Graph.mNormal);
+            }
 
             Uint32 Count{static_cast<Uint32>(Graph.mExpressions.size())};
             Archive.Serialize("ExpressionCount", Count);
@@ -153,13 +157,17 @@ namespace Asset {
      */
     void Asset::FMaterialAssetData::Serialize(Serialization::FMemoryArchive& Archive) {
         Uint32 Version{mMaterialGraph ? GraphParameterIdVersion : !mLandscapeLayers.empty() ? TaggedMaterialVersion : ShaderSettingsVersion};
-        if (!Archive.IsLoading() && mMaterialGraph && std::ranges::find(mMaterialGraph->mExpressions, Asset::EMaterialExpression::TextureObjectParameter, &Asset::FMaterialExpression::mType) != mMaterialGraph->mExpressions.end()) {
-            Version = TextureParameterGraphVersion;
+        if (!Archive.IsLoading() && mMaterialGraph) {
+            if (mMaterialGraph->mNormal.mExpression != 0) {
+                Version = NormalOutputGraphVersion;
+            } else if (std::ranges::find(mMaterialGraph->mExpressions, Asset::EMaterialExpression::TextureObjectParameter, &Asset::FMaterialExpression::mType) != mMaterialGraph->mExpressions.end()) {
+                Version = TextureParameterGraphVersion;
+            }
         }
 
         Archive.Serialize("Version", Version);
 
-        if (Archive.HasError() || Version < 1 || Version > TextureParameterGraphVersion) {
+        if (Archive.HasError() || Version < 1 || Version > NormalOutputGraphVersion) {
             Archive.SetError("Unsupported material asset version");
 
             return;

@@ -110,6 +110,7 @@ namespace Asset {
         Core::FString mCodeKey{};
         Uint32 mBaseColor{};
         Uint32 mEmissive{};
+        Uint32 mNormal{};
     };
 
     struct FMaterialGraph {
@@ -128,6 +129,7 @@ namespace Asset {
         Core::TArray<Asset::FMaterialExpression> mExpressions{};
         Asset::FMaterialExpressionInput mBaseColor{};
         Asset::FMaterialExpressionInput mEmissive{};
+        Asset::FMaterialExpressionInput mNormal{};
         float mOutputX{450.0f};
         float mOutputY{100.0f};
         bool mTwoSided{};

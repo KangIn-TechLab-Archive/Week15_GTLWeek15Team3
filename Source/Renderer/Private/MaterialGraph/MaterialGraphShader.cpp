@@ -110,6 +110,9 @@ namespace {
 
 Core::FString Renderer::MaterialGraphShader::Generate(const FMaterialGraphProgram& Program) {
     Core::FString Source{"#include \"MaterialCommon.hlsli\"\n"};
+    if (Program.mNormal != 0) {
+        Source += "#define MACAW_MATERIAL_GRAPH_NORMAL 1\n";
+    }
 
     if (!Program.mParameters.empty()) {
         Source += std::format("cbuffer MaterialGraphParameters : register(b{}) {{ float4 GraphParameters[{}]; }};\n", FMaterialGraph::ParameterSlot, FMaterialGraph::MaxParameters);
@@ -125,14 +128,15 @@ Core::FString Renderer::MaterialGraphShader::Generate(const FMaterialGraphProgra
         Source += "float4 UnpackGraphNormal(float4 Sample) { float2 XY = Sample.xy * 2.0f - 1.0f; return float4(normalize(float3(XY, sqrt(saturate(1.0f - dot(XY, XY))))), Sample.a); }\n";
     }
 
-    Source += std::format("void EvaluateMaterialGraph(FPixelInput Input, out float3 Base, out float3 Emissive) {{\n#line {} \"MaterialGraph\"\n", FirstOperationLine);
+    Source += std::format("void EvaluateMaterialGraph(FPixelInput Input, out float3 Base, out float3 Emissive, out float3 Normal) {{\n#line {} \"MaterialGraph\"\n", FirstOperationLine);
 
     for (Index_t Index{}; Index < Program.mOperations.size(); ++Index) {
         const FMaterialGraphOperation& Operation{Program.mOperations[Index]};
         Source += std::format("    {} {} = {};\n", TypeName(Operation.mWidth), ValueName(static_cast<Uint32>(Index + 1)), Emit(Program, Operation));
     }
 
-    Source += std::format("    Base = {};\n    Emissive = {};\n}}\n#include \"UberLit.hlsli\"\n", Color(Program, Program.mBaseColor), Color(Program, Program.mEmissive));
+    const Core::FString Normal{Program.mNormal != 0 ? ValueName(Program.mNormal) : "float3(0.0f, 0.0f, 1.0f)"};
+    Source += std::format("    Base = {};\n    Emissive = {};\n    Normal = {};\n}}\n#include \"UberLit.hlsli\"\n", Color(Program, Program.mBaseColor), Color(Program, Program.mEmissive), Normal);
 
     return Source;
 }

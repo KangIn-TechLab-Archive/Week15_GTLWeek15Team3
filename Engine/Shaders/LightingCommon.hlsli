@@ -49,6 +49,14 @@ float3 SafeNormal(float3 Value) {
     return Value * rsqrt(max(dot(Value, Value), 0.00000001));
 }
 
+float3 TangentSpaceToWorldNormal(float3 Normal, float4 Tangent, float3 Direction) {
+    const float3 N = {SafeNormal(Normal)};
+    const float3 T = {SafeNormal(Tangent.xyz - N * dot(N, Tangent.xyz))};
+    const float3 B = {cross(N, T) * Tangent.w};
+
+    return SafeNormal(T * Direction.x + B * Direction.y + N * Direction.z);
+}
+
 /**
  * @brief 접선·종법선 기저와 재질 강도로 노멀 맵을 월드 법선으로 변환합니다.
  * @param[in] Normal 월드 공간 표면 법선입니다.
@@ -57,13 +65,10 @@ float3 SafeNormal(float3 Value) {
  * @return 정규화된 월드 공간 법선입니다.
  */
 float3 MappedNormal(float3 Normal, float4 Tangent, float3 Sampled) {
-    float3 N = {SafeNormal(Normal)};
-    float3 T = {SafeNormal(Tangent.xyz - N * dot(N, Tangent.xyz))};
-    float3 B = {cross(N, T) * Tangent.w};
     float3 Map = {Sampled * 2.0f - 1.0f};
     Map.xy *= SurfaceParameters.z;
 
-    return SafeNormal(T * Map.x + B * Map.y + N * Map.z);
+    return TangentSpaceToWorldNormal(Normal, Tangent, Map);
 }
 
 /**

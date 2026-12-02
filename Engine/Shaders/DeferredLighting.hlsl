@@ -131,7 +131,8 @@ float4 PixelMain(float4 Pixel : SV_POSITION) : SV_TARGET {
 
     const float4 Emission = {SurfaceEmission.Load(Texel)};
     const float4 Ambient = {SurfaceAmbient.Load(Texel)};
-    if (ViewMode == GouraudView) {
+    const bool UsePixelLighting = {Ambient.w < 0.0f};
+    if (ViewMode == GouraudView && !UsePixelLighting) {
         return float4(Color.rgb * Ambient.rgb + Emission.rgb, Color.a);
     }
 

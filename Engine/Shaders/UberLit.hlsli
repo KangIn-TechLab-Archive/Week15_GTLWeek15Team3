@@ -37,14 +37,21 @@ FSurfaceMaterial ReadSurfaceMaterial(FPixelInput Input, bool IsFrontFace) {
     } else
 #endif
     {
+        Surface.mNormal = SafeNormal(Input.mNormal);
+
 #if defined(MACAW_MATERIAL_GRAPH)
         float3 GraphBaseColor;
-        EvaluateMaterialGraph(Input, GraphBaseColor, Surface.mEmissive);
+        float3 GraphNormal = {0.0f, 0.0f, 1.0f};
+        EvaluateMaterialGraph(Input, GraphBaseColor, Surface.mEmissive, GraphNormal);
         Surface.mColor = float4(GraphBaseColor, 1.0f);
+
+#if defined(MACAW_MATERIAL_GRAPH_NORMAL)
+        const float3 WorldNormal = {TangentSpaceToWorldNormal(Input.mNormal, Input.mTangent, GraphNormal)};
+        Surface.mNormal = dot(WorldNormal, WorldNormal) > 0.0f ? WorldNormal : Surface.mNormal;
+#endif
 #else
         Surface.mColor = BaseColor * Input.mColor * BaseColorTexture.Sample(MaterialSampler, Input.mUV);
 #endif
-        Surface.mNormal = SafeNormal(Input.mNormal);
 
 #if defined(MACAW_PREVIEW_FLOOR)
         Surface.mColor.rgb *= PreviewFloorGrid(Input.mUV, Surface.mNormal.z);
@@ -121,6 +128,10 @@ FGBufferOutput PixelMain(FPixelInput Input, bool IsFrontFace : SV_IsFrontFace) {
     Output.mEmission.rgb = Surface.mEmissive;
     Output.mAmbient.rgb = AmbientColor.rgb;
     Output.mReflection.rgb = Surface.mReflectionTint;
+
+#if defined(MACAW_MATERIAL_GRAPH_NORMAL)
+    Output.mAmbient.w = -1.0f;
+#endif
 
 #if defined(MACAW_RECEIVE_SHADOWS)
     Output.mSpecular.w = 1.0f;

@@ -269,14 +269,22 @@ namespace {
             }
         }
 
-        if ((Graph.mBaseColor.mExpression == 0 && Graph.mBaseColor.mOutput != 0) || (Graph.mEmissive.mExpression == 0 && Graph.mEmissive.mOutput != 0)) {
-            Fail(FMaterialGraph::OutputId, "The material contains an invalid output connection.");
+        for (const auto* Input : {&Graph.mBaseColor, &Graph.mEmissive, &Graph.mNormal}) {
+            if (Input->mExpression == 0 && Input->mOutput != 0) {
+                Fail(FMaterialGraph::OutputId, "The material contains an invalid output connection.");
 
-            return false;
+                return false;
+            }
         }
 
         mProgram.mBaseColor = MaterialInput(Graph.mBaseColor, 1.0f);
         mProgram.mEmissive = MaterialInput(Graph.mEmissive, 0.0f);
+        if (Graph.mNormal.mExpression != 0) {
+            mProgram.mNormal = Resolve(Graph.mNormal);
+            if (mProgram.mNormal != 0 && Width(mProgram.mNormal) != 3) {
+                Fail(FMaterialGraph::OutputId, "Normal requires a tangent-space float3.");
+            }
+        }
 
         if (!mError.empty()) {
             return false;
@@ -297,6 +305,9 @@ namespace {
         }
 
         Candidate.mCodeKey = std::format("{}/{}:", Candidate.mBaseColor, Candidate.mEmissive);
+        if (Candidate.mNormal != 0) {
+            Candidate.mCodeKey += std::format("Normal{}:", Candidate.mNormal);
+        }
 
         for (const FMaterialGraphOperation& Operation : Candidate.mOperations) {
             Candidate.mCodeKey += std::format("{}/{}/{}/{}/{}:", static_cast<Uint32>(Operation.mType), Operation.mWidth, Operation.mA, Operation.mB, Operation.mArgument);
