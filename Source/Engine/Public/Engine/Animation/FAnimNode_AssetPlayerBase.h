@@ -79,6 +79,7 @@ namespace Engine {
          * @param[in] Length 초 단위 재생 길이입니다.
          */
         void AdvanceTime(float DeltaTime, double Length);
+        bool TakePlaybackStart();
 
         /**
          * @brief 재생 속도·반복·위치를 시각화 도구에 보일 값으로 추가합니다.
@@ -127,6 +128,7 @@ namespace Engine {
          * @brief 최근 갱신에서 진행한 에셋 시간(초)이며 역재생 시 음수입니다.
          */
         double mAssetTimeDelta{};
+        bool mPlaybackStartPending{};
 
         /**
          * @brief 최근 갱신에서 계산한 루트 모션 증분입니다.

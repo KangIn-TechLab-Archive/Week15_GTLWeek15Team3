@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <utility>
 
 namespace Engine {
 
@@ -26,6 +27,7 @@ namespace Engine {
         mFinished = false;
         mPreviousTime = mInternalTime;
         mAssetTimeDelta = 0.0;
+        mPlaybackStartPending = false;
         mRootMotionDelta = {};
     }
 
@@ -35,6 +37,11 @@ namespace Engine {
 
     void FAnimNode_AssetPlayerBase::Restart() {
         SetAccumulatedTime(mPlayRate < 0.0f ? std::max(GetCurrentAssetLength(), 0.0) : 0.0);
+        mPlaybackStartPending = true;
+    }
+
+    bool FAnimNode_AssetPlayerBase::TakePlaybackStart() {
+        return std::exchange(mPlaybackStartPending, false);
     }
 
     double FAnimNode_AssetPlayerBase::GetPreviousAssetTime() const {

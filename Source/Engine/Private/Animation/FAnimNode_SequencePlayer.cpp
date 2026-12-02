@@ -18,7 +18,14 @@ namespace Engine {
             AdvanceTime(Context.GetDeltaTime(), GetCurrentAssetLength());
 
             if (mSequence != nullptr) {
-                SetRootMotionDelta(Context.GetAnimInstance().ExtractSequenceRootMotion(*mSequence, GetPreviousAssetTime(), GetAssetTimeDelta(), mLoop));
+                Engine::UAnimInstance& Instance{ Context.GetAnimInstance() };
+                const double PreviousTime{ GetPreviousAssetTime() };
+                const double DeltaTime{ GetAssetTimeDelta() };
+                SetRootMotionDelta(Instance.ExtractSequenceRootMotion(*mSequence, PreviousTime, DeltaTime, mLoop));
+
+                if (DeltaTime != 0.0) {
+                    Instance.QueueSequenceNotifies(*mSequence, PreviousTime, mInternalTime, DeltaTime, mLoop, TakePlaybackStart());
+                }
             }
         }
     }

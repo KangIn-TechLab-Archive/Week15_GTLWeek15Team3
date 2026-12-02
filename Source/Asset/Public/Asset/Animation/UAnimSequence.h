@@ -16,6 +16,11 @@ namespace Asset {
 
     class FAssetManager;
 
+    struct FAnimNotifyEvent {
+        Core::FString mName{};
+        double mTime{};
+    };
+
     /**
      * @brief 루트 모션 추출 시 포즈의 루트 본을 고정할 기준입니다.
      * @ingroup Asset
@@ -73,6 +78,9 @@ namespace Asset {
          * @return 읽기 전용 데이터입니다.
          */
         const Asset::FAnimDataModel& GetDataModel() const;
+
+        const Core::TArray<Asset::FAnimNotifyEvent>& GetNotifies() const;
+        bool SetNotifies(Core::TArray<Asset::FAnimNotifyEvent> Notifies, Core::FString& Error);
 
         /**
          * @brief 로드된 시퀀스의 에셋 경로를 반환합니다.
@@ -226,6 +234,7 @@ namespace Asset {
          * @brief 본 트랙과 시간 정보입니다.
          */
         Asset::FAnimDataModel mDataModel{};
+        Core::TArray<Asset::FAnimNotifyEvent> mNotifies{};
 
         /**
          * @brief 에셋 관리자에 등록된 시퀀스의 경로입니다.

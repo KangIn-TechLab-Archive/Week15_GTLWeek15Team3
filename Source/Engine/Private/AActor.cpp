@@ -218,6 +218,10 @@ namespace Engine {
         return mOnComponentCollision;
     }
 
+    Engine::AActor::FAnimNotifyDelegate& Engine::AActor::GetOnAnimNotify() {
+        return mOnAnimNotify;
+    }
+
     /**
      * @brief 액터 변환을 제공하는 루트 컴포넌트의 비소유 주소를 반환합니다.
      */

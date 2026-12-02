@@ -37,6 +37,7 @@
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <utility>
 
@@ -475,12 +476,12 @@ namespace Asset {
          * @param ForceRootLock 추출 여부와 별개인 루트 고정 설정입니다.
          * @param RootBone 루트 모션 추출 대상 본 이름입니다.
          */
-        void SerializeAnimSequence(Serialization::FMemoryArchive& Archive, Asset::FAnimDataModel& Model, bool& EnableRootMotion, Asset::ERootMotionRootLock& RootLock, bool& ForceRootLock, Core::FString& RootBone) {
-            Uint32 Version{2};
+        void SerializeAnimSequence(Serialization::FMemoryArchive& Archive, Asset::FAnimDataModel& Model, bool& EnableRootMotion, Asset::ERootMotionRootLock& RootLock, bool& ForceRootLock, Core::FString& RootBone, Core::TArray<Asset::FAnimNotifyEvent>& Notifies) {
+            Uint32 Version{ 3 };
 
             Archive.Serialize("AnimSequenceVersion", Version);
 
-            if (Archive.HasError() || (Version != 1 && Version != 2)) {
+            if (Archive.HasError() || Version < 1 || Version > 3) {
                 Archive.SetError("Unsupported animation sequence version");
 
                 return;
@@ -569,6 +570,34 @@ namespace Asset {
                 }
 
                 RootLock = static_cast<Asset::ERootMotionRootLock>(Lock);
+            }
+
+            if (Version >= 3 && !Archive.HasError()) {
+                Uint32 NotifyCount{ static_cast<Uint32>(Notifies.size()) };
+                constexpr std::size_t MinimumNotifyBytes{ sizeof(Uint64) + sizeof(Uint32) };
+
+                if (Notifies.size() > std::numeric_limits<Uint32>::max() || !Archive.BeginArray("Notifies", NotifyCount) || (Archive.IsLoading() && NotifyCount > Archive.GetRemainingBytes() / MinimumNotifyBytes)) {
+                    Archive.SetError("Invalid animation notify count");
+
+                    return;
+                }
+
+                if (Archive.IsLoading()) {
+                    Notifies.resize(NotifyCount);
+                }
+
+                for (Asset::FAnimNotifyEvent& Notify : Notifies) {
+                    if (Archive.HasError()) {
+                        break;
+                    }
+
+                    Uint64 TimeBits{ std::bit_cast<Uint64>(Notify.mTime) };
+                    Archive.Serialize("Time", TimeBits);
+                    Archive.Serialize("Name", Notify.mName);
+                    Notify.mTime = std::bit_cast<double>(TimeBits);
+                }
+
+                Archive.EndArray();
             }
 
             if (Archive.IsLoading()) {
@@ -1668,8 +1697,9 @@ namespace Asset {
         Asset::ERootMotionRootLock RootLock{Asset::ERootMotionRootLock::AnimFirstFrame};
         bool ForceRootLock{};
         Core::FString RootBone{};
+        Core::TArray<Asset::FAnimNotifyEvent> Notifies{};
 
-        SerializeAnimSequence(Archive, Model, EnableRootMotion, RootLock, ForceRootLock, RootBone);
+        SerializeAnimSequence(Archive, Model, EnableRootMotion, RootLock, ForceRootLock, RootBone, Notifies);
 
         if (Archive.HasError() || Archive.GetRemainingBytes() != 0) {
             Error = Archive.HasError() ? Archive.GetError() : "Invalid animation sequence asset data";
@@ -1679,7 +1709,7 @@ namespace Asset {
 
         auto Sequence{CoreUObject::NewObject<Asset::UAnimSequence>()};
 
-        if (!Sequence->SetDataModel(std::move(Model), Error)) {
+        if (!Sequence->SetDataModel(std::move(Model), Error) || !Sequence->SetNotifies(std::move(Notifies), Error)) {
             return nullptr;
         }
 
@@ -1962,8 +1992,9 @@ namespace Asset {
         Asset::ERootMotionRootLock RootLock{Sequence.GetRootMotionRootLock()};
         bool ForceRootLock{Sequence.IsRootLockForced()};
         Core::FString RootBone{Sequence.GetRootMotionBone()};
+        Core::TArray<Asset::FAnimNotifyEvent> Notifies{ Sequence.GetNotifies() };
 
-        SerializeAnimSequence(Archive, Model, EnableRootMotion, RootLock, ForceRootLock, RootBone);
+        SerializeAnimSequence(Archive, Model, EnableRootMotion, RootLock, ForceRootLock, RootBone, Notifies);
 
         if (Archive.HasError()) {
             Error = Archive.GetError();

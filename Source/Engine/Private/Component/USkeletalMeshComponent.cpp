@@ -1557,6 +1557,7 @@ namespace Engine {
         }
 
         mAnimInstance->UpdateAnimation(DeltaTime);
+        const auto Notifies{ mAnimInstance->TakeAnimNotifies() };
 
         const Core::TArray<FTransform>& Pose{mAnimInstance->GetPose()};
         Core::TArray<FMatrix> Locals{};
@@ -1575,6 +1576,14 @@ namespace Engine {
 
                 if (!ShouldSimulateBodies()) {
                     ApplyRootMotion(RootMotion);
+                }
+            }
+
+            if (Engine::AActor* Owner{ GetOwner() }; Owner != nullptr && !Notifies.empty()) {
+                Engine::UWorld::FDispatchScope Scope{ GetWorld() };
+
+                for (const Core::FString& Name : Notifies) {
+                    Owner->GetOnAnimNotify().Broadcast(Name);
                 }
             }
         } else {

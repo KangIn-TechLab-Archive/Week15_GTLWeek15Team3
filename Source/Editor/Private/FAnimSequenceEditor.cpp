@@ -128,7 +128,7 @@ bool FAnimSequenceEditor::OpenNow(const std::filesystem::path& Path, Core::FStri
 
     auto Editing{CoreUObject::NewObject<Asset::UAnimSequence>()};
 
-    if (Editing == nullptr || !Editing->SetDataModel(Source->GetDataModel(), Error)) {
+    if (Editing == nullptr || !Editing->SetDataModel(Source->GetDataModel(), Error) || !Editing->SetNotifies(Source->GetNotifies(), Error)) {
         return false;
     }
 
@@ -209,6 +209,11 @@ bool FAnimSequenceEditor::Save() {
     const bool PreviousForced{Source->IsRootLockForced()};
     const Asset::ERootMotionRootLock PreviousLock{Source->GetRootMotionRootLock()};
     const Core::FString PreviousBone{Source->GetRootMotionBone()};
+    const auto PreviousNotifies{ Source->GetNotifies() };
+
+    if (!Source->SetNotifies(mEditing->GetNotifies(), mError)) {
+        return false;
+    }
 
     CopySettings(*mEditing, *Source);
 
@@ -217,6 +222,8 @@ bool FAnimSequenceEditor::Save() {
         Source->SetForceRootLock(PreviousForced);
         Source->SetRootMotionRootLock(PreviousLock);
         Source->SetRootMotionBone(PreviousBone);
+        Core::FString RestoreError{};
+        Source->SetNotifies(PreviousNotifies, RestoreError);
 
         return false;
     }
@@ -339,7 +346,8 @@ void FAnimSequenceEditor::InitializeToolkit(FEditorTab& Tab) {
     }, EEditorDockRegion::Details);
     Host.AddWidget("Timeline", "Timeline", [this](float) {
         if (mPreview != nullptr && mEditing != nullptr) {
-            mTimeline.Draw(*mPreview, *mEditing, std::max(1.0f, ImGui::GetContentRegionAvail().y));
+            const bool CanEdit{ mToolkitCanSave && !mSourceChanged };
+            mDirty |= mTimeline.Draw(*mPreview, *mEditing, std::max(1.0f, ImGui::GetContentRegionAvail().y), CanEdit, mError);
         }
     }, EEditorDockRegion::Bottom);
 }
