@@ -68,10 +68,11 @@ cbuffer LandscapeBrushConstants : register(b9) {
 float4 BrushPixelMain(FLandscapeDepthVertex Input) : SV_TARGET {
     const float Distance = {length(Input.mQuadPosition - LandscapeBrushCenterRadii.xy)};
     const float Remaining = {LandscapeBrushCenterRadii.z - Distance};
-    const float EdgeWidth = {max(fwidth(Distance), 0.0001f)};
-    const float Coverage = {saturate(Remaining / EdgeWidth)};
-    const float FalloffWidth = {max(LandscapeBrushCenterRadii.z - LandscapeBrushCenterRadii.w, 0.0001f)};
-    const float Alpha = {saturate(Remaining / FalloffWidth)};
+    const float PixelWidth = {max(length(float2(ddx(Distance), ddy(Distance))), 0.0001f)};
+    const float EdgePixels = {Remaining / PixelWidth};
+    const float Coverage = {saturate(EdgePixels)};
+    const float FalloffWidth = {LandscapeBrushCenterRadii.z - LandscapeBrushCenterRadii.w};
+    const float Alpha = {saturate(Remaining / max(FalloffWidth, 0.0001f))};
     const float Weight = {Alpha * Alpha * (3.0f - 2.0f * Alpha)};
 
     clip(Remaining);
@@ -79,5 +80,21 @@ float4 BrushPixelMain(FLandscapeDepthVertex Input) : SV_TARGET {
     ApplyMacawPixelCoverage(Input.mQuadPosition);
 #endif
 
-    return float4(LandscapeBrushColor.rgb, Coverage * lerp(0.18f, 0.55f, Weight));
+    const float OuterInset = {min(1.75f, 0.45f * LandscapeBrushCenterRadii.z / PixelWidth)};
+    const float OuterDistance = {abs(EdgePixels - OuterInset)};
+    const float OuterStroke = {0.95f * (1.0f - smoothstep(0.70f, 1.55f, OuterDistance))};
+
+    const float InnerRadiusPixels = {LandscapeBrushCenterRadii.w / PixelWidth};
+    const float FalloffPixels = {FalloffWidth / PixelWidth};
+    const float InnerVisible = {smoothstep(1.0f, 2.5f, InnerRadiusPixels) * smoothstep(3.5f, 5.5f, FalloffPixels)};
+    const float InnerDistance = {abs(EdgePixels - FalloffPixels)};
+    const float InnerStroke = {0.70f * InnerVisible * (1.0f - smoothstep(0.30f, 1.15f, InnerDistance))};
+
+    const float Fill = {lerp(0.012f, 0.050f, Weight)};
+    const float Stroke = {max(OuterStroke, InnerStroke)};
+    const float Opacity = {lerp(Fill, 1.0f, Stroke)};
+    const float3 Highlight = {lerp(LandscapeBrushColor.rgb, float3(1.0f, 1.0f, 1.0f), 0.24f)};
+    const float3 Color = {lerp(LandscapeBrushColor.rgb, Highlight, Stroke / Opacity)};
+
+    return float4(Color, Coverage * Opacity);
 }
