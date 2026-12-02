@@ -59,3 +59,25 @@ float4 WireframePixelMain(FLandscapeDepthVertex Input) : SV_TARGET {
 
     return float4(0.025f, 0.025f, 0.025f, 0.85f);
 }
+
+cbuffer LandscapeBrushConstants : register(b9) {
+    float4 LandscapeBrushCenterRadii;
+    float4 LandscapeBrushColor;
+};
+
+float4 BrushPixelMain(FLandscapeDepthVertex Input) : SV_TARGET {
+    const float Distance = {length(Input.mQuadPosition - LandscapeBrushCenterRadii.xy)};
+    const float Remaining = {LandscapeBrushCenterRadii.z - Distance};
+    const float EdgeWidth = {max(fwidth(Distance), 0.0001f)};
+    const float Coverage = {saturate(Remaining / EdgeWidth)};
+    const float FalloffWidth = {max(LandscapeBrushCenterRadii.z - LandscapeBrushCenterRadii.w, 0.0001f)};
+    const float Alpha = {saturate(Remaining / FalloffWidth)};
+    const float Weight = {Alpha * Alpha * (3.0f - 2.0f * Alpha)};
+
+    clip(Remaining);
+#if defined(MacawLandscapeHoles)
+    ApplyMacawPixelCoverage(Input.mQuadPosition);
+#endif
+
+    return float4(LandscapeBrushColor.rgb, Coverage * lerp(0.18f, 0.55f, Weight));
+}

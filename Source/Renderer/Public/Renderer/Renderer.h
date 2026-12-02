@@ -430,12 +430,13 @@ namespace Renderer {
         enum class ELandscapeDebugMode : Uint8 {
             None,
             LodColors,
-            WireframeOnTop
+            WireframeOnTop,
+            Brush
         };
 
         Renderer::FMaterialPipeline* GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided);
         Renderer::FMaterialPipeline* GetLandscapeDebugPipeline(ELandscapeDebugMode Mode, bool HasHoles, bool TwoSided);
-        Uint32 DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode);
+        Uint32 DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode, const Engine::FLandscapeBrushPreview* Brush = nullptr);
 
         /**
          * @brief 정렬된 드로 목록을 상태 변경을 줄여 제출하고 인스턴스를 묶어 그립니다.
@@ -445,7 +446,7 @@ namespace Renderer {
          * @param MarkDecalReceivers 명령의 데칼 수신 여부를 스텐실에 기록할지 여부입니다.
          * @return 제출한 드로 호출 수입니다.
          */
-        Uint32 SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers);
+        Uint32 SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers, const Engine::FLandscapeBrushPreview* Brush = nullptr);
         ID3D11BlendState* GetTranslucencyBlendState(const Asset::UMaterial* Material) const;
 
     private:
@@ -631,6 +632,7 @@ namespace Renderer {
 
         static_assert(sizeof(FLandscapeLodConstants) == 32);
         RenderCore::TConstantBuffer<FLandscapeLodConstants> mLandscapeLodBuffer{};
+        RenderCore::TConstantBuffer<Core::TStaticArray<FVector4, 2>> mLandscapeBrushBuffer{};
 
         struct alignas(16) FLandscapeWeightmapConstants {
             Core::TStaticArray<Uint32, 4> mChannelsByMaterialLayer{};

@@ -239,6 +239,7 @@ namespace Renderer {
         mAdditiveBlend.Reset();
         mViewBuffer.Reset();
         mLandscapeLodBuffer.Reset();
+        mLandscapeBrushBuffer.Reset();
         mLandscapeWeightmapBuffer.Reset();
         mLineViewBuffer.Reset();
         mLineBuffer.Reset();
@@ -512,7 +513,9 @@ namespace Renderer {
         Core::TArray<Renderer::FMeshDrawCommand> LandscapeCommands{};
         const auto& Flags{Family.mShowFlags};
         const bool ShowLandscapeDebug{!Visualization && Family.mViewMode != Engine::EViewMode::Wireframe};
-        const bool CaptureLandscape{ShowLandscapeDebug && (Flags.mLandscapeLodColors || Flags.mLandscapeWireframeOnTop)};
+        const auto& Brush{Family.mLandscapeBrush};
+        const bool HasLandscapeBrush{Brush.mRadiusInQuads > 0.0f && Brush.mQuadsPerTile > 0 && Brush.mLandscapeId.IsValid()};
+        const bool CaptureLandscape{ShowLandscapeDebug && (Flags.mLandscapeLodColors || Flags.mLandscapeWireframeOnTop || HasLandscapeBrush)};
         OpaqueParameters.mLandscapeDebugCommands = CaptureLandscape ? &LandscapeCommands : nullptr;
         const bool DepthVisualization{Family.mViewMode == Engine::EViewMode::SceneDepth || Family.mViewMode == Engine::EViewMode::DepthOfFieldWeights};
         const bool ShowDecals{!Visualization || Family.mViewMode == Engine::EViewMode::WorldNormal || Family.mViewMode == Engine::EViewMode::BaseColor || Family.mViewMode == Engine::EViewMode::BaseColorAlpha};
@@ -534,6 +537,10 @@ namespace Renderer {
 
             if (!LandscapeCommands.empty() && Flags.mLandscapeLodColors) {
                 mStats.mDrawCalls += DrawLandscapeDebugPass(SceneTarget, LandscapeCommands, ELandscapeDebugMode::LodColors);
+            }
+
+            if (!LandscapeCommands.empty() && HasLandscapeBrush) {
+                mStats.mDrawCalls += DrawLandscapeDebugPass(SceneTarget, LandscapeCommands, ELandscapeDebugMode::Brush, &Brush);
             }
 
             if (!LandscapeCommands.empty() && Flags.mLandscapeWireframeOnTop) {
@@ -1219,8 +1226,7 @@ namespace Renderer {
 
         Core::FString BufferError{};
 
-        if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError) ||
-            !mLandscapeWeightmapBuffer.Create(mDevice.Get(), BufferError)) {
+        if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError) || !mLandscapeBrushBuffer.Create(mDevice.Get(), BufferError) || !mLandscapeWeightmapBuffer.Create(mDevice.Get(), BufferError)) {
             return false;
         }
 
@@ -1735,7 +1741,21 @@ namespace Renderer {
         const bool LandscapeDebug{DebugMode != ELandscapeDebugMode::None};
         const bool Wireframe{DebugMode == ELandscapeDebugMode::WireframeOnTop};
         const bool NeedsPixel{LandscapeHoles || LandscapeDebug};
-        const char* PixelEntry{LandscapeDebug ? (Wireframe ? "WireframePixelMain" : "LodColorPixelMain") : "PixelMain"};
+        const char* PixelEntry{"PixelMain"};
+        switch (DebugMode) {
+        case ELandscapeDebugMode::LodColors:
+            PixelEntry = "LodColorPixelMain";
+            break;
+        case ELandscapeDebugMode::WireframeOnTop:
+            PixelEntry = "WireframePixelMain";
+            break;
+        case ELandscapeDebugMode::Brush:
+            PixelEntry = "BrushPixelMain";
+            break;
+        case ELandscapeDebugMode::None:
+            break;
+        }
+
         const EMeshPass Pass{LandscapeDebug ? EMeshPass::LandscapeDebug : EMeshPass::ShadowDepth};
         Core::FString Key{Core::FString{VertexFactory.GetDepthShader()} + "|Depth" + (Skinned ? "|Skinned" : "") + (Cloth ? "|Cloth" : "") + (LandscapeHoles ? "|LandscapeHoles" : "")};
         if (LandscapeDebug) {
@@ -2030,7 +2050,7 @@ namespace Renderer {
         return Built;
     }
 
-    Uint32 Renderer::FRenderer::DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode) {
+    Uint32 Renderer::FRenderer::DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode, const Engine::FLandscapeBrushPreview* Brush) {
         Core::TArray<Renderer::FMeshDrawCommand> DebugCommands{};
         DebugCommands.reserve(Commands.size());
 
@@ -2050,7 +2070,7 @@ namespace Renderer {
         mContext->RSSetViewports(1, &Target.mViewport);
         mContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         mViewBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 1);
-        return SubmitMeshCommands(nullptr, EMeshPass::LandscapeDebug, DebugCommands, false);
+        return SubmitMeshCommands(nullptr, EMeshPass::LandscapeDebug, DebugCommands, false, Brush);
     }
 
     ID3D11BlendState* Renderer::FRenderer::GetTranslucencyBlendState(const Asset::UMaterial* Material) const {
@@ -2060,13 +2080,14 @@ namespace Renderer {
     /**
      * @brief 정렬된 드로 목록을 상태 변경을 줄여 제출하고 인스턴스를 묶어 그립니다.
      */
-    Uint32 Renderer::FRenderer::SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers) {
+    Uint32 Renderer::FRenderer::SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers, const Engine::FLandscapeBrushPreview* Brush) {
         // LandscapeSplat.hlsli의 가중치와 레이어 슬롯입니다.
         constexpr UINT WeightmapTextureSlot{32};
         constexpr UINT LandscapeLayerTextureSlot{33};
         constexpr UINT WeightmapSamplerSlot{2};
         constexpr UINT LandscapeLayerSamplerSlot{11};
         constexpr Index_t WeightmapConstantsSlot{8};
+        constexpr Index_t BrushConstantsSlot{9};
         const bool OpaquePass{Pass == Renderer::EMeshPass::OpaqueMeshPass};
         const bool TranslucencyPass{Pass == Renderer::EMeshPass::TranslucencyMeshPass};
         const bool SurfacePass{OpaquePass || TranslucencyPass};
@@ -2110,6 +2131,21 @@ namespace Renderer {
 
         for (Index_t First{}; First < Commands.size();) {
             const Renderer::FMeshDrawCommand& Command{Commands[First]};
+            FVector2 BrushCenter{};
+            if (Brush != nullptr) {
+                const auto& Landscape{static_cast<const Engine::FLandscapeComponentSceneProxy&>(*Command.mPrimitive->mProxy)};
+                const auto& Tile{Landscape.GetTileLocation()};
+                const float Quads{static_cast<float>(Brush->mQuadsPerTile)};
+                const FVector2 Origin{static_cast<float>(Tile.mTileX) * Quads, static_cast<float>(Tile.mTileY) * Quads};
+                BrushCenter = Brush->mCenterInQuads - Origin;
+                const FVector2 Nearest{std::clamp(BrushCenter.x, 0.0f, Quads), std::clamp(BrushCenter.y, 0.0f, Quads)};
+                if (Tile.mLandscapeId != Brush->mLandscapeId || (BrushCenter - Nearest).LengthSquared() >= Brush->mRadiusInQuads * Brush->mRadiusInQuads) {
+                    ++First;
+
+                    continue;
+                }
+            }
+
             const bool Receives{ReceivesDecals(Command)};
             Index_t End{static_cast<Index_t>(First + 1)};
 
@@ -2278,6 +2314,14 @@ namespace Renderer {
             if (Command.mPipeline->IsInstanced()) {
                 mContext->DrawIndexedInstanced(Command.mIndexCount, InstanceCount, FirstIndex, 0, static_cast<UINT>(First));
             } else {
+                if (Brush != nullptr) {
+                    const Core::TStaticArray<FVector4, 2> Constants{{
+                        {BrushCenter.x, BrushCenter.y, Brush->mRadiusInQuads, Brush->mInnerRadiusInQuads},
+                        {Brush->mColor, 0.0f}
+                    }};
+                    mLandscapeBrushBuffer.Update(mContext.Get(), Constants);
+                    mLandscapeBrushBuffer.Bind(mContext.Get(), EShaderStage::Pixel, BrushConstantsSlot);
+                }
                 Command.mPrimitive->mObjectBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 0);
 
                 mContext->DrawIndexed(Command.mIndexCount, FirstIndex, 0);
@@ -2293,6 +2337,9 @@ namespace Renderer {
 
         mMeshInstanceBuffer.Unbind(mContext.Get(), 4);
         mLandscapeLodBuffer.Unbind(mContext.Get(), LodStages, 7);
+        if (Brush != nullptr) {
+            mLandscapeBrushBuffer.Unbind(mContext.Get(), EShaderStage::Pixel, BrushConstantsSlot);
+        }
 
         if (LastPipeline != nullptr) {
             LastPipeline->GetVertexFactory().UnbindResources(mContext.Get());

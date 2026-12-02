@@ -13,14 +13,15 @@
 #include "Editor/FAssetPicker.h"
 #include "Editor/Landscape/FLandscapeCreateSettings.h"
 #include "Editor/Widget/FEditorContextWidget.h"
+#include "Engine/Landscape/FLandscapeBrush.h"
 
 namespace Engine {
     class ALandscape;
     class AActor;
-    class FPrimitiveDrawInterface;
     class FSceneViewport;
     class ULandscapeComponent;
     struct FHitProxy;
+    struct FLandscapeBrushPreview;
     struct FViewportInput;
 }
 
@@ -54,7 +55,7 @@ namespace Editor {
         bool IsSculptActive(const Editor::FEditorContext& Context) const;
 
         void InputSculpt(const Engine::FSceneViewport& Viewport, const Engine::FViewportInput& Input, const Engine::FHitProxy& Hit, const FVector& HitPoint, float DeltaTime);
-        void DrawBrush(const Engine::FSceneViewport& Viewport, Engine::FPrimitiveDrawInterface& DrawInterface) const;
+        Engine::FLandscapeBrushPreview GetBrushPreview(const Engine::FSceneViewport& Viewport) const;
         void ReleaseViewport(const Engine::FSceneViewport* Viewport);
 
     private:
@@ -77,7 +78,6 @@ namespace Editor {
         void SetTarget(Engine::ALandscape* Target);
         void FinishStroke();
         void ClearBrush();
-        bool GetBrushPoint(const Engine::ALandscape& Landscape, Uint32 Quads, const FVector2& Grid, FVector& Point) const;
         static Engine::ALandscape* ResolveLandscape(Engine::AActor* Actor);
 
     private:
@@ -94,9 +94,8 @@ namespace Editor {
         Uint64 mSceneEditToken{};
         FVector2 mBrushGrid{};
         FVector2 mLastGrid{};
-        float mRadius{12.0f};
+        Engine::FLandscapeBrush mBrush{};
         float mStrength{8.0f};
-        float mFalloff{0.6f};
         EMode mMode{EMode::Manage};
         bool mModeActive{};
         bool mShowImportExport{};

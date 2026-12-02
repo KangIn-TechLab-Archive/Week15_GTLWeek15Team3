@@ -20,6 +20,7 @@ namespace Asset {
 }
 
 namespace Engine {
+    class FLandscapeBrush;
     class FLandscapeHeightmapSource;
     class FLandscapeSplatMapSource;
 
@@ -66,7 +67,7 @@ namespace Engine {
          */
         bool BuildLandscape(Core::FString& Error);
 
-        bool SculptHeight(const Engine::ULandscapeComponent& HitTile, std::span<const FVector2> Centers, float Radius, float Falloff, float Amount);
+        bool SculptHeight(const Engine::ULandscapeComponent& HitTile, std::span<const FVector2> Centers, const Engine::FLandscapeBrush& Brush, float Amount);
         void FinishSculptHeight();
         /**
          * @brief 높이맵 경로를 저장하고 이전 로드 결과와 오류를 비웁니다.

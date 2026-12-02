@@ -755,13 +755,12 @@ namespace Editor {
             }
         }
 
+        Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, &mDrawInterface, mViewMode, mShowFlags, mShowFlags.mGrid ? mGridSpacing : 0.0f};
         if (GetPreviewCamera() == nullptr && mLandscapeWidget != nullptr && mLandscapeWidget->IsSculptActive(*mContext)) {
-            mLandscapeWidget->DrawBrush(*Viewport, mDrawInterface);
+            Family.mLandscapeBrush = mLandscapeWidget->GetBrushPreview(*Viewport);
         } else {
             mGizmo.Draw(View, mDrawInterface);
         }
-
-        Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, &mDrawInterface, mViewMode, mShowFlags, mShowFlags.mGrid ? mGridSpacing : 0.0f};
 
 		if (const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()}) {
 			Family.mWorldPartitionGridOrigin = WorldSettings->GetWorldPartitionGridOrigin();

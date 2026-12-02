@@ -8,21 +8,17 @@
 #include "Editor/Widget/FEditorSectionWidget.h"
 #include "Editor/Widget/FEditorSliderWidget.h"
 #include "Editor/Widget/FEditorTextInputWidget.h"
-#include "Asset/UTexture2D.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/FHitProxy.h"
-#include "Engine/FPrimitiveDrawInterface.h"
+#include "Engine/FSceneViewFamily.h"
 #include "Engine/FViewportInput.h"
 #include "Engine/Landscape/ALandscape.h"
-#include "Engine/Landscape/FLandscapeInfo.h"
-#include "Engine/Landscape/ULandscapeSubsystem.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <numbers>
 #include <span>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -164,9 +160,9 @@ namespace Editor {
             return FEditorButtonWidget::Press(Label, {Width, 0.0f});
         }
 
-        void DrawFloatSetting(const char* Name, const char* Id, float& Value, float Minimum, float Maximum, const char* Format) {
+        bool DrawFloatSetting(const char* Name, const char* Id, float& Value, float Minimum, float Maximum, const char* Format) {
             BeginSetting(Name);
-            FEditorSliderWidget::EditValue(Id, Value, Minimum, Maximum, Format, 0.0f, ImGuiSliderFlags_AlwaysClamp);
+            return FEditorSliderWidget::EditValue(Id, Value, Minimum, Maximum, Format, 0.0f, ImGuiSliderFlags_AlwaysClamp);
         }
     }
 
@@ -275,7 +271,7 @@ namespace Editor {
         }
 
         constexpr Index_t MaxDabs{128};
-        const float Radius{mRadius / QuadSize};
+        const float Radius{mBrush.GetRadiusInQuads()};
         const FVector2 Travel{mHasLastGrid ? Grid - mLastGrid : FVector2{}};
         const float Spacing{std::max(0.5f, Radius * 0.25f)};
         const float Steps{std::ceil(Travel.Length() / Spacing)};
@@ -287,42 +283,26 @@ namespace Editor {
 
         const float Seconds{std::clamp(DeltaTime, Input.mLeftPressed ? 1.0f / 120.0f : 0.0f, 0.1f)};
         const float Amount{(mLower ? -mStrength : mStrength) * Seconds / static_cast<float>(Dabs)};
-        Context->SculptLandscape(*Target, *Tile, std::span{Centers.data(), Dabs}, Radius, mFalloff, Amount);
+        Context->SculptLandscape(*Target, *Tile, std::span{Centers.data(), Dabs}, mBrush, Amount);
         mLastGrid = Grid;
         mHasLastGrid = true;
     }
 
-    void FLandscapeWidget::DrawBrush(const Engine::FSceneViewport& Viewport, Engine::FPrimitiveDrawInterface& DrawInterface) const {
+    Engine::FLandscapeBrushPreview FLandscapeWidget::GetBrushPreview(const Engine::FSceneViewport& Viewport) const {
         const auto* Target{GetTarget()};
         const auto* Tile{mBrushTile.Get()};
         if (mBrushViewport != &Viewport || Target == nullptr || Tile == nullptr || ResolveLandscape(Tile->GetOwner()) != Target) {
-            return;
+            return {};
         }
 
         const Uint32 Samples{Tile->GetHeightmapRegion().mSamplesPerSide};
         if (Samples < 2) {
-            return;
+            return {};
         }
 
-        constexpr Int32 Segments{64};
-        constexpr float AngleStep{2.0f * std::numbers::pi_v<float> / Segments};
-        constexpr float QuadSize{Engine::LandscapeQuadSize.GetBase()};
-        const float Radius{mRadius / QuadSize};
-        const FVector Color{mLower ? FVector{1.0f, 0.38f, 0.24f} : FVector{0.35f, 0.9f, 0.8f}};
-        FVector Previous{};
-        bool PreviousValid{};
+        const FVector Color{mLower ? FVector{1.0f, 0.26f, 0.12f} : FVector{0.05f, 0.72f, 0.54f}};
 
-        for (Int32 Segment{}; Segment <= Segments; ++Segment) {
-            const float Angle{AngleStep * Segment};
-            const FVector2 Grid{mBrushGrid.x + std::cos(Angle) * Radius, mBrushGrid.y + std::sin(Angle) * Radius};
-            FVector Point{};
-            const bool Valid{GetBrushPoint(*Target, Samples - 1, Grid, Point)};
-            if (Valid && PreviousValid) {
-                DrawInterface.DrawLine(Previous, Point, Color, true, 2.0f, 1.0f, false);
-            }
-            Previous = Point;
-            PreviousValid = Valid;
-        }
+        return {Target->GetGuid(), mBrushGrid, Color, mBrush.GetRadiusInQuads(), mBrush.GetInnerRadiusInQuads(), Samples - 1};
     }
 
     void FLandscapeWidget::ReleaseViewport(const Engine::FSceneViewport* Viewport) {
@@ -694,11 +674,17 @@ namespace Editor {
         DrawFixedCombo("##FalloffType", "Smooth");
         ImGui::EndDisabled();
 
-        float PaintRadius{12.0f};
-        float PaintFalloff{0.6f};
+        Engine::FLandscapeBrush PaintBrush{};
+        auto& Brush{Sculpt ? mBrush : PaintBrush};
+        float Radius{Brush.GetRadiusInMeters()};
+        float Falloff{Brush.GetFalloff()};
         ImGui::BeginDisabled(!Editable);
-        DrawFloatSetting("Brush Size (Radius)", "##Radius", Sculpt ? mRadius : PaintRadius, 1.0f, 128.0f, "%.1f m");
-        DrawFloatSetting("Brush Falloff", "##Falloff", Sculpt ? mFalloff : PaintFalloff, 0.0f, 1.0f, "%.2f");
+        if (DrawFloatSetting("Brush Size (Radius)", "##Radius", Radius, 1.0f, 128.0f, "%.1f m")) {
+            Brush.SetRadiusInMeters(Radius);
+        }
+        if (DrawFloatSetting("Brush Falloff", "##Falloff", Falloff, 0.0f, 1.0f, "%.2f")) {
+            Brush.SetFalloff(Falloff);
+        }
         ImGui::EndDisabled();
         ImGui::EndTable();
     }
@@ -764,43 +750,6 @@ namespace Editor {
     void FLandscapeWidget::ClearBrush() {
         mBrushTile = {};
         mBrushViewport = nullptr;
-    }
-
-    bool FLandscapeWidget::GetBrushPoint(const Engine::ALandscape& Landscape, Uint32 Quads, const FVector2& Grid, FVector& Point) const {
-        if (Grid.x < 0.0f || Grid.y < 0.0f) {
-            return false;
-        }
-
-        const auto* World{Landscape.GetWorld()};
-        const auto* Subsystem{World != nullptr ? World->GetSubsystem<Engine::ULandscapeSubsystem>() : nullptr};
-        const auto* Info{Subsystem != nullptr ? Subsystem->FindLandscapeInfo(Landscape) : nullptr};
-        const float TileSize{static_cast<float>(Quads)};
-        const Int32 TileX{static_cast<Int32>(Grid.x / TileSize)};
-        const Int32 TileY{static_cast<Int32>(Grid.y / TileSize)};
-        const auto* Tile{Info != nullptr ? Info->FindLandscapeComponent(TileX, TileY).Get() : nullptr};
-        if (Tile == nullptr || Tile->GetHeightmapRegion().mSamplesPerSide != Quads + 1) {
-            return false;
-        }
-
-        const auto& Region{Tile->GetHeightmapRegion()};
-        const auto* Texture{Region.mTexture.Get()};
-        if (Texture == nullptr) {
-            return false;
-        }
-
-        const float X{std::clamp(Grid.x - TileX * TileSize, 0.0f, TileSize)};
-        const float Y{std::clamp(Grid.y - TileY * TileSize, 0.0f, TileSize)};
-        const Uint32 Left{static_cast<Uint32>(X)};
-        const Uint32 Top{static_cast<Uint32>(Y)};
-        const Uint32 Right{std::min(Quads, Left + 1)};
-        const Uint32 Bottom{std::min(Quads, Top + 1)};
-        const float UpperHeight{std::lerp(Region.ReadHeight(*Texture, Left, Top), Region.ReadHeight(*Texture, Right, Top), X - Left)};
-        const float LowerHeight{std::lerp(Region.ReadHeight(*Texture, Left, Bottom), Region.ReadHeight(*Texture, Right, Bottom), X - Left)};
-        const float Height{std::lerp(UpperHeight, LowerHeight, Y - Top)};
-        constexpr float QuadSize{Engine::LandscapeQuadSize.GetBase()};
-        Point = Tile->GetWorldMatrix().TransformPosition({X * QuadSize, Y * QuadSize, Height + 0.06f});
-
-        return true;
     }
 
     Engine::ALandscape* FLandscapeWidget::ResolveLandscape(Engine::AActor* Actor) {
