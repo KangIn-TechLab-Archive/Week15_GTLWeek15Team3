@@ -203,6 +203,9 @@ namespace Engine {
          */
         bool GetReceiveShadow() const;
 
+        bool GetCastFarShadow() const;
+        bool SetCastFarShadow(bool CastFarShadow);
+
         /**
          * @brief 프리미티브의 그림자 수신 여부를 검증하고 변경합니다.
          * @param[in] ReceiveShadow 프리미티브가 그림자를 받도록 설정하려면 true입니다.
@@ -469,6 +472,9 @@ namespace Engine {
          */
         UPROPERTY(Edit, Serialize, Category = "Rendering", Getter = GetCastShadow, Setter = SetCastShadow)
         bool mCastShadow{true};
+
+        UPROPERTY(Edit, Serialize, Category = "Rendering", Getter = GetCastFarShadow, Setter = SetCastFarShadow)
+        bool mCastFarShadow{};
 
         /**
          * @brief 프리미티브의 그림자 수신 여부입니다.

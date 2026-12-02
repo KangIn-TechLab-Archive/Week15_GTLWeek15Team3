@@ -102,6 +102,8 @@ namespace Engine {
          */
         bool mCastShadow{true};
 
+        bool mCastFarShadow{};
+
         /**
          * @brief 프리미티브의 그림자 수신 여부입니다.
          */

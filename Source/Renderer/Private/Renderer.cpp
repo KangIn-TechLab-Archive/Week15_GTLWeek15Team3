@@ -529,7 +529,7 @@ namespace Renderer {
             }
 
             if (mDeferredLightingPass != nullptr && !DepthVisualization) {
-                mStats.mDrawCalls += mDeferredLightingPass->Render(mContext.Get(), *Target, SceneTarget, Family, mRasterizer.Get());
+                mStats.mDrawCalls += mDeferredLightingPass->Render(mContext.Get(), *Target, SceneTarget, Family, mRasterizer.Get(), mShadowResources.get());
             }
 
             if (!LandscapeCommands.empty() && Flags.mLandscapeLodColors) {
@@ -1044,8 +1044,11 @@ namespace Renderer {
             return false;
         }
 
-        if (mDeferredLightingPass != nullptr && (!Compile("DeferredLighting.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("DeferredLighting.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mDeferredLightingPass->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode()))) {
-            return false;
+        if (mDeferredLightingPass != nullptr) {
+            CoreUObject::TObjectRef<RenderCore::UShader> DirectionalProjectionCode{};
+            if (!Compile("DeferredLighting.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("DeferredLighting.hlsl", "PixelMain", "ps_5_0", PixelCode) || !Compile("DeferredLighting.hlsl", "DirectionalShadowProjection", "ps_5_0", DirectionalProjectionCode) || !mDeferredLightingPass->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode(), DirectionalProjectionCode->GetByteCode())) {
+                return false;
+            }
         }
 
         if (!Compile("Sky.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("Sky.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mSkyResources->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
@@ -1963,12 +1966,16 @@ namespace Renderer {
             ShadowParameters.mTarget = mShadowResources->GetTarget(Index);
             ShadowParameters.mViewProjection = Maps[Index].mViewProjection;
             ShadowParameters.mRasterizer = mShadowDepthPass->GetRasterizer(Stamp.mBiasPreset, Stamp.mSlopeBiasPreset);
+            ShadowParameters.mDirectionalShadowCull = mShadowResources->GetDirectionalShadowCull(Index);
+            mShadowResources->BindDepth(mContext.Get(), Index);
             ShadowParameters.mLandscapeLods = &LandscapeLods;
 
             if (DepthPipeline != nullptr && DrawMeshPass(*mShadowDepthPass, Scene, Family, ShadowParameters)) {
                 mShadowResources->CommitTile(Index, Stamp);
             }
         }
+
+        mShadowResources->UnbindDepth(mContext.Get());
     }
 
     /**
@@ -1998,7 +2005,7 @@ namespace Renderer {
 
         Core::TArray<Renderer::FMeshDrawCommand> Commands{};
         Uint32 Primitives{};
-        const bool Built{Pass.BuildCommands(Scene, Family, Parameters.mViewProjection, Parameters.mLandscapeLods, Commands, Primitives)};
+        const bool Built{Pass.BuildCommands(Scene, Family, Parameters.mViewProjection, Parameters.mLandscapeLods, Parameters.mDirectionalShadowCull, Commands, Primitives)};
 
         if (Built) {
             ID3D11RasterizerState* Rasterizer{OpaquePass && Family.mViewMode == Engine::EViewMode::Wireframe ? mWireframeRasterizer.Get() : Parameters.mRasterizer};

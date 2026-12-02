@@ -19,6 +19,7 @@
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/Component/UMeshComponent.h"
 #include "Engine/Component/ULightComponent.h"
+#include "Engine/Component/UDirectionalLightComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/Animation/UAnimInstance.h"
 #include "Engine/Animation/UAnimGraphInstance.h"
@@ -172,7 +173,7 @@ namespace Editor {
                 {"Actor", {"Actor Tick"}},
                 {"Animation", {"Animation"}},
                 {"Physics", {"Physics", "Collision"}},
-                {"Rendering", {"Rendering", "Materials", "Light", "Atmosphere", "Fog"}},
+                {"Rendering", {"Rendering", "Materials", "Light", "Cascaded Shadow Maps", "Atmosphere", "Fog"}},
                 {"Misc", {"Movement", "Component Tick"}},
             };
 
@@ -1012,6 +1013,10 @@ namespace Editor {
 
                 const Core::FString& Name{Property->GetName()};
 
+                if (CommonClass->IsChildOf(Engine::UDirectionalLightComponent::StaticClass()) && (Name == "ShadowBiasMode" || Name == "ShadowBiasPreset" || Name == "ShadowSlopeBiasPreset")) {
+                    continue;
+                }
+
                 if (Targets.size() > 1 && Name == "Name") {
                     continue;
                 }
@@ -1058,7 +1063,7 @@ namespace Editor {
             });
         }
 
-        Core::TArray<Core::FString> Categories{"Script", "Transform", "Animation", "Mesh", "Materials", "Physics", "Collision", "Light", "Camera", "Fog", "Shape", "Movement", "Rendering", "General", "Settings", "Actor Tick", "Component Tick"};
+        Core::TArray<Core::FString> Categories{"Script", "Transform", "Animation", "Mesh", "Materials", "Physics", "Collision", "Light", "Cascaded Shadow Maps", "Camera", "Fog", "Shape", "Movement", "Rendering", "General", "Settings", "Actor Tick", "Component Tick"};
 
         // 정해 둔 순서에 없는 카테고리는 처음 나온 순서대로 General 앞에 둡니다.
         for (const FDetailRow& Row : Rows) {

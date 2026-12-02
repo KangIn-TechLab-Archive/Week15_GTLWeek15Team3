@@ -152,7 +152,15 @@ namespace Engine {
         /**
          * @brief 각 캐스케이드 구간에서 전환에 사용하는 비율입니다.
          */
-        float mCascadeTransitionFraction{0.25f};
+        float mCascadeTransitionFraction{0.1f};
+
+        float mCascadeDistributionExponent{3.0f};
+        float mShadowDistanceFadeoutFraction{0.1f};
+        float mShadowBias{0.5f};
+        float mShadowSlopeBias{0.5f};
+        float mShadowCascadeBiasDistribution{1.0f};
+        Uint32 mFarShadowCascadeCount{};
+        Core::FLength mFarShadowDistance{mDefaultFarShadowDistance};
 
         bool mAtmosphereSunLight{};
 
@@ -163,6 +171,7 @@ namespace Engine {
         static const Core::FLength mDefaultShadowSourceRadius;
         static const Core::FAngle mDefaultShadowSourceAngle;
         static const Core::FLength mDefaultShadowDistance;
+        static const Core::FLength mDefaultFarShadowDistance;
     };
 
 }

@@ -74,7 +74,7 @@ namespace Renderer {
             const auto* Scene{static_cast<const Renderer::FScene*>(Family.mScene)};
             Uint32 Primitives{};
 
-            if (BuildCommands(*Scene, Family, Family.mView.mViewProjection, Parameters.mLandscapeLods, MeshCommands, Primitives)) {
+            if (BuildCommands(*Scene, Family, Family.mView.mViewProjection, Parameters.mLandscapeLods, nullptr, MeshCommands, Primitives)) {
                 for (std::size_t Index{}; Index < MeshCommands.size(); ++Index) {
                     const Renderer::FMeshDrawCommand& MeshCommand{MeshCommands[Index]};
                     const FBox& Bounds{MeshCommand.mParticleInstance != nullptr ? MeshCommand.mParticleInstance->mBounds : MeshCommand.mPrimitive->mProxy->mBounds};

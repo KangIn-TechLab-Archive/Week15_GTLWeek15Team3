@@ -18,7 +18,8 @@ namespace Engine {
      * @brief UDirectionalLightComponent의 기본 상태를 초기화합니다.
      */
     Engine::UDirectionalLightComponent::UDirectionalLightComponent()
-		: mShadowDistance{100_m},
+		: mShadowDistance{400_m},
+		  mFarShadowDistance{3000_m},
 		  mSourceAngle{0.5357_deg} {
     }
 
@@ -37,6 +38,13 @@ namespace Engine {
         Proxy.mCascadeCount = mCascadeCount;
         Proxy.mShadowDistance = mShadowDistance;
         Proxy.mCascadeTransitionFraction = mCascadeTransitionFraction;
+        Proxy.mCascadeDistributionExponent = mCascadeDistributionExponent;
+        Proxy.mShadowDistanceFadeoutFraction = mShadowDistanceFadeoutFraction;
+        Proxy.mShadowBias = mShadowBias;
+        Proxy.mShadowSlopeBias = mShadowSlopeBias;
+        Proxy.mShadowCascadeBiasDistribution = mShadowCascadeBiasDistribution;
+        Proxy.mFarShadowCascadeCount = mFarShadowCascadeCount;
+        Proxy.mFarShadowDistance = mFarShadowDistance;
         Proxy.mShadowSourceAngle = GetShadowSourceAngle();
 
         return Proxy;
@@ -53,7 +61,7 @@ namespace Engine {
      * @brief 방향광 그림자의 캐스케이드 개수를 검증하고 변경합니다.
      */
     bool Engine::UDirectionalLightComponent::SetCascadeCount(Uint32 Count) {
-        if (Count < 1 || Count > 4) {
+        if (Count > 10) {
             return false;
         }
 
@@ -75,7 +83,7 @@ namespace Engine {
      * @brief 방향광 그림자의 최대 표시 거리를 검증하고 변경합니다.
      */
     bool Engine::UDirectionalLightComponent::SetShadowDistance(Core::FLength Distance) {
-        if (!Distance.IsFinite() || Distance < 1_m || Distance > 100000_m) {
+        if (!Distance.IsFinite() || Distance < 0_m || Distance > 100000_m) {
             return false;
         }
 
@@ -97,7 +105,7 @@ namespace Engine {
      * @brief 각 캐스케이드 구간에서 전환에 사용하는 비율을 검증하고 변경합니다.
      */
     bool Engine::UDirectionalLightComponent::SetCascadeTransitionFraction(float Fraction) {
-        if (!std::isfinite(Fraction) || Fraction < 0.0f || Fraction > 0.5f) {
+        if (!std::isfinite(Fraction) || Fraction < 0.0f || Fraction > 0.3f) {
             return false;
         }
 
@@ -105,6 +113,104 @@ namespace Engine {
 
         SynchronizeLight();
 
+        return true;
+    }
+
+    float UDirectionalLightComponent::GetCascadeDistributionExponent() const {
+        return mCascadeDistributionExponent;
+    }
+
+    bool UDirectionalLightComponent::SetCascadeDistributionExponent(float Value) {
+        if (!std::isfinite(Value) || Value < 0.1f || Value > 10.0f) {
+            return false;
+        }
+
+        mCascadeDistributionExponent = Value;
+        SynchronizeLight();
+        return true;
+    }
+
+    float UDirectionalLightComponent::GetShadowDistanceFadeoutFraction() const {
+        return mShadowDistanceFadeoutFraction;
+    }
+
+    bool UDirectionalLightComponent::SetShadowDistanceFadeoutFraction(float Value) {
+        if (!std::isfinite(Value) || Value < 0.0f || Value > 1.0f) {
+            return false;
+        }
+
+        mShadowDistanceFadeoutFraction = Value;
+        SynchronizeLight();
+        return true;
+    }
+
+    float UDirectionalLightComponent::GetShadowBias() const {
+        return mShadowBias;
+    }
+
+    bool UDirectionalLightComponent::SetShadowBias(float Value) {
+        if (!std::isfinite(Value) || Value < 0.0f || Value > 10.0f) {
+            return false;
+        }
+
+        mShadowBias = Value;
+        SynchronizeLight();
+        return true;
+    }
+
+    float UDirectionalLightComponent::GetShadowSlopeBias() const {
+        return mShadowSlopeBias;
+    }
+
+    bool UDirectionalLightComponent::SetShadowSlopeBias(float Value) {
+        if (!std::isfinite(Value) || Value < 0.0f || Value > 10.0f) {
+            return false;
+        }
+
+        mShadowSlopeBias = Value;
+        SynchronizeLight();
+        return true;
+    }
+
+    float UDirectionalLightComponent::GetShadowCascadeBiasDistribution() const {
+        return mShadowCascadeBiasDistribution;
+    }
+
+    bool UDirectionalLightComponent::SetShadowCascadeBiasDistribution(float Value) {
+        if (!std::isfinite(Value) || Value < 0.0f || Value > 1.0f) {
+            return false;
+        }
+
+        mShadowCascadeBiasDistribution = Value;
+        SynchronizeLight();
+        return true;
+    }
+
+    Uint32 UDirectionalLightComponent::GetFarShadowCascadeCount() const {
+        return mFarShadowCascadeCount;
+    }
+
+    bool UDirectionalLightComponent::SetFarShadowCascadeCount(Uint32 Value) {
+        if (Value > 4) {
+            return false;
+        }
+
+        mFarShadowCascadeCount = Value;
+        SynchronizeLight();
+        return true;
+    }
+
+    Core::FLength UDirectionalLightComponent::GetFarShadowDistance() const {
+        return mFarShadowDistance;
+    }
+
+    bool UDirectionalLightComponent::SetFarShadowDistance(Core::FLength Value) {
+        if (!Value.IsFinite() || Value < 0_m || Value > 100000_m) {
+            return false;
+        }
+
+        mFarShadowDistance = Value;
+        SynchronizeLight();
         return true;
     }
 

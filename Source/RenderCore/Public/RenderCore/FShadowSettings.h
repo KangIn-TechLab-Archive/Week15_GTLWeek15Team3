@@ -59,6 +59,10 @@ namespace RenderCore {
          */
         Uint32 mCascadeOverride{};
 
+        float mCSMDepthBias{10.0f};
+        float mCSMSlopeScaleDepthBias{3.0f};
+        float mCSMReceiverBias{0.9f};
+
         /**
          * @brief 입력이 같은 그림자 타일의 깊이를 재사용할지 여부입니다.
          */

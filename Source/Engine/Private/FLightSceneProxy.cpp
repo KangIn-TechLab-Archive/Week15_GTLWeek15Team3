@@ -18,7 +18,8 @@ namespace Engine {
     constinit const Core::FAngle Engine::FLightSceneProxy::mDefaultOuterConeAngle{35_deg};
     constinit const Core::FLength Engine::FLightSceneProxy::mDefaultShadowSourceRadius{0.1_m};
     constinit const Core::FAngle Engine::FLightSceneProxy::mDefaultShadowSourceAngle{1_deg};
-    constinit const Core::FLength Engine::FLightSceneProxy::mDefaultShadowDistance{100_m};
+    constinit const Core::FLength Engine::FLightSceneProxy::mDefaultShadowDistance{400_m};
+    constinit const Core::FLength Engine::FLightSceneProxy::mDefaultFarShadowDistance{3000_m};
 
     /**
      * @brief 광원 아이콘을 에디터 빌보드 프리미티브로 구성합니다.

@@ -24,7 +24,8 @@ struct FShadowMap {
 
     float mSharpen;
     float mInverseAtlasSize;
-    float2 mPadding;
+    float mReceiverTransition;
+    float mReceiverBias;
 
     /**
      * @brief 캐스케이드 시작·끝 거리와 혼합 시작 거리, 예약값입니다.
@@ -157,15 +158,43 @@ float FilterPCSS(float2 AtlasUV, float ReceiverDepth, float2 PixelPosition, FSha
     return FilterPoissonShadow(AtlasUV, ReceiverDepth, Radius, Rotation, MinimumUV, MaximumUV);
 }
 
+float FilterDirectionalPCF(FShadowMap Map, float2 AtlasUV, float ReceiverDepth, float NoL) {
+    const float Transition = {Map.mReceiverTransition / max(lerp(1.0f - Map.mReceiverBias, 1.0f, NoL), 0.0001f)};
+    const float InverseTransition = {rcp(max(Transition, 1.0e-12f))};
+    const float AtlasSize = {rcp(Map.mInverseAtlasSize)};
+    const float2 SamplePosition = {AtlasUV * AtlasSize - 0.5f};
+    const int2 Center = {int2(floor(SamplePosition))};
+    const float2 Fraction = {frac(SamplePosition)};
+    const int2 First = {int2(round(Map.mAtlasRectangle.xy * AtlasSize))};
+    const int2 Last = {First + int2(round(Map.mAtlasRectangle.zw * AtlasSize)) - 1};
+    const int Radius = {int(ShadowFilter.y)};
+    float Visibility = {0.0f};
+
+    [loop]
+    for (int Y = {-Radius}; Y <= Radius + 1; ++Y) {
+        const float WeightY = {Y == -Radius ? 1.0f - Fraction.y : Y == Radius + 1 ? Fraction.y : 1.0f};
+        [loop]
+        for (int X = {-Radius}; X <= Radius + 1; ++X) {
+            const float WeightX = {X == -Radius ? 1.0f - Fraction.x : X == Radius + 1 ? Fraction.x : 1.0f};
+            const float Depth = {ShadowAtlas.Load(int3(clamp(Center + int2(X, Y), First, Last), 0))};
+            const float Comparison = {Transition > 0.0f ? saturate(1.0f + (Depth - ReceiverDepth) * InverseTransition) : float(ReceiverDepth <= Depth)};
+            Visibility += Comparison * WeightX * WeightY;
+        }
+    }
+
+    const float Width = {float(2 * Radius + 1)};
+    return Visibility / (Width * Width);
+}
+
 /**
  * @brief 선택한 필터로 그림자 맵 하나를 샘플링합니다.
  * @param[in] Index 그림자 맵 구조화 버퍼의 0 기반 인덱스입니다.
  * @param[in] Position 조명을 평가할 월드 공간 위치입니다.
  * @param[in] PixelPosition PCSS 탭 회전에 쓰는 화면 픽셀 위치입니다.
- * @param[in] FilterScale PCF 탭 간격의 배율이며 캐스케이드 전환 구간에서 다음 맵의 월드 필터 폭으로 맞출 때 1보다 커집니다.
+ * @param[in] NoL PCF 탭 간격의 배율이며 캐스케이드 전환 구간에서 다음 맵의 월드 필터 폭으로 맞출 때 1보다 커집니다.
  * @return 0은 완전한 그림자, 1은 완전한 가시 상태인 계수이며 맵 밖은 1입니다.
  */
-float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float FilterScale) {
+float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float NoL) {
     FShadowMap Map = {ShadowMaps[Index]};
     float4 Clip = {mul(float4(Position, 1.0f), Map.mViewProjection)};
 
@@ -194,6 +223,8 @@ float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float F
 
     if (Filter == SHADOW_FILTER_PCSS) {
         Visibility = FilterPCSS(AtlasUV, Projected.z, PixelPosition, Map, MinimumUV, MaximumUV);
+    } else if (Map.mSoftness.z == 0.0f) {
+        Visibility = FilterDirectionalPCF(Map, AtlasUV, Projected.z, NoL);
     } else {
         int Radius = {(int)ShadowFilter.y};
 
@@ -201,7 +232,7 @@ float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float F
         for (int Y = {-Radius}; Y <= Radius; ++Y) {
             [loop]
             for (int X = {-Radius}; X <= Radius; ++X) {
-                float2 Offset = {float2(X, Y) * Texel * FilterScale};
+                float2 Offset = {float2(X, Y) * Texel};
                 Visibility += ShadowAtlas.SampleCmpLevelZero(ShadowSampler, clamp(AtlasUV + Offset, MinimumUV, MaximumUV), Projected.z);
             }
         }
@@ -212,6 +243,42 @@ float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float F
     return saturate((Visibility - 0.5f) * (1.0f + Map.mSharpen) + 0.5f);
 }
 
+float DirectionalShadowVisibility(uint Start, uint Count, float3 LightDirection, float3 Position, float3 Normal, float2 PixelPosition) {
+    const float Depth = {dot(Position - ShadowCamera.xyz, ShadowForward.xyz)};
+    const FShadowMap Last = {ShadowMaps[Start + Count - 1]};
+    if (Depth > Last.mCascade.y) {
+        return 1.0f;
+    }
+
+    const float NoL = {saturate(dot(Normal, -LightDirection))};
+    float Visibility = {1.0f};
+    float Remaining = {1.0f};
+
+    [loop]
+    for (uint Cascade = {0}; Cascade < Count; ++Cascade) {
+        const FShadowMap Map = {ShadowMaps[Start + Cascade]};
+        if (Depth < Map.mCascade.x) {
+            break;
+        }
+
+        if (Depth > Map.mCascade.y) {
+            continue;
+        }
+
+        const float Overlap = {Map.mCascade.y - Map.mCascade.z};
+        const float Weight = {Overlap > 0.0f ? saturate((Map.mCascade.y - Depth) / Overlap) : 1.0f};
+        Visibility -= Remaining * Weight * (1.0f - SampleShadowMap(Start + Cascade, Position, PixelPosition, NoL));
+        Remaining *= 1.0f - Weight;
+        if (Remaining <= 0.0f) {
+            break;
+        }
+    }
+
+    const float FadeLength = {Last.mCascade.y - Last.mCascade.w};
+    const float Fade = {FadeLength > 0.0f ? saturate((Depth - Last.mCascade.w) / FadeLength) : 0.0f};
+    return lerp(saturate(Visibility), 1.0f, Fade);
+}
+
 /**
  * @brief 광원 종류에 맞는 그림자 면·캐스케이드를 선택하고 전환 구간을 혼합합니다.
  * @param[in] Light 평가할 광원의 GPU 정보입니다.
@@ -219,7 +286,7 @@ float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float F
  * @param[in] PixelPosition PCSS 탭 회전에 쓰는 화면 픽셀 위치입니다.
  * @return 광원의 그림자 가시성 계수이며 그림자가 없으면 1입니다.
  */
-float ShadowVisibility(FLight Light, float3 Position, float2 PixelPosition) {
+float ShadowVisibility(FLight Light, float3 Position, float3 Normal, float2 PixelPosition) {
     if (Light.mShadowInfo.x < 1.0f) {
         return 1.0f;
     }
@@ -229,33 +296,7 @@ float ShadowVisibility(FLight Light, float3 Position, float2 PixelPosition) {
     uint Type = {(uint)Light.mDirectionAndType.w};
 
     if (Type == 1) {
-        float Depth = {dot(Position - ShadowCamera.xyz, ShadowForward.xyz)};
-
-        for (uint Cascade = {0}; Cascade < Count; ++Cascade) {
-            FShadowMap Map = {ShadowMaps[Start + Cascade]};
-
-            if (Depth <= Map.mCascade.y) {
-                if (Depth <= Map.mCascade.z || Map.mCascade.y <= Map.mCascade.z) {
-                    return SampleShadowMap(Start + Cascade, Position, PixelPosition, 1.0f);
-                }
-
-                float Blend = {smoothstep(Map.mCascade.z, Map.mCascade.y, Depth)};
-
-                if (Cascade + 1 >= Count) {
-                    return lerp(SampleShadowMap(Start + Cascade, Position, PixelPosition, 1.0f), 1.0f, Blend);
-                }
-
-                // 값만 섞으면 맵마다 다른 월드 필터 폭이 전환 구간에서 급변하므로, 현재 맵의 필터 폭도 다음 맵의 폭까지 함께 넓힙니다.
-                FShadowMap NextMap = {ShadowMaps[Start + Cascade + 1]};
-                float TexelRatio = {clamp((Map.mSoftness.y * Map.mAtlasRectangle.z) / (NextMap.mSoftness.y * NextMap.mAtlasRectangle.z), 1.0f, 4.0f)};
-                float Current = {SampleShadowMap(Start + Cascade, Position, PixelPosition, lerp(1.0f, TexelRatio, Blend))};
-                float Next = {SampleShadowMap(Start + Cascade + 1, Position, PixelPosition, 1.0f)};
-
-                return lerp(Current, Next, Blend);
-            }
-        }
-
-        return 1.0f;
+        return DirectionalShadowVisibility(Start, Count, Light.mDirectionAndType.xyz, Position, Normal, PixelPosition);
     }
 
     uint Face = {0};

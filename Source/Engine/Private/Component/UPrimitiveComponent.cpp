@@ -196,6 +196,7 @@ namespace Engine {
         Proxy.mUVScale = mUVScale;
         Proxy.mUVOffset = mUVOffset;
         Proxy.mCastShadow = mCastShadow;
+        Proxy.mCastFarShadow = mCastFarShadow;
         Proxy.mReceiveShadow = mReceiveShadow;
         Proxy.mReceivesDecals = mReceivesDecals;
     }
@@ -297,6 +298,16 @@ namespace Engine {
      */
     bool Engine::UPrimitiveComponent::GetReceiveShadow() const {
         return mReceiveShadow;
+    }
+
+    bool UPrimitiveComponent::GetCastFarShadow() const {
+        return mCastFarShadow;
+    }
+
+    bool UPrimitiveComponent::SetCastFarShadow(bool CastFarShadow) {
+        mCastFarShadow = CastFarShadow;
+        MarkRenderStateDirty();
+        return true;
     }
 
     bool Engine::UPrimitiveComponent::GetReceivesDecals() const {

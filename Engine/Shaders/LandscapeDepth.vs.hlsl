@@ -1,9 +1,11 @@
 #include "LandscapeVertex.hlsli"
 #include "LandscapeHoleMask.hlsli"
 #include "ViewConstants.hlsli"
+#include "DirectionalShadowDepth.hlsli"
 
 cbuffer ObjectConstants : register(b0) {
     row_major float4x4 World;
+    row_major float4x4 WorldInverse;
 };
 
 struct FLandscapeDepthVertex {
@@ -16,8 +18,10 @@ FLandscapeDepthVertex VertexMain(float3 Position : POSITION) {
     Position = ApplyLandscapeGeometry(Position);
     const float3 WorldPosition = mul(float4(Position, 1.0f), World).xyz;
 
-    FLandscapeDepthVertex Output;
-    Output.mPosition = mul(float4(WorldPosition, 1.0f), ViewProjection);
+    FLandscapeDepthVertex Output = {(FLandscapeDepthVertex)0};
+    const float4 Clip = {mul(float4(WorldPosition, 1.0f), ViewProjection)};
+    const float3 Normal = {DirectionalShadowDirection.w != 0.0f ? DecodeLandscapeNormal(ReadLandscapeHeightmap(Position.xy).ba) : float3(0.0f, 0.0f, 1.0f)};
+    Output.mPosition = ApplyDirectionalShadowDepth(Clip, Normal, (float3x3)WorldInverse);
     Output.mQuadPosition = Position.xy * LandscapeHeightmapOriginAndQuadsPerMeter.z;
     return Output;
 }

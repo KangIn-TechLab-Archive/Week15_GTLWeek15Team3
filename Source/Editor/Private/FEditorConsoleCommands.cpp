@@ -433,8 +433,11 @@ namespace Editor {
             }, std::move(Alias));
         }};
         RegisterShadowNumber("r.shadow.CacheWholeSceneShadows", "[0/1]", {"0", "1"}, &RenderCore::FShadowSettings::mCacheWholeSceneShadows, 0, 1, 1, "r.shadow.CWSS");
-        RegisterShadowNumber("r.shadow.CSM.Count", "[0-4] (0 uses the light's CascadeCount)", {"0", "1", "2", "3", "4"}, &RenderCore::FShadowSettings::mCascadeOverride, 0, 4);
+        RegisterShadowNumber("r.shadow.CSM.Count", "[0-10] (0 uses the light's CascadeCount)", {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, &RenderCore::FShadowSettings::mCascadeOverride, 0, 10);
         RegisterShadowNumber("r.shadow.PCF.Size", "[3/5/7]", {"3", "5", "7"}, &RenderCore::FShadowSettings::mPCFSize, 3, 7, 2);
+        RegisterShadowNumber("r.Shadow.CSMDepthBias", "[0-100]", {}, &RenderCore::FShadowSettings::mCSMDepthBias, 0, 100);
+        RegisterShadowNumber("r.Shadow.CSMSlopeScaleDepthBias", "[0-10]", {}, &RenderCore::FShadowSettings::mCSMSlopeScaleDepthBias, 0, 10);
+        RegisterShadowNumber("r.Shadow.CSMReceiverBias", "[0-1]", {}, &RenderCore::FShadowSettings::mCSMReceiverBias, 0, 1);
         RegisterShadowNumber("r.shadow.PCSS.MaxFilter", "[1-64]", {}, &RenderCore::FShadowSettings::mPCSSMaxFilterTexels, 1, 64);
         RegisterShadowNumber("r.shadow.SkipUnseenLights", "[0/1]", {"0", "1"}, &RenderCore::FShadowSettings::mSkipUnseenLights, 0, 1);
         RegisterShadow("r.shadow.Filter", "[hard/pcf/pcss]", {"hard", "pcf", "pcss"}, [](RenderCore::FShadowSettings& Settings, std::string_view Value) -> std::optional<Core::FString> {
