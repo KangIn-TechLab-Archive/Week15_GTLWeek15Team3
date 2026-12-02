@@ -2,6 +2,9 @@
 #include "Core/FilePath.h"
 #include "Editor/FEditorContext.h"
 #include "Editor/FPlayInEditorSession.h"
+#include "Editor/Widget/FEditorButtonWidget.h"
+#include "Editor/Widget/FEditorCheckBoxWidget.h"
+#include "Editor/Widget/FEditorSectionWidget.h"
 #include "Engine/Engine.h"
 #include "Engine/UWorld.h"
 #include "Engine/UWorldSettings.h"
@@ -200,7 +203,7 @@ namespace Editor {
 		ImGui::SameLine();
 		ImGui::BeginDisabled(!CanBuild);
 
-		if (ImGui::Button("Build World Partition")) {
+		if (FEditorButtonWidget::Press("Build World Partition")) {
 			if (Context->GetScenePath().empty()) {
 				mLastBuildReport = {};
 				mLastBuildReport.mError = "Save the scene before building World Partition.";
@@ -246,7 +249,7 @@ namespace Editor {
 			ImGui::TextColored(ImVec4{0.95f, 0.35f, 0.35f, 1.0f}, "Error: %s", mLastBuildReport.mError.c_str());
 		}
 
-		if (!mLastBuildReport.mWarnings.empty() && ImGui::CollapsingHeader("Build Warnings")) {
+		if (!mLastBuildReport.mWarnings.empty() && FEditorSectionWidget::DrawHeader("Build Warnings")) {
 			for (const Core::FString& Warning : mLastBuildReport.mWarnings) {
 				ImGui::TextColored(ImVec4{0.95f, 0.78f, 0.30f, 1.0f}, "- %s", Warning.c_str());
 			}
@@ -272,7 +275,7 @@ namespace Editor {
 
 		const ImVec2 CanvasSize{std::max(ImGui::GetContentRegionAvail().x, 120.0f), 250.0f};
 
-		if (ImGui::SmallButton("Fit All")) {
+		if (FEditorButtonWidget::Press("Fit All", EEditorButtonStyle::Small)) {
 			if (!Grid.GetCells().empty()) {
 				float MinX{std::numeric_limits<float>::max()};
 				float MinY{std::numeric_limits<float>::max()};
@@ -299,7 +302,7 @@ namespace Editor {
 
 		ImGui::SameLine();
 
-		if (ImGui::SmallButton("Reset View")) {
+		if (FEditorButtonWidget::Press("Reset View", EEditorButtonStyle::Small)) {
 			mViewPan = {};
 			mViewZoom = 1.0f;
 		}
@@ -311,7 +314,7 @@ namespace Editor {
 		DrawList->AddRectFilled(CanvasMin, CanvasMax, IM_COL32(22, 25, 32, 255));
 		DrawList->AddRect(CanvasMin, CanvasMax, IM_COL32(75, 82, 95, 255));
 
-		ImGui::InvisibleButton("##WorldPartitionEditorGrid", CanvasSize, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+		FEditorButtonWidget::DrawHitArea("##WorldPartitionEditorGrid", {CanvasSize.x, CanvasSize.y}, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
 		const bool Hovered{ImGui::IsItemHovered()};
 
 		if (Hovered) {
@@ -406,13 +409,13 @@ namespace Editor {
 
 		bool Paused{Partition->IsStreamingPaused()};
 
-		if (ImGui::Checkbox("Pause Streaming", &Paused)) {
+		if (FEditorCheckBoxWidget::EditValue("Pause Streaming", Paused)) {
 			Partition->SetStreamingPaused(Paused);
 		}
 
 		ImGui::SameLine();
 
-		if (ImGui::SmallButton("Fit All")) {
+		if (FEditorButtonWidget::Press("Fit All", EEditorButtonStyle::Small)) {
 			if (!Partition->GetRuntimeCells().empty()) {
 				float MinX{std::numeric_limits<float>::max()};
 				float MinY{std::numeric_limits<float>::max()};
@@ -439,7 +442,7 @@ namespace Editor {
 
 		ImGui::SameLine();
 
-		if (ImGui::SmallButton("Reset View")) {
+		if (FEditorButtonWidget::Press("Reset View", EEditorButtonStyle::Small)) {
 			mViewPan = {};
 			mViewZoom = 1.0f;
 		}
@@ -471,7 +474,7 @@ namespace Editor {
 		DrawList->AddRectFilled(CanvasMin, CanvasMax, IM_COL32(20, 22, 28, 255));
 		DrawList->AddRect(CanvasMin, CanvasMax, IM_COL32(75, 82, 95, 255));
 
-		ImGui::InvisibleButton("##WorldPartitionRuntimeGrid", CanvasSize, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+		FEditorButtonWidget::DrawHitArea("##WorldPartitionRuntimeGrid", {CanvasSize.x, CanvasSize.y}, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
 		const bool Hovered{ImGui::IsItemHovered()};
 
 		if (Hovered) {
@@ -557,19 +560,19 @@ namespace Editor {
 					ImGui::TextColored(ImVec4{0.95f, 0.35f, 0.35f, 1.0f}, "Failure: %s", Cell.mError.c_str());
 				}
 
-				if (ImGui::SmallButton("Force Load")) {
+				if (FEditorButtonWidget::Press("Force Load", EEditorButtonStyle::Small)) {
 					Partition->ForceLoadCell(mSelectedCell);
 				}
 
 				ImGui::SameLine();
 
-				if (ImGui::SmallButton("Force Unload")) {
+				if (FEditorButtonWidget::Press("Force Unload", EEditorButtonStyle::Small)) {
 					Partition->ForceUnloadCell(mSelectedCell, false);
 				}
 
 				ImGui::SameLine();
 
-				if (ImGui::SmallButton("Clear Override")) {
+				if (FEditorButtonWidget::Press("Clear Override", EEditorButtonStyle::Small)) {
 					Partition->ClearCellOverrides(mSelectedCell);
 				}
 			}
@@ -590,7 +593,7 @@ namespace Editor {
 				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.25f, 0.45f, 0.72f, 1.0f});
 			}
 
-			if (ImGui::SmallButton(FilterLabels[Mode])) {
+			if (FEditorButtonWidget::Press(FilterLabels[Mode], EEditorButtonStyle::Small)) {
 				mRuntimeFilterMode = Mode;
 			}
 
@@ -646,7 +649,13 @@ namespace Editor {
 				std::snprintf(CellId, sizeof(CellId), "(%d, %d)", Cell->mDesc.mIndex.X, Cell->mDesc.mIndex.Y);
 				const bool Selected{mHasSelectedCell && mSelectedCell == Cell->mDesc.mIndex};
 
-				if (ImGui::Selectable(CellId, Selected, ImGuiSelectableFlags_SpanAllColumns)) {
+				FEditorButtonWidget CellButton{CellId, CellId};
+				CellButton.SetStyle(EEditorButtonStyle::Selectable);
+				CellButton.SetSelected(Selected);
+				CellButton.SetSelectableFlags(ImGuiSelectableFlags_SpanAllColumns);
+				CellButton.Draw(0.0f);
+
+				if (CellButton.WasClicked()) {
 					mSelectedCell = Cell->mDesc.mIndex;
 					mHasSelectedCell = true;
 				}

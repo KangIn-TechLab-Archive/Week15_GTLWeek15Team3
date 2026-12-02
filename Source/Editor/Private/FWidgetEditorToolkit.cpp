@@ -5,6 +5,13 @@
 #include "Editor/FEditorAssetCatalog.h"
 #include "Editor/FEditorContext.h"
 #include "Editor/FEditorToolkitHost.h"
+#include "Editor/Widget/FEditorButtonWidget.h"
+#include "Editor/Widget/FEditorCheckBoxWidget.h"
+#include "Editor/Widget/FEditorColorInputWidget.h"
+#include "Editor/Widget/FEditorComboWidget.h"
+#include "Editor/Widget/FEditorSectionWidget.h"
+#include "Editor/Widget/FEditorSliderWidget.h"
+#include "Editor/Widget/FEditorTextInputWidget.h"
 #include "EditorStyle.h"
 #include "Engine/FProject.h"
 #include "Engine/UI/FWidgetDrawList.h"
@@ -26,6 +33,26 @@
 using namespace Editor;
 
 namespace {
+
+	bool BeginWidgetProperties(const char* Id) {
+		if (!ImGui::BeginTable(Id, 2, ImGuiTableFlags_SizingStretchProp)) {
+			return false;
+		}
+
+		ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+		ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+
+		return true;
+	}
+
+	void BeginWidgetProperty(const char* Label) {
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextWrapped("%s", Label);
+		ImGui::TableSetColumnIndex(1);
+		ImGui::SetNextItemWidth(-1.0f);
+	}
 
 	const char* NodeTypeLabel(Engine::EWidgetNodeType Type) {
 		switch (Type) {
@@ -265,14 +292,14 @@ void FWidgetEditorToolkit::DrawToolbar() {
 
 	ImGui::BeginDisabled(!mContext.CanEditWorld() || !mDirty);
 
-	if (EditorStyle::Button("Save")) {
+	if (FEditorButtonWidget::Press("Save")) {
 		Save();
 	}
 
 	ImGui::EndDisabled();
 	ImGui::SameLine();
 
-	if (EditorStyle::Button("Reload")) {
+	if (FEditorButtonWidget::Press("Reload")) {
 		Core::FString Error{};
 
 		if (!Reload(Error) && !Error.empty()) {
@@ -284,25 +311,25 @@ void FWidgetEditorToolkit::DrawToolbar() {
 	ImGui::TextDisabled("|");
 	ImGui::SameLine();
 
-	if (EditorStyle::Button("+ Image")) {
+	if (FEditorButtonWidget::Press("+ Image")) {
 		AddDefaultNode(static_cast<Uint8>(Engine::EWidgetNodeType::Image));
 	}
 
 	ImGui::SameLine();
 
-	if (EditorStyle::Button("+ Text")) {
+	if (FEditorButtonWidget::Press("+ Text")) {
 		AddDefaultNode(static_cast<Uint8>(Engine::EWidgetNodeType::TextBlock));
 	}
 
 	ImGui::SameLine();
 
-	if (EditorStyle::Button("+ ProgressBar")) {
+	if (FEditorButtonWidget::Press("+ ProgressBar")) {
 		AddDefaultNode(static_cast<Uint8>(Engine::EWidgetNodeType::ProgressBar));
 	}
 
 	ImGui::SameLine();
 
-	if (EditorStyle::Button("+ Button")) {
+	if (FEditorButtonWidget::Press("+ Button")) {
 		AddDefaultNode(static_cast<Uint8>(Engine::EWidgetNodeType::Button));
 	}
 
@@ -310,7 +337,7 @@ void FWidgetEditorToolkit::DrawToolbar() {
 	ImGui::TextDisabled("|");
 	ImGui::SameLine();
 
-	if (EditorStyle::Button("Loading Preset")) {
+	if (FEditorButtonWidget::Press("Loading Preset")) {
 		if (mWorkingCopy != nullptr) {
 			mWorkingCopy->InitializeDefaultLoadingScreen();
 			mSelectedIndex = mWorkingCopy->GetNodes().empty() ? -1 : 0;
@@ -319,14 +346,14 @@ void FWidgetEditorToolkit::DrawToolbar() {
 	}
 
 	ImGui::SameLine();
-	ImGui::Checkbox("Simulate Progress", &mUsePreviewProgress);
+	FEditorCheckBoxWidget::EditValue("Simulate Progress", mUsePreviewProgress);
 
 	if (mUsePreviewProgress) {
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(140.0f);
 		float PreviewPercent{mPreviewProgress * 100.0f};
 
-		if (ImGui::SliderFloat("##PreviewProgress", &PreviewPercent, 0.0f, 100.0f, "%.0f%%")) {
+		if (FEditorSliderWidget::EditValue("##PreviewProgress", PreviewPercent, 0.0f, 100.0f, "%.0f%%")) {
 			mPreviewProgress = PreviewPercent * 0.01f;
 		}
 	}
@@ -348,7 +375,7 @@ void FWidgetEditorToolkit::DrawHierarchy() {
 
 	Core::TArray<Engine::FWidgetNodeData>& Nodes{mWorkingCopy->GetMutableNodes()};
 
-	if (EditorStyle::Button("Up") && mSelectedIndex > 0 && static_cast<Index_t>(mSelectedIndex) < Nodes.size()) {
+	if (FEditorButtonWidget::Press("Up") && mSelectedIndex > 0 && static_cast<Index_t>(mSelectedIndex) < Nodes.size()) {
 		mWorkingCopy->MoveNode(static_cast<Index_t>(mSelectedIndex), static_cast<Index_t>(mSelectedIndex - 1));
 		--mSelectedIndex;
 		MarkDirty();
@@ -356,7 +383,7 @@ void FWidgetEditorToolkit::DrawHierarchy() {
 
 	ImGui::SameLine();
 
-	if (EditorStyle::Button("Down") && mSelectedIndex >= 0 && static_cast<Index_t>(mSelectedIndex + 1) < Nodes.size()) {
+	if (FEditorButtonWidget::Press("Down") && mSelectedIndex >= 0 && static_cast<Index_t>(mSelectedIndex + 1) < Nodes.size()) {
 		mWorkingCopy->MoveNode(static_cast<Index_t>(mSelectedIndex), static_cast<Index_t>(mSelectedIndex + 1));
 		++mSelectedIndex;
 		MarkDirty();
@@ -364,7 +391,7 @@ void FWidgetEditorToolkit::DrawHierarchy() {
 
 	ImGui::SameLine();
 
-	if (EditorStyle::Button("Delete") && mSelectedIndex >= 0 && static_cast<Index_t>(mSelectedIndex) < Nodes.size()) {
+	if (FEditorButtonWidget::Press("Delete") && mSelectedIndex >= 0 && static_cast<Index_t>(mSelectedIndex) < Nodes.size()) {
 		mWorkingCopy->RemoveNode(static_cast<Index_t>(mSelectedIndex));
 
 		if (Nodes.empty()) {
@@ -384,14 +411,14 @@ void FWidgetEditorToolkit::DrawHierarchy() {
 
 		ImGui::PushID(static_cast<int>(Index));
 
-		if (ImGui::Checkbox("##Vis", &Node.mVisible)) {
+		if (FEditorCheckBoxWidget::EditValue("##Vis", Node.mVisible)) {
 			MarkDirty();
 		}
 
 		ImGui::SameLine();
 		const Core::FString RowLabel{Node.mName + " [" + NodeTypeLabel(Node.mType) + "]"};
 
-		if (ImGui::Selectable(RowLabel.c_str(), Selected)) {
+		if (FEditorButtonWidget::Press(RowLabel.c_str(), EEditorButtonStyle::Selectable, Selected)) {
 			mSelectedIndex = static_cast<Int32>(Index);
 		}
 
@@ -431,7 +458,7 @@ void FWidgetEditorToolkit::DrawCanvasPreview() {
 	};
 
 	ImGui::SetCursorScreenPos(Origin);
-	ImGui::InvisibleButton("##WidgetCanvasSurface", ImVec2{CanvasWidth, CanvasHeight});
+	FEditorButtonWidget::DrawHitArea("##WidgetCanvasSurface", {CanvasWidth, CanvasHeight});
 	const bool CanvasClicked{ImGui::IsItemClicked(ImGuiMouseButton_Left)};
 	const ImVec2 MousePos{ImGui::GetIO().MousePos};
 
@@ -584,54 +611,61 @@ void FWidgetEditorToolkit::DrawDetails() {
 		return;
 	}
 
-	Core::TStaticArray<char, 128> NameBuffer{};
-	const std::size_t NameLen{std::min(Node->mName.size(), NameBuffer.size() - 1u)};
-	std::memcpy(NameBuffer.data(), Node->mName.data(), NameLen);
-	NameBuffer[NameLen] = '\0';
+	if (BeginWidgetProperties("WidgetProperties")) {
+		Core::TStaticArray<char, 128> NameBuffer{};
+		const std::size_t NameLen{std::min(Node->mName.size(), NameBuffer.size() - 1u)};
+		std::memcpy(NameBuffer.data(), Node->mName.data(), NameLen);
+		NameBuffer[NameLen] = '\0';
 
-	if (ImGui::InputText("Name", NameBuffer.data(), NameBuffer.size())) {
-		Node->mName = Core::FString{NameBuffer.data()};
-		MarkDirty();
-	}
-
-	ImGui::TextDisabled("Type: %s", NodeTypeLabel(Node->mType));
-
-	if (ImGui::Checkbox("Visible", &Node->mVisible)) {
-		MarkDirty();
-	}
-
-	if (ImGui::DragInt("ZOrder", &Node->mZOrder)) {
-		MarkDirty();
-	}
-
-	// 로딩 바인딩 역할 선택
-	if (ImGui::BeginCombo("Binding Role", BindingRoleLabel(Node->mBindingRole))) {
-		const Engine::EWidgetBindingRole Roles[]{
-			Engine::EWidgetBindingRole::None,
-			Engine::EWidgetBindingRole::LoadingTitle,
-			Engine::EWidgetBindingRole::LoadingStatus,
-			Engine::EWidgetBindingRole::LoadingPercent,
-			Engine::EWidgetBindingRole::LoadingProgress
-		};
-
-		for (const Engine::EWidgetBindingRole Role : Roles) {
-			const bool Selected{Node->mBindingRole == Role};
-
-			if (ImGui::Selectable(BindingRoleLabel(Role), Selected)) {
-				Node->mBindingRole = Role;
-				MarkDirty();
-			}
-
-			if (Selected) {
-				ImGui::SetItemDefaultFocus();
-			}
+		BeginWidgetProperty("Name");
+		if (FEditorTextInputWidget::EditValue("##Name", NameBuffer)) {
+			Node->mName = Core::FString{NameBuffer.data()};
+			MarkDirty();
 		}
 
-		ImGui::EndCombo();
+		BeginWidgetProperty("Type");
+		ImGui::TextDisabled("%s", NodeTypeLabel(Node->mType));
+
+		BeginWidgetProperty("Visible");
+		if (FEditorCheckBoxWidget::EditValue("##Visible", Node->mVisible)) {
+			MarkDirty();
+		}
+
+		BeginWidgetProperty("ZOrder");
+		if (FEditorSliderWidget::DragInteger("##ZOrder", Node->mZOrder)) {
+			MarkDirty();
+		}
+
+		// 로딩 바인딩 역할 선택
+		BeginWidgetProperty("Binding Role");
+		FEditorComboWidget::DrawPopup("##BindingRole", BindingRoleLabel(Node->mBindingRole), [&]() {
+			const Engine::EWidgetBindingRole Roles[]{
+				Engine::EWidgetBindingRole::None,
+				Engine::EWidgetBindingRole::LoadingTitle,
+				Engine::EWidgetBindingRole::LoadingStatus,
+				Engine::EWidgetBindingRole::LoadingPercent,
+				Engine::EWidgetBindingRole::LoadingProgress
+			};
+
+			for (const Engine::EWidgetBindingRole Role : Roles) {
+				const bool Selected{Node->mBindingRole == Role};
+
+				if (FEditorButtonWidget::Press(BindingRoleLabel(Role), EEditorButtonStyle::Selectable, Selected)) {
+					Node->mBindingRole = Role;
+					MarkDirty();
+				}
+
+				if (Selected) {
+					ImGui::SetItemDefaultFocus();
+				}
+			}
+		});
+
+		ImGui::EndTable();
 	}
 
-	if (ImGui::CollapsingHeader("Layout", ImGuiTreeNodeFlags_DefaultOpen)) {
-		if (EditorStyle::Button("FullScreen")) {
+	if (FEditorSectionWidget::DrawHeader("Layout", ImGuiTreeNodeFlags_DefaultOpen)) {
+		if (FEditorButtonWidget::Press("FullScreen")) {
 			Node->mAnchorMin = {0.0f, 0.0f};
 			Node->mAnchorMax = {1.0f, 1.0f};
 			Node->mOffsetLeft = 0.0f;
@@ -643,7 +677,7 @@ void FWidgetEditorToolkit::DrawDetails() {
 
 		ImGui::SameLine();
 
-		if (EditorStyle::Button("Center")) {
+		if (FEditorButtonWidget::Press("Center")) {
 			Node->mAnchorMin = {0.5f, 0.5f};
 			Node->mAnchorMax = {0.5f, 0.5f};
 			Node->mAlignment = {0.5f, 0.5f};
@@ -656,7 +690,7 @@ void FWidgetEditorToolkit::DrawDetails() {
 
 		ImGui::SameLine();
 
-		if (EditorStyle::Button("Bottom Bar")) {
+		if (FEditorButtonWidget::Press("Bottom Bar")) {
 			Node->mAnchorMin = {0.15f, 0.85f};
 			Node->mAnchorMax = {0.85f, 0.85f};
 			Node->mOffsetLeft = 0.0f;
@@ -666,38 +700,56 @@ void FWidgetEditorToolkit::DrawDetails() {
 			MarkDirty();
 		}
 
-		if (ImGui::DragFloat2("Anchor Min", &Node->mAnchorMin.x, 0.01f, 0.0f, 1.0f)) {
-			MarkDirty();
-		}
+		if (BeginWidgetProperties("WidgetLayout")) {
+			float AnchorMinValues[]{Node->mAnchorMin.x, Node->mAnchorMin.y};
+			BeginWidgetProperty("Anchor Min");
+			if (FEditorSliderWidget::EditValue("##AnchorMin", AnchorMinValues, 0.0f, 1.0f, "%.3f", 0.01f)) {
+				Node->mAnchorMin = {AnchorMinValues[0], AnchorMinValues[1]};
+				MarkDirty();
+			}
 
-		if (ImGui::DragFloat2("Anchor Max", &Node->mAnchorMax.x, 0.01f, 0.0f, 1.0f)) {
-			MarkDirty();
-		}
+			float AnchorMaxValues[]{Node->mAnchorMax.x, Node->mAnchorMax.y};
+			BeginWidgetProperty("Anchor Max");
+			if (FEditorSliderWidget::EditValue("##AnchorMax", AnchorMaxValues, 0.0f, 1.0f, "%.3f", 0.01f)) {
+				Node->mAnchorMax = {AnchorMaxValues[0], AnchorMaxValues[1]};
+				MarkDirty();
+			}
 
-		if (ImGui::DragFloat("Offset Left", &Node->mOffsetLeft, 1.0f)) {
-			MarkDirty();
-		}
+			BeginWidgetProperty("Offset Left");
+			if (FEditorSliderWidget::EditValue("##OffsetLeft", Node->mOffsetLeft, 0.0f, 0.0f, "%.3f", 1.0f)) {
+				MarkDirty();
+			}
 
-		if (ImGui::DragFloat("Offset Top", &Node->mOffsetTop, 1.0f)) {
-			MarkDirty();
-		}
+			BeginWidgetProperty("Offset Top");
+			if (FEditorSliderWidget::EditValue("##OffsetTop", Node->mOffsetTop, 0.0f, 0.0f, "%.3f", 1.0f)) {
+				MarkDirty();
+			}
 
-		if (ImGui::DragFloat("Offset Right / Width", &Node->mOffsetRight, 1.0f)) {
-			MarkDirty();
-		}
+			BeginWidgetProperty("Offset Right / Width");
+			if (FEditorSliderWidget::EditValue("##OffsetRight", Node->mOffsetRight, 0.0f, 0.0f, "%.3f", 1.0f)) {
+				MarkDirty();
+			}
 
-		if (ImGui::DragFloat("Offset Bottom / Height", &Node->mOffsetBottom, 1.0f)) {
-			MarkDirty();
-		}
+			BeginWidgetProperty("Offset Bottom / Height");
+			if (FEditorSliderWidget::EditValue("##OffsetBottom", Node->mOffsetBottom, 0.0f, 0.0f, "%.3f", 1.0f)) {
+				MarkDirty();
+			}
 
-		if (ImGui::DragFloat2("Alignment", &Node->mAlignment.x, 0.01f, 0.0f, 1.0f)) {
-			MarkDirty();
+			float AlignmentValues[]{Node->mAlignment.x, Node->mAlignment.y};
+			BeginWidgetProperty("Alignment");
+			if (FEditorSliderWidget::EditValue("##Alignment", AlignmentValues, 0.0f, 1.0f, "%.3f", 0.01f)) {
+				Node->mAlignment = {AlignmentValues[0], AlignmentValues[1]};
+				MarkDirty();
+			}
+
+			ImGui::EndTable();
 		}
 	}
 
-	if (ImGui::CollapsingHeader("Appearance", ImGuiTreeNodeFlags_DefaultOpen)) {
+	if (FEditorSectionWidget::DrawHeader("Appearance", ImGuiTreeNodeFlags_DefaultOpen) && BeginWidgetProperties("WidgetAppearance")) {
 		if (Node->mType == Engine::EWidgetNodeType::Image || Node->mType == Engine::EWidgetNodeType::TextBlock || Node->mType == Engine::EWidgetNodeType::Button) {
-			if (ImGui::ColorEdit4("Color", &Node->mColor.x)) {
+			BeginWidgetProperty("Color");
+			if (FEditorColorInputWidget::EditValue("##Color", Node->mColor)) {
 				MarkDirty();
 			}
 		}
@@ -705,8 +757,9 @@ void FWidgetEditorToolkit::DrawDetails() {
 		if (Node->mType == Engine::EWidgetNodeType::Image) {
 			const char* TexturePreview{Node->mTexturePath.empty() ? "None (Solid Color)" : Node->mTexturePath.c_str()};
 
-			if (ImGui::BeginCombo("Texture", TexturePreview)) {
-				if (ImGui::Selectable("None (Solid Color)", Node->mTexturePath.empty())) {
+			BeginWidgetProperty("Texture");
+			FEditorComboWidget::DrawPopup("##Texture", TexturePreview, [&]() {
+				if (FEditorButtonWidget::Press("None (Solid Color)", EEditorButtonStyle::Selectable, Node->mTexturePath.empty())) {
 					Node->mTexturePath.clear();
 					MarkDirty();
 				}
@@ -716,15 +769,13 @@ void FWidgetEditorToolkit::DrawDetails() {
 						const Core::FString PathStr{Core::FilePath::ToGenericUtf8(Entry.GetPath())};
 						const bool Selected{Node->mTexturePath == PathStr};
 
-						if (ImGui::Selectable(PathStr.c_str(), Selected)) {
+						if (FEditorButtonWidget::Press(PathStr.c_str(), EEditorButtonStyle::Selectable, Selected)) {
 							Node->mTexturePath = PathStr;
 							MarkDirty();
 						}
 					}
 				}
-
-				ImGui::EndCombo();
-			}
+			});
 		}
 
 		if (Node->mType == Engine::EWidgetNodeType::TextBlock || Node->mType == Engine::EWidgetNodeType::Button) {
@@ -733,12 +784,14 @@ void FWidgetEditorToolkit::DrawDetails() {
 			std::memcpy(TextBuffer.data(), Node->mText.data(), TextLen);
 			TextBuffer[TextLen] = '\0';
 
-			if (ImGui::InputText("Text", TextBuffer.data(), TextBuffer.size())) {
+			BeginWidgetProperty("Text");
+			if (FEditorTextInputWidget::EditValue("##Text", TextBuffer)) {
 				Node->mText = Core::FString{TextBuffer.data()};
 				MarkDirty();
 			}
 
-			if (ImGui::DragFloat("Font Size", &Node->mFontSize, 0.5f, 8.0f, 96.0f)) {
+			BeginWidgetProperty("Font Size");
+			if (FEditorSliderWidget::EditValue("##FontSize", Node->mFontSize, 8.0f, 96.0f, "%.3f", 0.5f)) {
 				MarkDirty();
 			}
 		}
@@ -747,7 +800,8 @@ void FWidgetEditorToolkit::DrawDetails() {
 			const char* HorizontalNames[]{"Left", "Center", "Right"};
 			int Horizontal{static_cast<int>(Node->mHorizontalAlignment)};
 
-			if (ImGui::Combo("Horizontal Align", &Horizontal, HorizontalNames, 3)) {
+			BeginWidgetProperty("Horizontal Align");
+			if (FEditorComboWidget::EditIndex("##HorizontalAlign", Horizontal, HorizontalNames)) {
 				Node->mHorizontalAlignment = static_cast<Engine::EWidgetHorizontalAlignment>(Horizontal);
 				MarkDirty();
 			}
@@ -755,41 +809,50 @@ void FWidgetEditorToolkit::DrawDetails() {
 			const char* VerticalNames[]{"Top", "Center", "Bottom"};
 			int Vertical{static_cast<int>(Node->mVerticalAlignment)};
 
-			if (ImGui::Combo("Vertical Align", &Vertical, VerticalNames, 3)) {
+			BeginWidgetProperty("Vertical Align");
+			if (FEditorComboWidget::EditIndex("##VerticalAlign", Vertical, VerticalNames)) {
 				Node->mVerticalAlignment = static_cast<Engine::EWidgetVerticalAlignment>(Vertical);
 				MarkDirty();
 			}
 		}
 
 		if (Node->mType == Engine::EWidgetNodeType::ProgressBar) {
-			if (ImGui::SliderFloat("Default Percent", &Node->mPercent, 0.0f, 1.0f)) {
+			BeginWidgetProperty("Default Percent");
+			if (FEditorSliderWidget::EditValue("##DefaultPercent", Node->mPercent, 0.0f, 1.0f)) {
 				MarkDirty();
 			}
 
-			if (ImGui::ColorEdit4("Background Color", &Node->mBackgroundColor.x)) {
+			BeginWidgetProperty("Background Color");
+			if (FEditorColorInputWidget::EditValue("##BackgroundColor", Node->mBackgroundColor)) {
 				MarkDirty();
 			}
 
-			if (ImGui::ColorEdit4("Fill Color", &Node->mFillColor.x)) {
+			BeginWidgetProperty("Fill Color");
+			if (FEditorColorInputWidget::EditValue("##FillColor", Node->mFillColor)) {
 				MarkDirty();
 			}
 
-			if (ImGui::ColorEdit4("Border Color", &Node->mBorderColor.x)) {
+			BeginWidgetProperty("Border Color");
+			if (FEditorColorInputWidget::EditValue("##BorderColor", Node->mBorderColor)) {
 				MarkDirty();
 			}
 
-			if (ImGui::DragFloat("Border Thickness", &Node->mBorderThickness, 0.25f, 0.0f, 16.0f)) {
+			BeginWidgetProperty("Border Thickness");
+			if (FEditorSliderWidget::EditValue("##BorderThickness", Node->mBorderThickness, 0.0f, 16.0f, "%.3f", 0.25f)) {
 				MarkDirty();
 			}
 
 			const char* FillTypeNames[]{"Left To Right", "Right To Left", "Bottom To Top"};
 			int FillType{static_cast<int>(Node->mFillType)};
 
-			if (ImGui::Combo("Fill Type", &FillType, FillTypeNames, 3)) {
+			BeginWidgetProperty("Fill Type");
+			if (FEditorComboWidget::EditIndex("##FillType", FillType, FillTypeNames)) {
 				Node->mFillType = static_cast<Engine::EProgressBarFillType>(FillType);
 				MarkDirty();
 			}
 		}
+
+		ImGui::EndTable();
 	}
 }
 

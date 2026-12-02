@@ -8,6 +8,7 @@
 
 #include "Editor/Widget/FEditorWidget.h"
 
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -28,7 +29,12 @@ namespace Editor {
         /** @brief 텍스트 버퍼와 입력 콜백을 해제합니다. */
         ~FEditorTextInputWidget() override;
 
+    private:
+        FEditorTextInputWidget(const char* Label, std::span<char> Buffer, const char* Hint);
+
     public:
+        static bool EditValue(const char* Label, std::span<char> Buffer, const char* Hint = "");
+
         /**
          * @brief 현재 입력 버퍼의 내용을 조회합니다.
          * @return 위젯 내부 버퍼를 가리키는 비소유 문자열 뷰입니다.
@@ -66,6 +72,7 @@ namespace Editor {
         std::function<void(const Core::FString&)> mSetter{}; ///< 버퍼가 편집되었을 때 원본 값을 갱신합니다.
         std::function<void(const Core::FString&)> mCommitted{}; ///< Enter로 제출한 텍스트를 받는 콜백입니다.
         std::vector<char> mBuffer{}; ///< 종결 문자를 포함한 가변 텍스트 입력 버퍼입니다.
+        std::span<char> mExternalBuffer{};
         bool mChanged{}; ///< 이번 프레임에 ImGui가 입력 변경을 보고했는지 나타냅니다.
         bool mSubmitted{}; ///< 이번 프레임에 Enter로 입력을 제출했는지 나타냅니다.
     };

@@ -30,6 +30,8 @@ namespace Editor {
         ~FEditorSliderWidget() override;
 
     private:
+        FEditorSliderWidget(const char* Label, Int32& Value, Int32 Minimum, Int32 Maximum, float Speed);
+
         /**
          * @brief 연속된 가변 값에 바로 연결하는 일회성 슬라이더를 구성합니다.
          * @param[in] Label 컨트롤에 표시할 레이블과 ID입니다.
@@ -43,6 +45,8 @@ namespace Editor {
         FEditorSliderWidget(const char* Label, std::span<float> Values, float Minimum, float Maximum, const char* Format, float DragSpeed, ImGuiSliderFlags Flags);
 
     public:
+        static bool DragInteger(const char* Label, Int32& Value, Int32 Minimum = 0, Int32 Maximum = 0, float Speed = 1.0f);
+
         /**
          * @brief 실수 변수 하나를 슬라이더 또는 드래그 컨트롤로 편집합니다.
          * @param[in] Label 컨트롤 레이블과 ID입니다.
@@ -94,6 +98,9 @@ namespace Editor {
         std::function<float()> mGetter{}; ///< 원본의 현재 값을 읽는 콜백입니다.
         std::function<void(float)> mSetter{}; ///< 편집한 값을 원본에 기록하는 콜백입니다.
         std::span<float> mValues{}; ///< 일회성 편집에서 직접 수정하는 실수 성분의 배열 뷰입니다.
+        Int32* mIntegerValue{};
+        Int32 mIntegerMinimum{};
+        Int32 mIntegerMaximum{};
         float mMinimum{}; ///< 편집 범위의 최솟값입니다.
         float mMaximum{}; ///< 편집 범위의 최댓값입니다.
         float mDragSpeed{}; ///< 양수이면 드래그 속도입니다. 0이면 슬라이더를 사용합니다.

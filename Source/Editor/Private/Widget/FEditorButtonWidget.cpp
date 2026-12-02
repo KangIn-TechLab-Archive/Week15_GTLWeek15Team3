@@ -24,6 +24,23 @@ bool FEditorButtonWidget::Press(const char* Label, EEditorButtonStyle Style, boo
     return Button.WasClicked();
 }
 
+bool FEditorButtonWidget::Press(const char* Label, const FVector2& Size, bool Selected) {
+    FEditorButtonWidget Button{Label, Label};
+    Button.SetSize(Size);
+    Button.SetSelected(Selected);
+    Button.Draw(0.0f);
+
+    return Button.WasClicked();
+}
+
+void FEditorButtonWidget::DrawHitArea(const char* Id, const FVector2& Size, ImGuiButtonFlags Flags) {
+    FEditorButtonWidget Button{Id, Id};
+    Button.SetStyle(EEditorButtonStyle::Invisible);
+    Button.SetSize(Size);
+    Button.mButtonFlags = Flags;
+    Button.Draw(0.0f);
+}
+
 void FEditorButtonWidget::SetLabel(Core::FString Label) {
     mLabel = std::move(Label);
 }
@@ -42,6 +59,10 @@ void FEditorButtonWidget::SetDropdown(bool Dropdown) {
 
 void FEditorButtonWidget::SetSelected(bool Selected) {
     mSelected = Selected;
+}
+
+void FEditorButtonWidget::SetSelectableFlags(ImGuiSelectableFlags Flags) {
+    mSelectableFlags = Flags;
 }
 
 void FEditorButtonWidget::SetSize(const FVector2& Size) {
@@ -85,7 +106,14 @@ void FEditorButtonWidget::DrawContent(float) {
         mClicked = ImGui::ArrowButton(Label.c_str(), ImGuiDir_Left);
         break;
     case EEditorButtonStyle::Selectable:
-        mClicked = EditorStyle::Selectable(Label.c_str(), mSelected, 0, {Size.x, Size.y});
+        if ((mSelectableFlags & ImGuiSelectableFlags_SpanAllColumns) != 0) {
+            mClicked = ImGui::Selectable(Label.c_str(), mSelected, mSelectableFlags, {Size.x, Size.y});
+        } else {
+            mClicked = EditorStyle::Selectable(Label.c_str(), mSelected, mSelectableFlags, {Size.x, Size.y});
+        }
+        break;
+    case EEditorButtonStyle::Invisible:
+        mClicked = ImGui::InvisibleButton(Label.c_str(), {Size.x, Size.y}, mButtonFlags);
         break;
     case EEditorButtonStyle::MenuItem:
         mClicked = ImGui::MenuItem(Label.c_str(), nullptr, mSelected, IsEnabled());

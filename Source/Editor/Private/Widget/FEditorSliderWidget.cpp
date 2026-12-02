@@ -41,6 +41,22 @@ bool FEditorSliderWidget::EditValue(const char* Label, std::span<float> Values, 
     return Slider.mChanged;
 }
 
+FEditorSliderWidget::FEditorSliderWidget(const char* Label, Int32& Value, Int32 Minimum, Int32 Maximum, float Speed)
+	: FEditorWidget{Label},
+	  mLabel{Core::FString{Label} + "###Value"},
+	  mIntegerValue{&Value},
+	  mIntegerMinimum{Minimum},
+	  mIntegerMaximum{Maximum},
+	  mDragSpeed{Speed} {
+}
+
+bool FEditorSliderWidget::DragInteger(const char* Label, Int32& Value, Int32 Minimum, Int32 Maximum, float Speed) {
+    FEditorSliderWidget Slider{Label, Value, Minimum, Maximum, Speed};
+    Slider.Draw(0.0f);
+
+    return Slider.mChanged;
+}
+
 void FEditorSliderWidget::SetDragSpeed(float Speed) {
     mDragSpeed = std::max(0.0f, Speed);
 }
@@ -53,7 +69,7 @@ void FEditorSliderWidget::DrawContent(float) {
     mChanged = false;
     std::span<float> Values{mValues};
 
-    if (Values.empty()) {
+    if (mIntegerValue == nullptr && Values.empty()) {
         if (!mGetter || !mSetter) {
             return;
         }
@@ -65,6 +81,12 @@ void FEditorSliderWidget::DrawContent(float) {
     if (HasAllocatedSize()) {
         const float LabelWidth{ImGui::CalcTextSize(mLabel.c_str(), nullptr, true).x};
         ImGui::SetNextItemWidth(std::max(1.0f, GetAllocatedSize().x - (LabelWidth > 0.0f ? LabelWidth + ImGui::GetStyle().ItemInnerSpacing.x : 0.0f)));
+    }
+
+    if (mIntegerValue != nullptr) {
+        mChanged = ImGui::DragInt(mLabel.c_str(), mIntegerValue, mDragSpeed, mIntegerMinimum, mIntegerMaximum);
+
+        return;
     }
 
     if (Values.size() == 1) {

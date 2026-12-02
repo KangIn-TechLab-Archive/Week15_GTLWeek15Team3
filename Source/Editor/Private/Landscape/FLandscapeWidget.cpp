@@ -1,6 +1,13 @@
 #include "Editor/Landscape/FLandscapeWidget.h"
 #include "EditorStyle.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/Widget/FEditorButtonWidget.h"
+#include "Editor/Widget/FEditorCheckBoxWidget.h"
+#include "Editor/Widget/FEditorComboWidget.h"
+#include "Editor/Widget/FEditorNumberInputWidget.h"
+#include "Editor/Widget/FEditorSectionWidget.h"
+#include "Editor/Widget/FEditorSliderWidget.h"
+#include "Editor/Widget/FEditorTextInputWidget.h"
 #include "Asset/UTexture2D.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/FHitProxy.h"
@@ -84,7 +91,7 @@ namespace Editor {
 
                 ImGui::PushID(Tool.mLabel);
                 ImGui::BeginDisabled(!Tool.mEnabled);
-                if (EditorStyle::Button("##Tool", {Width, Height}, Selected == Index)) {
+                if (FEditorButtonWidget::Press("##Tool", {Width, Height}, Selected == Index)) {
                     Pressed = Index;
                 }
 
@@ -118,7 +125,7 @@ namespace Editor {
             ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_TableHeaderBg));
             ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered));
             ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-            const bool Expanded{ImGui::CollapsingHeader(Label, ImGuiTreeNodeFlags_DefaultOpen)};
+            const bool Expanded{FEditorSectionWidget::DrawHeader(Label, ImGuiTreeNodeFlags_DefaultOpen)};
             ImGui::PopStyleColor(3);
 
             return Expanded;
@@ -146,7 +153,7 @@ namespace Editor {
         void DrawFixedCombo(const char* Id, const char* Value) {
             int Selected{};
             const char* Options[]{Value};
-            ImGui::Combo(Id, &Selected, Options, 1);
+            FEditorComboWidget::EditIndex(Id, Selected, Options);
         }
 
         bool DrawPanelAction(const char* Label) {
@@ -154,12 +161,12 @@ namespace Editor {
             const float Width{std::min(Available, std::max(ImGui::GetFontSize() * 6.0f, ImGui::CalcTextSize(Label).x + ImGui::GetStyle().FramePadding.x * 2.0f))};
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + Available - Width);
 
-            return EditorStyle::Button(Label, {Width, 0.0f});
+            return FEditorButtonWidget::Press(Label, {Width, 0.0f});
         }
 
         void DrawFloatSetting(const char* Name, const char* Id, float& Value, float Minimum, float Maximum, const char* Format) {
             BeginSetting(Name);
-            ImGui::SliderFloat(Id, &Value, Minimum, Maximum, Format, ImGuiSliderFlags_AlwaysClamp);
+            FEditorSliderWidget::EditValue(Id, Value, Minimum, Maximum, Format, 0.0f, ImGuiSliderFlags_AlwaysClamp);
         }
     }
 
@@ -362,7 +369,7 @@ namespace Editor {
                 ImGui::SameLine(0.0f, Gap);
             }
 
-            if (EditorStyle::Button(Labels[Index], {Width, 0.0f}, mMode == Modes[Index]) && mMode != Modes[Index]) {
+            if (FEditorButtonWidget::Press(Labels[Index], {Width, 0.0f}, mMode == Modes[Index]) && mMode != Modes[Index]) {
                 if (mMode == EMode::Sculpt) {
                     FinishStroke();
                     ClearBrush();
@@ -384,7 +391,7 @@ namespace Editor {
 
         BeginSetting("Landscape");
         ImGui::BeginDisabled(!Context->CanEditWorld());
-        if (ImGui::BeginCombo("##LandscapeTarget", Target != nullptr ? Target->GetName().c_str() : "None")) {
+        FEditorComboWidget::DrawPopup("##LandscapeTarget", Target != nullptr ? Target->GetName().c_str() : "None", [&]() {
             if (World != nullptr) {
                 for (const auto* Level : World->GetActiveLevels()) {
                     if (Level == nullptr) {
@@ -399,7 +406,7 @@ namespace Editor {
 
                         ImGui::PushID(Landscape);
                         const bool Selected{Landscape == Target};
-                        if (ImGui::Selectable(Landscape->GetName().c_str(), Selected)) {
+                        if (FEditorButtonWidget::Press(Landscape->GetName().c_str(), EEditorButtonStyle::Selectable, Selected)) {
                             SetTarget(Landscape);
                             Context->SelectActor(CoreUObject::MakeObjectRef<Engine::AActor>(Landscape));
                         }
@@ -411,9 +418,7 @@ namespace Editor {
                     }
                 }
             }
-
-            ImGui::EndCombo();
-        }
+        });
         ImGui::EndDisabled();
         ImGui::EndTable();
     }
@@ -441,12 +446,12 @@ namespace Editor {
 
         auto* Context{GetEditorContext()};
         ImGui::BeginDisabled(!Context->CanEditWorld());
-        if (ImGui::RadioButton("Create New", !mCreateFromHeightmap)) {
+        if (FEditorButtonWidget::Press("Create New", EEditorButtonStyle::Radio, !mCreateFromHeightmap)) {
             mCreateFromHeightmap = false;
             mError.clear();
         }
         ImGui::SameLine();
-        if (ImGui::RadioButton("From Heightmap", mCreateFromHeightmap)) {
+        if (FEditorButtonWidget::Press("From Heightmap", EEditorButtonStyle::Radio, mCreateFromHeightmap)) {
             mCreateFromHeightmap = true;
             mError.clear();
         }
@@ -465,7 +470,7 @@ namespace Editor {
                 }
 
                 BeginSetting("Flip Y Axis");
-                ImGui::Checkbox("##FlipHeightmapY", &mSettings.mFlipHeightmapY);
+                FEditorCheckBoxWidget::EditValue("##FlipHeightmapY", mSettings.mFlipHeightmapY);
             }
 
             ImGui::BeginDisabled();
@@ -475,31 +480,32 @@ namespace Editor {
 
             float Location[]{mSettings.mLocation.x, mSettings.mLocation.y, mSettings.mLocation.z};
             BeginSetting("Location (m)");
-            if (ImGui::InputFloat3("##Location", Location)) {
+            if (FEditorNumberInputWidget::EditValue("##Location", Location)) {
                 mSettings.mLocation = {Location[0], Location[1], Location[2]};
             }
 
             ImGui::BeginDisabled();
             float Rotation[3]{};
             BeginSetting("Rotation");
-            ImGui::InputFloat3("##Rotation", Rotation, "%.0f");
+            FEditorNumberInputWidget::EditValue("##Rotation", Rotation, "%.0f");
             float Scale[]{1.0f, 1.0f, 1.0f};
             BeginSetting("Scale");
-            ImGui::InputFloat3("##Scale", Scale, "%.0f");
+            FEditorNumberInputWidget::EditValue("##Scale", Scale, "%.0f");
             ImGui::EndDisabled();
 
             BeginSetting("Quads Per Section");
-            ImGui::InputInt("##QuadsPerSection", &mSettings.mQuadsPerSection, 0);
+            FEditorNumberInputWidget::EditValue("##QuadsPerSection", mSettings.mQuadsPerSection);
 
+            constexpr const char* SectionLayouts[]{"1 x 1", "2 x 2"};
             Int32 SectionLayout{mSettings.mSectionsPerComponent == Engine::ELandscapeSectionsPerComponent::Four ? 1 : 0};
             BeginSetting("Sections Per Component");
-            if (ImGui::Combo("##SectionsPerComponent", &SectionLayout, "1 x 1\0" "2 x 2\0")) {
+            if (FEditorComboWidget::EditIndex("##SectionsPerComponent", SectionLayout, SectionLayouts)) {
                 mSettings.mSectionsPerComponent = SectionLayout == 0 ? Engine::ELandscapeSectionsPerComponent::One : Engine::ELandscapeSectionsPerComponent::Four;
             }
 
             Int32 ComponentCount[]{mSettings.mComponentCountX, mSettings.mComponentCountY};
             BeginSetting("Component Count (X / Y)");
-            if (ImGui::InputInt2("##ComponentCount", ComponentCount)) {
+            if (FEditorNumberInputWidget::EditValue("##ComponentCount", ComponentCount)) {
                 mSettings.mComponentCountX = ComponentCount[0];
                 mSettings.mComponentCountY = ComponentCount[1];
             }
@@ -517,11 +523,12 @@ namespace Editor {
             ImGui::Text("%llu", static_cast<unsigned long long>(CountX * CountY));
 
             BeginSetting("Proxy Size In Components");
-            ImGui::InputInt("##ProxySizeInComponents", &mSettings.mProxySizeInComponents, 0);
+            FEditorNumberInputWidget::EditValue("##ProxySizeInComponents", mSettings.mProxySizeInComponents);
 
+            constexpr const char* CollisionTessellations[]{"setTessFlag()", "clearTessFlag()"};
             Int32 CollisionTessellation{mSettings.mSetCollisionTessFlag ? 0 : 1};
             BeginSetting("Collision Tessellation");
-            if (ImGui::Combo("##CollisionTessellation", &CollisionTessellation, "setTessFlag()\0" "clearTessFlag()\0")) {
+            if (FEditorComboWidget::EditIndex("##CollisionTessellation", CollisionTessellation, CollisionTessellations)) {
                 mSettings.mSetCollisionTessFlag = CollisionTessellation == 0;
             }
 
@@ -551,11 +558,11 @@ namespace Editor {
 
     void FLandscapeWidget::DrawImportExport() {
         if (DrawSection("Import / Export")) {
-            if (ImGui::RadioButton("Import", !mShowExport)) {
+            if (FEditorButtonWidget::Press("Import", EEditorButtonStyle::Radio, !mShowExport)) {
                 mShowExport = false;
             }
             ImGui::SameLine();
-            if (ImGui::RadioButton("Export", mShowExport)) {
+            if (FEditorButtonWidget::Press("Export", EEditorButtonStyle::Radio, mShowExport)) {
                 mShowExport = true;
             }
 
@@ -564,29 +571,29 @@ namespace Editor {
                 bool Enabled{};
                 char Path[1]{};
                 BeginSetting("Heightmap File");
-                ImGui::Checkbox("##IncludeHeightmap", &Enabled);
+                FEditorCheckBoxWidget::EditValue("##IncludeHeightmap", Enabled);
                 ImGui::SameLine();
                 const float BrowseWidth{ImGui::GetFrameHeight()};
                 ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - BrowseWidth - ImGui::GetStyle().ItemSpacing.x));
-                ImGui::InputTextWithHint("##HeightmapFile", "Select a heightmap", Path, sizeof(Path));
+                FEditorTextInputWidget::EditValue("##HeightmapFile", Path, "Select a heightmap");
                 ImGui::SameLine();
-                ImGui::Button("...##Browse", {BrowseWidth, 0.0f});
+                FEditorButtonWidget::Press("...##Browse", {BrowseWidth, 0.0f});
 
                 if (!mShowExport) {
                     BeginSetting("Import Type");
                     DrawFixedCombo("##ImportType", "Original");
                 }
                 BeginSetting("Flip Y Axis");
-                ImGui::Checkbox("##FlipY", &Enabled);
+                FEditorCheckBoxWidget::EditValue("##FlipY", Enabled);
                 BeginSetting(mShowExport ? "Export Mode" : "Import Mode");
                 DrawFixedCombo("##Mode", "Loaded Only");
 
                 if (mShowExport) {
                     BeginSetting("Export Single File");
                     bool SingleFile{true};
-                    ImGui::Checkbox("##SingleFile", &SingleFile);
+                    FEditorCheckBoxWidget::EditValue("##SingleFile", SingleFile);
                     BeginSetting("Export Selected Edit Layer");
-                    ImGui::Checkbox("##SelectedEditLayer", &Enabled);
+                    FEditorCheckBoxWidget::EditValue("##SelectedEditLayer", Enabled);
                 } else {
                     BeginSetting("Import Resolution");
                     DrawFixedCombo("##Resolution", "(Invalid)");
@@ -607,7 +614,7 @@ namespace Editor {
                 if (!mShowExport) {
                     float Location[3]{};
                     BeginSetting("Gizmo Import Location");
-                    ImGui::InputFloat3("##GizmoLocation", Location, "%.1f");
+                    FEditorNumberInputWidget::EditValue("##GizmoLocation", Location, "%.1f");
                 }
                 BeginSetting("Snap Gizmo to Landscape Grid");
                 DrawFixedCombo("##SnapGizmo", "None");
@@ -648,7 +655,7 @@ namespace Editor {
                 bool UseTargetValue{};
                 DrawFloatSetting("Tool Strength", "##Strength", Strength, 0.0f, 1.0f, "%.2f");
                 BeginSetting("Use Target Value");
-                ImGui::Checkbox("##UseTargetValue", &UseTargetValue);
+                FEditorCheckBoxWidget::EditValue("##UseTargetValue", UseTargetValue);
                 BeginSetting("Painting Restriction");
                 DrawFixedCombo("##PaintingRestriction", "None");
                 ImGui::EndTable();
@@ -665,7 +672,11 @@ namespace Editor {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("No paint layers");
             ImGui::SameLine();
-            EditorStyle::IconButton("Add Target Layer", EEditorIcon::Add);
+            FEditorButtonWidget AddLayer{"Add Target Layer", "Add Target Layer"};
+            AddLayer.SetStyle(EEditorButtonStyle::Icon);
+            AddLayer.SetIcon(EEditorIcon::Add);
+            AddLayer.SetToolTip("Add Target Layer");
+            AddLayer.Draw(0.0f);
             ImGui::EndDisabled();
             ImGui::EndTable();
         }
@@ -699,7 +710,11 @@ namespace Editor {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("No edit layers");
             ImGui::SameLine();
-            EditorStyle::IconButton("Add Edit Layer", EEditorIcon::Add);
+            FEditorButtonWidget AddLayer{"Add Edit Layer", "Add Edit Layer"};
+            AddLayer.SetStyle(EEditorButtonStyle::Icon);
+            AddLayer.SetIcon(EEditorIcon::Add);
+            AddLayer.SetToolTip("Add Edit Layer");
+            AddLayer.Draw(0.0f);
             ImGui::EndDisabled();
             ImGui::EndTable();
         }

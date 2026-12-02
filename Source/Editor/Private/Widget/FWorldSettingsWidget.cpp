@@ -7,7 +7,12 @@
 #include "Editor/FEditorAssetCatalog.h"
 #include "Editor/FAssetThumbnailCache.h"
 #include "Editor/FEditorContext.h"
-#include "EditorStyle.h"
+#include "Editor/Widget/FEditorButtonWidget.h"
+#include "Editor/Widget/FEditorCheckBoxWidget.h"
+#include "Editor/Widget/FEditorComboWidget.h"
+#include "Editor/Widget/FEditorSectionWidget.h"
+#include "Editor/Widget/FEditorSliderWidget.h"
+#include "Editor/Widget/FEditorTextInputWidget.h"
 #include "Engine/AGameMode.h"
 #include "Engine/AHUD.h"
 #include "Engine/APawn.h"
@@ -89,10 +94,10 @@ namespace Editor {
 			const char* Preview{CurrentValue.empty() ? "None" : CurrentValue.c_str()};
 			bool Changed{};
 
-			if (ImGui::BeginCombo(ComboId, Preview)) {
+			FEditorComboWidget::DrawPopup(ComboId, Preview, [&]() {
 				const bool NoneSelected{CurrentValue.empty()};
 
-				if (ImGui::Selectable("None", NoneSelected)) {
+				if (FEditorButtonWidget::Press("None", EEditorButtonStyle::Selectable, NoneSelected)) {
 					if (!CurrentValue.empty()) {
 						OutSelected.clear();
 						Changed = true;
@@ -106,7 +111,7 @@ namespace Editor {
 				for (const Core::FString& Option : Options) {
 					const bool Selected{CurrentValue == Option};
 
-					if (ImGui::Selectable(Option.c_str(), Selected)) {
+					if (FEditorButtonWidget::Press(Option.c_str(), EEditorButtonStyle::Selectable, Selected)) {
 						if (CurrentValue != Option) {
 							OutSelected = Option;
 							Changed = true;
@@ -117,9 +122,7 @@ namespace Editor {
 						ImGui::SetItemDefaultFocus();
 					}
 				}
-
-				ImGui::EndCombo();
-			}
+			});
 
 			return Changed;
 		}
@@ -185,12 +188,12 @@ namespace Editor {
 		const float ButtonWidth{64.0f};
 		const float Spacing{ImGui::GetStyle().ItemSpacing.x};
 		ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - ButtonWidth - Spacing));
-		ImGui::InputTextWithHint("##WorldSettingsFilter", "Search World Settings...", mFilterBuffer.data(), mFilterBuffer.size());
+		FEditorTextInputWidget::EditValue("##WorldSettingsFilter", mFilterBuffer, "Search World Settings...");
 		ImGui::SameLine();
 
 		ImGui::BeginDisabled(!Editable);
 
-		if (EditorStyle::Button("Reset", ImVec2{ButtonWidth, 0.0f})) {
+		if (FEditorButtonWidget::Press("Reset", {ButtonWidth, 0.0f})) {
 			const Uint64 Token{Context->BeginSceneEdit()};
 			Settings->ResetToDefaults();
 			Context->EndSceneEdit(Token);
@@ -221,7 +224,7 @@ namespace Editor {
 
 		// 게임 모드 섹션
 		if (MatchesFilter(Filter, "Game Mode Override Default Pawn Player Controller HUD GameInstance")) {
-			if (ImGui::CollapsingHeader("Game Mode", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (FEditorSectionWidget::DrawHeader("Game Mode", ImGuiTreeNodeFlags_DefaultOpen)) {
 				if (PlacedGameMode != nullptr) {
 					ImGui::TextColored(ImVec4{0.95f, 0.78f, 0.30f, 1.0f}, "Level actor '%s' is placed and overrides World Settings.", PlacedGameMode->GetName().c_str());
 				} else if (Settings->GetGameModeOverride().empty()) {
@@ -310,7 +313,7 @@ namespace Editor {
 
 						bool RespectSelection{Settings->ShouldRespectGameInstancePawnSelection()};
 
-						if (ImGui::Checkbox("##RespectGameInstancePawn", &RespectSelection)) {
+						if (FEditorCheckBoxWidget::EditValue("##RespectGameInstancePawn", RespectSelection)) {
 							const Uint64 Token{Context->BeginSceneEdit()};
 							Settings->SetRespectGameInstancePawnSelection(RespectSelection);
 							Context->EndSceneEdit(Token);
@@ -325,7 +328,7 @@ namespace Editor {
 
 		// 월드 및 물리 섹션
 		if (MatchesFilter(Filter, "World Physics Gravity KillZ Bounds")) {
-			if (ImGui::CollapsingHeader("World & Physics", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (FEditorSectionWidget::DrawHeader("World & Physics", ImGuiTreeNodeFlags_DefaultOpen)) {
 				if (ImGui::BeginTable("##WorldSettingsPhysics", 2, TableFlags)) {
 					ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.45f);
 					ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
@@ -339,7 +342,7 @@ namespace Editor {
 
 						bool OverrideGravity{Settings->IsOverrideWorldGravity()};
 
-						if (ImGui::Checkbox("##OverrideWorldGravity", &OverrideGravity)) {
+						if (FEditorCheckBoxWidget::EditValue("##OverrideWorldGravity", OverrideGravity)) {
 							const Uint64 Token{Context->BeginSceneEdit()};
 							Settings->SetOverrideWorldGravity(OverrideGravity);
 							Context->EndSceneEdit(Token);
@@ -357,7 +360,7 @@ namespace Editor {
 						ImGui::BeginDisabled(!Settings->IsOverrideWorldGravity());
 						float GravityZ{Settings->GetGlobalGravityZ()};
 
-						if (ImGui::DragFloat("##GlobalGravityZ", &GravityZ, 0.1f, -100.0f, 100.0f, "%.2f m/s^2")) {
+						if (FEditorSliderWidget::EditValue("##GlobalGravityZ", GravityZ, -100.0f, 100.0f, "%.2f m/s^2", 0.1f)) {
 							const Uint64 Token{Context->BeginSceneEdit()};
 							Settings->SetGlobalGravityZ(GravityZ);
 							Context->EndSceneEdit(Token);
@@ -375,7 +378,7 @@ namespace Editor {
 
 						bool BoundsChecks{Settings->IsWorldBoundsChecksEnabled()};
 
-						if (ImGui::Checkbox("##WorldBoundsChecks", &BoundsChecks)) {
+						if (FEditorCheckBoxWidget::EditValue("##WorldBoundsChecks", BoundsChecks)) {
 							const Uint64 Token{Context->BeginSceneEdit()};
 							Settings->SetWorldBoundsChecksEnabled(BoundsChecks);
 							Context->EndSceneEdit(Token);
@@ -393,7 +396,7 @@ namespace Editor {
 						ImGui::BeginDisabled(!Settings->IsWorldBoundsChecksEnabled());
 						float KillZ{Settings->GetKillZ()};
 
-						if (ImGui::DragFloat("##KillZ", &KillZ, 1.0f, -100000.0f, 100000.0f, "%.1f m")) {
+						if (FEditorSliderWidget::EditValue("##KillZ", KillZ, -100000.0f, 100000.0f, "%.1f m", 1.0f)) {
 							const Uint64 Token{Context->BeginSceneEdit()};
 							Settings->SetKillZ(KillZ);
 							Context->EndSceneEdit(Token);
@@ -409,7 +412,7 @@ namespace Editor {
 
 		// 시간 배속 섹션
 		if (MatchesFilter(Filter, "Time Dilation Speed")) {
-			if (ImGui::CollapsingHeader("Time", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (FEditorSectionWidget::DrawHeader("Time", ImGuiTreeNodeFlags_DefaultOpen)) {
 				if (ImGui::BeginTable("##WorldSettingsTime", 2, TableFlags)) {
 					ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.45f);
 					ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
@@ -423,7 +426,7 @@ namespace Editor {
 
 					float TimeDilation{Settings->GetTimeDilation()};
 
-					if (ImGui::DragFloat("##TimeDilation", &TimeDilation, 0.05f, 0.01f, 20.0f, "%.2fx")) {
+					if (FEditorSliderWidget::EditValue("##TimeDilation", TimeDilation, 0.01f, 20.0f, "%.2fx", 0.05f)) {
 						const Uint64 Token{Context->BeginSceneEdit()};
 						Settings->SetTimeDilation(TimeDilation);
 						Context->EndSceneEdit(Token);
@@ -436,7 +439,7 @@ namespace Editor {
 
 		// 레벨 전환 기본 설정 섹션
 		if (MatchesFilter(Filter, "Level Transition Mode Target Map Loading UI Widget")) {
-			if (ImGui::CollapsingHeader("Level Transition", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (FEditorSectionWidget::DrawHeader("Level Transition", ImGuiTreeNodeFlags_DefaultOpen)) {
 				if (ImGui::BeginTable("##WorldSettingsTransition", 2, TableFlags)) {
 					ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.45f);
 					ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
@@ -455,11 +458,11 @@ namespace Editor {
 							Engine::ELevelTransitionMode::LoadingScreen
 						};
 
-						if (ImGui::BeginCombo("##DefaultTransitionMode", TransitionModeLabel(CurrentMode))) {
+						FEditorComboWidget::DrawPopup("##DefaultTransitionMode", TransitionModeLabel(CurrentMode), [&]() {
 							for (const Engine::ELevelTransitionMode Candidate : Modes) {
 								const bool Selected{CurrentMode == Candidate};
 
-								if (ImGui::Selectable(TransitionModeLabel(Candidate), Selected)) {
+								if (FEditorButtonWidget::Press(TransitionModeLabel(Candidate), EEditorButtonStyle::Selectable, Selected)) {
 									if (CurrentMode != Candidate) {
 										const Uint64 Token{Context->BeginSceneEdit()};
 										Settings->SetDefaultTransitionMode(Candidate);
@@ -471,9 +474,7 @@ namespace Editor {
 									ImGui::SetItemDefaultFocus();
 								}
 							}
-
-							ImGui::EndCombo();
-						}
+						});
 					}
 
 					const Engine::ELevelTransitionMode ActiveTransitionMode{Settings->GetDefaultTransitionMode()};
@@ -541,7 +542,7 @@ namespace Editor {
 
 		// 월드 파티션 격자 및 스트리밍 설정과 수동 빌드 제어
 		if (MatchesFilter(Filter, "World Partition Enabled Grid Origin Cell Size Activation Loading Unloading Budget Jobs Build")) {
-			if (ImGui::CollapsingHeader("World Partition", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (FEditorSectionWidget::DrawHeader("World Partition", ImGuiTreeNodeFlags_DefaultOpen)) {
 				if (ImGui::BeginTable("##WorldSettingsPartition", 2, TableFlags)) {
 					ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.45f);
 					ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
@@ -553,7 +554,7 @@ namespace Editor {
 					ImGui::TableSetColumnIndex(1);
 					bool Enabled{Settings->IsWorldPartitionEnabled()};
 
-					if (ImGui::Checkbox("##WPEnabled", &Enabled)) {
+					if (FEditorCheckBoxWidget::EditValue("##WPEnabled", Enabled)) {
 						const Uint64 Token{Context->BeginSceneEdit()};
 						Settings->SetWorldPartitionEnabled(Enabled);
 						Context->EndSceneEdit(Token);
@@ -568,7 +569,7 @@ namespace Editor {
 					FVector Origin{Settings->GetWorldPartitionGridOrigin()};
 					float OriginValues[3]{Origin.x, Origin.y, Origin.z};
 
-					if (ImGui::DragFloat3("##WPOrigin", OriginValues, 1.0f)) {
+					if (FEditorSliderWidget::EditValue("##WPOrigin", OriginValues, 0.0f, 0.0f, "%.3f", 1.0f)) {
 						const Uint64 Token{Context->BeginSceneEdit()};
 						Settings->SetWorldPartitionGridOrigin({OriginValues[0], OriginValues[1], OriginValues[2]});
 						Context->EndSceneEdit(Token);
@@ -582,7 +583,7 @@ namespace Editor {
 					ImGui::SetNextItemWidth(-1.0f);
 					float CellSize{Settings->GetWorldPartitionCellSize()};
 
-					if (ImGui::DragFloat("##WPCellSize", &CellSize, 1.0f, 4.0f, 16384.0f, "%.1f")) {
+					if (FEditorSliderWidget::EditValue("##WPCellSize", CellSize, 4.0f, 16384.0f, "%.1f", 1.0f)) {
 						const Uint64 Token{Context->BeginSceneEdit()};
 						Settings->SetWorldPartitionCellSize(CellSize);
 						Context->EndSceneEdit(Token);
@@ -596,7 +597,7 @@ namespace Editor {
 					ImGui::SetNextItemWidth(-1.0f);
 					float ActivationRange{Settings->GetWorldPartitionActivationRange()};
 
-					if (ImGui::DragFloat("##WPActivationRange", &ActivationRange, 1.0f, 4.0f, 100000.0f, "%.1f")) {
+					if (FEditorSliderWidget::EditValue("##WPActivationRange", ActivationRange, 4.0f, 100000.0f, "%.1f", 1.0f)) {
 						const Uint64 Token{Context->BeginSceneEdit()};
 						Settings->SetWorldPartitionActivationRange(ActivationRange);
 						Context->EndSceneEdit(Token);
@@ -610,7 +611,7 @@ namespace Editor {
 					ImGui::SetNextItemWidth(-1.0f);
 					float LoadRange{Settings->GetWorldPartitionLoadRange()};
 
-					if (ImGui::DragFloat("##WPLoadRange", &LoadRange, 1.0f, 4.0f, 120000.0f, "%.1f")) {
+					if (FEditorSliderWidget::EditValue("##WPLoadRange", LoadRange, 4.0f, 120000.0f, "%.1f", 1.0f)) {
 						const Uint64 Token{Context->BeginSceneEdit()};
 						Settings->SetWorldPartitionLoadRange(LoadRange);
 						Context->EndSceneEdit(Token);
@@ -624,7 +625,7 @@ namespace Editor {
 					ImGui::SetNextItemWidth(-1.0f);
 					float UnloadRange{Settings->GetWorldPartitionUnloadRange()};
 
-					if (ImGui::DragFloat("##WPUnloadRange", &UnloadRange, 1.0f, 5.0f, 150000.0f, "%.1f")) {
+					if (FEditorSliderWidget::EditValue("##WPUnloadRange", UnloadRange, 5.0f, 150000.0f, "%.1f", 1.0f)) {
 						const Uint64 Token{Context->BeginSceneEdit()};
 						Settings->SetWorldPartitionUnloadRange(UnloadRange);
 						Context->EndSceneEdit(Token);
@@ -638,7 +639,7 @@ namespace Editor {
 					ImGui::SetNextItemWidth(-1.0f);
 					float BudgetMs{Settings->GetWorldPartitionStreamingBudgetMs()};
 
-					if (ImGui::DragFloat("##WPBudgetMs", &BudgetMs, 0.25f, 0.25f, 33.0f, "%.2f")) {
+					if (FEditorSliderWidget::EditValue("##WPBudgetMs", BudgetMs, 0.25f, 33.0f, "%.2f", 0.25f)) {
 						const Uint64 Token{Context->BeginSceneEdit()};
 						Settings->SetWorldPartitionStreamingBudgetMs(BudgetMs);
 						Context->EndSceneEdit(Token);
@@ -652,7 +653,7 @@ namespace Editor {
 					ImGui::SetNextItemWidth(-1.0f);
 					Int32 MaxJobs{Settings->GetWorldPartitionMaxConcurrentLoadJobs()};
 
-					if (ImGui::DragInt("##WPMaxJobs", &MaxJobs, 1.0f, 1, 16)) {
+					if (FEditorSliderWidget::DragInteger("##WPMaxJobs", MaxJobs, 1, 16)) {
 						const Uint64 Token{Context->BeginSceneEdit()};
 						Settings->SetWorldPartitionMaxConcurrentLoadJobs(MaxJobs);
 						Context->EndSceneEdit(Token);
@@ -697,7 +698,7 @@ namespace Editor {
 					ImGui::TableSetColumnIndex(1);
 					ImGui::BeginDisabled(!Settings->IsWorldPartitionEnabled());
 
-					if (ImGui::Button("Build World Partition", ImVec2{-1.0f, 0.0f})) {
+					if (FEditorButtonWidget::Press("Build World Partition", {-1.0f, 0.0f})) {
 						if (Context->GetScenePath().empty()) {
 							Context->AddLog("Save the scene before building World Partition.");
 						} else {
@@ -733,7 +734,7 @@ namespace Editor {
 
 		// 현재 월드 런타임 상태 요약
 		if (MatchesFilter(Filter, "Runtime Status WorldType GameMode Controller HUD GameInstance")) {
-			if (ImGui::CollapsingHeader("Runtime Status", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (FEditorSectionWidget::DrawHeader("Runtime Status", ImGuiTreeNodeFlags_DefaultOpen)) {
 				if (ImGui::BeginTable("##WorldSettingsStatus", 2, TableFlags)) {
 					ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.45f);
 					ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.55f);

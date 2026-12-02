@@ -21,6 +21,24 @@ FEditorTextInputWidget::FEditorTextInputWidget(Core::FString Id, Core::FString L
 
 FEditorTextInputWidget::~FEditorTextInputWidget() = default;
 
+FEditorTextInputWidget::FEditorTextInputWidget(const char* Label, std::span<char> Buffer, const char* Hint)
+	: FEditorWidget{Label},
+	  mLabel{Core::FString{Label} + "###Value"},
+	  mHint{Hint},
+	  mExternalBuffer{Buffer} {
+}
+
+bool FEditorTextInputWidget::EditValue(const char* Label, std::span<char> Buffer, const char* Hint) {
+    if (Buffer.empty()) {
+        return false;
+    }
+
+    FEditorTextInputWidget Input{Label, Buffer, Hint};
+    Input.Draw(0.0f);
+
+    return Input.mChanged;
+}
+
 std::string_view FEditorTextInputWidget::GetText() const {
     return {mBuffer.data()};
 }
@@ -53,11 +71,21 @@ void FEditorTextInputWidget::DrawContent(float) {
         ImGui::SetNextItemWidth(std::max(1.0f, GetAllocatedSize().x - (LabelWidth > 0.0f ? LabelWidth + ImGui::GetStyle().ItemInnerSpacing.x : 0.0f)));
     }
 
+    if (!mExternalBuffer.empty()) {
+        mChanged = ImGui::InputTextWithHint(mLabel.c_str(), mHint.c_str(), mExternalBuffer.data(), mExternalBuffer.size());
+
+        return;
+    }
+
     mSubmitted = ImGui::InputTextWithHint(mLabel.c_str(), mHint.c_str(), mBuffer.data(), mBuffer.size(), ImGuiInputTextFlags_EnterReturnsTrue);
     mChanged = ImGui::IsItemEdited();
 }
 
 void FEditorTextInputWidget::AfterDraw() {
+    if (!mSetter && !mCommitted) {
+        return;
+    }
+
     const Core::FString Value{GetText()};
 
     if (mChanged && mSetter) {
