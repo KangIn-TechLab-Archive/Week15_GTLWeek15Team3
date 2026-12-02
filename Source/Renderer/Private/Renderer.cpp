@@ -83,8 +83,10 @@ namespace Renderer {
 
         void UnbindMaterialGraph(ID3D11DeviceContext* Context) {
             Core::TStaticArray<ID3D11ShaderResourceView*, Asset::FMaterialGraph::MaxTextures> Resources{};
+            Core::TStaticArray<ID3D11SamplerState*, Asset::FMaterialGraph::MaxTextures + 1> Samplers{};
             ID3D11Buffer* Parameters{};
             Context->PSSetShaderResources(Asset::FMaterialGraph::TextureSlot, static_cast<UINT>(Resources.size()), Resources.data());
+            Context->PSSetSamplers(Asset::FMaterialGraph::ClampSamplerSlot, static_cast<UINT>(Samplers.size()), Samplers.data());
             Context->PSSetConstantBuffers(Asset::FMaterialGraph::ParameterSlot, 1, &Parameters);
         }
 
@@ -255,6 +257,7 @@ namespace Renderer {
         mDefaultMaterialTexture.reset();
         mCheckerboardBackground.Reset();
         mMaterialSampler.Reset();
+        mMaterialClampSampler.Reset();
 
         mLineVertexShader.Reset();
         mLinePixelShader.Reset();
@@ -1189,6 +1192,13 @@ namespace Renderer {
             return false;
         }
 
+        Sampler.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+        Sampler.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        Sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        if (FAILED(mDevice->CreateSamplerState(&Sampler, mMaterialClampSampler.GetAddressOf()))) {
+            return false;
+        }
+
         Core::FString BufferError{};
 
         if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError)) {
@@ -2062,7 +2072,7 @@ namespace Renderer {
                 mContext->PSSetSamplers(0, 1, &Sampler);
 
                 if (Command.mMaterial->GetMaterialGraph()) {
-                    Command.mMaterial->BindMaterialGraph(mContext.Get(), mDefaultMaterialTexture->GetShaderResourceView());
+                    Command.mMaterial->BindMaterialGraph(mContext.Get(), mDefaultMaterialTexture->GetShaderResourceView(), Sampler, mMaterialClampSampler.Get());
                     GraphResourcesBound = true;
                 } else if (GraphResourcesBound) {
                     UnbindMaterialGraph(mContext.Get());

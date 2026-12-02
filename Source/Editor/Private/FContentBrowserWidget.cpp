@@ -24,6 +24,7 @@
 #include "Engine/Particles/ParticleAssets.h"
 #include "Engine/UI/WidgetAssets.h"
 #include "Serialization/JsonArchive.h"
+#include "Asset/FMaterialGraph.h"
 #include "Asset/UMaterial.h"
 #include "Asset/UTexture2D.h"
 #include "RenderCore/IRendererModule.h"
@@ -1964,8 +1965,9 @@ void FContentBrowserWidget::CreateMaterialIn(const std::filesystem::path& Direct
 
     auto Material{CoreUObject::NewObject<Asset::UMaterial>()};
     Material->SetName(Core::FilePath::ToUtf8(Path.stem()));
+    Uint32 ErrorExpression{};
 
-    if (Code || !Assets->SaveMaterial(Path, *Material, mContentError)) {
+    if (Code || !Material->SetMaterialGraph(Asset::FMaterialGraph{}, *Assets, mContentError, ErrorExpression) || !Assets->SaveMaterial(Path, *Material, mContentError)) {
         mContext->AddLog(mContentError.empty() ? "Cannot create the material" : mContentError);
 
         return;
