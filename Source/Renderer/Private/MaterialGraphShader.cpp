@@ -94,6 +94,7 @@ namespace {
             return ValueName(Operation.mA) + "." + Swizzle;
         }
         case EMaterialExpression::TextureObject:
+        case EMaterialExpression::TextureObjectParameter:
             break;
         }
 

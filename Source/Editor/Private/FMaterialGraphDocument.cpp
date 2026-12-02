@@ -22,7 +22,7 @@ namespace {
     constexpr char TexturePinType[]{"Texture2D"};
     constexpr Uint32 TexturePinColor{0xffd7bb78u};
     constexpr Core::TStaticArray<Uint32, FMaterialExpression::MaxInputs> TextureSampleInputOrder{0, FMaterialExpression::TextureInputIndex, 1, 2, 3};
-    constexpr Core::TStaticArray<FExpressionDefinition, 9> Expressions{{
+    constexpr Core::TStaticArray<FExpressionDefinition, 10> Expressions{{
         {"Constant", "Values", 0, 1},
         {"Scalar Parameter", "Parameters", 0, 1},
         {"Vector Parameter", "Parameters", 0, 3},
@@ -31,7 +31,8 @@ namespace {
         {"Add", "Math", 2, 1},
         {"Multiply", "Math", 2, 1},
         {"Component Mask", "Math", 1, 1},
-        {"Texture Object", "Textures", 0, 1}
+        {"Texture Object", "Textures", 0, 1},
+        {"Texture Object Parameter", "Parameters", 0, 1}
     }};
     constexpr Core::TStaticArray<const char*, 16> Masks{"", "R", "G", "RG", "B", "RB", "GB", "RGB", "A", "RA", "GA", "RGA", "BA", "RBA", "GBA", "RGBA"};
     constexpr Core::TStaticArray<const char*, 4> Components{"Float", "Float2", "Float3", "Float4"};
@@ -127,7 +128,7 @@ namespace {
         const FExpressionDefinition& Definition{Expressions[static_cast<Uint32>(Expression.mType)]};
         FNodeView Node{{Expression.mId}, {Expression.mX, Expression.mY}, Definition.mName, Expression.mName};
         const bool TextureSample{Expression.mType == EMaterialExpression::TextureSample};
-        const bool TextureObject{Expression.mType == EMaterialExpression::TextureObject};
+        const bool TextureObject{Expression.IsTextureObject()};
         const bool TextureLinked{TextureSample && Expression.mInputs[FMaterialExpression::TextureInputIndex].mExpression != 0};
         const Uint32 InputMask{Expression.GetInputMask()};
 
@@ -171,7 +172,7 @@ namespace {
             Node.mProperties.push_back(MakeAdvancedChoice("Components", Components, Expression.mComponents - 1));
         }
 
-        if (Expression.mType == EMaterialExpression::ScalarParameter || Expression.mType == EMaterialExpression::VectorParameter) {
+        if (Expression.IsParameter()) {
             Node.mProperties.push_back(MakeProperty("Name", Expression.mName));
         }
 
@@ -246,16 +247,18 @@ std::vector<FDiagnostic> FMaterialGraphDocument::ValidateDocument(const FGraphVi
 
 std::vector<FNodeAction> FMaterialGraphDocument::CollectNodeActions(const FGraphView&, const std::optional<FEndpoint>&, const FPinView* FromPin) const {
     if (FromPin != nullptr && FromPin->mType == TexturePinType) {
-        const EMaterialExpression Type{FromPin->mDirection == EPinDirection::Input ? EMaterialExpression::TextureObject : EMaterialExpression::TextureSample};
-        const FExpressionDefinition& Definition{Expressions[static_cast<Uint32>(Type)]};
-        return {{Definition.mName, Definition.mName, Definition.mCategory}};
+        if (FromPin->mDirection == EPinDirection::Input) {
+            return {{"Texture Object", "Texture Object", "Textures"}, {"Texture Object Parameter", "Texture Object Parameter", "Parameters"}};
+        }
+
+        return {{"Texture Sample", "Texture Sample", "Textures"}};
     }
 
     std::vector<FNodeAction> Actions{};
 
     for (const FExpressionDefinition& Definition : Expressions) {
         const auto Type{static_cast<EMaterialExpression>(&Definition - Expressions.data())};
-        if (FromPin == nullptr || (Type != EMaterialExpression::TextureObject && (FromPin->mDirection == EPinDirection::Input || Definition.mInputs != 0))) {
+        if (FromPin == nullptr || (Type != EMaterialExpression::TextureObject && Type != EMaterialExpression::TextureObjectParameter && (FromPin->mDirection == EPinDirection::Input || Definition.mInputs != 0))) {
             Actions.push_back({Definition.mName, Definition.mName, Definition.mCategory});
         }
     }
@@ -291,7 +294,7 @@ FEditResult FMaterialGraphDocument::ApplyEdit(const FCreateNode& Edit) {
     Expression.mX = Edit.mPosition.mX;
     Expression.mY = Edit.mPosition.mY;
 
-    if (Expression.mType == EMaterialExpression::ScalarParameter || Expression.mType == EMaterialExpression::VectorParameter) {
+    if (Expression.IsParameter()) {
         Expression.mParameterId = Core::FGuid{};
         Expression.mName = "Parameter" + std::to_string(Expression.mId);
 

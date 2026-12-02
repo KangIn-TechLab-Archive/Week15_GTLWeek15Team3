@@ -11,6 +11,8 @@
 #include "CoreUObject/FObjectReference.h"
 #include "Serialization/MemoryArchive.h"
 
+#include <algorithm>
+
 namespace Asset {
 
     namespace {
@@ -20,6 +22,7 @@ namespace Asset {
         constexpr Uint32 TextureObjectGraphVersion{7};
         constexpr Uint32 TaggedMaterialVersion{8};
         constexpr Uint32 GraphParameterIdVersion{9};
+        constexpr Uint32 TextureParameterGraphVersion{10};
 
         void SerializeInput(Serialization::FMemoryArchive& Archive, Asset::FMaterialExpressionInput& Input) {
             Archive.Serialize("Expression", Input.mExpression);
@@ -51,13 +54,18 @@ namespace Asset {
                 Uint32 Type{static_cast<Uint32>(Expression.mType)};
                 Archive.Serialize("Type", Type);
                 Expression.mType = static_cast<Asset::EMaterialExpression>(Type);
+                if (Expression.mType == Asset::EMaterialExpression::TextureObjectParameter && Version < TextureParameterGraphVersion) {
+                    Archive.SetError("Texture Object Parameter requires a newer material graph version.");
+
+                    return;
+                }
                 Archive.Serialize("X", Expression.mX);
                 Archive.Serialize("Y", Expression.mY);
                 Archive.Serialize("Value", Expression.mValue);
                 Archive.Serialize("Components", Expression.mComponents);
                 Archive.Serialize("Mask", Expression.mMask);
                 Archive.Serialize("ParameterName", Expression.mName);
-                if (Version >= GraphParameterIdVersion && (Expression.mType == Asset::EMaterialExpression::ScalarParameter || Expression.mType == Asset::EMaterialExpression::VectorParameter)) {
+                if (Version >= GraphParameterIdVersion && Expression.IsParameter()) {
                     Core::FGuid ParameterId{Expression.GetParameterId()};
                     Archive.Serialize("ParameterId", ParameterId);
                     Expression.mParameterId = ParameterId;
@@ -87,7 +95,7 @@ namespace Asset {
                     Expression.mMipMode = static_cast<Asset::EMaterialMipMode>(MipMode);
                     Expression.mSamplerSource = static_cast<Asset::EMaterialSamplerSource>(SamplerSource);
                     Expression.mSamplerType = static_cast<Asset::EMaterialSamplerType>(SamplerType);
-                } else if (Version >= TextureObjectGraphVersion && Expression.mType == Asset::EMaterialExpression::TextureObject) {
+                } else if (Version >= TextureObjectGraphVersion && Expression.IsTextureObject()) {
                     Uint32 SamplerType{static_cast<Uint32>(Expression.mSamplerType)};
                     Archive.Serialize("SamplerType", SamplerType);
                     Expression.mSamplerType = static_cast<Asset::EMaterialSamplerType>(SamplerType);
@@ -145,10 +153,13 @@ namespace Asset {
      */
     void Asset::FMaterialAssetData::Serialize(Serialization::FMemoryArchive& Archive) {
         Uint32 Version{mMaterialGraph ? GraphParameterIdVersion : !mLandscapeLayers.empty() ? TaggedMaterialVersion : ShaderSettingsVersion};
+        if (!Archive.IsLoading() && mMaterialGraph && std::ranges::find(mMaterialGraph->mExpressions, Asset::EMaterialExpression::TextureObjectParameter, &Asset::FMaterialExpression::mType) != mMaterialGraph->mExpressions.end()) {
+            Version = TextureParameterGraphVersion;
+        }
 
         Archive.Serialize("Version", Version);
 
-        if (Archive.HasError() || Version < 1 || Version > GraphParameterIdVersion) {
+        if (Archive.HasError() || Version < 1 || Version > TextureParameterGraphVersion) {
             Archive.SetError("Unsupported material asset version");
 
             return;

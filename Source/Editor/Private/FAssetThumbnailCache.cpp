@@ -201,8 +201,12 @@ void* FAssetThumbnailCache::GetThumbnail(const std::filesystem::path& Path, Asse
 }
 
 void* FAssetThumbnailCache::GetTextureThumbnail(const Core::FGuid& Guid) {
-    if (mAssets == nullptr || mRenderer == nullptr || !Guid.IsValid()) {
-        return nullptr;
+    return GetThumbnail(GetTexturePath(Guid), Asset::EAssetType::Texture);
+}
+
+std::filesystem::path FAssetThumbnailCache::GetTexturePath(const Core::FGuid& Guid) {
+    if (mAssets == nullptr || !Guid.IsValid()) {
+        return {};
     }
 
     const auto [Found, Inserted]{mTexturePaths.try_emplace(Guid)};
@@ -211,7 +215,7 @@ void* FAssetThumbnailCache::GetTextureThumbnail(const Core::FGuid& Guid) {
         Found->second = mAssets->FindAssetPath(Guid, Error);
     }
 
-    return GetThumbnail(Found->second, Asset::EAssetType::Texture);
+    return Found->second;
 }
 
 void FAssetThumbnailCache::ProcessRequests() {
@@ -538,8 +542,11 @@ std::size_t FAssetThumbnailCache::MaterialSignature(const Asset::UMaterial* Mate
     if (Material->GetMaterialGraph()) {
         const auto& Program{Material->GetMaterialGraphProgram()};
         std::size_t Hash{std::hash<Core::FString>{}(Program.mCodeKey) ^ static_cast<std::size_t>(Material->IsTwoSided())};
-        for (const auto& Texture : Program.mTextures) {
-            Hash ^= Core::FGuidHash{}(Texture.mGuid) + 0x9E3779B9 + (Hash << 6) + (Hash >> 2);
+        for (Index_t Slot{}; Slot < Program.mTextures.size(); ++Slot) {
+            const auto* Texture{Material->GetEffectiveGraphTexture(Slot)};
+            if (Texture != nullptr) {
+                Hash ^= Core::FGuidHash{}(Texture->GetGuid()) + 0x9E3779B9 + (Hash << 6) + (Hash >> 2);
+            }
         }
 
         for (const FVector4& Parameter : Material->GetEffectiveGraphParameters()) {

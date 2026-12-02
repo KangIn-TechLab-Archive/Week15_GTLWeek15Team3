@@ -106,6 +106,18 @@ namespace Asset {
         return Values;
     }
 
+    Asset::UTexture2D* Asset::UMaterial::GetEffectiveGraphTexture(Index_t Slot) const {
+        const Asset::UMaterial* Source{GetGraphSource()};
+        if (Source == nullptr || Slot >= Source->mMaterialGraphProgram.mTextures.size()) {
+            return nullptr;
+        }
+
+        const auto& Binding{Source->mMaterialGraphProgram.mTextures[Slot]};
+        Asset::UTexture2D* Override{Binding.mParameterId.IsValid() ? GetGraphTextureOverride(Binding.mParameterId) : nullptr};
+
+        return Override != nullptr && Binding.SupportsColorSpace(Override->IsSRGB()) ? Override : Source->mGraphTextures[Slot].Get();
+    }
+
     const Asset::UMaterial* Asset::UMaterial::GetGraphSource() const {
         return this;
     }
@@ -115,6 +127,10 @@ namespace Asset {
     }
 
     void Asset::UMaterial::ApplyGraphParameterOverrides(const Asset::FMaterialGraphProgram&, std::span<FVector4>) const {
+    }
+
+    Asset::UTexture2D* Asset::UMaterial::GetGraphTextureOverride(const Core::FGuid&) const {
+        return nullptr;
     }
 
     bool Asset::UMaterial::SetMaterialGraph(const std::optional<Asset::FMaterialGraph>& Graph, Asset::FAssetManager& Assets, Core::FString& Error, Uint32& ErrorExpression) {
@@ -156,7 +172,7 @@ namespace Asset {
                     }
 
                     const bool NeedsSRGB{Sample.mSamplerType == Asset::EMaterialSamplerType::Color};
-                    if (Sample.mSamplerType != Asset::EMaterialSamplerType::Auto && Texture->IsSRGB() != NeedsSRGB) {
+                    if (!Sample.SupportsColorSpace(Texture->IsSRGB())) {
                         ErrorExpression = Sample.mExpression;
                         Error = NeedsSRGB ? "The Color sampler requires an sRGB texture." : "This sampler type requires a linear texture.";
 
@@ -192,7 +208,7 @@ namespace Asset {
         Samplers[0] = ClampSampler;
 
         for (Index_t Index{}; Index < Source->mMaterialGraphProgram.mTextures.size(); ++Index) {
-            Asset::UTexture2D* Texture{Source->mGraphTextures[Index].Get()};
+            Asset::UTexture2D* Texture{GetEffectiveGraphTexture(Index)};
             Views[Index] = Texture != nullptr ? Texture->GetShaderResourceView() : DefaultTexture;
             ID3D11SamplerState* Sampler{Texture != nullptr ? Texture->GetMaterialSampler() : nullptr};
             Samplers[Index + 1] = Sampler != nullptr ? Sampler : DefaultSampler;
@@ -431,7 +447,8 @@ namespace Asset {
         }
 
         if (Source->mMaterialGraph) {
-            for (const auto& Texture : Source->mGraphTextures) {
+            for (Index_t Slot{}; Slot < Source->mMaterialGraphProgram.mTextures.size(); ++Slot) {
+                Asset::UTexture2D* Texture{GetEffectiveGraphTexture(Slot)};
                 if (Texture != nullptr && (!Texture->CreateResources(Device) || Texture->GetShaderResourceView() == nullptr || !Texture->CreateMaterialSampler(Device))) {
                     return false;
                 }

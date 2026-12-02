@@ -66,6 +66,7 @@ namespace Asset {
         const std::optional<Asset::FMaterialGraph>& GetMaterialGraph() const;
         const Asset::FMaterialGraphProgram& GetMaterialGraphProgram() const;
         Core::TStaticArray<FVector4, Asset::FMaterialGraph::MaxParameters> GetEffectiveGraphParameters() const;
+        Asset::UTexture2D* GetEffectiveGraphTexture(Index_t Slot) const;
         bool SetMaterialGraph(const std::optional<Asset::FMaterialGraph>& Graph, Asset::FAssetManager& Assets, Core::FString& Error, Uint32& ErrorExpression);
         void BindMaterialGraph(ID3D11DeviceContext* Context, ID3D11ShaderResourceView* DefaultTexture, ID3D11SamplerState* DefaultSampler, ID3D11SamplerState* ClampSampler) const;
 
@@ -361,6 +362,7 @@ namespace Asset {
         virtual const Asset::UMaterial* GetGraphSource() const;
         virtual Core::FRevision GetGraphOverridesRevision() const;
         virtual void ApplyGraphParameterOverrides(const Asset::FMaterialGraphProgram& Program, std::span<FVector4> Values) const;
+        virtual Asset::UTexture2D* GetGraphTextureOverride(const Core::FGuid& ParameterId) const;
 
     private:
         Core::TArray<Asset::FLandscapeMaterialLayer> mLandscapeLayers{};

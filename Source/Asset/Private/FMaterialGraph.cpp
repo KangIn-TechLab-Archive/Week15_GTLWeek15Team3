@@ -1,9 +1,11 @@
 #include "Asset/FMaterialGraph.h"
+#include "Core/GuidHash.h"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <format>
+#include <unordered_set>
 #include <utility>
 
 using namespace Asset;
@@ -35,7 +37,6 @@ namespace {
 
     private:
         Core::TMap<Uint32, FExpressionState> mStates{};
-        Core::TMap<Core::FString, Uint32> mParameterNames{};
         FMaterialGraphProgram mProgram{};
         const FMaterialGraph& mGraph;
         Core::FString& mError;
@@ -76,7 +77,7 @@ namespace {
 
         FExpressionState& State{Found->second};
         const FMaterialExpression& Expression{*State.mExpression};
-        if (Expression.mType == EMaterialExpression::TextureObject) {
+        if (Expression.IsTextureObject()) {
             return Fail(Expression.mId, "Texture Object outputs require a Tex input.");
         }
 
@@ -124,15 +125,7 @@ namespace {
             return Append({Type, Expression.mComponents, 0, 0, 0, Expression.mValue, Id});
         case EMaterialExpression::ScalarParameter:
         case EMaterialExpression::VectorParameter: {
-            if (!mParameterNames.emplace(Expression.mName, Id).second) {
-                return Fail(Id, "Parameter names must be unique.");
-            }
-
             const Core::FGuid ParameterId{Expression.GetParameterId()};
-            if (std::ranges::find(mProgram.mParameters, ParameterId, &FMaterialGraphParameter::mId) != mProgram.mParameters.end()) {
-                return Fail(Id, "Parameter IDs must be unique.");
-            }
-
             const Uint32 Slot{static_cast<Uint32>(mProgram.mParameters.size())};
             mProgram.mParameters.push_back({ParameterId, Expression.mName, Type, Expression.mValue});
 
@@ -176,7 +169,13 @@ namespace {
             const auto Texture{std::ranges::find(mProgram.mTextures, TextureSource->mId, &FMaterialGraphTexture::mExpression)};
             Operation.mArgument = static_cast<Uint32>(Texture - mProgram.mTextures.begin());
             if (Texture == mProgram.mTextures.end()) {
-                mProgram.mTextures.push_back({TextureSource->mTexture, TextureSource->mId, TextureSource->mSamplerType, TextureSource->mType == EMaterialExpression::TextureObject});
+                FMaterialGraphTexture Binding{TextureSource->mTexture, TextureSource->mId, TextureSource->mSamplerType, TextureSource->IsTextureObject()};
+                if (TextureSource->mType == EMaterialExpression::TextureObjectParameter) {
+                    Binding.mParameterId = TextureSource->GetParameterId();
+                    Binding.mParameterName = TextureSource->mName;
+                }
+
+                mProgram.mTextures.push_back(std::move(Binding));
             }
 
             return Append(Operation);
@@ -203,6 +202,7 @@ namespace {
             return Append({Type, static_cast<Uint32>(std::popcount(Expression.mMask)), Value, 0, Expression.mMask, {}, Id});
         }
         case EMaterialExpression::TextureObject:
+        case EMaterialExpression::TextureObjectParameter:
             break;
         }
 
@@ -231,15 +231,29 @@ namespace {
             return false;
         }
 
+        std::unordered_set<Core::FString> ParameterNames{};
+        std::unordered_set<Core::FGuid, Core::FGuidHash> ParameterIds{};
         for (const FMaterialExpression& Expression : Graph.mExpressions) {
             const auto Values{Expression.mValue.ToArray()};
-            const bool Parameter{Expression.mType == EMaterialExpression::ScalarParameter || Expression.mType == EMaterialExpression::VectorParameter};
+            const bool Parameter{Expression.IsParameter()};
             const Uint32 InputMask{Expression.mType == EMaterialExpression::TextureSample ? (1u << FMaterialExpression::MaxInputs) - 1u : Expression.GetInputMask()};
 
-            if (Expression.mId == 0 || Expression.mId > 0x7fffffffu || !mStates.emplace(Expression.mId, FExpressionState{&Expression}).second || Expression.mType > EMaterialExpression::TextureObject || Expression.mComponents < 1 || Expression.mComponents > 4 || Expression.mMask == 0 || Expression.mMask > 15 || !std::isfinite(Expression.mX) || !std::isfinite(Expression.mY) || !std::ranges::all_of(Values, [](float Value) {
+            if (Expression.mId == 0 || Expression.mId > 0x7fffffffu || !mStates.emplace(Expression.mId, FExpressionState{&Expression}).second || Expression.mType > EMaterialExpression::TextureObjectParameter || Expression.mComponents < 1 || Expression.mComponents > 4 || Expression.mMask == 0 || Expression.mMask > 15 || !std::isfinite(Expression.mX) || !std::isfinite(Expression.mY) || !std::ranges::all_of(Values, [](float Value) {
                 return std::isfinite(Value);
             }) || (Parameter && (Expression.mName.empty() || Expression.mName.size() > 64 || Expression.mName.find_first_of("\r\n") != Core::FString::npos || Expression.mName.find('\0') != Core::FString::npos)) || Expression.mMipMode > EMaterialMipMode::Derivative || Expression.mSamplerSource > EMaterialSamplerSource::Clamp || Expression.mSamplerType > EMaterialSamplerType::Normal || !std::isfinite(Expression.mMipValue)) {
                 Fail(Expression.mId, "Invalid material expression properties.");
+
+                return false;
+            }
+
+            if (Parameter && !ParameterNames.emplace(Expression.mName).second) {
+                Fail(Expression.mId, "Parameter names must be unique.");
+
+                return false;
+            }
+
+            if (Parameter && !ParameterIds.emplace(Expression.GetParameterId()).second) {
+                Fail(Expression.mId, "Parameter IDs must be unique.");
 
                 return false;
             }
@@ -277,7 +291,7 @@ namespace {
         FMaterialGraphProgram Candidate{mProgram};
 
         for (const FMaterialExpression& Expression : Graph.mExpressions) {
-            if (Expression.mType != EMaterialExpression::TextureObject && Visit(mStates.at(Expression.mId)) == 0) {
+            if (!Expression.IsTextureObject() && Visit(mStates.at(Expression.mId)) == 0) {
                 return false;
             }
         }
@@ -339,6 +353,18 @@ Core::FGuid FMaterialExpression::GetParameterId() const {
     return Id;
 }
 
+bool FMaterialExpression::IsParameter() const {
+    return mType == EMaterialExpression::ScalarParameter || mType == EMaterialExpression::VectorParameter || mType == EMaterialExpression::TextureObjectParameter;
+}
+
+bool FMaterialExpression::IsTextureObject() const {
+    return mType == EMaterialExpression::TextureObject || mType == EMaterialExpression::TextureObjectParameter;
+}
+
+bool FMaterialGraphTexture::SupportsColorSpace(bool SRGB) const {
+    return mSamplerType == EMaterialSamplerType::Auto || SRGB == (mSamplerType == EMaterialSamplerType::Color);
+}
+
 bool FMaterialGraph::Build(FMaterialGraphProgram& Program, Core::FString& Error, Uint32& ErrorExpression) const {
     Error.clear();
     ErrorExpression = OutputId;
@@ -348,7 +374,7 @@ bool FMaterialGraph::Build(FMaterialGraphProgram& Program, Core::FString& Error,
 }
 
 const FMaterialExpression* FMaterialGraph::GetTextureSource(const FMaterialExpression& Expression) const {
-    if (Expression.mType == EMaterialExpression::TextureObject) {
+    if (Expression.IsTextureObject()) {
         return &Expression;
     }
 
@@ -362,5 +388,5 @@ const FMaterialExpression* FMaterialGraph::GetTextureSource(const FMaterialExpre
     }
 
     const auto Source{std::ranges::find(mExpressions, Input.mExpression, &FMaterialExpression::mId)};
-    return Source != mExpressions.end() && Source->mType == EMaterialExpression::TextureObject && Input.mOutput == 1 ? &*Source : nullptr;
+    return Source != mExpressions.end() && Source->IsTextureObject() && Input.mOutput == 1 ? &*Source : nullptr;
 }

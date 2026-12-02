@@ -35,6 +35,8 @@ namespace Editor {
         void DrawViewport();
         void DrawViewportControls(Viewer::FMeshViewerContent& Content);
         void DrawParameters();
+        Asset::FMaterialParameterOverride* DrawParameterRow(const Core::FString& Name, const Asset::FMaterialParameterOverride& Default);
+        void DrawTextureParameter(const Asset::FMaterialGraphTexture& Binding);
         void DrawColorPicker(const Core::TArray<Asset::FMaterialGraphParameter>& Parameters);
 
         bool ApplyDraft(Core::FString& Error, bool PreviewColor);
@@ -59,6 +61,7 @@ namespace Editor {
         std::unique_ptr<Asset::UMaterialInstance> mPreviewMaterial{};
         Viewer::FAssetViewer mViewer;
         Editor::FAssetPicker mPreviewMeshPicker{};
+        Editor::FAssetPicker mTexturePicker{};
         Engine::EPrimitiveType mPreviewPrimitive{Engine::EPrimitiveType::Sphere};
         Engine::EViewMode mViewMode{Engine::EViewMode::Lit};
         Core::FString mPreviewMeshPath{};

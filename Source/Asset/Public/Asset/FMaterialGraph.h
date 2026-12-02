@@ -14,7 +14,8 @@ namespace Asset {
         Add,
         Multiply,
         ComponentMask,
-        TextureObject
+        TextureObject,
+        TextureObjectParameter
     };
 
     enum class EMaterialMipMode : Uint32 {
@@ -49,6 +50,8 @@ namespace Asset {
         static constexpr Uint32 MaxInputs{TextureInputIndex + 1};
 
         Uint32 GetInputMask() const;
+        bool IsParameter() const;
+        bool IsTextureObject() const;
         Core::FGuid GetParameterId() const;
 
         Uint32 mId{};
@@ -83,10 +86,14 @@ namespace Asset {
     };
 
     struct FMaterialGraphTexture {
+        bool SupportsColorSpace(bool SRGB) const;
+
         Core::FGuid mGuid{Core::FGuid::Null()};
         Uint32 mExpression{};
         Asset::EMaterialSamplerType mSamplerType{};
         bool mRequiresTexture{};
+        Core::FGuid mParameterId{Core::FGuid::Null()};
+        Core::FString mParameterName{};
     };
 
     struct FMaterialGraphParameter {

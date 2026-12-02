@@ -1,4 +1,6 @@
 #include "Asset/UMaterialInstance.h"
+#include "Asset/FAssetManager.h"
+#include "Asset/UTexture2D.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,6 +23,7 @@ bool UMaterialInstance::SetParent(UMaterial& Parent, Core::FString& Error) {
 
     if (mParent.GetGuid() != Parent.GetGuid()) {
         mOverrides.clear();
+        mTextureOverrides.clear();
         mOverridesRevision = Core::FRevision::Next();
     }
 
@@ -33,7 +36,7 @@ const Core::TArray<FMaterialParameterOverride>& UMaterialInstance::GetOverrides(
     return mOverrides;
 }
 
-bool UMaterialInstance::SetOverrides(Core::TArray<FMaterialParameterOverride> Overrides, Core::FString& Error) {
+bool UMaterialInstance::SetOverrides(Core::TArray<FMaterialParameterOverride> Overrides, Core::FString& Error, FAssetManager* Assets) {
     Error.clear();
 
     if (Overrides.size() > FMaterialGraph::MaxExpressions) {
@@ -44,9 +47,12 @@ bool UMaterialInstance::SetOverrides(Core::TArray<FMaterialParameterOverride> Ov
 
     for (auto Current{Overrides.begin()}; Current != Overrides.end(); ++Current) {
         const auto& Override{*Current};
-        if (!Override.mId.IsValid() || (Override.mType != EMaterialExpression::ScalarParameter && Override.mType != EMaterialExpression::VectorParameter) || !std::ranges::all_of(Override.mValue.ToArray(), [](float Value) {
+        const bool Texture{Override.mType == EMaterialExpression::TextureObjectParameter};
+        const bool Numeric{Override.mType == EMaterialExpression::ScalarParameter || Override.mType == EMaterialExpression::VectorParameter};
+        const bool ValidValue{Texture ? Override.mTexture.IsValid() && Assets != nullptr : Numeric && std::ranges::all_of(Override.mValue.ToArray(), [](float Value) {
             return std::isfinite(Value);
-        })) {
+        })};
+        if (!Override.mId.IsValid() || !ValidValue) {
             Error = "Invalid Material Instance parameter override.";
 
             return false;
@@ -60,6 +66,17 @@ bool UMaterialInstance::SetOverrides(Core::TArray<FMaterialParameterOverride> Ov
             return false;
         }
     }
+
+    decltype(mTextureOverrides) Textures{};
+    for (const auto& Override : Overrides) {
+        if (Override.mType == EMaterialExpression::TextureObjectParameter) {
+            Core::FString TextureError{};
+            if (Asset::UTexture2D* Texture{Assets->LoadTextureByGuid(Override.mTexture, TextureError)}) {
+                Textures.emplace(Override.mId, Texture);
+            }
+        }
+    }
+    mTextureOverrides = std::move(Textures);
 
     if (mOverrides != Overrides) {
         mOverrides = std::move(Overrides);
@@ -93,4 +110,10 @@ void UMaterialInstance::ApplyGraphParameterOverrides(const FMaterialGraphProgram
             Values[Index] = Override->mValue;
         }
     }
+}
+
+UTexture2D* UMaterialInstance::GetGraphTextureOverride(const Core::FGuid& ParameterId) const {
+    const auto Texture{mTextureOverrides.find(ParameterId)};
+
+    return Texture == mTextureOverrides.end() ? nullptr : Texture->second.Get();
 }

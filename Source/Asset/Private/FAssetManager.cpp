@@ -1008,14 +1008,15 @@ namespace Asset {
         Core::TArray<FStringReplacement> Replacements{};
         Serialization::FMemoryArchive Archive{std::as_const(Payload)};
         Archive.SetStringReader([&](std::string_view Name, const Core::FString& Value, std::size_t Offset) {
-            if ((Type == Asset::EAssetType::MaterialInstance && Name != "Parent") || (Type == Asset::EAssetType::Material && Name == "ParameterId")) {
+            const bool IsTextureOverride{Type == Asset::EAssetType::MaterialInstance && Name == "TextureOverride"};
+            if ((Type == Asset::EAssetType::MaterialInstance && Name != "Parent" && !IsTextureOverride) || (Type == Asset::EAssetType::Material && Name == "ParameterId")) {
                 return;
             }
 
             const bool IsMaterialPath{Type == Asset::EAssetType::Material && (Name == "Shader" || Name == "BaseColorTexture" || Name == "NormalMap" || Name == "SpecularTexture" || Name == "EmissiveTexture" || Name == "ReflectionTexture")};
             const bool IsMeshPath{(Type == Asset::EAssetType::Mesh || Type == Asset::EAssetType::SkeletalMesh) && (Name == "Material" || Name == "PhysicsAsset" || Name == "PhysicsAssetPath")};
             const bool IsShaderPath{Type == Asset::EAssetType::Shader && Name == "Source"};
-            auto Replacement{Remap(Value, IsMaterialPath || IsMeshPath || IsShaderPath)};
+            auto Replacement{Remap(Value, IsMaterialPath || IsMeshPath || IsShaderPath || IsTextureOverride)};
             if (!Replacement.empty()) {
                 Replacements.push_back({Offset, Value.size(), std::move(Replacement)});
             }
@@ -3401,7 +3402,7 @@ namespace Asset {
         }
 
         if (Cached != nullptr && Cached != &Instance) {
-            if (!Cached->SetParent(*Instance.GetParent(), Error) || !Cached->SetOverrides(Instance.GetOverrides(), Error)) {
+            if (!Cached->SetParent(*Instance.GetParent(), Error) || !Cached->SetOverrides(Instance.GetOverrides(), Error, this)) {
                 return false;
             }
 
@@ -3444,7 +3445,7 @@ namespace Asset {
                 return false;
             }
 
-            if (!Instance->SetParent(*Candidate->GetParent(), Error) || !Instance->SetOverrides(Candidate->GetOverrides(), Error)) {
+            if (!Instance->SetParent(*Candidate->GetParent(), Error) || !Instance->SetOverrides(Candidate->GetOverrides(), Error, this)) {
                 return false;
             }
 

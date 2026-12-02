@@ -173,6 +173,7 @@ namespace Editor {
          */
         void* GetThumbnail(const std::filesystem::path& Path, Asset::EAssetType Type);
         void* GetTextureThumbnail(const Core::FGuid& Guid);
+        std::filesystem::path GetTexturePath(const Core::FGuid& Guid);
 
         /**
          * @brief 시퀀스의 미리보기 메시·스켈레톤 연결을 저장하고 관련 썸네일을 무효화합니다.

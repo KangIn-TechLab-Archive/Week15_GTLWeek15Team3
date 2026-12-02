@@ -13,13 +13,21 @@
 #include "Core/FilePath.h"
 #include "Serialization/MemoryArchive.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace Asset {
     void Asset::FMaterialFile::SerializeInstance(Serialization::FMemoryArchive& Archive, Core::FGuid& Parent, Core::TArray<Asset::FMaterialParameterOverride>& Overrides, Core::FGuid& PreviewMesh) {
-        Uint32 Version{PreviewMesh.IsValid() ? 2u : 1u};
+        constexpr Uint32 InitialVersion{1};
+        constexpr Uint32 PreviewMeshVersion{2};
+        constexpr Uint32 TextureOverrideVersion{3};
+        Uint32 Version{PreviewMesh.IsValid() ? PreviewMeshVersion : InitialVersion};
+        if (!Archive.IsLoading() && std::ranges::find(Overrides, Asset::EMaterialExpression::TextureObjectParameter, &Asset::FMaterialParameterOverride::mType) != Overrides.end()) {
+            Version = TextureOverrideVersion;
+        }
+
         Archive.Serialize("Version", Version);
-        if (Archive.HasError() || Version < 1 || Version > 2) {
+        if (Archive.HasError() || Version < InitialVersion || Version > TextureOverrideVersion) {
             Archive.SetError("Unsupported Material Instance asset version.");
 
             return;
@@ -42,11 +50,26 @@ namespace Asset {
             Uint32 Type{static_cast<Uint32>(Override.mType)};
             Archive.Serialize("Parameter", Override.mId);
             Archive.Serialize("Type", Type);
-            Archive.Serialize("Value", Override.mValue);
             Override.mType = static_cast<Asset::EMaterialExpression>(Type);
+            if (Override.mType == Asset::EMaterialExpression::TextureObjectParameter) {
+                if (Version < TextureOverrideVersion) {
+                    Archive.SetError("Texture overrides require a newer Material Instance version.");
+
+                    return;
+                }
+
+                Archive.Serialize("TextureOverride", Override.mTexture);
+            } else {
+                Archive.Serialize("Value", Override.mValue);
+            }
         }
 
-        if (Version >= 2) {
+        bool HasPreviewMesh{Version == PreviewMeshVersion || PreviewMesh.IsValid()};
+        if (Version >= TextureOverrideVersion) {
+            Archive.Serialize("HasPreviewMesh", HasPreviewMesh);
+        }
+
+        if (HasPreviewMesh) {
             Archive.Serialize("PreviewMesh", PreviewMesh);
         }
     }
@@ -144,7 +167,7 @@ namespace Asset {
             return false;
         }
 
-        if (!Instance.SetName(Core::FilePath::ToUtf8(Path.stem())) || !Instance.SetParent(*Parent, Error) || !Instance.SetOverrides(std::move(Overrides), Error)) {
+        if (!Instance.SetName(Core::FilePath::ToUtf8(Path.stem())) || !Instance.SetParent(*Parent, Error) || !Instance.SetOverrides(std::move(Overrides), Error, &Assets)) {
             return false;
         }
 

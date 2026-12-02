@@ -1,5 +1,7 @@
 #include "FMaterialInstanceEditorToolkit.h"
 #include "Asset/UStaticMesh.h"
+#include "Asset/UTexture2D.h"
+#include "Editor/FAssetThumbnailCache.h"
 #include "Editor/FEditorContext.h"
 #include "Editor/FEditorToolkitHost.h"
 #include "EditorStyle.h"
@@ -228,38 +230,27 @@ void FMaterialInstanceEditorToolkit::DrawParameters() {
         ImGui::TextWrapped("%s", mError.c_str());
     }
 
-    const auto& Parameters{Parent->GetMaterialGraphProgram().mParameters};
-    if (Parameters.empty()) {
-        ImGui::TextDisabled("The parent graph has no connected Scalar or Vector parameters.");
+    const auto& Program{Parent->GetMaterialGraphProgram()};
+    const auto& Parameters{Program.mParameters};
+    const bool HasTextureParameters{std::ranges::any_of(Program.mTextures, [](const Asset::FMaterialGraphTexture& Binding) {
+        return Binding.mParameterId.IsValid();
+    })};
+    if (Parameters.empty() && !HasTextureParameters) {
+        ImGui::TextDisabled("The parent graph has no connected parameters.");
     }
 
     bool OpenColorPicker{};
     ImGui::BeginDisabled(!mContext.CanEditWorld());
-    if (!Parameters.empty() && ImGui::BeginTable("##Parameters", 3, ImGuiTableFlags_SizingStretchProp)) {
+    if ((!Parameters.empty() || HasTextureParameters) && ImGui::BeginTable("##Parameters", 3, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Parameter", ImGuiTableColumnFlags_WidthStretch, 1.0f);
         ImGui::TableSetupColumn("Override", ImGuiTableColumnFlags_WidthFixed);
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 2.0f);
         ImGui::TableHeadersRow();
 
         for (const auto& Parameter : Parameters) {
-            auto Override{std::ranges::find(mOverrides, Parameter.mId, &Asset::FMaterialParameterOverride::mId)};
-            bool Enabled{Override != mOverrides.end() && Override->mType == Parameter.mType};
             ImGui::PushID(Parameter.mId.ToString().c_str());
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(Parameter.mName.c_str());
-            ImGui::TableNextColumn();
-
-            if (ImGui::Checkbox("##Override", &Enabled)) {
-                if (Override != mOverrides.end()) {
-                    mOverrides.erase(Override);
-                }
-
-                Override = Enabled ? mOverrides.insert(mOverrides.end(), {Parameter.mId, Parameter.mType, Parameter.mDefaultValue}) : mOverrides.end();
-            }
-
-            ImGui::TableNextColumn();
+            auto* Override{DrawParameterRow(Parameter.mName, {Parameter.mId, Parameter.mType, Parameter.mDefaultValue})};
+            const bool Enabled{Override != nullptr};
             ImGui::BeginDisabled(!Enabled);
             FVector4 Value{Enabled ? Override->mValue : Parameter.mDefaultValue};
             if (Parameter.mType == Asset::EMaterialExpression::ScalarParameter) {
@@ -280,10 +271,20 @@ void FMaterialInstanceEditorToolkit::DrawParameters() {
             ImGui::PopID();
         }
 
+        for (const auto& Binding : Program.mTextures) {
+            if (Binding.mParameterId.IsValid()) {
+                DrawTextureParameter(Binding);
+            }
+        }
+
         ImGui::EndTable();
     }
 
-    const auto Inactive{[&Parameters](const Asset::FMaterialParameterOverride& Override) {
+    const auto Inactive{[&Program, &Parameters](const Asset::FMaterialParameterOverride& Override) {
+        if (Override.mType == Asset::EMaterialExpression::TextureObjectParameter) {
+            return std::ranges::find(Program.mTextures, Override.mId, &Asset::FMaterialGraphTexture::mParameterId) == Program.mTextures.end();
+        }
+
         const auto Parameter{std::ranges::find(Parameters, Override.mId, &Asset::FMaterialGraphParameter::mId)};
 
         return Parameter == Parameters.end() || Parameter->mType != Override.mType;
@@ -301,6 +302,64 @@ void FMaterialInstanceEditorToolkit::DrawParameters() {
         ImGui::OpenPopup("##ColorPicker");
     }
     DrawColorPicker(Parameters);
+}
+
+Asset::FMaterialParameterOverride* FMaterialInstanceEditorToolkit::DrawParameterRow(const Core::FString& Name, const Asset::FMaterialParameterOverride& Default) {
+    auto Override{std::ranges::find(mOverrides, Default.mId, &Asset::FMaterialParameterOverride::mId)};
+    bool Enabled{Override != mOverrides.end() && Override->mType == Default.mType};
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(Name.c_str());
+    ImGui::TableNextColumn();
+
+    if (ImGui::Checkbox("##Override", &Enabled)) {
+        if (Override != mOverrides.end()) {
+            mOverrides.erase(Override);
+        }
+
+        Override = Enabled ? mOverrides.insert(mOverrides.end(), Default) : mOverrides.end();
+    }
+
+    ImGui::TableNextColumn();
+
+    return Enabled ? &*Override : nullptr;
+}
+
+void FMaterialInstanceEditorToolkit::DrawTextureParameter(const Asset::FMaterialGraphTexture& Binding) {
+    ImGui::PushID(Binding.mParameterId.ToString().c_str());
+    auto* Override{DrawParameterRow(Binding.mParameterName, {Binding.mParameterId, Asset::EMaterialExpression::TextureObjectParameter, {}, Binding.mGuid})};
+    const Core::FGuid& Guid{Override == nullptr ? Binding.mGuid : Override->mTexture};
+    Core::FString Path{Core::FilePath::ToGenericUtf8(mThumbnails.GetTexturePath(Guid))};
+    const bool MissingOverride{Override != nullptr && Path.empty()};
+    ImGui::BeginDisabled(Override == nullptr);
+    const bool Changed{mTexturePicker.Draw(mCatalog, mThumbnails, "##Texture", Path, Asset::EAssetType::Texture, {}, "Use Parent Texture", {}, false)};
+    ImGui::EndDisabled();
+
+    if (MissingOverride && !Changed) {
+        ImGui::TextDisabled("Missing override. Using parent texture.");
+    }
+
+    if (Changed && Override != nullptr) {
+        if (Path.empty()) {
+            std::erase_if(mOverrides, [&Binding](const Asset::FMaterialParameterOverride& Value) {
+                return Value.mId == Binding.mParameterId;
+            });
+            mError.clear();
+        } else {
+            auto& Assets{*mContext.GetProject()->GetAssets()};
+            const Asset::UTexture2D* Texture{Assets.LoadTexture(Core::FilePath::FromUtf8(Path), mError)};
+            if (Texture != nullptr) {
+                if (Binding.SupportsColorSpace(Texture->IsSRGB())) {
+                    Override->mTexture = Texture->GetGuid();
+                    mError.clear();
+                } else {
+                    mError = Binding.mSamplerType == Asset::EMaterialSamplerType::Color ? "The Color sampler requires an sRGB texture." : "This sampler type requires a linear texture.";
+                }
+            }
+        }
+    }
+    ImGui::PopID();
 }
 
 void FMaterialInstanceEditorToolkit::DrawColorPicker(const Core::TArray<Asset::FMaterialGraphParameter>& Parameters) {
@@ -392,7 +451,7 @@ bool FMaterialInstanceEditorToolkit::ApplyDraft(Core::FString& Error, bool Previ
         Overrides = &PreviewOverrides;
     }
 
-    return mPreviewMaterial->GetOverrides() == *Overrides || mPreviewMaterial->SetOverrides(*Overrides, Error);
+    return mPreviewMaterial->GetOverrides() == *Overrides || mPreviewMaterial->SetOverrides(*Overrides, Error, mContext.GetProject()->GetAssets());
 }
 
 void FMaterialInstanceEditorToolkit::RestorePreviewMesh(Viewer::FMeshViewerContent& Content) {
