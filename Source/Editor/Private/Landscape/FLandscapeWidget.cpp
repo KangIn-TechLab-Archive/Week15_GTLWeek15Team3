@@ -46,8 +46,8 @@ namespace Editor {
         constexpr FPaletteTool SculptTools[]{
             {"Sculpt", EEditorIcon::Landscape, true},
             {"Erase", EEditorIcon::Eraser},
-            {"Smooth", EEditorIcon::PaintBrush},
-            {"Flatten", EEditorIcon::SurfaceSnap},
+            {"Smooth", EEditorIcon::PaintBrush, true},
+            {"Flatten", EEditorIcon::SurfaceSnap, true},
             {"Ramp", EEditorIcon::Scale},
             {"Erosion", EEditorIcon::Fog},
             {"Hydro", EEditorIcon::PaintBucket},
@@ -56,6 +56,20 @@ namespace Editor {
             {"Mirror", EEditorIcon::Compare},
             {"Copy", EEditorIcon::Copy},
             {"Select", EEditorIcon::Marquee}
+        };
+
+        struct FSculptToolPresentation {
+            Index_t mSlot{};
+            float mMinimum{};
+            float mMaximum{};
+            const char* mFormat{};
+            const char* mHint{};
+        };
+
+        constexpr FSculptToolPresentation SculptToolPresentations[]{
+            {0, 0.1f, 64.0f, "%.1f m/s", "LMB raises the terrain. Shift + LMB lowers it."},
+            {2, 0.0f, 1.0f, "%.2f", "LMB smooths the terrain using nearby heights."},
+            {3, 0.0f, 1.0f, "%.2f", "LMB flattens toward the height where the stroke started."}
         };
 
         constexpr FPaletteTool PaintTools[]{
@@ -256,13 +270,15 @@ namespace Editor {
         mBrushViewport = &Viewport;
         mBrushTile = CoreUObject::MakeObjectRef(Tile);
         mBrushGrid = Grid;
-        mLower = Input.mFast;
+        auto& Tool{GetSculptTool()};
+        mLower = Tool.SupportsInversion() && Input.mFast;
 
         if (mStrokeViewport == nullptr && Input.mLeftPressed && Input.mFocused) {
             mSceneEditToken = Context->BeginSceneEdit();
             if (mSceneEditToken != 0) {
                 mStrokeViewport = &Viewport;
                 mStrokeTarget = CoreUObject::MakeObjectRef(Target);
+                Tool.BeginStroke(Local.z);
             }
         }
 
@@ -282,8 +298,7 @@ namespace Editor {
         }
 
         const float Seconds{std::clamp(DeltaTime, Input.mLeftPressed ? 1.0f / 120.0f : 0.0f, 0.1f)};
-        const float Amount{(mLower ? -mStrength : mStrength) * Seconds / static_cast<float>(Dabs)};
-        Context->SculptLandscape(*Target, *Tile, std::span{Centers.data(), Dabs}, mBrush, Amount);
+        Context->SculptLandscape(*Target, *Tile, std::span{Centers.data(), Dabs}, mBrush, Tool, Seconds, mLower);
         mLastGrid = Grid;
         mHasLastGrid = true;
     }
@@ -605,22 +620,39 @@ namespace Editor {
     }
 
     void FLandscapeWidget::DrawSculpt() {
-        DrawPalette("SculptTools", SculptTools, 0);
+        const Index_t SelectedSlot{SculptToolPresentations[mSculptToolIndex].mSlot};
+        const Index_t PressedSlot{DrawPalette("SculptTools", SculptTools, SelectedSlot)};
+        const auto* PressedTool{std::ranges::find(SculptToolPresentations, PressedSlot, &FSculptToolPresentation::mSlot)};
+        if (PressedTool != std::end(SculptToolPresentations) && PressedSlot != SelectedSlot) {
+            FinishStroke();
+            ClearBrush();
+            mSculptToolIndex = static_cast<Index_t>(PressedTool - SculptToolPresentations);
+        }
+
         ImGui::Spacing();
         DrawTargetPicker();
 
         const bool HasTarget{GetTarget() != nullptr};
         const bool Editable{GetEditorContext()->CanEditWorld() && HasTarget && mSceneEditToken == 0};
+        const auto& Presentation{SculptToolPresentations[mSculptToolIndex]};
         if (DrawSection("Tool Settings") && BeginSettings("SculptSettings")) {
+            auto& Tool{GetSculptTool()};
+            float Strength{Tool.GetStrength()};
             ImGui::BeginDisabled(!Editable);
-            DrawFloatSetting("Tool Strength", "##Strength", mStrength, 0.1f, 64.0f, "%.1f m/s");
+            if (DrawFloatSetting("Tool Strength", "##Strength", Strength, Presentation.mMinimum, Presentation.mMaximum, Presentation.mFormat)) {
+                Tool.SetStrength(Strength);
+            }
             ImGui::EndDisabled();
             ImGui::EndTable();
         }
         DrawBrushSettings(true, Editable);
 
-        ImGui::TextWrapped("%s", HasTarget ? "LMB raises the terrain. Shift + LMB lowers it." : "Choose a Landscape to sculpt.");
+        ImGui::TextWrapped("%s", HasTarget ? Presentation.mHint : "Choose a Landscape to sculpt.");
         DrawEditLayers();
+    }
+
+    Engine::FLandscapeSculptTool& FLandscapeWidget::GetSculptTool() {
+        return *mSculptTools[mSculptToolIndex];
     }
 
     void FLandscapeWidget::DrawPaint() {
@@ -735,6 +767,7 @@ namespace Editor {
 
     void FLandscapeWidget::FinishStroke() {
         if (mSceneEditToken != 0) {
+            GetSculptTool().EndStroke();
             if (auto* Landscape{mStrokeTarget.Get()}; Landscape != nullptr && Landscape->GetWorld() == GetEditorContext()->GetWorld() && !Landscape->IsPendingDestroy()) {
                 Landscape->FinishSculptHeight();
             }

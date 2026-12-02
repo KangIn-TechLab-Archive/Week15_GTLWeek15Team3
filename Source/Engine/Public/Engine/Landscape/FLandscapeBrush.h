@@ -7,7 +7,7 @@
 
 namespace Engine {
     class FLandscapeBrush {
-    private:
+    public:
         struct FSampleBounds {
             Int32 mMinX{};
             Int32 mMinY{};
@@ -27,11 +27,10 @@ namespace Engine {
         float GetFalloff() const;
         void SetFalloff(float Falloff);
 
+        FSampleBounds GetSampleBounds(const FVector2& Center, Int32 SizeX, Int32 SizeY) const;
+
         template <typename FVisitor>
         void VisitSamples(const FVector2& Center, Int32 SizeX, Int32 SizeY, FVisitor&& Visitor) const;
-
-    private:
-        FSampleBounds GetSampleBounds(const FVector2& Center, Int32 SizeX, Int32 SizeY) const;
 
     private:
         float mRadiusInMeters{12.0f};

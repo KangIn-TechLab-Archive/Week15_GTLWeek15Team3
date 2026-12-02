@@ -2505,8 +2505,8 @@ namespace Editor {
         return true;
     }
 
-    bool Editor::FEditorContext::SculptLandscape(Engine::ALandscape& Landscape, const Engine::ULandscapeComponent& HitTile, std::span<const FVector2> Centers, const Engine::FLandscapeBrush& Brush, float Amount) {
-        if (!CanModifyScene() || !IsSceneEditActive() || Landscape.GetWorld() != GetWorld() || !Landscape.SculptHeight(HitTile, Centers, Brush, Amount)) {
+    bool Editor::FEditorContext::SculptLandscape(Engine::ALandscape& Landscape, const Engine::ULandscapeComponent& HitTile, std::span<const FVector2> Centers, const Engine::FLandscapeBrush& Brush, const Engine::FLandscapeSculptTool& Tool, float Seconds, bool Lower) {
+        if (!CanModifyScene() || !IsSceneEditActive() || Landscape.GetWorld() != GetWorld() || !Landscape.SculptHeight(HitTile, Centers, Brush, Tool, Seconds, Lower)) {
             return false;
         }
 

@@ -14,6 +14,7 @@
 #include "Editor/Landscape/FLandscapeCreateSettings.h"
 #include "Editor/Widget/FEditorContextWidget.h"
 #include "Engine/Landscape/FLandscapeBrush.h"
+#include "Engine/Landscape/FLandscapeSculptTool.h"
 
 namespace Engine {
     class ALandscape;
@@ -74,6 +75,7 @@ namespace Editor {
         void DrawBrushSettings(bool Sculpt, bool Editable);
         static void DrawEditLayers();
 
+        Engine::FLandscapeSculptTool& GetSculptTool();
         Engine::ALandscape* GetTarget() const;
         void SetTarget(Engine::ALandscape* Target);
         void FinishStroke();
@@ -95,7 +97,11 @@ namespace Editor {
         FVector2 mBrushGrid{};
         FVector2 mLastGrid{};
         Engine::FLandscapeBrush mBrush{};
-        float mStrength{8.0f};
+        Engine::FLandscapeRaiseLowerTool mRaiseLowerTool{};
+        Engine::FLandscapeSmoothTool mSmoothTool{};
+        Engine::FLandscapeFlattenTool mFlattenTool{};
+        const Core::TStaticArray<Engine::FLandscapeSculptTool*, 3> mSculptTools{&mRaiseLowerTool, &mSmoothTool, &mFlattenTool};
+        Index_t mSculptToolIndex{};
         EMode mMode{EMode::Manage};
         bool mModeActive{};
         bool mShowImportExport{};

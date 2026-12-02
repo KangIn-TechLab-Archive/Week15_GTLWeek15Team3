@@ -21,7 +21,9 @@ namespace Asset {
 
 namespace Engine {
     class FLandscapeBrush;
+    class FLandscapeHeightEdit;
     class FLandscapeHeightmapSource;
+    class FLandscapeSculptTool;
     class FLandscapeSplatMapSource;
 
     USTRUCT()
@@ -30,6 +32,7 @@ namespace Engine {
 
     private:
         friend class ALandscape;
+        friend class FLandscapeHeightEdit;
 
         UPROPERTY(Serialize)
         Int32 mX{};
@@ -67,7 +70,7 @@ namespace Engine {
          */
         bool BuildLandscape(Core::FString& Error);
 
-        bool SculptHeight(const Engine::ULandscapeComponent& HitTile, std::span<const FVector2> Centers, const Engine::FLandscapeBrush& Brush, float Amount);
+        bool SculptHeight(const Engine::ULandscapeComponent& HitTile, std::span<const FVector2> Centers, const Engine::FLandscapeBrush& Brush, const Engine::FLandscapeSculptTool& Tool, float Seconds, bool Lower);
         void FinishSculptHeight();
         /**
          * @brief 높이맵 경로를 저장하고 이전 로드 결과와 오류를 비웁니다.
@@ -155,6 +158,7 @@ namespace Engine {
 
     private:
         friend class ALandscapeProxy; ///< 프록시가 타일을 베이크할 때 루트의 높이맵 원본을 조회할 수 있게 합니다.
+        friend class FLandscapeHeightEdit;
 
         struct FSplatData {
             std::shared_ptr<Engine::FLandscapeSplatMapSource> mSource{};
@@ -201,6 +205,7 @@ namespace Engine {
         Uint64 GetQuadsPerComponentSide() const;
 
     private:
+        static constexpr Int32 mHeightEditBlockSide{32};
         bool mSynchronizingProxies{}; ///< 프록시 변환 동기화 중 재진입을 방지합니다.
         std::shared_ptr<Engine::FLandscapeHeightmapSource> mHeightmapSource{}; ///< 로드한 높이맵의 CPU 샘플을 공유 소유합니다.
         Core::FString mHeightmapError{}; ///< 캐시된 높이맵 로드 실패 메시지입니다.

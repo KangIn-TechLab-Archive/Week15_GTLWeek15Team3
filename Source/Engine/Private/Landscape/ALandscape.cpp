@@ -1,7 +1,8 @@
 #include "Engine/Landscape/ALandscape.h"
-#include "Engine/Landscape/FLandscapeBrush.h"
 #include "Engine/Landscape/ULandscapeSubsystem.h"
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
+#include "Engine/Landscape/FLandscapeHeightEdit.h"
+#include "Engine/Landscape/FLandscapeSculptTool.h"
 #include "FLandscapeHeightmapSource.h"
 #include "FLandscapeSplatMapSource.h"
 
@@ -25,7 +26,6 @@ namespace Engine {
 
     /** @brief 지형 생성 및 높이맵 로드 진단에 사용하는 로그 범주입니다. */
     namespace {
-        constexpr Int32 HeightEditBlockSide{32};
         DEFINE_LOG_CATEGORY_STATIC(LogLandscape, Log, All); ///< 높이맵 로딩 실패를 기록하는 로그 범주입니다.
     }
 
@@ -131,58 +131,23 @@ namespace Engine {
         return true;
     }
 
-    bool ALandscape::SculptHeight(const Engine::ULandscapeComponent& HitTile, std::span<const FVector2> Centers, const Engine::FLandscapeBrush& Brush, float Amount) {
+    bool ALandscape::SculptHeight(const Engine::ULandscapeComponent& HitTile, std::span<const FVector2> Centers, const Engine::FLandscapeBrush& Brush, const Engine::FLandscapeSculptTool& Tool, float Seconds, bool Lower) {
         const auto* Proxy{CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(HitTile.GetOwner())};
         const bool OwnsTile{Proxy != nullptr ? Proxy->GetLandscapeActor().Get() == this : HitTile.GetOwner() == this};
         const Uint64 QuadsX{Proxy != nullptr ? Proxy->mHeightmapQuadsX : GetSizeXInQuads()};
         const Uint64 QuadsY{Proxy != nullptr ? Proxy->mHeightmapQuadsY : GetSizeYInQuads()};
         Engine::UWorld* World{GetWorld()};
 
-        if (World == nullptr || World->IsDispatching() || World->GetPlayState() != Engine::EWorldPlayState::Stopped || IsPendingDestroy() || !OwnsTile || QuadsX == 0 || QuadsY == 0 || QuadsX >= std::numeric_limits<Int32>::max() || QuadsY >= std::numeric_limits<Int32>::max() || !std::isfinite(Amount) || Amount == 0.0f) {
+        if (World == nullptr || World->IsDispatching() || World->GetPlayState() != Engine::EWorldPlayState::Stopped || IsPendingDestroy() || !OwnsTile || QuadsX == 0 || QuadsY == 0 || QuadsX >= std::numeric_limits<Int32>::max() || QuadsY >= std::numeric_limits<Int32>::max() || Centers.empty() || !std::isfinite(Seconds) || Seconds <= 0.0f) {
             return false;
         }
 
         const auto* Source{ResolveHeightmapSource(World->GetAssets())};
-        const auto Encoding{GetSculptHeightEncoding(Source)};
         const bool FlipY{Proxy != nullptr ? Proxy->mFlipHeightmapY : mFlipHeightmapY};
-        const Int32 LastX{static_cast<Int32>(QuadsX)};
-        const Int32 LastY{static_cast<Int32>(QuadsY)};
-        Int32 MinX{LastX};
-        Int32 MinY{LastY};
-        Int32 MaxX{-1};
-        Int32 MaxY{-1};
+        Engine::FLandscapeHeightEdit Edit{*this, Source, static_cast<Int32>(QuadsX) + 1, static_cast<Int32>(QuadsY) + 1, FlipY};
+        Tool.Apply(Edit, Brush, Centers, Seconds, Lower);
 
-        for (const FVector2& Center : Centers) {
-            Brush.VisitSamples(Center, LastX + 1, LastY + 1, [&](Int32 X, Int32 Y, float Weight) {
-                const Int32 BlockX{X / HeightEditBlockSide};
-                const Int32 BlockY{Y / HeightEditBlockSide};
-                const Index_t Index{static_cast<Index_t>(Y % HeightEditBlockSide) * HeightEditBlockSide + X % HeightEditBlockSide};
-                const auto* Block{FindHeightEditBlock(BlockX, BlockY)};
-                const float Previous{Block != nullptr && Index < Block->mDeltas.size() ? Block->mDeltas[Index] : 0.0f};
-                const std::int64_t SourceY{FlipY ? LastY - Y : Y};
-                const double Base{Source != nullptr ? Source->Sample(X, SourceY, QuadsX, QuadsY) : 0.0f};
-                const double Low{std::max<double>(Encoding.mMinimum - Base, std::numeric_limits<float>::lowest())};
-                const double High{std::min<double>(Encoding.mMaximum - Base, std::numeric_limits<float>::max())};
-                const float Next{static_cast<float>(std::clamp(Previous + static_cast<double>(Amount) * Weight, Low, High))};
-                if (Previous == Next) {
-                    return;
-                }
-
-                AddHeightEditBlock(BlockX, BlockY).mDeltas[Index] = Next;
-                MinX = std::min(MinX, X);
-                MinY = std::min(MinY, Y);
-                MaxX = std::max(MaxX, X);
-                MaxY = std::max(MaxY, Y);
-            });
-        }
-
-        if (MaxX < MinX) {
-            return false;
-        }
-
-        RefreshSculptHeight(Source, MinX, MinY, MaxX, MaxY);
-
-        return true;
+        return Edit.Flush();
     }
 
     void ALandscape::FinishSculptHeight() {
@@ -224,7 +189,7 @@ namespace Engine {
             Entry->mY = Y;
         }
 
-        Entry->mDeltas.resize(HeightEditBlockSide * HeightEditBlockSide);
+        Entry->mDeltas.resize(mHeightEditBlockSide * mHeightEditBlockSide);
 
         return *Entry;
     }
@@ -234,8 +199,8 @@ namespace Engine {
         const std::int64_t SampleY{std::clamp<std::int64_t>(Y, 0, static_cast<std::int64_t>(QuadsY))};
         const std::int64_t SourceY{FlipY ? static_cast<std::int64_t>(QuadsY) - SampleY : SampleY};
         const float Base{Source != nullptr && QuadsX != 0 && QuadsY != 0 ? Source->Sample(SampleX, SourceY, QuadsX, QuadsY) : 0.0f};
-        const auto* Block{FindHeightEditBlock(static_cast<Int32>(SampleX / HeightEditBlockSide), static_cast<Int32>(SampleY / HeightEditBlockSide))};
-        const Index_t Index{static_cast<Index_t>(SampleY % HeightEditBlockSide) * HeightEditBlockSide + SampleX % HeightEditBlockSide};
+        const auto* Block{FindHeightEditBlock(static_cast<Int32>(SampleX / mHeightEditBlockSide), static_cast<Int32>(SampleY / mHeightEditBlockSide))};
+        const Index_t Index{static_cast<Index_t>(SampleY % mHeightEditBlockSide) * mHeightEditBlockSide + SampleX % mHeightEditBlockSide};
 
         return Block != nullptr && Index < Block->mDeltas.size() ? Base + Block->mDeltas[Index] : Base;
     }
