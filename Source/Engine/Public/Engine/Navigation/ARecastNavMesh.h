@@ -57,7 +57,7 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "Agent")
         Core::FLength mMaxStepHeight{};
 
-        UPROPERTY(Edit, Serialize, Category = "Agent")
+        UPROPERTY(Edit, Serialize, Category = "Agent", Meta = (DisplayUnit = "deg"))
         Core::FAngle mMaxSlopeAngle{};
 
         UPROPERTY(Edit, Serialize, Category = "Generation")
