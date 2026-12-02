@@ -52,25 +52,27 @@ namespace TGL::Canvas {
      * @brief 하나의 캔버스가 사용하는 여백과 색상 설정입니다.
      */
     struct Style {
-        ImVec4 mNodePadding{11.0f, 9.0f, 11.0f, 9.0f}; ///< 노드의 왼쪽·위·오른쪽·아래 여백입니다.
-        float mNodeRounding{9.0f}; ///< 노드 모서리 반경입니다.
+        ImVec4 mNodePadding{ 10.0f, 7.0f, 10.0f, 7.0f }; ///< 노드의 왼쪽·위·오른쪽·아래 여백입니다.
+        float mNodeRounding{ 7.0f }; ///< 노드 모서리 반경입니다.
         float mNodeBorderWidth{1.0f}; ///< 노드 테두리 굵기입니다.
-        ImVec4 mNodeAccent{0.43f, 0.63f, 0.96f, 1.0f}; ///< 노드 머리글의 기본 강조 색입니다.
-        ImVec4 mActiveColor{0.96f, 0.77f, 0.40f, 1.0f}; ///< 활성 노드나 링크 흐름을 강조하는 색입니다.
+        ImVec4 mNodeAccent{ 0.24f, 0.53f, 0.76f, 1.0f }; ///< 노드 머리글의 기본 강조 색입니다.
+        ImVec4 mActiveColor{ 0.32f, 0.86f, 0.78f, 1.0f }; ///< 활성 노드나 링크 흐름을 강조하는 색입니다.
         ImVec4 mErrorColor{0.98f, 0.42f, 0.49f, 1.0f}; ///< 편집 거부와 검증 오류를 표시하는 색입니다.
         /**
          * @brief EStyleColor로 지정하는 캔버스 색상입니다.
          */
         ImVec4 mColors[ColorCount]{
-            {0.075f, 0.088f, 0.112f, 1.0f},
-            {0.31f, 0.37f, 0.46f, 0.18f},
-            {0.115f, 0.135f, 0.171f, 1.0f},
-            {0.28f, 0.34f, 0.43f, 1.0f},
-            {0.52f, 0.66f, 0.85f, 1.0f},
-            {0.51f, 0.76f, 1.0f, 1.0f},
-            {0.86f, 0.90f, 0.96f, 1.0f},
-            {0.50f, 0.81f, 1.0f, 1.0f}
+            { 0.102f, 0.107f, 0.116f, 1.0f },
+            { 0.29f, 0.32f, 0.37f, 0.25f },
+            { 0.073f, 0.082f, 0.097f, 1.0f },
+            { 0.23f, 0.27f, 0.32f, 1.0f },
+            { 0.55f, 0.62f, 0.71f, 1.0f },
+            { 1.0f, 0.66f, 0.24f, 1.0f },
+            { 0.86f, 0.90f, 0.96f, 1.0f },
+            { 1.0f, 0.66f, 0.24f, 1.0f }
         };
+        ImU32 mNodeFieldBackground{ IM_COL32(12, 15, 19, 255) };
+        ImU32 mNodeFieldBorder{ IM_COL32(70, 82, 97, 255) };
     };
 
     /**

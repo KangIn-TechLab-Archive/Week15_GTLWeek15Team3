@@ -20,9 +20,10 @@ namespace {
      */
     struct FPinPresentation {
         FEndpoint mEndpoint{}; ///< 핀에 대응하는 문서 끝점입니다.
-        std::string mLabel{}; ///< 이름과 필요 시 기본값을 포함한 표시 문자열입니다.
+        const char* mLabel{}; ///< 핀의 표시 이름입니다.
         ImVec4 mColor{}; ///< 핀 아이콘 색입니다.
         bool mConnected{}; ///< 현재 뷰에서 사용 중인 핀인지 나타냅니다.
+        std::optional<std::string> mDefaultValue{};
     };
 
     /**
@@ -435,13 +436,13 @@ void FGraphEditor::DrawNode(const std::set<FPinKey>& ConnectedPins, const FNodeV
         const FEndpoint Endpoint{FPinRef{Node.mId, Pin.mId}};
         const bool Input{Pin.mDirection == EPinDirection::Input};
         const bool Connected{IsConnected(Endpoint, Pin.mDirection)};
-        std::string Label{Pin.mName};
+        FPinPresentation Presentation{ Endpoint, Pin.mName.c_str(), PinColor(Pin.mColor), Connected };
 
         if (Input && !Connected && Pin.mDefaultValue) {
-            Label += "  " + DisplayValue(*Pin.mDefaultValue);
+            Presentation.mDefaultValue = DisplayValue(*Pin.mDefaultValue);
         }
 
-        (Input ? Inputs : Outputs).push_back({Endpoint, std::move(Label), PinColor(Pin.mColor), Connected});
+        (Input ? Inputs : Outputs).push_back(std::move(Presentation));
     }
 
     const ImVec4 TransitionColor{Canvas::ConnectionColor(Canvas::EConnectionRole::Transition)};
@@ -459,9 +460,10 @@ void FGraphEditor::DrawNode(const std::set<FPinKey>& ConnectedPins, const FNodeV
     const std::size_t Rows{std::max(Inputs.size(), Outputs.size())};
 
     for (std::size_t Row{}; Row < Rows; ++Row) {
-        const char* Input{Row < Inputs.size() ? Inputs[Row].mLabel.c_str() : nullptr};
-        const char* Output{Row < Outputs.size() ? Outputs[Row].mLabel.c_str() : nullptr};
-        Builder.FitPins(Input, Output);
+        const FPinPresentation* Input{ Row < Inputs.size() ? &Inputs[Row] : nullptr };
+        const char* Output{ Row < Outputs.size() ? Outputs[Row].mLabel : nullptr };
+        const char* DefaultValue{ Input != nullptr && Input->mDefaultValue ? Input->mDefaultValue->c_str() : nullptr };
+        Builder.FitPins(Input != nullptr ? Input->mLabel : nullptr, Output, DefaultValue);
     }
 
     std::vector<std::string> Values{};
@@ -495,21 +497,23 @@ void FGraphEditor::DrawNode(const std::set<FPinKey>& ConnectedPins, const FNodeV
 
     if (Highlight) {
         Canvas::PushStyleColor(Canvas::NodeBorder, Node.mBorderColor != 0 ? PinColor(Node.mBorderColor) : Style.mActiveColor);
+        Canvas::PushNodeBorderWidth(1.75f);
     }
 
     const ImVec4 Accent{ImGui::ColorConvertU32ToFloat4(Node.mColor)};
-    Builder.Begin(Node.mId, 160.0f, Node.mMovable);
+    Builder.Begin(Node.mId, 136.0f, Node.mMovable);
     Builder.Header(Node.mTitle.c_str(), Node.mType.c_str(), Node.mColor != 0 ? &Accent : nullptr);
 
     for (std::size_t Row{}; Row < Rows; ++Row) {
         if (Row < Inputs.size()) {
             const FPinPresentation& Pin{Inputs[Row]};
-            Builder.InputPin(GetPin(Pin.mEndpoint, EPinDirection::Input), Pin.mLabel.c_str(), Pin.mConnected, Pin.mColor);
+            const char* DefaultValue{ Pin.mDefaultValue ? Pin.mDefaultValue->c_str() : nullptr };
+            Builder.InputPin(GetPin(Pin.mEndpoint, EPinDirection::Input), Pin.mLabel, Pin.mConnected, Pin.mColor, DefaultValue, std::holds_alternative<FNodeId>(Pin.mEndpoint));
         }
 
         if (Row < Outputs.size()) {
             const FPinPresentation& Pin{Outputs[Row]};
-            Builder.OutputPin(GetPin(Pin.mEndpoint, EPinDirection::Output), Pin.mLabel.c_str(), Pin.mConnected, Pin.mColor, Row < Inputs.size());
+            Builder.OutputPin(GetPin(Pin.mEndpoint, EPinDirection::Output), Pin.mLabel, Pin.mConnected, Pin.mColor, Row < Inputs.size(), std::holds_alternative<FNodeId>(Pin.mEndpoint));
         }
     }
 
@@ -529,11 +533,19 @@ void FGraphEditor::DrawNode(const std::set<FPinKey>& ConnectedPins, const FNodeV
                 FPropertyValue Value{Property.mValue};
                 ImGui::PushID(Property.mKey.c_str());
                 Builder.BeginPropertyInput(Property.mName.c_str());
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+                ImGui::PushStyleColor(ImGuiCol_FrameBg, Style.mNodeFieldBackground);
+                ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(31, 42, 55, 255));
+                ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(40, 54, 69, 255));
+                ImGui::PushStyleColor(ImGuiCol_Border, Style.mNodeFieldBorder);
 
                 if (EditProperty(Property, Value)) {
                     *InlineEdit = FSetProperty{Node.mId, Property.mKey, std::move(Value)};
                 }
 
+                ImGui::PopStyleColor(4);
+                ImGui::PopStyleVar(2);
                 ImGui::PopID();
             } else {
                 Builder.DrawProperty(Property.mName.c_str(), Values[Index].c_str());
@@ -558,6 +570,7 @@ void FGraphEditor::DrawNode(const std::set<FPinKey>& ConnectedPins, const FNodeV
     Builder.End();
 
     if (Highlight) {
+        Canvas::PopNodeBorderWidth();
         Canvas::PopStyleColor();
     }
 }

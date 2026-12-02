@@ -20,17 +20,21 @@ namespace TGL {
         /**
          * @brief 노드 핀 아이콘 크기(픽셀)입니다.
          */
-        constexpr float IconSize{16.0f};
+        constexpr float IconSize{ 13.0f };
 
         /**
          * @brief 핀 아이콘과 이름 사이 간격(픽셀)입니다.
          */
-        constexpr float IconSpacing{6.0f};
+        constexpr float IconSpacing{ 5.0f };
 
         /**
          * @brief 노드 머리글 내부 여백(픽셀)입니다.
          */
-        constexpr float HeaderInset{12.0f};
+        constexpr float HeaderInset{ 2.0f };
+
+        constexpr float TitleScale{ 1.12f };
+        constexpr float DefaultValuePadding{ 5.0f };
+        constexpr float MinDefaultValueWidth{ 24.0f };
 
         /**
          * @brief 노드 속성 열 사이 간격(픽셀)입니다.
@@ -45,7 +49,7 @@ namespace TGL {
         /**
          * @brief 노드 보조 정보의 표시 색상입니다.
          */
-        constexpr ImVec4 SecondaryColor{0.62f, 0.68f, 0.77f, 1.0f};
+        constexpr ImVec4 SecondaryColor{ 0.67f, 0.71f, 0.77f, 1.0f };
 
         /**
          * @brief 노드 값의 표시 색상입니다.
@@ -65,23 +69,59 @@ namespace TGL {
         float PinWidth(const char* Label) {
             return ImGui::CalcTextSize(Label).x + (Label[0] != 0 ? IconSpacing : 0.0f) + IconSize;
         }
+
+        float PinRowHeight() {
+            return std::max(IconSize, ImGui::GetTextLineHeight() + 4.0f);
+        }
+
+        float DefaultValueWidth(const char* Value) {
+            return std::max(MinDefaultValueWidth, ImGui::CalcTextSize(Value).x + DefaultValuePadding * 2.0f);
+        }
+
+        void DrawPinText(const char* Label, bool Connected) {
+            const ImVec2 Position{ ImGui::GetCursorScreenPos() };
+            const ImVec2 Size{ ImGui::CalcTextSize(Label) };
+            const float RowHeight{ std::max(PinRowHeight(), Size.y) };
+
+            ImGui::Dummy({ Size.x, RowHeight });
+            ImGui::GetWindowDrawList()->AddText({ Position.x, Position.y + (RowHeight - Size.y) * 0.5f }, ImGui::GetColorU32(Connected ? ValueColor : SecondaryColor), Label);
+        }
+
+        void DrawDefaultValue(const char* Value) {
+            const ImVec2 Position{ ImGui::GetCursorScreenPos() };
+            const ImVec2 TextSize{ ImGui::CalcTextSize(Value) };
+            const float Width{ DefaultValueWidth(Value) };
+            const float RowHeight{ std::max(PinRowHeight(), TextSize.y + 4.0f) };
+            const ImVec2 Top{ Position.x, Position.y + 0.5f };
+            const ImVec2 Bottom{ Position.x + Width, Position.y + RowHeight - 0.5f };
+            ImDrawList* Draw{ ImGui::GetWindowDrawList() };
+            const TGL::Canvas::Style& Style{ TGL::Canvas::GetStyle() };
+
+            ImGui::Dummy({ Width, RowHeight });
+            Draw->AddRectFilled(Top, Bottom, ImGui::GetColorU32(Style.mNodeFieldBackground), 3.0f);
+            Draw->AddRect(Top, Bottom, ImGui::GetColorU32(Style.mNodeFieldBorder), 3.0f);
+            Draw->AddText({ Position.x + (Width - TextSize.x) * 0.5f, Position.y + (RowHeight - TextSize.y) * 0.5f }, ImGui::GetColorU32(ValueColor), Value);
+        }
     }
 
     void FNodeBuilder::FitHeader(const char* Title, const char* Type) {
-        FitText(Title, HeaderInset);
-        FitText(Type, HeaderInset);
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * TitleScale);
+        FitText(Title, HeaderInset * 2.0f);
+        ImGui::PopFont();
+        FitText(Type, HeaderInset * 2.0f);
     }
 
     void FNodeBuilder::FitText(const char* Text, float Padding) {
         mWidth = std::max(mWidth, ImGui::CalcTextSize(Text).x + Padding);
     }
 
-    void FNodeBuilder::FitPins(const char* Input, const char* Output) {
-        const float InputWidth{Input != nullptr ? PinWidth(Input) : 0.0f};
-        const float OutputWidth{Output != nullptr ? PinWidth(Output) : 0.0f};
-        const float Spacing{Input != nullptr && Output != nullptr ? ImGui::GetStyle().ItemSpacing.x : 0.0f};
+    void FNodeBuilder::FitPins(const char* Input, const char* Output, const char* DefaultValue) {
+        const float InputWidth{ Input != nullptr ? PinWidth(Input) : 0.0f };
+        const float OutputWidth{ Output != nullptr ? PinWidth(Output) : 0.0f };
+        const float ValueWidth{ Input != nullptr && DefaultValue != nullptr ? DefaultValueWidth(DefaultValue) + IconSpacing : 0.0f };
+        const float Spacing{ Input != nullptr && Output != nullptr ? 14.0f : 0.0f };
 
-        mWidth = std::max(mWidth, InputWidth + Spacing + OutputWidth);
+        mWidth = std::max(mWidth, InputWidth + ValueWidth + Spacing + OutputWidth);
     }
 
     void FNodeBuilder::FitProperty(const char* Label, const char* Value) {
@@ -98,77 +138,60 @@ namespace TGL {
     }
 
     void FNodeBuilder::Header(const char* Title, const char* Type, const ImVec4* Accent) {
-        const std::string_view TypeName{Type};
-        const ImVec4 Color{Accent != nullptr ? *Accent : TGL::Canvas::GetStyle().mNodeAccent};
+        const ImVec2 Position{ ImGui::GetCursorScreenPos() };
+        const std::string_view TypeName{ Type };
+        const ImVec4 Color{ Accent != nullptr ? *Accent : TGL::Canvas::GetStyle().mNodeAccent };
+        ImDrawList* Draw{ ImGui::GetWindowDrawList() };
 
-        ImGui::BeginGroup();
-        ImGui::Indent(HeaderInset);
-        DrawText(Title, TitleColor);
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * TitleScale);
+        const float TitleHeight{ std::max(ImGui::GetTextLineHeight(), ImGui::CalcTextSize(Title).y) };
+        Draw->AddText({ Position.x + HeaderInset, Position.y }, ImGui::GetColorU32(TitleColor), Title);
+        ImGui::PopFont();
 
+        float Height{ TitleHeight + 5.0f };
         if (!TypeName.empty() && TypeName != Title) {
-            DrawText(Type, SecondaryColor);
+            Draw->AddText({ Position.x + HeaderInset, Position.y + TitleHeight + 2.0f }, ImGui::GetColorU32(SecondaryColor), Type);
+            Height += ImGui::CalcTextSize(Type).y + 2.0f;
         }
 
-        ImGui::Unindent(HeaderInset);
-        ImGui::EndGroup();
-
-        // 헤더 배경은 노드를 끝낸 뒤 이 높이까지 칠합니다. 노드 폭은 헤더 아래 빈 줄로 고정합니다.
-        TGL::Canvas::SetNodeHeader(ImGui::GetItemRectMax().y + 7.0f, Color);
-        ImGui::Dummy({mWidth, 9.0f});
+        ImGui::Dummy({ mWidth, Height });
+        TGL::Canvas::SetNodeHeader(Position.y + Height, Color);
     }
 
-    void FNodeBuilder::PinIcon(TGL::Canvas::PinKind Kind, bool Connected, const ImVec4& Color) {
-        const ImVec2 Cursor{ImGui::GetCursorScreenPos()};
-        const float Size{IconSize};
-        const float Offset{std::max((ImGui::GetTextLineHeight() - Size) * 0.5f, 0.0f)};
-        const ImVec4 Padding{TGL::Canvas::GetStyle().mNodePadding};
-        const float X{Kind == TGL::Canvas::PinKind::Input ? mStartScreenX - Padding.x + 1.0f : mStartScreenX + mWidth + Padding.z - 1.0f};
-        const float Radius{Size * 0.5f};
-        const ImVec2 Anchor{X, Cursor.y + Offset + Radius};
-
-        ImGui::Dummy({Size, std::max(Size, ImGui::GetTextLineHeight())});
-
-        // 핀 영역과 링크가 시작하는 점을 아이콘으로 정해, 링크가 노드 옆 가장자리에서 나가게 합니다.
-        TGL::Canvas::PinRect({Anchor.x - Radius, Anchor.y - Radius}, {Anchor.x + Radius, Anchor.y + Radius});
-
-        ImDrawList* DrawList{ImGui::GetWindowDrawList()};
-        const ImU32 IconColor{ImGui::GetColorU32(ImVec4{Color.x, Color.y, Color.z, Color.w * (Connected ? 1.0f : 0.58f)})};
-
-        DrawList->AddCircle(Anchor, 5.0f, IconColor, 16, 1.5f);
-
-        if (Connected) {
-            DrawList->AddCircleFilled(Anchor, 2.6f, IconColor, 12);
-        }
-    }
-
-    void FNodeBuilder::InputPin(TGL::Canvas::PinId Id, const char* Label, bool Connected, const ImVec4& Color) {
+    void FNodeBuilder::InputPin(TGL::Canvas::PinId Id, const char* Label, bool Connected, const ImVec4& Color, const char* DefaultValue, bool Transition) {
         ImGui::SetCursorPosX(mStartX);
         TGL::Canvas::BeginPin(Id, TGL::Canvas::PinKind::Input);
-        PinIcon(TGL::Canvas::PinKind::Input, Connected, Color);
+        PinIcon(TGL::Canvas::PinKind::Input, Connected, Color, Transition);
+
         if (Label[0] != 0) {
             ImGui::SameLine(0.0f, IconSpacing);
-            ImGui::TextColored(Connected ? ValueColor : SecondaryColor, "%s", Label);
+            DrawPinText(Label, Connected);
         }
+
+        if (DefaultValue != nullptr) {
+            ImGui::SameLine(0.0f, IconSpacing);
+            DrawDefaultValue(DefaultValue);
+        }
+
         TGL::Canvas::EndPin();
     }
 
-    void FNodeBuilder::OutputPin(TGL::Canvas::PinId Id, const char* Label, bool Connected, const ImVec4& Color, bool SameLine) {
-        const float Width{PinWidth(Label)};
-        float X{mStartX + mWidth - Width};
+    void FNodeBuilder::OutputPin(TGL::Canvas::PinId Id, const char* Label, bool Connected, const ImVec4& Color, bool SameLine, bool Transition) {
+        float X{ mStartX + mWidth - PinWidth(Label) };
 
         if (SameLine) {
-            ImGui::SameLine();
+            ImGui::SameLine(0.0f, 0.0f);
             X = std::max(X, ImGui::GetCursorPosX());
         }
 
         ImGui::SetCursorPosX(X);
         TGL::Canvas::BeginPin(Id, TGL::Canvas::PinKind::Output);
         if (Label[0] != 0) {
-            ImGui::TextColored(Connected ? ValueColor : SecondaryColor, "%s", Label);
+            DrawPinText(Label, Connected);
             ImGui::SameLine(0.0f, IconSpacing);
         }
 
-        PinIcon(TGL::Canvas::PinKind::Output, Connected, Color);
+        PinIcon(TGL::Canvas::PinKind::Output, Connected, Color, Transition);
         TGL::Canvas::EndPin();
     }
 
@@ -225,6 +248,41 @@ namespace TGL {
         Builder.Header(Title, Type);
         Builder.OutputPin(Pin, Value, Connected, Color, false);
         Builder.End();
+    }
+
+    void FNodeBuilder::PinIcon(TGL::Canvas::PinKind Kind, bool Connected, const ImVec4& Color, bool Transition) const {
+        constexpr float Radius{ 4.75f };
+        constexpr float HitRadius{ 13.0f };
+        const ImVec2 Cursor{ ImGui::GetCursorScreenPos() };
+        const ImVec4 Padding{ TGL::Canvas::GetStyle().mNodePadding };
+        const bool Input{ Kind == TGL::Canvas::PinKind::Input };
+        const float Inward{ Input ? 1.0f : -1.0f };
+        const float RowHeight{ PinRowHeight() };
+        const float Edge{ Input ? mStartScreenX - Padding.x : mStartScreenX + mWidth + Padding.z };
+        const ImVec2 Anchor{ Edge, Cursor.y + RowHeight * 0.5f };
+        const ImVec2 Center{ Edge + Inward * 7.5f, Anchor.y };
+        ImDrawList* Draw{ ImGui::GetWindowDrawList() };
+        const ImU32 IconColor{ ImGui::GetColorU32(ImVec4{ Color.x, Color.y, Color.z, Color.w * (Connected ? 1.0f : 0.80f) }) };
+
+        ImGui::Dummy({ IconSize, RowHeight });
+
+        // 핀 영역과 링크가 시작하는 점을 아이콘으로 정해, 링크가 노드 옆 가장자리에서 나가게 합니다.
+        TGL::Canvas::PinRect({ Anchor.x - HitRadius, Anchor.y - RowHeight * 0.5f }, { Anchor.x + HitRadius, Anchor.y + RowHeight * 0.5f });
+        Draw->AddLine(Anchor, { Center.x - Inward * Radius, Center.y }, IconColor, 1.5f);
+
+        if (Transition) {
+            const ImVec2 Points[]{{ Center.x, Center.y - Radius }, { Center.x + Radius, Center.y }, { Center.x, Center.y + Radius }, { Center.x - Radius, Center.y }};
+
+            if (Connected) {
+                Draw->AddConvexPolyFilled(Points, 4, IconColor);
+            } else {
+                Draw->AddPolyline(Points, 4, IconColor, 1.5f, ImDrawFlags_Closed);
+            }
+        } else if (Connected) {
+            Draw->AddCircleFilled(Center, Radius, IconColor);
+        } else {
+            Draw->AddCircle(Center, Radius, IconColor, 0, 1.5f);
+        }
     }
 
 }

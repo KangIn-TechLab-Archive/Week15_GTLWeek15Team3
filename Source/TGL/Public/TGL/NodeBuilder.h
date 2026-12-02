@@ -41,7 +41,7 @@ namespace TGL {
          * @param Input 입력 핀 표시 이름입니다.
          * @param Output 출력 핀 표시 이름이며 없으면 nullptr입니다.
          */
-        void FitPins(const char* Input, const char* Output = nullptr);
+        void FitPins(const char* Input, const char* Output = nullptr, const char* DefaultValue = nullptr);
 
         /**
          * @brief 속성 이름·값 열의 최대 너비를 갱신합니다.
@@ -73,7 +73,7 @@ namespace TGL {
          * @param[in] Connected 연결되어 있으면 아이콘을 채웁니다.
          * @param[in] Color 핀 아이콘 색입니다.
          */
-        void InputPin(TGL::Canvas::PinId Id, const char* Label, bool Connected, const ImVec4& Color);
+        void InputPin(TGL::Canvas::PinId Id, const char* Label, bool Connected, const ImVec4& Color, const char* DefaultValue = nullptr, bool Transition = false);
 
         /**
          * @brief 오른쪽 가장자리에 출력 핀을 그립니다.
@@ -83,7 +83,7 @@ namespace TGL {
          * @param[in] Color 핀 아이콘 색입니다.
          * @param[in] SameLine 바로 앞 입력 핀과 같은 줄에 놓으려면 true입니다.
          */
-        void OutputPin(TGL::Canvas::PinId Id, const char* Label, bool Connected, const ImVec4& Color, bool SameLine);
+        void OutputPin(TGL::Canvas::PinId Id, const char* Label, bool Connected, const ImVec4& Color, bool SameLine, bool Transition = false);
 
         /**
          * @brief 핀 행과 본문 사이에 여백을 둡니다.
@@ -142,7 +142,7 @@ namespace TGL {
          * @param[in] Connected 연결되어 있으면 아이콘을 채웁니다.
          * @param[in] Color 아이콘 색입니다.
          */
-        void PinIcon(TGL::Canvas::PinKind Kind, bool Connected, const ImVec4& Color);
+        void PinIcon(TGL::Canvas::PinKind Kind, bool Connected, const ImVec4& Color, bool Transition) const;
 
     private:
 

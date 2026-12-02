@@ -6,6 +6,7 @@
 
 #include "TGL/Canvas.h"
 
+#include <imgui_internal.h>
 #include <imgui_node_editor.h>
 
 #include <cmath>
@@ -363,6 +364,10 @@ bool TGL::Canvas::Begin(const char* Id, ImVec2 Size, bool ReadOnly) {
     NativeStyle.NodePadding = Context.mStyle.mNodePadding;
     NativeStyle.NodeRounding = Context.mStyle.mNodeRounding;
     NativeStyle.NodeBorderWidth = Context.mStyle.mNodeBorderWidth;
+    NativeStyle.HoveredNodeBorderWidth = 1.5f;
+    NativeStyle.HoverNodeBorderOffset = 1.0f;
+    NativeStyle.SelectedNodeBorderWidth = 2.5f;
+    NativeStyle.SelectedNodeBorderOffset = 2.0f;
     NativeStyle.LinkStrength = 96.0f;
     NativeStyle.Colors[ax::NodeEditor::StyleColor_Flow] = Context.mStyle.mActiveColor;
     NativeStyle.Colors[ax::NodeEditor::StyleColor_FlowMarker] = Context.mStyle.mActiveColor;
@@ -516,19 +521,22 @@ void TGL::Canvas::EndNode() {
     const ImVec2 Position{ax::NodeEditor::GetNodePosition(Native)};
     const ImVec2 Size{ax::NodeEditor::GetNodeSize(Native)};
 
-    if (Draw == nullptr || Size.x <= 2.0f || Context.mHeaderBottom <= Position.y + 1.0f) {
+    const ImVec2 Top{ Position.x + 1.0f, Position.y + 1.0f };
+    const ImVec2 Bottom{ Position.x + Size.x - 1.0f, std::min(Context.mHeaderBottom, Position.y + Size.y - 1.0f) };
+
+    if (Draw == nullptr || Bottom.x <= Top.x || Bottom.y <= Top.y) {
         return;
     }
 
-    const ImVec4 Accent{Context.mHeaderColor};
-    const ImVec2 Bottom{Position.x + Size.x - 1.0f, std::min(Context.mHeaderBottom, Position.y + Size.y)};
-    Draw->AddRectFilled({Position.x + 1.0f, Position.y + 1.0f}, Bottom, ImGui::GetColorU32(ImVec4{Accent.x, Accent.y, Accent.z, 0.20f}), std::max(0.0f, Context.mStyle.mNodeRounding - 1.0f), ImDrawFlags_RoundCornersTop);
-    Draw->AddLine({Position.x + 1.0f, Bottom.y}, Bottom, ImGui::GetColorU32(ImVec4{Accent.x, Accent.y, Accent.z, 0.36f}));
-    const float AccentX{Position.x + Context.mStyle.mNodePadding.x};
+    const ImVec4 Base{ 0.13f, 0.14f, 0.165f, 1.0f };
+    const ImVec4 Accent{ Context.mHeaderColor };
+    const ImU32 TopColor{ ImGui::GetColorU32(ImLerp(Base, Accent, 0.53f * Accent.w)) };
+    const ImU32 BottomColor{ ImGui::GetColorU32(ImLerp(Base, Accent, 0.16f * Accent.w)) };
+    const int FirstVertex{ Draw->VtxBuffer.Size };
 
-    if (Bottom.y > Position.y + 16.0f) {
-        Draw->AddRectFilled({AccentX, Position.y + 8.0f}, {AccentX + 2.5f, Bottom.y - 7.0f}, ImGui::GetColorU32(Accent), 1.25f);
-    }
+    Draw->AddRectFilled(Top, Bottom, ImGui::GetColorU32(IM_COL32_WHITE), std::max(0.0f, Context.mStyle.mNodeRounding - 1.0f), ImDrawFlags_RoundCornersTop);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(Draw, FirstVertex, Draw->VtxBuffer.Size, Top, { Top.x, Bottom.y }, TopColor, BottomColor);
+    Draw->AddLine({ Top.x, Bottom.y }, Bottom, ImGui::GetColorU32(IM_COL32(8, 10, 14, 215)));
 }
 
 void TGL::Canvas::SetNodePosition(NodeId Id, ImVec2 Position) {
