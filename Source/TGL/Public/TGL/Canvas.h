@@ -46,6 +46,11 @@ namespace TGL::Canvas {
         Relationship ///< 물리 바디와 제약의 관계 등 항목 사이의 연관입니다.
     };
 
+    enum class EPinHoverStyle {
+        Outline,
+        Row
+    };
+
     inline constexpr float LinkWidth{2.0f}; ///< 공용 링크 굵기입니다.
 
     /**
@@ -73,6 +78,7 @@ namespace TGL::Canvas {
         };
         ImU32 mNodeFieldBackground{ IM_COL32(12, 15, 19, 255) };
         ImU32 mNodeFieldBorder{ IM_COL32(70, 82, 97, 255) };
+        TGL::Canvas::EPinHoverStyle mPinHoverStyle{TGL::Canvas::EPinHoverStyle::Outline};
     };
 
     /**
@@ -214,7 +220,9 @@ namespace TGL::Canvas {
      * @param Min 사각형의 좌상단 좌표입니다.
      * @param Max 사각형의 우하단 좌표입니다.
      */
-    void PinRect(ImVec2 Min, ImVec2 Max);
+    void PinRect(ImVec2 Min, ImVec2 Max, ImVec2 Anchor);
+    bool IsPinHovered();
+    void SetPinHoverVisual(ImVec2 Center, float Radius, ImU32 Color, bool Diamond);
     /**
      * @brief 현재 핀 제출을 마치고 위치를 기록합니다.
      */

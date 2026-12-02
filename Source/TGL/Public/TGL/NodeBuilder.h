@@ -140,13 +140,15 @@ namespace TGL {
 
     private:
 
+        ImVec2 BeginPinRow(TGL::Canvas::PinId Id, TGL::Canvas::PinKind Kind, float Width) const;
+
         /**
          * @brief 핀 아이콘 자리를 차지하고, 핀 위치와 링크 시작점을 아이콘으로 지정한 뒤 아이콘을 그립니다.
          * @param[in] Kind 핀의 입력 또는 출력 방향입니다.
          * @param[in] Connected 연결되어 있으면 아이콘을 채웁니다.
          * @param[in] Color 아이콘 색입니다.
          */
-        void PinIcon(TGL::Canvas::PinKind Kind, bool Connected, const ImVec4& Color, bool Transition) const;
+        void PinIcon(ImVec2 Anchor, TGL::Canvas::PinKind Kind, bool Connected, const ImVec4& Color, bool Transition) const;
 
     private:
 

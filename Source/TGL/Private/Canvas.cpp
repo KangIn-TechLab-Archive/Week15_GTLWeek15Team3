@@ -42,6 +42,13 @@ namespace {
         bool mMovable{true}; ///< 이 노드의 드래그 이동을 허용하는지 나타냅니다.
     };
 
+    struct FPinHoverVisual {
+        ImVec2 mCenter{};
+        float mRadius{};
+        ImU32 mColor{};
+        bool mDiamond{};
+    };
+
     /**
      * @brief 노드에 제출한 논리 핀의 방향과 연결 기준점입니다.
      */
@@ -49,6 +56,7 @@ namespace {
         PinId mId{}; ///< 노드에 제출하는 논리 핀 식별자입니다.
         PinKind mKind{}; ///< 핀의 입력 또는 출력 방향입니다.
         std::optional<ImVec2> mCenter{}; ///< 핀 사각형을 제출했을 때 계산한 연결 기준점입니다.
+        std::optional<FPinHoverVisual> mHoverVisual{};
     };
 
     /**
@@ -111,7 +119,9 @@ struct TGL::Canvas::EditorContext {
     std::map<std::pair<LinkId, PinKind>, ax::NodeEditor::PinId> mRoutePins{}; ///< 전이 링크와 입력·출력 방향마다 할당한 네이티브 핀입니다.
     std::uintptr_t mNextPin{1}; ///< 다음에 발급할 네이티브 핀 식별자입니다.
     std::map<LinkId, FTransitionRoute> mTransitions{}; ///< 이번 프레임에 그릴 전이의 경로입니다.
-    std::unordered_map<std::uintptr_t, ImVec2> mPinPositions{}; ///< 논리 핀의 연결 기준점입니다.
+    std::unordered_map<std::uintptr_t, FPin> mFramePins{}; ///< 논리 핀의 연결 기준점입니다.
+    PinId mHoveredPin{};
+    PinId mLinkTarget{};
     std::vector<FPin> mNodePins{}; ///< 현재 노드에 제출한 핀 목록입니다.
     std::vector<NodeId> mSubmittedNodes{}; ///< 이번 프레임에 제출한 노드 목록입니다.
     std::vector<FSelectionItem> mSelection{}; ///< 네이티브 편집기에서 조회한 선택 목록입니다.
@@ -173,6 +183,31 @@ namespace {
         const auto Found{Current->mLogicalPins.find(Native.Get())};
 
         return Found == Current->mLogicalPins.end() ? PinId{} : Found->second;
+    }
+
+    void DrawHoveredPin(const EditorContext& Context) {
+        const auto Found{Context.mFramePins.find(Context.mHoveredPin.Get())};
+        if (Found == Context.mFramePins.end() || !Found->second.mHoverVisual) {
+            return;
+        }
+
+        const FPinHoverVisual& Visual{*Found->second.mHoverVisual};
+        const ImVec2 Center{ax::NodeEditor::CanvasToScreen(Visual.mCenter)};
+        const ImVec2 Unit{ax::NodeEditor::CanvasToScreen({Visual.mCenter.x + 1.0f, Visual.mCenter.y})};
+        const float Scale{Unit.x - Center.x};
+        const float Radius{(Visual.mRadius + 3.0f) * Scale};
+        const float Thickness{std::max(1.25f, 1.5f * Scale)};
+        ImDrawList* Draw{ImGui::GetWindowDrawList()};
+        Draw->PushClipRect(Context.mCanvasMin, Context.mCanvasMax, true);
+
+        if (Visual.mDiamond) {
+            const ImVec2 Points[]{{Center.x, Center.y - Radius}, {Center.x + Radius, Center.y}, {Center.x, Center.y + Radius}, {Center.x - Radius, Center.y}};
+            Draw->AddPolyline(Points, 4, Visual.mColor, Thickness, ImDrawFlags_Closed);
+        } else {
+            Draw->AddCircle(Center, Radius, Visual.mColor, 0, Thickness);
+        }
+
+        Draw->PopClipRect();
     }
 
     /**
@@ -346,7 +381,8 @@ bool TGL::Canvas::Begin(const char* Id, ImVec2 Size, bool ReadOnly) {
     Context.mMovedNodes.clear();
     Context.mSubmittedNodes.clear();
     Context.mTransitions.clear();
-    Context.mPinPositions.clear();
+    Context.mFramePins.clear();
+    Context.mLinkTarget = {};
     Context.mLabels.clear();
     std::erase_if(Context.mFlowPulses, [Time = ImGui::GetTime()](const auto& Entry) { return Entry.second <= Time; });
 
@@ -357,6 +393,7 @@ bool TGL::Canvas::Begin(const char* Id, ImVec2 Size, bool ReadOnly) {
     Context.mVisible = ImGui::IsRectVisible(Context.mCanvasMin, Context.mCanvasMax);
 
     if (!Context.mVisible) {
+        Context.mHoveredPin = {};
         return false;
     }
 
@@ -364,14 +401,16 @@ bool TGL::Canvas::Begin(const char* Id, ImVec2 Size, bool ReadOnly) {
     NativeStyle.NodePadding = Context.mStyle.mNodePadding;
     NativeStyle.NodeRounding = Context.mStyle.mNodeRounding;
     NativeStyle.NodeBorderWidth = Context.mStyle.mNodeBorderWidth;
-    NativeStyle.HoveredNodeBorderWidth = 1.5f;
-    NativeStyle.HoverNodeBorderOffset = 1.0f;
+    NativeStyle.HoveredNodeBorderWidth = 1.0f;
+    NativeStyle.HoverNodeBorderOffset = 0.0f;
     NativeStyle.SelectedNodeBorderWidth = 2.5f;
     NativeStyle.SelectedNodeBorderOffset = 2.0f;
     NativeStyle.LinkStrength = 96.0f;
     NativeStyle.Colors[ax::NodeEditor::StyleColor_Flow] = Context.mStyle.mActiveColor;
     NativeStyle.Colors[ax::NodeEditor::StyleColor_FlowMarker] = Context.mStyle.mActiveColor;
     NativeStyle.SnapLinkToPinDir = 1.0f;
+    NativeStyle.Colors[ax::NodeEditor::StyleColor_PinRect] = {};
+    NativeStyle.Colors[ax::NodeEditor::StyleColor_PinRectBorder] = {};
 
     for (std::size_t Index{}; Index < std::size(StyleColors); ++Index) {
         NativeStyle.Colors[StyleColors[Index]] = Context.mStyle.mColors[Index];
@@ -412,6 +451,10 @@ void TGL::Canvas::End() {
 
     DrawLabels(Context);
     ax::NodeEditor::End();
+    Context.mHoveredPin = Context.mLinkTarget ? Context.mLinkTarget : GetLogicalPin(ax::NodeEditor::GetHoveredPin());
+    if (Context.mStyle.mPinHoverStyle == EPinHoverStyle::Outline) {
+        DrawHoveredPin(Context);
+    }
     CaptureLayout(Context);
 }
 
@@ -573,11 +616,18 @@ void TGL::Canvas::BeginPin(PinId Id, PinKind Kind) {
     ax::NodeEditor::BeginPin(GetNativePin(*Current, Id), ToNative(Kind));
 }
 
-void TGL::Canvas::PinRect(ImVec2 Min, ImVec2 Max) {
-    const ImVec2 Center{(Min.x + Max.x) * 0.5f, (Min.y + Max.y) * 0.5f};
-    Current->mPin.mCenter = Center;
+void TGL::Canvas::PinRect(ImVec2 Min, ImVec2 Max, ImVec2 Anchor) {
+    Current->mPin.mCenter = Anchor;
     ax::NodeEditor::PinRect(Min, Max);
-    ax::NodeEditor::PinPivotRect(Center, Center);
+    ax::NodeEditor::PinPivotRect(Anchor, Anchor);
+}
+
+bool TGL::Canvas::IsPinHovered() {
+    return Current->mHoveredPin == Current->mPin.mId;
+}
+
+void TGL::Canvas::SetPinHoverVisual(ImVec2 Center, float Radius, ImU32 Color, bool Diamond) {
+    Current->mPin.mHoverVisual = FPinHoverVisual{Center, Radius, Color, Diamond};
 }
 
 void TGL::Canvas::EndPin() {
@@ -590,7 +640,7 @@ void TGL::Canvas::EndPin() {
         Context.mPin.mCenter = ImVec2{(Min.x + Max.x) * 0.5f, (Min.y + Max.y) * 0.5f};
     }
 
-    Context.mPinPositions.insert_or_assign(Context.mPin.mId.Get(), *Context.mPin.mCenter);
+    Context.mFramePins.insert_or_assign(Context.mPin.mId.Get(), Context.mPin);
     Context.mNodePins.push_back(Context.mPin);
 }
 
@@ -613,8 +663,8 @@ void TGL::Canvas::Link(LinkId Id, PinId From, PinId To, ImVec4 Color, float Widt
         return;
     }
 
-    const ImVec2 Start{Routed ? Route->second.mFromPosition : Context.mPinPositions.at(From.Get())};
-    const ImVec2 EndPosition{Routed ? Route->second.mToPosition : Context.mPinPositions.at(To.Get())};
+    const ImVec2 Start{Routed ? Route->second.mFromPosition : *Context.mFramePins.at(From.Get()).mCenter};
+    const ImVec2 EndPosition{Routed ? Route->second.mToPosition : *Context.mFramePins.at(To.Get()).mCenter};
     Context.mLabels.push_back({{(Start.x + EndPosition.x) * 0.5f, (Start.y + EndPosition.y) * 0.5f}, std::string{Label}, ImGui::GetColorU32(Color)});
 }
 
@@ -645,6 +695,7 @@ bool TGL::Canvas::QueryNewLink(PinId* From, PinId* To) {
 
     *From = GetLogicalPin(Start);
     *To = GetLogicalPin(EndPin);
+    Current->mLinkTarget = *To;
 
     return true;
 }

@@ -220,8 +220,9 @@ std::optional<std::size_t> FNodePalette::Draw(std::span<const FNodeAction> Actio
     return std::nullopt;
 }
 
-FGraphEditor::FGraphEditor()
-    : mContext{Canvas::CreateEditor()} {
+FGraphEditor::FGraphEditor(Canvas::EPinHoverStyle PinHoverStyle)
+    : mContext{Canvas::CreateEditor()},
+      mPinHoverStyle{PinHoverStyle} {
 }
 
 FGraphEditor::~FGraphEditor() {
@@ -247,6 +248,7 @@ FGraphEvents FGraphEditor::Draw(const char* Id, const IGraphDocument& Document, 
 
     Canvas::EditorContext* Previous{Canvas::GetCurrentEditor()};
     Canvas::SetCurrentEditor(mContext);
+    Canvas::GetStyle().mPinHoverStyle = mPinHoverStyle;
     const FGraphView View{Document.ReadView()};
     mDiagnostics = Schema.ValidateDocument(View);
     FGraphEvents Result{};

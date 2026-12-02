@@ -79,7 +79,7 @@ namespace TGL {
         /**
          * @brief 독립적인 노드 에디터 컨텍스트를 생성합니다.
          */
-        FGraphEditor();
+        explicit FGraphEditor(TGL::Canvas::EPinHoverStyle PinHoverStyle = TGL::Canvas::EPinHoverStyle::Outline);
         /**
          * @brief 편집기가 소유한 캔버스 컨텍스트를 해제합니다.
          */
@@ -177,6 +177,7 @@ namespace TGL {
 
     private:
         TGL::Canvas::EditorContext* mContext{}; ///< 편집기가 소유하는 캔버스 컨텍스트입니다.
+        TGL::Canvas::EPinHoverStyle mPinHoverStyle{};
         const TGL::IGraphDocument* mDocument{}; ///< 마지막으로 표시한 문서의 비소유 식별 주소입니다.
         std::map<FPinKey, TGL::FPinId> mPins{}; ///< 문서 끝점과 방향을 캔버스 핀으로 변환합니다.
         std::unordered_map<std::uintptr_t, FPinKey> mEndpoints{}; ///< 캔버스에서 들어온 핀을 문서 끝점과 방향으로 복원합니다.

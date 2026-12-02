@@ -156,7 +156,7 @@ void FMaterialEditorToolkit::ResetGraph() {
 
     if (const auto& Graph{mEditingMaterial->GetMaterialGraph()}) {
         mGraphDocument = std::make_unique<FMaterialGraphDocument>(*Graph);
-        mGraphEditor = std::make_unique<TGL::FGraphEditor>();
+        mGraphEditor = std::make_unique<TGL::FGraphEditor>(TGL::Canvas::EPinHoverStyle::Row);
         mGraphNeedsPreview = true;
     }
 
@@ -197,7 +197,7 @@ void FMaterialEditorToolkit::DrawGraph() {
             Asset::FMaterialGraph Graph{};
             Graph.mTwoSided = mEditingMaterial->IsTwoSided();
             mGraphDocument = std::make_unique<FMaterialGraphDocument>(Graph);
-            mGraphEditor = std::make_unique<TGL::FGraphEditor>();
+            mGraphEditor = std::make_unique<TGL::FGraphEditor>(TGL::Canvas::EPinHoverStyle::Row);
             TrackGraphEdit({TGL::EEditStatus::Applied});
         }
 

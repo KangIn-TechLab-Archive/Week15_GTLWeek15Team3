@@ -170,8 +170,9 @@ namespace TGL {
 
     void FNodeBuilder::InputPin(TGL::Canvas::PinId Id, const char* Label, bool Connected, const ImVec4& Color, const char* DefaultValue, bool Transition) {
         ImGui::SetCursorPosX(mStartX);
-        TGL::Canvas::BeginPin(Id, TGL::Canvas::PinKind::Input);
-        PinIcon(TGL::Canvas::PinKind::Input, Connected, Color, Transition);
+        const float Width{PinWidth(Label) + (DefaultValue != nullptr ? IconSpacing + DefaultValueWidth(DefaultValue) : 0.0f)};
+        const ImVec2 Anchor{BeginPinRow(Id, Canvas::PinKind::Input, Width)};
+        PinIcon(Anchor, Canvas::PinKind::Input, Connected, Color, Transition);
 
         if (Label[0] != 0) {
             ImGui::SameLine(0.0f, IconSpacing);
@@ -187,7 +188,8 @@ namespace TGL {
     }
 
     void FNodeBuilder::OutputPin(TGL::Canvas::PinId Id, const char* Label, bool Connected, const ImVec4& Color, bool SameLine, bool Transition) {
-        float X{ mStartX + mWidth - PinWidth(Label) };
+        const float Width{PinWidth(Label)};
+        float X{mStartX + mWidth - Width};
 
         if (SameLine) {
             ImGui::SameLine(0.0f, 0.0f);
@@ -195,13 +197,13 @@ namespace TGL {
         }
 
         ImGui::SetCursorPosX(X);
-        TGL::Canvas::BeginPin(Id, TGL::Canvas::PinKind::Output);
+        const ImVec2 Anchor{BeginPinRow(Id, Canvas::PinKind::Output, Width)};
         if (Label[0] != 0) {
             DrawPinText(Label, Connected);
             ImGui::SameLine(0.0f, IconSpacing);
         }
 
-        PinIcon(TGL::Canvas::PinKind::Output, Connected, Color, Transition);
+        PinIcon(Anchor, Canvas::PinKind::Output, Connected, Color, Transition);
         TGL::Canvas::EndPin();
     }
 
@@ -315,24 +317,52 @@ namespace TGL {
         Builder.End();
     }
 
-    void FNodeBuilder::PinIcon(TGL::Canvas::PinKind Kind, bool Connected, const ImVec4& Color, bool Transition) const {
+    ImVec2 FNodeBuilder::BeginPinRow(Canvas::PinId Id, Canvas::PinKind Kind, float Width) const {
+        constexpr float HitRadius{13.0f};
+        constexpr float HorizontalInset{3.0f};
+        constexpr float VerticalInset{1.0f};
+        const ImVec2 Position{ImGui::GetCursorScreenPos()};
+        const Canvas::Style& Style{Canvas::GetStyle()};
+        const bool Input{Kind == Canvas::PinKind::Input};
+        const float RowHeight{PinRowHeight()};
+        const float Edge{Input ? mStartScreenX - Style.mNodePadding.x : mStartScreenX + mWidth + Style.mNodePadding.z};
+        const ImVec2 Anchor{Edge, Position.y + RowHeight * 0.5f};
+        ImVec2 Min{Edge - HitRadius, Position.y};
+        ImVec2 Max{Edge + HitRadius, Position.y + RowHeight};
+
+        Canvas::BeginPin(Id, Kind);
+        if (Style.mPinHoverStyle == Canvas::EPinHoverStyle::Row) {
+            const float Left{Input ? Edge + HorizontalInset : Position.x - HorizontalInset};
+            const float Right{Input ? Position.x + Width + HorizontalInset : Edge - HorizontalInset};
+            Min.x = std::min(Min.x, Left);
+            Max.x = std::max(Max.x, Right);
+
+            if (Canvas::IsPinHovered()) {
+                const ImU32 Color{ImGui::GetColorU32(Input ? IM_COL32(190, 190, 190, 50) : IM_COL32(255, 255, 255, 105))};
+                const ImU32 Transparent{Color & ~IM_COL32_A_MASK};
+                const ImU32 LeftColor{Input ? Color : Transparent};
+                const ImU32 RightColor{Input ? Transparent : Color};
+                ImGui::GetWindowDrawList()->AddRectFilledMultiColor({Left, Min.y + VerticalInset}, {Right, Max.y - VerticalInset}, LeftColor, RightColor, RightColor, LeftColor);
+            }
+        }
+
+        // 핀 영역과 링크가 시작하는 점을 아이콘으로 정해, 링크가 노드 옆 가장자리에서 나가게 합니다.
+        Canvas::PinRect(Min, Max, Anchor);
+
+        return Anchor;
+    }
+
+    void FNodeBuilder::PinIcon(ImVec2 Anchor, Canvas::PinKind Kind, bool Connected, const ImVec4& Color, bool Transition) const {
         constexpr float Radius{ 4.75f };
-        constexpr float HitRadius{ 13.0f };
-        const ImVec2 Cursor{ ImGui::GetCursorScreenPos() };
-        const ImVec4 Padding{ TGL::Canvas::GetStyle().mNodePadding };
-        const bool Input{ Kind == TGL::Canvas::PinKind::Input };
-        const float Inward{ Input ? 1.0f : -1.0f };
-        const float RowHeight{ PinRowHeight() };
-        const float Edge{ Input ? mStartScreenX - Padding.x : mStartScreenX + mWidth + Padding.z };
-        const ImVec2 Anchor{ Edge, Cursor.y + RowHeight * 0.5f };
-        const ImVec2 Center{ Edge + Inward * 7.5f, Anchor.y };
+        const float Inward{Kind == Canvas::PinKind::Input ? 1.0f : -1.0f};
+        const float RowHeight{PinRowHeight()};
+        const ImVec2 Center{Anchor.x + Inward * 7.5f, Anchor.y};
         ImDrawList* Draw{ ImGui::GetWindowDrawList() };
         const ImU32 IconColor{ ImGui::GetColorU32(ImVec4{ Color.x, Color.y, Color.z, Color.w * (Connected ? 1.0f : 0.80f) }) };
 
         ImGui::Dummy({ IconSize, RowHeight });
 
-        // 핀 영역과 링크가 시작하는 점을 아이콘으로 정해, 링크가 노드 옆 가장자리에서 나가게 합니다.
-        TGL::Canvas::PinRect({ Anchor.x - HitRadius, Anchor.y - RowHeight * 0.5f }, { Anchor.x + HitRadius, Anchor.y + RowHeight * 0.5f });
+        TGL::Canvas::SetPinHoverVisual(Center, Radius, ImGui::GetColorU32({ Color.x, Color.y, Color.z, Color.w * 0.48f }), Transition);
         Draw->AddLine(Anchor, { Center.x - Inward * Radius, Center.y }, IconColor, 1.5f);
 
         if (Transition) {
