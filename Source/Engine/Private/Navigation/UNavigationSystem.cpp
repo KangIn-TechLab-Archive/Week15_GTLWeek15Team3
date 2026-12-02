@@ -1,8 +1,10 @@
 #include "Engine/Navigation/UNavigationSystem.h"
 
 #include "CoreUObject/Reflection/Cast.h"
+#include "Engine/Component/UPathFollowingComponent.h"
 #include "Engine/Navigation/ANavMeshBoundsVolume.h"
 #include "Engine/Navigation/ARecastNavMesh.h"
+#include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 
 #include <algorithm>
@@ -81,6 +83,28 @@ namespace Engine {
     void UNavigationSystem::DrawNavigation(Engine::FPrimitiveDrawInterface& DrawInterface) const {
         if (const auto* NavData{GetDefaultNavData()}; NavData != nullptr) {
             NavData->DrawNavigation(DrawInterface);
+        }
+    }
+
+    void UNavigationSystem::DrawMovementPaths(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const {
+        const auto* World{GetWorld()};
+        if (World == nullptr) {
+            return;
+        }
+
+        for (const auto* Level : World->GetActiveLevels()) {
+            for (const auto& Actor : Level->GetActors()) {
+                if (Actor == nullptr || Actor->IsPendingDestroy()) {
+                    continue;
+                }
+
+                for (const auto& Component : Actor->GetComponents()) {
+                    const auto* PathFollowing{CoreUObject::Cast<Engine::UPathFollowingComponent>(Component.get())};
+                    if (PathFollowing != nullptr && PathFollowing->IsRegistered()) {
+                        PathFollowing->DrawMovementPath(DrawInterface, Thickness);
+                    }
+                }
+            }
         }
     }
 

@@ -542,6 +542,12 @@ namespace Editor {
 
         mDrawInterface.Clear();
 
+        if (mShowFlags.mMovementPaths) {
+            if (const auto* NavigationSystem{World->GetSubsystem<Engine::UNavigationSystem>()}; NavigationSystem != nullptr) {
+                NavigationSystem->DrawMovementPaths(mDrawInterface, mLineThickness);
+            }
+        }
+
         if (mViewMode == Engine::EViewMode::PhysicsBodies) {
             Engine::PhysicsBodyDrawing::DrawWorldBodies(mDrawInterface, *World, mLineThickness);
             const Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, &mDrawInterface, mViewMode};

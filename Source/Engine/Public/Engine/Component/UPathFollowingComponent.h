@@ -1,12 +1,21 @@
 #pragma once
 
 #include "Core/Math/FVector.h"
+#include "CoreUObject/TObjectRef.h"
 #include "Engine/Component/UActorComponent.h"
 #include "UPathFollowingComponent.generated.h"
 
 namespace Engine {
 
 	class ACharacter;
+	class FPrimitiveDrawInterface;
+
+	enum class EPathFollowingStatus : Uint8 {
+		Idle,
+		Moving,
+		Arrived,
+		Blocked
+	};
 
 	UCLASS()
 	class UPathFollowingComponent final : public Engine::UActorComponent {
@@ -17,10 +26,13 @@ namespace Engine {
 
 	public:
 		bool RequestMove(Engine::ACharacter& Character, const FVector& Goal);
-		void Advance(Engine::ACharacter& Character, float DeltaTime);
+		Engine::EPathFollowingStatus Advance(Engine::ACharacter& Character, float DeltaTime);
 		void CancelMove();
 
+		void DrawMovementPath(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const;
+
 	private:
+		CoreUObject::TObjectRef<Engine::ACharacter> mMovingCharacter{};
 		Core::TArray<FVector> mPoints{};
 		Index_t mPointIndex{};
 		float mBestDistance{};
