@@ -292,6 +292,7 @@ FEditResult FMaterialGraphDocument::ApplyEdit(const FCreateNode& Edit) {
     Expression.mY = Edit.mPosition.mY;
 
     if (Expression.mType == EMaterialExpression::ScalarParameter || Expression.mType == EMaterialExpression::VectorParameter) {
+        Expression.mParameterId = Core::FGuid{};
         Expression.mName = "Parameter" + std::to_string(Expression.mId);
 
         while (std::ranges::find(mGraph.mExpressions, Expression.mName, &FMaterialExpression::mName) != mGraph.mExpressions.end()) {

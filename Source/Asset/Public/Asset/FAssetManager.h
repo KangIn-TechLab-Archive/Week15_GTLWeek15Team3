@@ -40,6 +40,7 @@ namespace Asset {
     class USkeleton;
     class UTexture2D;
     class UMaterial;
+    class UMaterialInstance;
     class ULevelSequence;
     class UAnimSequence;
     class UBlendSpace;
@@ -416,6 +417,7 @@ namespace Asset {
          * @return 저장과 캐시 갱신에 성공하면 true입니다.
          */
         bool SaveMaterial(const std::filesystem::path& Path, const Asset::UMaterial& Material, Core::FString& Error);
+        bool SaveMaterialInstance(const std::filesystem::path& Path, const Asset::UMaterialInstance& Instance, Core::FString& Error);
 
         /**
          * @brief 캐시 객체의 주소를 유지하면서 머티리얼 설정과 텍스처 참조를 갱신합니다.

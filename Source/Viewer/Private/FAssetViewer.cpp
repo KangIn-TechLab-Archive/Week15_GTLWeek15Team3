@@ -40,7 +40,7 @@ FAssetViewer::FAssetViewer(RenderCore::IRendererModule* Renderer, Asset::FAssetM
 FAssetViewer::~FAssetViewer() = default;
 
 bool FAssetViewer::Supports(Asset::EAssetType Type) {
-    return Type == Asset::EAssetType::Mesh || Type == Asset::EAssetType::SkeletalMesh || Type == Asset::EAssetType::Material || Type == Asset::EAssetType::Skeleton || Type == Asset::EAssetType::Texture || Type == Asset::EAssetType::AnimSequence;
+    return Type == Asset::EAssetType::Mesh || Type == Asset::EAssetType::SkeletalMesh || Type == Asset::EAssetType::Material || Type == Asset::EAssetType::MaterialInstance || Type == Asset::EAssetType::Skeleton || Type == Asset::EAssetType::Texture || Type == Asset::EAssetType::AnimSequence;
 }
 
 bool FAssetViewer::SetAsset(CoreUObject::UObject* Object, Asset::EAssetType Type) {

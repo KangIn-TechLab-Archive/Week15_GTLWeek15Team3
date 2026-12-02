@@ -247,6 +247,7 @@ namespace Editor {
          */
         void CreateMaterial();
         void CreateMaterialIn(const std::filesystem::path& Directory);
+        void CreateMaterialInstance(const std::filesystem::path& ParentPath);
 
         void BeginNewImage(const std::filesystem::path& Directory);
         void DrawNewImagePopup();

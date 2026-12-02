@@ -1211,7 +1211,7 @@ namespace Editor {
             const bool Editable{Context->CanEditWorld() && Override.empty()};
             ImGui::BeginDisabled(!Editable);
             const Core::FString& Inherited{Override.empty() ? Slots[Slot].GetMaterialPath() : Override};
-            const bool Changed{DrawAssetPicker("##Slot", Path, Asset::EAssetType::Material, "Use mesh material", Inherited)};
+            const bool Changed{DrawAssetPicker("##Slot", Path, Asset::EAssetType::Material, "Use mesh material", Inherited, true)};
 
             ImGui::TableSetColumnIndex(2);
 
@@ -1955,7 +1955,7 @@ namespace Editor {
     /**
      * @brief 메시 또는 재질 선택과 드래그 앤 드롭을 표시합니다.
      */
-    bool Editor::FDetailsWidget::DrawAssetPicker(const char* Label, Core::FString& Path, Asset::EAssetType Type, const char* EmptyLabel, const Core::FString& InheritedPath) {
+    bool Editor::FDetailsWidget::DrawAssetPicker(const char* Label, Core::FString& Path, Asset::EAssetType Type, const char* EmptyLabel, const Core::FString& InheritedPath, bool IncludeMaterialInstances) {
         if (mAssetCatalog == nullptr || mThumbnails == nullptr) {
             ImGui::TextDisabled("%s", Path.empty() ? EmptyLabel : Path.c_str());
 
@@ -1963,14 +1963,14 @@ namespace Editor {
         }
 
         ImGui::PushID(Label);
-        bool Changed{mAssetPicker.Draw(*mAssetCatalog, *mThumbnails, "##AssetReference", Path, Type, InheritedPath, EmptyLabel, "Mesh", false)};
+        bool Changed{mAssetPicker.Draw(*mAssetCatalog, *mThumbnails, "##AssetReference", Path, Type, InheritedPath, EmptyLabel, "Mesh", false, IncludeMaterialInstances)};
 
         if (ImGui::BeginPopupContextItem("##AssetActions")) {
             const std::filesystem::path Selection{mGetSelectedAsset ? mGetSelectedAsset() : std::filesystem::path{}};
             const auto* Entry{!Selection.empty() ? mAssetCatalog->Find(Selection) : nullptr};
             const Core::FString& Effective{Path.empty() ? InheritedPath : Path};
 
-            if (ImGui::MenuItem("Use Selected Asset from Content Browser", nullptr, false, Entry != nullptr && Entry->GetType() == Type)) {
+            if (ImGui::MenuItem("Use Selected Asset from Content Browser", nullptr, false, Entry != nullptr && (Entry->GetType() == Type || (IncludeMaterialInstances && Entry->GetType() == Asset::EAssetType::MaterialInstance)))) {
                 Path = Core::FilePath::ToGenericUtf8(Entry->GetPath());
                 Changed = true;
             }

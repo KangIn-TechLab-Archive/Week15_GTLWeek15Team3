@@ -14,6 +14,7 @@
 #include "Asset/USkeleton.h"
 #include "Asset/UTexture2D.h"
 #include "Asset/UMaterial.h"
+#include "Asset/UMaterialInstance.h"
 #include "RenderCore/Shader/UShader.h"
 #include "Asset/Sequence/ULevelSequence.h"
 #include "Asset/Animation/UAnimSequence.h"
@@ -24,6 +25,7 @@
 #include "FMaterialFile.h"
 #include "FMaterialAssetData.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/UClass.h"
 #include "Serialization/JsonArchive.h"
 #include "Serialization/MemoryArchive.h"
@@ -1006,6 +1008,10 @@ namespace Asset {
         Core::TArray<FStringReplacement> Replacements{};
         Serialization::FMemoryArchive Archive{std::as_const(Payload)};
         Archive.SetStringReader([&](std::string_view Name, const Core::FString& Value, std::size_t Offset) {
+            if ((Type == Asset::EAssetType::MaterialInstance && Name != "Parent") || (Type == Asset::EAssetType::Material && Name == "ParameterId")) {
+                return;
+            }
+
             const bool IsMaterialPath{Type == Asset::EAssetType::Material && (Name == "Shader" || Name == "BaseColorTexture" || Name == "NormalMap" || Name == "SpecularTexture" || Name == "EmissiveTexture" || Name == "ReflectionTexture")};
             const bool IsMeshPath{(Type == Asset::EAssetType::Mesh || Type == Asset::EAssetType::SkeletalMesh) && (Name == "Material" || Name == "PhysicsAsset" || Name == "PhysicsAssetPath")};
             const bool IsShaderPath{Type == Asset::EAssetType::Shader && Name == "Source"};
@@ -1018,6 +1024,11 @@ namespace Asset {
         if (Type == Asset::EAssetType::Material) {
             Asset::FMaterialAssetData Material{};
             Material.Serialize(Archive);
+        } else if (Type == Asset::EAssetType::MaterialInstance) {
+            Core::FGuid Parent{Core::FGuid::Null()};
+            Core::FGuid PreviewMesh{Core::FGuid::Null()};
+            Core::TArray<Asset::FMaterialParameterOverride> Overrides{};
+            Asset::FMaterialFile::SerializeInstance(Archive, Parent, Overrides, PreviewMesh);
         } else if (Type == Asset::EAssetType::Mesh) {
             Asset::FMeshData Mesh{};
             SerializeMesh(Archive, Mesh);
@@ -2629,15 +2640,39 @@ namespace Asset {
             return Existing->second.get();
         }
 
-        auto Material{CoreUObject::NewObject<Asset::UMaterial>()};
-
-        if (!Asset::FMaterialFile::Load(ResolvedPath, *this, *Material, Error)) {
+        Asset::EAssetType Type{};
+        if (!Asset::FAssetFile::GetType(ResolvedPath, Type, Error)) {
             return nullptr;
+        }
+
+        std::unique_ptr<Asset::UMaterial> Material{};
+        if (Type == Asset::EAssetType::MaterialInstance) {
+            auto Instance{CoreUObject::NewObject<Asset::UMaterialInstance>()};
+            if (!Asset::FMaterialFile::LoadInstance(ResolvedPath, *this, *Instance, Error)) {
+                return nullptr;
+            }
+
+            Material = std::move(Instance);
+        } else {
+            Material = CoreUObject::NewObject<Asset::UMaterial>();
+            if (!Asset::FMaterialFile::Load(ResolvedPath, *this, *Material, Error)) {
+                return nullptr;
+            }
         }
 
         Asset::UMaterial* Result{Material.get()};
 
         mMaterials.emplace(Key, std::move(Material));
+
+        if (Type == Asset::EAssetType::Material && Result->GetMaterialGraph()) {
+            for (const auto& Entry : mMaterials) {
+                auto* Instance{CoreUObject::Cast<Asset::UMaterialInstance>(Entry.second.get())};
+                const Asset::UMaterial* Parent{Instance == nullptr ? nullptr : Instance->GetParent()};
+                if (Parent != nullptr && Parent != Result && Parent->GetGuid() == Result->GetGuid()) {
+                    Instance->SetParent(*Result, Error);
+                }
+            }
+        }
 
         return Result;
     }
@@ -3274,6 +3309,12 @@ namespace Asset {
      * @brief 머티리얼을 안전하게 저장하고 같은 경로의 캐시 객체를 갱신합니다.
      */
     bool Asset::FAssetManager::SaveMaterial(const std::filesystem::path& Path, const Asset::UMaterial& Material, Core::FString& Error) {
+        if (Material.IsA(Asset::UMaterialInstance::StaticClass())) {
+            Error = "Use SaveMaterialInstance for a Material Instance.";
+
+            return false;
+        }
+
         const auto Target{ResolveWritablePath(Path, Error)};
 
         if (Target.empty()) {
@@ -3284,7 +3325,12 @@ namespace Asset {
         Asset::EAssetType ExistingType{};
         Core::FGuid ExistingGuid{Core::FGuid::Null()};
         Core::FString HeaderError{};
-        Asset::FAssetFile::GetIdentity(Target, ExistingType, ExistingGuid, HeaderError);
+        if (Asset::FAssetFile::GetIdentity(Target, ExistingType, ExistingGuid, HeaderError) && ExistingType != Asset::EAssetType::Material) {
+            Error = "The target is not a Material asset.";
+
+            return false;
+        }
+
         Candidate->RestoreGuid(ExistingGuid.IsValid() ? ExistingGuid : Material.GetGuid());
 
         if ((!Material.GetMaterialGraph() && LoadAsset(Material.GetShader().GetGuid(), Error, RenderCore::UShader::StaticClass()) == nullptr) || !ValidateAssetIdentity(Target, Candidate->GetGuid(), Error)) {
@@ -3308,6 +3354,67 @@ namespace Asset {
         return true;
     }
 
+    bool Asset::FAssetManager::SaveMaterialInstance(const std::filesystem::path& Path, const Asset::UMaterialInstance& Instance, Core::FString& Error) {
+        const auto Target{ResolveWritablePath(Path, Error)};
+        if (Target.empty()) {
+            return false;
+        }
+
+        const Asset::UMaterial* Parent{Instance.GetParent()};
+        if (Parent == nullptr || !Parent->GetMaterialGraph()) {
+            Error = "Assign a parent Material with a graph.";
+
+            return false;
+        }
+
+        const auto ParentPath{FindAssetPath(Parent->GetGuid(), Error)};
+        Asset::EAssetType ParentType{};
+        if (ParentPath.empty() || !Asset::FAssetFile::GetType(ResolvePath(ParentPath, Error), ParentType, Error) || ParentType != Asset::EAssetType::Material) {
+            Error = "Save the parent Material before saving its instance.";
+
+            return false;
+        }
+
+        Asset::EAssetType ExistingType{};
+        Core::FGuid Guid{Core::FGuid::Null()};
+        Core::FString HeaderError{};
+        if (Asset::FAssetFile::GetIdentity(Target, ExistingType, Guid, HeaderError) && ExistingType != Asset::EAssetType::MaterialInstance) {
+            Error = "The target is not a Material Instance asset.";
+
+            return false;
+        }
+
+        if (!Guid.IsValid()) {
+            Guid = Instance.GetGuid();
+        }
+
+        const auto Existing{mMaterials.find(CacheKey(GetRelativePath(Path, Error)))};
+        auto* Cached{Existing == mMaterials.end() ? nullptr : CoreUObject::Cast<Asset::UMaterialInstance>(Existing->second.get())};
+        if (Existing != mMaterials.end() && (Cached == nullptr || Cached->GetGuid() != Guid)) {
+            Error = "The cached asset identity no longer matches the Material Instance file.";
+
+            return false;
+        }
+
+        if (!ValidateAssetIdentity(Target, Guid, Error) || !Asset::FMaterialFile::SaveInstance(Target, Instance, Guid, Error)) {
+            return false;
+        }
+
+        if (Cached != nullptr && Cached != &Instance) {
+            if (!Cached->SetParent(*Instance.GetParent(), Error) || !Cached->SetOverrides(Instance.GetOverrides(), Error)) {
+                return false;
+            }
+
+            Cached->SetPreviewMeshGuid(Instance.GetPreviewMeshGuid());
+        }
+
+        if (mAssetSaved) {
+            mAssetSaved(Target, Asset::EAssetType::MaterialInstance);
+        }
+
+        return true;
+    }
+
     /**
      * @brief 캐시 객체의 주소를 유지하면서 파일의 최신 설정을 다시 적용합니다.
      */
@@ -3323,6 +3430,27 @@ namespace Asset {
 
         if (Existing == mMaterials.end()) {
             return LoadMaterial(ResolvedPath, Error) != nullptr;
+        }
+
+        if (auto* Instance{CoreUObject::Cast<Asset::UMaterialInstance>(Existing->second.get())}) {
+            auto Candidate{CoreUObject::NewObject<Asset::UMaterialInstance>()};
+            if (!Asset::FMaterialFile::LoadInstance(ResolvedPath, *this, *Candidate, Error)) {
+                return false;
+            }
+
+            if (Candidate->GetGuid() != Instance->GetGuid()) {
+                Error = "The cached asset identity no longer matches the Material Instance file.";
+
+                return false;
+            }
+
+            if (!Instance->SetParent(*Candidate->GetParent(), Error) || !Instance->SetOverrides(Candidate->GetOverrides(), Error)) {
+                return false;
+            }
+
+            Instance->SetPreviewMeshGuid(Candidate->GetPreviewMeshGuid());
+
+            return true;
         }
 
         auto Candidate{CoreUObject::NewObject<Asset::UMaterial>()};

@@ -246,7 +246,7 @@ void FAssetThumbnailCache::ProcessRequests() {
             Thumbnail.mFileTime = FileTime;
             Thumbnail.mEmbedded = false;
 
-            if (!Code && Path.extension() == L".masset") {
+            if (!Code && Path.extension() == L".masset" && Pending.mType != Asset::EAssetType::MaterialInstance) {
                 auto Capture{LoadEmbeddedThumbnail(Path, Pending.mType)};
                 if (Capture != nullptr) {
                     ReplaceCapture(Thumbnail, std::move(Capture));
@@ -284,7 +284,7 @@ void FAssetThumbnailCache::ProcessRequests() {
 }
 
 void FAssetThumbnailCache::QueueSavedThumbnail(const std::filesystem::path& Path, Asset::EAssetType Type) {
-    if (!Supports(Type) || Path.extension() != L".masset") {
+    if (!Supports(Type) || Path.extension() != L".masset" || Type == Asset::EAssetType::MaterialInstance) {
         return;
     }
 
@@ -417,7 +417,7 @@ std::unique_ptr<Viewer::FViewerCapture> FAssetThumbnailCache::CaptureThumbnail(c
         const auto* Sequence{CoreUObject::Cast<Asset::UAnimSequence>(Object)};
         const auto Prepared{Sequence != nullptr ? mCaptureViewer.PrepareCapture(Viewer::FViewerCaptureState{Sequence->GetPlayLength() * 0.25}, Error) : mCaptureViewer.PrepareCapture(Error)};
         if (Prepared == Viewer::EViewerPrepareResult::Ready && mCaptureViewer.Resize(ThumbnailSize, ThumbnailSize) && mCaptureViewer.Fit()) {
-            mCaptureViewer.SetViewMode(Pending.mType == Asset::EAssetType::Material ? Engine::EViewMode::Lit : Engine::EViewMode::Unlit);
+            mCaptureViewer.SetViewMode(Pending.mType == Asset::EAssetType::Material || Pending.mType == Asset::EAssetType::MaterialInstance ? Engine::EViewMode::Lit : Engine::EViewMode::Unlit);
             Capture = mCaptureViewer.Capture(Error, true);
         }
     }
@@ -535,6 +535,22 @@ std::size_t FAssetThumbnailCache::MaterialSignature(const Asset::UMaterial* Mate
         return 0;
     }
 
+    if (Material->GetMaterialGraph()) {
+        const auto& Program{Material->GetMaterialGraphProgram()};
+        std::size_t Hash{std::hash<Core::FString>{}(Program.mCodeKey) ^ static_cast<std::size_t>(Material->IsTwoSided())};
+        for (const auto& Texture : Program.mTextures) {
+            Hash ^= Core::FGuidHash{}(Texture.mGuid) + 0x9E3779B9 + (Hash << 6) + (Hash >> 2);
+        }
+
+        for (const FVector4& Parameter : Material->GetEffectiveGraphParameters()) {
+            for (float Value : Parameter.ToArray()) {
+                Hash ^= std::bit_cast<Uint32>(Value) + 0x9E3779B9 + (Hash << 6) + (Hash >> 2);
+            }
+        }
+
+        return Hash;
+    }
+
     std::size_t Hash{std::hash<Core::FString>{}(Material->GetShader().GetGuid().ToString() + (Material->GetShader() != nullptr ? Material->GetShader()->GetSourcePath() + Material->GetShader()->GetEntryPoint() : Core::FString{}))};
 
     if (Material->GetShader() != nullptr) {
@@ -568,6 +584,7 @@ CoreUObject::UObject* FAssetThumbnailCache::LoadAsset(const std::filesystem::pat
     case Asset::EAssetType::SkeletalMesh:
         return mAssets->LoadSkeletalMesh(Path, Error);
     case Asset::EAssetType::Material:
+    case Asset::EAssetType::MaterialInstance:
         return Path.empty() ? mDefaultMaterial.get() : mAssets->LoadMaterial(Path, Error);
     case Asset::EAssetType::Skeleton:
         return mAssets->LoadSkeleton(Path, Error);

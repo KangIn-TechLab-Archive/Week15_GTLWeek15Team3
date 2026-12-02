@@ -128,8 +128,13 @@ namespace {
                 return Fail(Id, "Parameter names must be unique.");
             }
 
+            const Core::FGuid ParameterId{Expression.GetParameterId()};
+            if (std::ranges::find(mProgram.mParameters, ParameterId, &FMaterialGraphParameter::mId) != mProgram.mParameters.end()) {
+                return Fail(Id, "Parameter IDs must be unique.");
+            }
+
             const Uint32 Slot{static_cast<Uint32>(mProgram.mParameters.size())};
-            mProgram.mParameters.push_back(Expression.mValue);
+            mProgram.mParameters.push_back({ParameterId, Expression.mName, Type, Expression.mValue});
 
             return Append({Type, Type == EMaterialExpression::ScalarParameter ? 1u : 4u, 0, 0, Slot, {}, Id});
         }
@@ -319,6 +324,19 @@ Uint32 FMaterialExpression::GetInputMask() const {
     default:
         return 0u;
     }
+}
+
+Core::FGuid FMaterialExpression::GetParameterId() const {
+    if (mParameterId.IsValid()) {
+        return mParameterId;
+    }
+
+    Core::FGuid Id{Core::FGuid::Null()};
+    for (Index_t Index{}; Index < sizeof(mId); ++Index) {
+        Id.mBytes[Index] = static_cast<Uint8>(mId >> (Index * 8u));
+    }
+
+    return Id;
 }
 
 bool FMaterialGraph::Build(FMaterialGraphProgram& Program, Core::FString& Error, Uint32& ErrorExpression) const {

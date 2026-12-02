@@ -58,6 +58,7 @@ bool FMeshViewerContent::SetAsset(CoreUObject::UObject* Object, Asset::EAssetTyp
         mSkeleton = CoreUObject::Cast<Asset::USkeleton>(Object);
         break;
     case Asset::EAssetType::Material:
+    case Asset::EAssetType::MaterialInstance:
         mMaterial = CoreUObject::Cast<Asset::UMaterial>(Object);
         break;
     case Asset::EAssetType::SkeletalMesh:
@@ -133,23 +134,50 @@ bool FMeshViewerContent::SetAsset(CoreUObject::UObject* Object, Asset::EAssetTyp
 bool FMeshViewerContent::SetMaterialPreviewPrimitive(Engine::EPrimitiveType Type, Core::FString& Error) {
     Error.clear();
 
-    if (mMaterial == nullptr || mScene.GetScene() == nullptr || Type >= Engine::EPrimitiveType::Count) {
+    if (Type >= Engine::EPrimitiveType::Count) {
         Error = "Cannot set the material preview mesh";
         return false;
     }
 
     auto PrimitiveMesh{CoreUObject::NewObject<Asset::UStaticMesh>()};
-    auto* Device{static_cast<ID3D11Device*>(mRenderer->GetNativeDevice())};
-
-    if (!PrimitiveMesh->SetMeshData(Engine::GetPrimitiveMesh(Type)) || !PrimitiveMesh->CreateResources(Device)) {
-        Error = "Cannot create material preview mesh resources";
+    if (!PrimitiveMesh->SetMeshData(Engine::GetPrimitiveMesh(Type))) {
+        Error = "Cannot create the material preview primitive";
         return false;
     }
 
-    mMaterials.resize(PrimitiveMesh->GetMeshData().GetMaterialSlots().size());
+    const FMatrix Transform{Type == Engine::EPrimitiveType::Plane ? FTransform{{}, FRotator{90_deg, 0_deg, 0_deg}.Quaternion(), {1.0f, 1.0f, 1.0f}}.ToMatrix() : FMatrix{}};
+    if (!ApplyMaterialPreviewMesh(*PrimitiveMesh, Transform, Error)) {
+        return false;
+    }
+
     mPrimitiveMesh = std::move(PrimitiveMesh);
-    mMesh = mPrimitiveMesh.get();
-    mMaterialPreviewTransform = Type == Engine::EPrimitiveType::Plane ? FTransform{{}, FRotator{90_deg, 0_deg, 0_deg}.Quaternion(), {1.0f, 1.0f, 1.0f}}.ToMatrix() : FMatrix{};
+
+    return true;
+}
+
+bool FMeshViewerContent::SetMaterialPreviewMesh(Asset::UStaticMesh& Mesh, Core::FString& Error) {
+    if (!ApplyMaterialPreviewMesh(Mesh, FMatrix{}, Error)) {
+        return false;
+    }
+
+    if (&Mesh != mPrimitiveMesh.get()) {
+        mPrimitiveMesh.reset();
+    }
+
+    return true;
+}
+
+bool FMeshViewerContent::ApplyMaterialPreviewMesh(Asset::UStaticMesh& Mesh, const FMatrix& Transform, Core::FString& Error) {
+    Error.clear();
+    if (mMaterial == nullptr || mScene.GetScene() == nullptr || !Mesh.CreateResources(static_cast<ID3D11Device*>(mRenderer->GetNativeDevice()))) {
+        Error = "Cannot create material preview mesh resources";
+
+        return false;
+    }
+
+    mMesh = &Mesh;
+    mMaterialPreviewTransform = Transform;
+    mMaterials.clear();
     Refresh();
 
     return true;

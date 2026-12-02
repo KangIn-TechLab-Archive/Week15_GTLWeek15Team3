@@ -216,7 +216,7 @@ namespace Editor {
                 for (const auto& Candidate : Paths) {
                     Asset::EAssetType Type{};
 
-                    if (Asset::FAssetFile::GetType(mAssets->ResolvePath(Candidate, Error), Type, Error) && Type == Asset::EAssetType::Material) {
+                    if (Asset::FAssetFile::GetType(mAssets->ResolvePath(Candidate, Error), Type, Error) && (Type == Asset::EAssetType::Material || Type == Asset::EAssetType::MaterialInstance)) {
                         const Core::FString Relative{Core::FilePath::ToGenericUtf8(Candidate)};
 
                         if (ImGui::Selectable(Relative.c_str(), Path == Relative)) {

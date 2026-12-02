@@ -26,6 +26,7 @@
 #include "Serialization/JsonArchive.h"
 #include "Asset/FMaterialGraph.h"
 #include "Asset/UMaterial.h"
+#include "Asset/UMaterialInstance.h"
 #include "Asset/UTexture2D.h"
 #include "RenderCore/IRendererModule.h"
 #include "RenderCore/Shader/UShader.h"
@@ -1174,6 +1175,11 @@ void FContentBrowserWidget::DrawContentContextMenu(const std::filesystem::path& 
         CreateMaterial();
     }
 
+    const auto SelectedType{mAssetTypes.find(mSelectedContentPath)};
+    if (SelectedType != mAssetTypes.end() && SelectedType->second == Asset::EAssetType::Material && ImGui::MenuItem("Create Material Instance", nullptr, false, CanEditSelection)) {
+        CreateMaterialInstance(mSelectedContentPath);
+    }
+
     if (ImGui::MenuItem("New Image", nullptr, false, CanEdit && !PasteDirectory.has_root_directory())) {
         BeginNewImage(PasteDirectory);
     }
@@ -1805,7 +1811,7 @@ void FContentBrowserWidget::DrawContentEntries() {
         const auto Relative{Path.lexically_relative(mContentDirectory)};
         const bool InFolder{Recursive ? (mContentDirectory.empty() && !Path.has_root_directory()) || (!Relative.empty() && *Relative.begin() != L"..") : Path.parent_path() == mContentDirectory};
 
-        const bool MatchesFilter{!mContentFilter.has_value() || (Type != mAssetTypes.end() ? Type->second == *mContentFilter : *mContentFilter == Asset::EAssetType::Shader && IsShaderSource(Path))};
+        const bool MatchesFilter{!mContentFilter.has_value() || (Type != mAssetTypes.end() ? Type->second == *mContentFilter || (*mContentFilter == Asset::EAssetType::Material && Type->second == Asset::EAssetType::MaterialInstance) : *mContentFilter == Asset::EAssetType::Shader && IsShaderSource(Path))};
 
         if (!InFolder || !MatchesFilter || !Search.PassFilter(Core::FilePath::ToGenericUtf8(Path).c_str())) {
             continue;
@@ -1932,7 +1938,7 @@ void FContentBrowserWidget::DrawContentEntries() {
 
                     const bool Assignable{LuaScript || HasViewer || AnimSequence || BlendSpace || AnimGraph || Shader};
                     if ((Assignable || (Directory && !Path.has_root_directory()) || (HasAssetType && Core::FilePath::ToLowerExtension(Path) == L".masset")) && mContext->CanEditWorld() && ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
-                        const char* Payload{!Assignable ? ContentMovePayload : LuaScript ? Editor::EditorAssetDragDrop::LuaScriptPayload : Shader ? Editor::EditorAssetDragDrop::ShaderPayload : AnimSequence ? Editor::EditorAssetDragDrop::AnimSequencePayload : BlendSpace ? Editor::EditorAssetDragDrop::BlendSpacePayload : AnimGraph ? Editor::EditorAssetDragDrop::AnimGraphPayload : Type->second == Asset::EAssetType::Mesh || Type->second == Asset::EAssetType::SkeletalMesh ? Editor::EditorAssetDragDrop::MeshPayload : Type->second == Asset::EAssetType::Skeleton ? Editor::EditorAssetDragDrop::SkeletonPayload : Type->second == Asset::EAssetType::Material ? Editor::EditorAssetDragDrop::MaterialPayload : Editor::EditorAssetDragDrop::TexturePayload};
+                        const char* Payload{!Assignable ? ContentMovePayload : LuaScript ? Editor::EditorAssetDragDrop::LuaScriptPayload : Shader ? Editor::EditorAssetDragDrop::ShaderPayload : AnimSequence ? Editor::EditorAssetDragDrop::AnimSequencePayload : BlendSpace ? Editor::EditorAssetDragDrop::BlendSpacePayload : AnimGraph ? Editor::EditorAssetDragDrop::AnimGraphPayload : Type->second == Asset::EAssetType::Mesh || Type->second == Asset::EAssetType::SkeletalMesh ? Editor::EditorAssetDragDrop::MeshPayload : Type->second == Asset::EAssetType::Skeleton ? Editor::EditorAssetDragDrop::SkeletonPayload : Type->second == Asset::EAssetType::Material || Type->second == Asset::EAssetType::MaterialInstance ? Editor::EditorAssetDragDrop::MaterialPayload : Editor::EditorAssetDragDrop::TexturePayload};
 
                         ImGui::SetDragDropPayload(Payload, Actual.c_str(), Actual.size() + 1);
                         mAssetDragSourceId = ImGui::GetDragDropPayload()->SourceId;
@@ -1987,6 +1993,40 @@ void FContentBrowserWidget::CreateMaterialIn(const std::filesystem::path& Direct
     mSelectedContentPath = Path;
 
     mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::Material);
+}
+
+void FContentBrowserWidget::CreateMaterialInstance(const std::filesystem::path& ParentPath) {
+    auto& Assets{*mContext->GetProject()->GetAssets()};
+    if (!Assets.MigrateAsset(ParentPath, mContentError)) {
+        mContext->AddLog(mContentError);
+
+        return;
+    }
+
+    Asset::UMaterial* Parent{Assets.LoadMaterial(ParentPath, mContentError)};
+    if (Parent == nullptr) {
+        mContext->AddLog(mContentError);
+
+        return;
+    }
+
+    const Core::FString Name{Core::FilePath::ToUtf8(ParentPath.stem()) + "_Instance"};
+    auto Path{ParentPath.parent_path() / Core::FilePath::FromUtf8(Name + ".masset")};
+    std::error_code Code{};
+    for (Index_t Index{1}; std::filesystem::exists(Assets.GetContentRoot() / Path, Code) && !Code; ++Index) {
+        Path = ParentPath.parent_path() / Core::FilePath::FromUtf8(Name + "_" + std::to_string(Index) + ".masset");
+    }
+
+    auto Instance{CoreUObject::NewObject<Asset::UMaterialInstance>()};
+    if (Code || !Instance->SetParent(*Parent, mContentError) || !Assets.SaveMaterialInstance(Path, *Instance, mContentError)) {
+        mContext->AddLog(Code ? Code.message() : mContentError);
+
+        return;
+    }
+
+    mRefreshContent = true;
+    mSelectedContentPath = Path;
+    mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::MaterialInstance);
 }
 
 void FContentBrowserWidget::BeginNewImage(const std::filesystem::path& Directory) {

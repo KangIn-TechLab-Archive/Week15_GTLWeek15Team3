@@ -18,7 +18,7 @@ namespace Editor {
     /**
      * @brief 직전 위젯에서 같은 종류의 드롭을 받습니다.
      */
-    bool Editor::FAssetPicker::AcceptDrop(Editor::FEditorAssetCatalog& Catalog, Core::FString& Path, Asset::EAssetType Type) {
+    bool Editor::FAssetPicker::AcceptDrop(Editor::FEditorAssetCatalog& Catalog, Core::FString& Path, Asset::EAssetType Type, bool IncludeMaterialInstances) {
         bool Changed{};
 
         if (ImGui::BeginDragDropTarget()) {
@@ -28,7 +28,7 @@ namespace Editor {
                 const Core::FString Candidate{static_cast<const char*>(Payload->Data), static_cast<std::size_t>(Payload->DataSize - 1)};
                 const auto* Entry{Catalog.Find(Core::FilePath::FromUtf8(Candidate))};
 
-                if (Entry != nullptr && Entry->GetType() == Type) {
+                if (Entry != nullptr && (Entry->GetType() == Type || (IncludeMaterialInstances && Entry->GetType() == Asset::EAssetType::MaterialInstance))) {
                     Path = Core::FilePath::ToGenericUtf8(Entry->GetPath());
                     Changed = true;
                 }
@@ -43,7 +43,7 @@ namespace Editor {
     /**
      * @brief 목록을 검색하여 썸네일과 함께 표시합니다.
      */
-    bool Editor::FAssetPicker::DrawOptions(Editor::FEditorAssetCatalog& Catalog, Editor::FAssetThumbnailCache& Thumbnails, Core::FString& Path, Asset::EAssetType Type, const char* EmptyLabel) {
+    bool Editor::FAssetPicker::DrawOptions(Editor::FEditorAssetCatalog& Catalog, Editor::FAssetThumbnailCache& Thumbnails, Core::FString& Path, Asset::EAssetType Type, const char* EmptyLabel, bool IncludeMaterialInstances) {
         if (ImGui::IsWindowAppearing()) {
             mSearch.fill('\0');
             ImGui::SetKeyboardFocusHere();
@@ -70,7 +70,7 @@ namespace Editor {
             for (const auto& Entry : Catalog.GetEntries()) {
                 const Core::FString Actual{Core::FilePath::ToGenericUtf8(Entry.GetPath())};
 
-                if (Entry.GetType() != Type || !Filter.PassFilter(Actual.c_str())) {
+                if ((Entry.GetType() != Type && (!IncludeMaterialInstances || Entry.GetType() != Asset::EAssetType::MaterialInstance)) || !Filter.PassFilter(Actual.c_str())) {
                     continue;
                 }
 
@@ -89,7 +89,7 @@ namespace Editor {
                 if (Visible) {
                     ImGui::SetCursorScreenPos({Origin.x + 3.0f, Origin.y + ContentOffsetY});
 
-                    void* Thumbnail{Thumbnails.GetThumbnail(Entry.GetPath(), Type)};
+                    void* Thumbnail{Thumbnails.GetThumbnail(Entry.GetPath(), Entry.GetType().value_or(Type))};
 
                     if (Thumbnail != nullptr) {
                         ImGui::Image(ImTextureRef{static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(Thumbnail))}, {36.0f, 36.0f});
@@ -117,7 +117,7 @@ namespace Editor {
     /**
      * @brief 썸네일과 검색 가능한 선택기를 표시합니다.
      */
-    bool Editor::FAssetPicker::Draw(Editor::FEditorAssetCatalog& Catalog, Editor::FAssetThumbnailCache& Thumbnails, const char* Label, Core::FString& Path, Asset::EAssetType Type, const Core::FString& InheritedPath, const char* EmptyLabel, const char* InheritedLabel, bool ShowLabel) {
+    bool Editor::FAssetPicker::Draw(Editor::FEditorAssetCatalog& Catalog, Editor::FAssetThumbnailCache& Thumbnails, const char* Label, Core::FString& Path, Asset::EAssetType Type, const Core::FString& InheritedPath, const char* EmptyLabel, const char* InheritedLabel, bool ShowLabel, bool IncludeMaterialInstances) {
         ImGui::PushID(Label);
 
         const Core::FString Effective{Path.empty() ? InheritedPath : Path};
@@ -137,14 +137,17 @@ namespace Editor {
 
         if (ShowLabel || ImGui::GetContentRegionAvail().x > ImageSize + 66.0f) {
             const bool Visible{ImGui::IsRectVisible({ImageSize, ImageSize})};
-            void* Thumbnail{Visible && (!Effective.empty() || Type != Asset::EAssetType::Texture) ? Thumbnails.GetThumbnail(Core::FilePath::FromUtf8(Effective), Type) : nullptr};
+            const auto EffectivePath{Core::FilePath::FromUtf8(Effective)};
+            const auto* Entry{IncludeMaterialInstances && !Effective.empty() ? Catalog.Find(EffectivePath) : nullptr};
+            const Asset::EAssetType ThumbnailType{Entry == nullptr ? Type : Entry->GetType().value_or(Type)};
+            void* Thumbnail{Visible && (!Effective.empty() || Type != Asset::EAssetType::Texture) ? Thumbnails.GetThumbnail(EffectivePath, ThumbnailType) : nullptr};
             const bool Open{Thumbnail != nullptr ? ImGui::ImageButton("##Thumbnail", ImTextureRef{static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(Thumbnail))}, {ImageSize, ImageSize}) : ImGui::Button("...##Thumbnail", {ImageSize + 6.0f, ImageSize + 6.0f})};
 
             if (Open) {
                 ImGui::OpenPopup("##ThumbnailPicker");
             }
 
-            Changed = AcceptDrop(Catalog, Path, Type);
+            Changed = AcceptDrop(Catalog, Path, Type, IncludeMaterialInstances);
 
             if (ImGui::IsItemHovered() && !Effective.empty()) {
                 ImGui::BeginTooltip();
@@ -166,7 +169,7 @@ namespace Editor {
         ImGui::SetNextWindowSizeConstraints({280.0f, 0.0f}, {std::max(480.0f, ComboWidth), 400.0f});
 
         if (ImGui::BeginCombo("##Asset", Name.c_str())) {
-            if (DrawOptions(Catalog, Thumbnails, Path, Type, EmptyLabel)) {
+            if (DrawOptions(Catalog, Thumbnails, Path, Type, EmptyLabel, IncludeMaterialInstances)) {
                 Changed = true;
 
                 ImGui::CloseCurrentPopup();
@@ -175,12 +178,12 @@ namespace Editor {
             ImGui::EndCombo();
         }
 
-        Changed = AcceptDrop(Catalog, Path, Type) || Changed;
+        Changed = AcceptDrop(Catalog, Path, Type, IncludeMaterialInstances) || Changed;
 
         ImGui::SetNextWindowSizeConstraints({280.0f, 0.0f}, {480.0f, 400.0f});
 
         if (ImGui::BeginPopup("##ThumbnailPicker")) {
-            if (DrawOptions(Catalog, Thumbnails, Path, Type, EmptyLabel)) {
+            if (DrawOptions(Catalog, Thumbnails, Path, Type, EmptyLabel, IncludeMaterialInstances)) {
                 Changed = true;
 
                 ImGui::CloseCurrentPopup();

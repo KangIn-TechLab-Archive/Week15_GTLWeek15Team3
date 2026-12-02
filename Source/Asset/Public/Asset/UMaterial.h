@@ -20,6 +20,7 @@
 
 #include <d3d11.h>
 #include <optional>
+#include <span>
 #include <wrl/client.h>
 #include "UMaterial.generated.h"
 
@@ -40,7 +41,7 @@ namespace Asset {
      * @brief 셰이더 참조·기본색·텍스처·양면 정책과 GPU 상수를 관리합니다.
      */
     UCLASS()
-    class UMaterial final : public CoreUObject::UObject {
+    class UMaterial : public CoreUObject::UObject {
         GENERATED_BODY()
 
     public:
@@ -64,6 +65,7 @@ namespace Asset {
 
         const std::optional<Asset::FMaterialGraph>& GetMaterialGraph() const;
         const Asset::FMaterialGraphProgram& GetMaterialGraphProgram() const;
+        Core::TStaticArray<FVector4, Asset::FMaterialGraph::MaxParameters> GetEffectiveGraphParameters() const;
         bool SetMaterialGraph(const std::optional<Asset::FMaterialGraph>& Graph, Asset::FAssetManager& Assets, Core::FString& Error, Uint32& ErrorExpression);
         void BindMaterialGraph(ID3D11DeviceContext* Context, ID3D11ShaderResourceView* DefaultTexture, ID3D11SamplerState* DefaultSampler, ID3D11SamplerState* ClampSampler) const;
 
@@ -356,6 +358,11 @@ namespace Asset {
         Asset::UTexture2D* GetReflectionTexture() const;
 
     private:
+        virtual const Asset::UMaterial* GetGraphSource() const;
+        virtual Core::FRevision GetGraphOverridesRevision() const;
+        virtual void ApplyGraphParameterOverrides(const Asset::FMaterialGraphProgram& Program, std::span<FVector4> Values) const;
+
+    private:
         Core::TArray<Asset::FLandscapeMaterialLayer> mLandscapeLayers{};
         FLandscapeLayerTextures mLandscapeLayerTextures{}; ///< 머티리얼 순서의 알베도 네 장과 노멀 네 장입니다.
 
@@ -504,7 +511,9 @@ namespace Asset {
         Asset::FMaterialGraphProgram mMaterialGraphProgram{};
         Core::TStaticArray<CoreUObject::TObjectRef<Asset::UTexture2D>, Asset::FMaterialGraph::MaxTextures> mGraphTextures{};
         RenderCore::TConstantBuffer<Core::TStaticArray<float, Asset::FMaterialGraph::MaxParameters * 4>> mGraphParameters{};
-        bool mGraphParametersDirty{true};
+        Core::FRevision mGraphRevision{};
+        Core::FRevision mUploadedGraphRevision{};
+        Core::FRevision mUploadedOverridesRevision{};
     };
 
 }

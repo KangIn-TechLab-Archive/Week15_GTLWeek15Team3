@@ -343,7 +343,7 @@ namespace Editor {
          * @param InheritedPath 명시적 선택이 없을 때 사용할 상속 에셋 경로입니다.
          * @return 선택 경로가 변경되면 true입니다.
          */
-        bool DrawAssetPicker(const char* Label, Core::FString& Path, Asset::EAssetType Type, const char* EmptyLabel, const Core::FString& InheritedPath = {});
+        bool DrawAssetPicker(const char* Label, Core::FString& Path, Asset::EAssetType Type, const char* EmptyLabel, const Core::FString& InheritedPath = {}, bool IncludeMaterialInstances = false);
 
     private:
 

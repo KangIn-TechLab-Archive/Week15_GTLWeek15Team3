@@ -49,6 +49,7 @@ namespace Asset {
         static constexpr Uint32 MaxInputs{TextureInputIndex + 1};
 
         Uint32 GetInputMask() const;
+        Core::FGuid GetParameterId() const;
 
         Uint32 mId{};
         Asset::EMaterialExpression mType{};
@@ -57,6 +58,7 @@ namespace Asset {
         Uint32 mComponents{1};
         Uint32 mMask{1};
         Core::FString mName{};
+        Core::FGuid mParameterId{Core::FGuid::Null()};
         Core::FGuid mTexture{Core::FGuid::Null()};
         float mX{};
         float mY{};
@@ -87,9 +89,16 @@ namespace Asset {
         bool mRequiresTexture{};
     };
 
+    struct FMaterialGraphParameter {
+        Core::FGuid mId{Core::FGuid::Null()};
+        Core::FString mName{};
+        Asset::EMaterialExpression mType{};
+        FVector4 mDefaultValue{};
+    };
+
     struct FMaterialGraphProgram {
         Core::TArray<Asset::FMaterialGraphOperation> mOperations{};
-        Core::TArray<FVector4> mParameters{};
+        Core::TArray<Asset::FMaterialGraphParameter> mParameters{};
         Core::TArray<Asset::FMaterialGraphTexture> mTextures{};
         Core::FString mCodeKey{};
         Uint32 mBaseColor{};

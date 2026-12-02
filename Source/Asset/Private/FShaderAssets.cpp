@@ -1,6 +1,7 @@
 #include "Asset/FAssetManager.h"
 
 #include "Asset/UMaterial.h"
+#include "Asset/UMaterialInstance.h"
 #include "RenderCore/Shader/UShader.h"
 #include "Asset/UStaticMesh.h"
 #include "Asset/USkeletalMesh.h"
@@ -147,7 +148,9 @@ CoreUObject::UObject* FAssetManager::LoadAsset(const Core::FGuid& Guid, Core::FS
     CoreUObject::UObject* Object{};
     const CoreUObject::UClass* ActualClass{Type == EAssetType::Shader ? UShader::StaticClass() : Type == EAssetType::Material ? UMaterial::StaticClass() : Type == EAssetType::Mesh ? UStaticMesh::StaticClass() : Type == EAssetType::SkeletalMesh ? USkeletalMesh::StaticClass() : Type == EAssetType::Skeleton ? USkeleton::StaticClass() : Type == EAssetType::Texture ? UTexture2D::StaticClass() : Type == EAssetType::AnimSequence ? UAnimSequence::StaticClass() : Type == EAssetType::Sequence ? ULevelSequence::StaticClass() : Type == EAssetType::BlendSpace ? UBlendSpace1D::StaticClass() : Type == EAssetType::AnimGraph ? UAnimGraph::StaticClass() : Type == EAssetType::PhysicsAsset ? PhysicsRuntime::UPhysicsAsset::StaticClass() : nullptr};
 
-    if (ActualClass == nullptr) {
+    if (Type == EAssetType::MaterialInstance) {
+        ActualClass = UMaterialInstance::StaticClass();
+    } else if (ActualClass == nullptr) {
         if (const FAssetTypeHandler* Handler{FindAssetTypeHandler(Type)}) {
             ActualClass = Handler->mClass;
         }
@@ -164,6 +167,7 @@ CoreUObject::UObject* FAssetManager::LoadAsset(const Core::FGuid& Guid, Core::FS
         Object = LoadShader(Path, Error);
         break;
     case EAssetType::Material:
+    case EAssetType::MaterialInstance:
         Object = LoadMaterial(Path, Error);
         break;
     case EAssetType::Mesh:

@@ -19,6 +19,7 @@ namespace Asset {
         constexpr Uint32 TextureSamplingGraphVersion{6};
         constexpr Uint32 TextureObjectGraphVersion{7};
         constexpr Uint32 TaggedMaterialVersion{8};
+        constexpr Uint32 GraphParameterIdVersion{9};
 
         void SerializeInput(Serialization::FMemoryArchive& Archive, Asset::FMaterialExpressionInput& Input) {
             Archive.Serialize("Expression", Input.mExpression);
@@ -56,6 +57,12 @@ namespace Asset {
                 Archive.Serialize("Components", Expression.mComponents);
                 Archive.Serialize("Mask", Expression.mMask);
                 Archive.Serialize("ParameterName", Expression.mName);
+                if (Version >= GraphParameterIdVersion && (Expression.mType == Asset::EMaterialExpression::ScalarParameter || Expression.mType == Asset::EMaterialExpression::VectorParameter)) {
+                    Core::FGuid ParameterId{Expression.GetParameterId()};
+                    Archive.Serialize("ParameterId", ParameterId);
+                    Expression.mParameterId = ParameterId;
+                }
+
                 bool HasTexture{Expression.mTexture.IsValid()};
                 Archive.Serialize("HasTexture", HasTexture);
 
@@ -137,12 +144,11 @@ namespace Asset {
      * @brief 재질 설정을 바이너리 아카이브에 기록하거나 읽고 지원하지 않는 버전을 거부합니다.
      */
     void Asset::FMaterialAssetData::Serialize(Serialization::FMemoryArchive& Archive) {
-        Uint32 Version{!mLandscapeLayers.empty() ? TaggedMaterialVersion
-            : mMaterialGraph ? TextureObjectGraphVersion : ShaderSettingsVersion};
+        Uint32 Version{mMaterialGraph ? GraphParameterIdVersion : !mLandscapeLayers.empty() ? TaggedMaterialVersion : ShaderSettingsVersion};
 
         Archive.Serialize("Version", Version);
 
-        if (Archive.HasError() || Version < 1 || Version > TaggedMaterialVersion) {
+        if (Archive.HasError() || Version < 1 || Version > GraphParameterIdVersion) {
             Archive.SetError("Unsupported material asset version");
 
             return;
@@ -154,7 +160,7 @@ namespace Asset {
         }
 
         bool HasGraph{Version == TextureObjectGraphVersion};
-        bool HasLandscapeSection{Version == TaggedMaterialVersion};
+        bool HasLandscapeSection{Version >= TaggedMaterialVersion};
         Uint32 GraphVersion{Version};
         if (Version == InitialGraphVersion || Version == TextureSamplingGraphVersion) {
             // 이전 브랜치에서 5와 6은 그래프 전용 형식과 지형 레이어 형식에 모두 사용했습니다.

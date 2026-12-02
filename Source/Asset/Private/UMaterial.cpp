@@ -82,11 +82,39 @@ namespace Asset {
     Asset::UMaterial::~UMaterial() = default;
 
     const std::optional<Asset::FMaterialGraph>& Asset::UMaterial::GetMaterialGraph() const {
-        return mMaterialGraph;
+        const Asset::UMaterial* Source{GetGraphSource()};
+
+        return Source == nullptr ? mMaterialGraph : Source->mMaterialGraph;
     }
 
     const Asset::FMaterialGraphProgram& Asset::UMaterial::GetMaterialGraphProgram() const {
-        return mMaterialGraphProgram;
+        const Asset::UMaterial* Source{GetGraphSource()};
+
+        return Source == nullptr ? mMaterialGraphProgram : Source->mMaterialGraphProgram;
+    }
+
+    Core::TStaticArray<FVector4, Asset::FMaterialGraph::MaxParameters> Asset::UMaterial::GetEffectiveGraphParameters() const {
+        const Asset::FMaterialGraphProgram& Program{GetMaterialGraphProgram()};
+        Core::TStaticArray<FVector4, Asset::FMaterialGraph::MaxParameters> Values{};
+
+        for (Index_t Index{}; Index < Program.mParameters.size(); ++Index) {
+            Values[Index] = Program.mParameters[Index].mDefaultValue;
+        }
+
+        ApplyGraphParameterOverrides(Program, Values);
+
+        return Values;
+    }
+
+    const Asset::UMaterial* Asset::UMaterial::GetGraphSource() const {
+        return this;
+    }
+
+    Core::FRevision Asset::UMaterial::GetGraphOverridesRevision() const {
+        return {};
+    }
+
+    void Asset::UMaterial::ApplyGraphParameterOverrides(const Asset::FMaterialGraphProgram&, std::span<FVector4>) const {
     }
 
     bool Asset::UMaterial::SetMaterialGraph(const std::optional<Asset::FMaterialGraph>& Graph, Asset::FAssetManager& Assets, Core::FString& Error, Uint32& ErrorExpression) {
@@ -94,6 +122,12 @@ namespace Asset {
         decltype(mGraphTextures) Textures{};
         Error.clear();
         ErrorExpression = Asset::FMaterialGraph::OutputId;
+
+        if (GetGraphSource() != this) {
+            Error = "A Material Instance uses its parent's graph.";
+
+            return false;
+        }
 
         if (Graph) {
             if (!Graph->Build(Program, Error, ErrorExpression)) {
@@ -135,10 +169,10 @@ namespace Asset {
         }
 
         const Asset::EBlendMode PreviousBlendMode{GetBlendMode()};
-        mGraphParametersDirty = mGraphParametersDirty || Program.mParameters != mMaterialGraphProgram.mParameters;
         mMaterialGraph = Graph;
         mMaterialGraphProgram = std::move(Program);
         mGraphTextures = std::move(Textures);
+        mGraphRevision = Core::FRevision::Next();
 
         if (PreviousBlendMode != GetBlendMode()) {
             mBlendModeRevision = Core::FRevision::Next();
@@ -148,12 +182,17 @@ namespace Asset {
     }
 
     void Asset::UMaterial::BindMaterialGraph(ID3D11DeviceContext* Context, ID3D11ShaderResourceView* DefaultTexture, ID3D11SamplerState* DefaultSampler, ID3D11SamplerState* ClampSampler) const {
+        const Asset::UMaterial* Source{GetGraphSource()};
+        if (Source == nullptr) {
+            return;
+        }
+
         Core::TStaticArray<ID3D11ShaderResourceView*, Asset::FMaterialGraph::MaxTextures> Views{};
         Core::TStaticArray<ID3D11SamplerState*, Asset::FMaterialGraph::MaxTextures + 1> Samplers{};
         Samplers[0] = ClampSampler;
 
-        for (Index_t Index{}; Index < mMaterialGraphProgram.mTextures.size(); ++Index) {
-            Asset::UTexture2D* Texture{mGraphTextures[Index].Get()};
+        for (Index_t Index{}; Index < Source->mMaterialGraphProgram.mTextures.size(); ++Index) {
+            Asset::UTexture2D* Texture{Source->mGraphTextures[Index].Get()};
             Views[Index] = Texture != nullptr ? Texture->GetShaderResourceView() : DefaultTexture;
             ID3D11SamplerState* Sampler{Texture != nullptr ? Texture->GetMaterialSampler() : nullptr};
             Samplers[Index + 1] = Sampler != nullptr ? Sampler : DefaultSampler;
@@ -162,7 +201,7 @@ namespace Asset {
         Context->PSSetShaderResources(Asset::FMaterialGraph::TextureSlot, static_cast<UINT>(Views.size()), Views.data());
         Context->PSSetSamplers(Asset::FMaterialGraph::ClampSamplerSlot, static_cast<UINT>(Samplers.size()), Samplers.data());
 
-        if (mMaterialGraphProgram.mParameters.empty()) {
+        if (Source->mMaterialGraphProgram.mParameters.empty()) {
             decltype(mGraphParameters)::Unbind(Context, RenderCore::EShaderStage::Pixel, Asset::FMaterialGraph::ParameterSlot);
         } else {
             mGraphParameters.Bind(Context, RenderCore::EShaderStage::Pixel, Asset::FMaterialGraph::ParameterSlot);
@@ -231,7 +270,7 @@ namespace Asset {
     }
 
     Asset::EBlendMode Asset::UMaterial::GetBlendMode() const {
-        if (mMaterialGraph) {
+        if (GetMaterialGraph()) {
             return Asset::EBlendMode::Opaque;
         }
 
@@ -284,7 +323,9 @@ namespace Asset {
      * @brief 머티리얼이 양면 렌더링을 사용하는지 반환합니다.
      */
     bool Asset::UMaterial::IsTwoSided() const {
-        return mMaterialGraph ? mMaterialGraph->mTwoSided : mTwoSided;
+        const auto& Graph{GetMaterialGraph()};
+
+        return Graph ? Graph->mTwoSided : mTwoSided;
     }
 
     /**
@@ -384,14 +425,19 @@ namespace Asset {
             return false;
         }
 
-        if (mMaterialGraph) {
-            for (const auto& Texture : mGraphTextures) {
+        const Asset::UMaterial* Source{GetGraphSource()};
+        if (Source != this && (Source == nullptr || !Source->mMaterialGraph)) {
+            return false;
+        }
+
+        if (Source->mMaterialGraph) {
+            for (const auto& Texture : Source->mGraphTextures) {
                 if (Texture != nullptr && (!Texture->CreateResources(Device) || Texture->GetShaderResourceView() == nullptr || !Texture->CreateMaterialSampler(Device))) {
                     return false;
                 }
             }
 
-            if (!mMaterialGraphProgram.mParameters.empty()) {
+            if (!Source->mMaterialGraphProgram.mParameters.empty()) {
                 const bool Created{mGraphParameters.IsCreated()};
                 Core::FString Error{};
 
@@ -399,16 +445,18 @@ namespace Asset {
                     return false;
                 }
 
-                if (!Created || mGraphParametersDirty) {
+                const Core::FRevision OverridesRevision{GetGraphOverridesRevision()};
+                if (!Created || mUploadedGraphRevision != Source->mGraphRevision || mUploadedOverridesRevision != OverridesRevision) {
+                    const auto Parameters{GetEffectiveGraphParameters()};
                     Core::TStaticArray<float, Asset::FMaterialGraph::MaxParameters * 4> Values{};
-
-                    for (Index_t Index{}; Index < mMaterialGraphProgram.mParameters.size(); ++Index) {
-                        const auto Value{mMaterialGraphProgram.mParameters[Index].ToArray()};
+                    for (Index_t Index{}; Index < Source->mMaterialGraphProgram.mParameters.size(); ++Index) {
+                        const auto Value{Parameters[Index].ToArray()};
                         std::copy(Value.begin(), Value.end(), Values.begin() + Index * 4);
                     }
 
                     mGraphParameters.Update(Context, Values);
-                    mGraphParametersDirty = false;
+                    mUploadedGraphRevision = Source->mGraphRevision;
+                    mUploadedOverridesRevision = OverridesRevision;
                 }
             }
         } else {
@@ -459,7 +507,6 @@ namespace Asset {
         mConstantBuffer.Reset();
         mGraphParameters.Reset();
         mConstantsDirty = true;
-        mGraphParametersDirty = true;
     }
 
     /**

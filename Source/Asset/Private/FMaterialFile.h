@@ -7,14 +7,21 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Core/Guid.h"
 #include "Core/ReflectionMacros.h"
 
 #include <filesystem>
+
+namespace Serialization {
+    class FMemoryArchive;
+}
 
 namespace Asset {
 
     class FAssetManager;
     class UMaterial;
+    class UMaterialInstance;
+    struct FMaterialParameterOverride;
 
     /**
      * @brief 프로젝트 상대 참조를 검증하며 재질 에셋을 읽고 기록합니다.
@@ -40,6 +47,10 @@ namespace Asset {
          * @return 검증과 파일 교체에 성공하면 true입니다.
          */
         static bool Save(const std::filesystem::path& Path, const Asset::FAssetManager& Assets, const Asset::UMaterial& Material, Core::FString& Error);
+
+        static bool LoadInstance(const std::filesystem::path& Path, Asset::FAssetManager& Assets, Asset::UMaterialInstance& Instance, Core::FString& Error);
+        static bool SaveInstance(const std::filesystem::path& Path, const Asset::UMaterialInstance& Instance, const Core::FGuid& Guid, Core::FString& Error);
+        static void SerializeInstance(Serialization::FMemoryArchive& Archive, Core::FGuid& Parent, Core::TArray<Asset::FMaterialParameterOverride>& Overrides, Core::FGuid& PreviewMesh);
     };
 
 }
