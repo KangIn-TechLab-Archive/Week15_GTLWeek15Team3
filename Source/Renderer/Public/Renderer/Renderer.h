@@ -427,6 +427,16 @@ namespace Renderer {
          */
         bool DrawMeshPass(Renderer::FMeshPass& Pass, const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const Renderer::FMeshPassParameters& Parameters, bool MarkDecalReceivers = false);
 
+        enum class ELandscapeDebugMode : Uint8 {
+            None,
+            LodColors,
+            WireframeOnTop
+        };
+
+        Renderer::FMaterialPipeline* GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided);
+        Renderer::FMaterialPipeline* GetLandscapeDebugPipeline(ELandscapeDebugMode Mode, bool HasHoles, bool TwoSided);
+        Uint32 DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode);
+
         /**
          * @brief 정렬된 드로 목록을 상태 변경을 줄여 제출하고 인스턴스를 묶어 그립니다.
          * @param[in] Rasterizer 메시 파이프라인의 래스터 상태를 덮어쓸 상태입니다.
@@ -512,7 +522,7 @@ namespace Renderer {
          * @brief 머티리얼 텍스처용 반복 샘플러입니다.
          */
         Microsoft::WRL::ComPtr<ID3D11SamplerState> mMaterialSampler{};
-		Microsoft::WRL::ComPtr<ID3D11SamplerState> mMaterialClampSampler{};
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> mMaterialClampSampler{};
 
         /**
          * @brief 셰이더와 양면 정책별 파이프라인 캐시입니다.
@@ -621,6 +631,16 @@ namespace Renderer {
 
         static_assert(sizeof(FLandscapeLodConstants) == 32);
         RenderCore::TConstantBuffer<FLandscapeLodConstants> mLandscapeLodBuffer{};
+
+        struct alignas(16) FLandscapeWeightmapConstants {
+            Core::TStaticArray<Uint32, 4> mChannelsByMaterialLayer{};
+            Core::TStaticArray<float, 2> mInverseWeightmapSize{};
+            Uint32 mEnabled{};
+            Uint32 mPadding{};
+            Core::TStaticArray<float, 4> mLayerTilesPerMeter{};
+        };
+        static_assert(sizeof(FLandscapeWeightmapConstants) == 48);
+        RenderCore::TConstantBuffer<FLandscapeWeightmapConstants> mLandscapeWeightmapBuffer{};
 
         /**
          * @brief 화면 크기와 역수를 전달하는 선분 상수 버퍼입니다.

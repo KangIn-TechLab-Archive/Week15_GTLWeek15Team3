@@ -113,15 +113,21 @@ namespace Engine {
         const Engine::FLandscapeTileLocation TileLocation{Landscape != nullptr ? Landscape->GetGuid() : Core::FGuid{}, mTileX, mTileY, BaseQuads};
         auto LodGrids{BaseQuads != 0u ? Engine::AcquireLandscapeGridLods(BaseQuads) : nullptr};
         Engine::FLandscapeHoleMask HoleMask{HasHoles ? Engine::FLandscapeHoleMask{mQuadHoleMasks, mQuadsPerSide, SetTessFlag} : Engine::FLandscapeHoleMask{}};
-        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(SurfaceGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids), TileLocation, std::move(HoleMask))};
+        auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(
+            SurfaceGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids),
+            TileLocation, std::move(HoleMask), mWeightmapData)};
         InitializeSceneProxy(*Proxy);
+        Proxy->mMesh = SurfaceGrid.get();
+        Proxy->mMaterial = mWeightmapData.mMaterial;
         if (!mMaterialPath.empty()) {
             if (const Engine::UWorld* World{GetWorld()}; World != nullptr && World->GetAssets() != nullptr) {
                 Core::FString Error{};
-                Proxy->mMaterial = World->GetAssets()->LoadMaterial(Core::FilePath::FromUtf8(mMaterialPath), Error);
+                const auto Path{Core::FilePath::FromUtf8(mMaterialPath)};
+                if (auto* Material{World->GetAssets()->LoadMaterial(Path, Error)}; Material != nullptr) {
+                    Proxy->mMaterial = Material;
+                }
             }
         }
-        Proxy->mMesh = SurfaceGrid.get();
 
         return Proxy;
     }
@@ -136,6 +142,10 @@ namespace Engine {
 
     const Engine::FLandscapeHeightmapRegion& ULandscapeComponent::GetHeightmapRegion() const {
         return mHeightmapRegion;
+    }
+
+    const Engine::FLandscapeWeightmapData& ULandscapeComponent::GetWeightmapData() const {
+        return mWeightmapData;
     }
 
     bool ULandscapeComponent::UsesCollisionTessFlag() const {
@@ -222,6 +232,7 @@ namespace Engine {
 
         const auto PreviousTexture{mHeightmapRegion.mTexture};
         mHeightmapRegion = {};
+        mWeightmapData = {};
         mGrid.reset();
         mBaseGrid.reset();
 
@@ -271,7 +282,10 @@ namespace Engine {
         }
 
         const auto PreviousTexture{mHeightmapRegion.mTexture};
-        mHeightmapRegion = Owner->AcquireHeightmapRegion(static_cast<Uint32>(mTileX), static_cast<Uint32>(mTileY), mQuadsPerSide);
+        const Uint32 TileX{static_cast<Uint32>(mTileX)};
+        const Uint32 TileY{static_cast<Uint32>(mTileY)};
+        mHeightmapRegion = Owner->AcquireHeightmapRegion(TileX, TileY, mQuadsPerSide);
+        mWeightmapData = Owner->AcquireWeightmap(TileX, TileY, mQuadsPerSide);
         if (PreviousTexture != mHeightmapRegion.mTexture) {
             Owner->ReleaseUnusedHeightmap(PreviousTexture);
         }
@@ -284,6 +298,32 @@ namespace Engine {
         MarkRenderStateDirty();
 
         if (auto* Collision{GetCollisionComponent()}; Collision != nullptr) {
+            Collision->RefreshHeightfield();
+        }
+    }
+
+    void ULandscapeComponent::RefreshHeightmap(const Engine::FLandscapeHeightEncoding& Encoding, bool HeightsChanged) {
+        mHeightmapRegion.mHeightEncoding = Encoding;
+
+        if (HeightsChanged) {
+            const auto* Texture{mHeightmapRegion.mTexture.Get()};
+            if (mBaseGrid != nullptr && Texture != nullptr) {
+                mLocalBounds = mHeightmapRegion.GetBounds(*Texture, mBaseGrid->GetMeshData().GetBounds());
+            }
+
+            mHeightmapCollisionDirty = true;
+        }
+
+        MarkRenderStateDirty();
+    }
+
+    void ULandscapeComponent::FinishHeightmapCollision() {
+        if (!mHeightmapCollisionDirty) {
+            return;
+        }
+
+        mHeightmapCollisionDirty = false;
+        if (auto* Collision{GetCollisionComponent()}) {
             Collision->RefreshHeightfield();
         }
     }

@@ -31,6 +31,7 @@
 #include "RenderTarget.h"
 #include "FScene.h"
 #include "FLandscapeRenderSystem.h"
+#include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
 #include "FMeshPassParameters.h"
 #include "FMeshDrawCommand.h"
 #include "FShadowDepthPass.h"
@@ -238,6 +239,7 @@ namespace Renderer {
         mAdditiveBlend.Reset();
         mViewBuffer.Reset();
         mLandscapeLodBuffer.Reset();
+        mLandscapeWeightmapBuffer.Reset();
         mLineViewBuffer.Reset();
         mLineBuffer.Reset();
         mTriangleBuffer.Reset();
@@ -257,7 +259,7 @@ namespace Renderer {
         mDefaultMaterialTexture.reset();
         mCheckerboardBackground.Reset();
         mMaterialSampler.Reset();
-		mMaterialClampSampler.Reset();
+        mMaterialClampSampler.Reset();
 
         mLineVertexShader.Reset();
         mLinePixelShader.Reset();
@@ -507,6 +509,11 @@ namespace Renderer {
         const bool CheckerboardDrawn{Family.mCheckerboardBackground && CopyCheckerboardBackground(*Target->GetSceneColor())};
         ClearTarget(SceneTarget, CheckerboardDrawn ? nullptr : ClearColor);
         const bool Visualization{Engine::IsBufferVisualization(Family.mViewMode)};
+        Core::TArray<Renderer::FMeshDrawCommand> LandscapeCommands{};
+        const auto& Flags{Family.mShowFlags};
+        const bool ShowLandscapeDebug{!Visualization && Family.mViewMode != Engine::EViewMode::Wireframe};
+        const bool CaptureLandscape{ShowLandscapeDebug && (Flags.mLandscapeLodColors || Flags.mLandscapeWireframeOnTop)};
+        OpaqueParameters.mLandscapeDebugCommands = CaptureLandscape ? &LandscapeCommands : nullptr;
         const bool DepthVisualization{Family.mViewMode == Engine::EViewMode::SceneDepth || Family.mViewMode == Engine::EViewMode::DepthOfFieldWeights};
         const bool ShowDecals{!Visualization || Family.mViewMode == Engine::EViewMode::WorldNormal || Family.mViewMode == Engine::EViewMode::BaseColor || Family.mViewMode == Engine::EViewMode::BaseColorAlpha};
         const bool DrawDecals{!mForwardShading && Family.mShowFlags.mPrimitives && !Scene->GetDecals().empty() && ShowDecals && Family.mViewMode != Engine::EViewMode::Wireframe};
@@ -523,6 +530,14 @@ namespace Renderer {
 
             if (mDeferredLightingPass != nullptr && !DepthVisualization) {
                 mStats.mDrawCalls += mDeferredLightingPass->Render(mContext.Get(), *Target, SceneTarget, Family, mRasterizer.Get());
+            }
+
+            if (!LandscapeCommands.empty() && Flags.mLandscapeLodColors) {
+                mStats.mDrawCalls += DrawLandscapeDebugPass(SceneTarget, LandscapeCommands, ELandscapeDebugMode::LodColors);
+            }
+
+            if (!LandscapeCommands.empty() && Flags.mLandscapeWireframeOnTop) {
+                mStats.mDrawCalls += DrawLandscapeDebugPass(SceneTarget, LandscapeCommands, ELandscapeDebugMode::WireframeOnTop);
             }
         }
 
@@ -1194,14 +1209,15 @@ namespace Renderer {
 
         Sampler.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
         Sampler.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-		Sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-		if (FAILED(mDevice->CreateSamplerState(&Sampler, mMaterialClampSampler.GetAddressOf()))) {
+        Sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        if (FAILED(mDevice->CreateSamplerState(&Sampler, mMaterialClampSampler.GetAddressOf()))) {
             return false;
         }
 
         Core::FString BufferError{};
 
-        if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError)) {
+        if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError) ||
+            !mLandscapeWeightmapBuffer.Create(mDevice.Get(), BufferError)) {
             return false;
         }
 
@@ -1495,6 +1511,17 @@ namespace Renderer {
             return nullptr;
         }
 
+        const bool LandscapeSplat{
+            !Graph &&
+            FactoryType == Engine::EVertexFactoryType::Landscape &&
+            Shader == RenderCore::UShader::GetDefault() &&
+            Material.GetLandscapeLayers().size() == Asset::UMaterial::LandscapeLayerCount,
+        };
+        // 레이어 노멀을 조명에 적용하려면 지형의 표면 조명을 픽셀에서 평가합니다.
+        if (LandscapeSplat && Mode == Engine::EViewMode::Lit_Gouraud) {
+            Mode = Engine::EViewMode::Lit_Phong;
+        }
+
         const std::filesystem::path RelativePath{Graph ? std::filesystem::path{} : Core::FilePath::FromUtf8(Shader->GetSourcePath()).lexically_normal()};
         Core::FString ShaderPath{Core::FilePath::ToGenericUtf8(RelativePath)};
         std::transform(ShaderPath.begin(), ShaderPath.end(), ShaderPath.begin(), [](unsigned char Character) {
@@ -1518,7 +1545,15 @@ namespace Renderer {
         }
 
         // 같은 머티리얼도 정점 입력 방식이 다르면 별도의 파이프라인을 캐시합니다.
-        const Core::FString Key{ShaderKey + (OverridePixel ? "|OverridePixel" : "") + (Material.IsTwoSided() ? "|TwoSided" : "|OneSided") + "|" + std::to_string(static_cast<Uint32>(PixelMode)) + (NormalMap ? "|NormalMap" : "|VertexNormal") + "|" + VertexFactory.GetSurfaceShader() + (Cloth ? "|Cloth" : "") + (Shadowed ? "|Shadowed" : "|Unshadowed") + (Translucent ? "|Translucent" : "|Opaque") + (LandscapeHoles ? "|LandscapeHoles" : "")};
+        const Core::FString Key{
+            ShaderKey + (OverridePixel ? "|OverridePixel" : "") +
+            (Material.IsTwoSided() ? "|TwoSided" : "|OneSided") + "|" +
+            std::to_string(static_cast<Uint32>(PixelMode)) +
+            (NormalMap ? "|NormalMap" : "|VertexNormal") + "|" + VertexFactory.GetSurfaceShader() +
+            (Cloth ? "|Cloth" : "") + (Shadowed ? "|Shadowed" : "|Unshadowed") +
+            (Translucent ? "|Translucent" : "|Opaque") + (LandscapeHoles ? "|LandscapeHoles" : "") +
+            (LandscapeSplat ? "|LandscapeSplat" : ""),
+        };
         const auto Existing{mMaterialPipelines.find(Key)};
 
         if (Existing != mMaterialPipelines.end()) {
@@ -1586,6 +1621,10 @@ namespace Renderer {
 
         if (WritesGBuffer) {
             PixelDescription.mMacros.push_back({"MACAW_GBUFFER", "1"});
+        }
+
+        if (LandscapeSplat) {
+            PixelDescription.mMacros.push_back({"MACAW_LANDSCAPE_SPLAT", "1"});
         }
 
         if (PixelMode == Engine::EViewMode::Unlit) {
@@ -1676,13 +1715,31 @@ namespace Renderer {
      * @brief 그림자 아틀라스 깊이 패스에 사용할 깊이 전용 파이프라인을 반환합니다.
      */
     Renderer::FMaterialPipeline* Renderer::FRenderer::GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles) {
+        return GetDepthPipeline(FactoryType, Cloth, LandscapeHoles, ELandscapeDebugMode::None, true);
+    }
+
+    Renderer::FMaterialPipeline* Renderer::FRenderer::GetLandscapeDebugPipeline(ELandscapeDebugMode Mode, bool HasHoles, bool TwoSided) {
+        return GetDepthPipeline(Engine::EVertexFactoryType::Landscape, false, HasHoles, Mode, TwoSided);
+    }
+
+    Renderer::FMaterialPipeline* Renderer::FRenderer::GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided) {
         const Renderer::FVertexFactory& VertexFactory{Renderer::FVertexFactory::Get(FactoryType)};
         const bool Skinned{VertexFactory.IsSkinned()};
         const bool Instanced{VertexFactory.IsInstanced()};
         Cloth = Cloth && Skinned;
 
         LandscapeHoles = LandscapeHoles && FactoryType == Engine::EVertexFactoryType::Landscape;
-        const Core::FString Key{Core::FString{VertexFactory.GetDepthShader()} + "|Depth" + (Skinned ? "|Skinned" : "") + (Cloth ? "|Cloth" : "") + (LandscapeHoles ? "|LandscapeHoles" : "")};
+        const bool LandscapeDebug{DebugMode != ELandscapeDebugMode::None};
+        const bool Wireframe{DebugMode == ELandscapeDebugMode::WireframeOnTop};
+        const bool NeedsPixel{LandscapeHoles || LandscapeDebug};
+        const char* PixelEntry{LandscapeDebug ? (Wireframe ? "WireframePixelMain" : "LodColorPixelMain") : "PixelMain"};
+        const EMeshPass Pass{LandscapeDebug ? EMeshPass::LandscapeDebug : EMeshPass::ShadowDepth};
+        Core::FString Key{Core::FString{VertexFactory.GetDepthShader()} + "|Depth" + (Skinned ? "|Skinned" : "") + (Cloth ? "|Cloth" : "") + (LandscapeHoles ? "|LandscapeHoles" : "")};
+        if (LandscapeDebug) {
+            Key += '|';
+            Key += PixelEntry;
+            Key += TwoSided ? "|TwoSided" : "|OneSided";
+        }
         const auto Existing{mMaterialPipelines.find(Key)};
 
         if (Existing != mMaterialPipelines.end()) {
@@ -1715,21 +1772,25 @@ namespace Renderer {
         std::shared_ptr<Renderer::FShaderInstance> Vertex{GetShaderInstance(Description, Renderer::EMeshPass::ShadowDepth, Instanced, Skinned)};
         std::shared_ptr<Renderer::FShaderInstance> Pixel{};
 
-        if (LandscapeHoles) {
-            Description.mEntryPoint = "PixelMain";
+        if (NeedsPixel) {
+            if (LandscapeDebug && LandscapeHoles) {
+                Description.mMacros.push_back({"MacawLandscapeHoles", "1"});
+            }
+            Description.mEntryPoint = PixelEntry;
             Description.mTargetProfile = "ps_5_0";
-            Pixel = GetShaderInstance(Description, Renderer::EMeshPass::ShadowDepth, false, false);
+            Pixel = GetShaderInstance(Description, Pass, false, false);
         }
 
         std::unique_ptr<Renderer::FMaterialPipeline> Pipeline{};
 
-        if (Vertex != nullptr && (!LandscapeHoles || Pixel != nullptr)) {
-            Pipeline = std::make_unique<Renderer::FMaterialPipeline>(Renderer::EMeshPass::ShadowDepth, std::move(Vertex), std::move(Pixel), true, VertexFactory);
+        if (Vertex != nullptr && (!NeedsPixel || Pixel != nullptr)) {
+            const D3D11_FILL_MODE FillMode{Wireframe ? D3D11_FILL_WIREFRAME : D3D11_FILL_SOLID};
+            Pipeline = std::make_unique<Renderer::FMaterialPipeline>(Pass, std::move(Vertex), std::move(Pixel), TwoSided, VertexFactory, false, FillMode);
 
             Core::FString Diagnostics{};
 
             if (!Pipeline->CreateResources(mDevice.Get(), Diagnostics)) {
-                Core::ErrorHandler::Report("Shadow", Diagnostics, Core::ErrorHandler::EErrorLevel::Warning);
+                Core::ErrorHandler::Report(LandscapeDebug ? "Landscape" : "Shadow", Diagnostics, Core::ErrorHandler::EErrorLevel::Warning);
                 Pipeline.reset();
             }
         }
@@ -1943,6 +2004,14 @@ namespace Renderer {
             ID3D11RasterizerState* Rasterizer{OpaquePass && Family.mViewMode == Engine::EViewMode::Wireframe ? mWireframeRasterizer.Get() : Parameters.mRasterizer};
             const Uint32 DrawCalls{SubmitMeshCommands(Rasterizer, Pass.GetType(), Commands, MarkDecalReceivers)};
 
+            if (auto* Output{Parameters.mLandscapeDebugCommands}; Output != nullptr) {
+                for (const auto& Command : Commands) {
+                    if (Command.mPrimitive->mProxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape) {
+                        Output->push_back(Command);
+                    }
+                }
+            }
+
             (OpaquePass ? mStats.mDrawCalls : mStats.mShadowDrawCalls) += DrawCalls;
             mStats.mVisiblePrimitives += OpaquePass ? Primitives : 0u;
         }
@@ -1954,6 +2023,29 @@ namespace Renderer {
         return Built;
     }
 
+    Uint32 Renderer::FRenderer::DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode) {
+        Core::TArray<Renderer::FMeshDrawCommand> DebugCommands{};
+        DebugCommands.reserve(Commands.size());
+
+        for (auto Command : Commands) {
+            const bool HasHoles{Command.mPrimitive->mLandscapeHoleMask != nullptr};
+            const bool TwoSided{Command.mMaterial->IsTwoSided()};
+            Command.mPipeline = GetLandscapeDebugPipeline(Mode, HasHoles, TwoSided);
+            Command.mMaterial = nullptr;
+            if (Command.mPipeline != nullptr) {
+                DebugCommands.push_back(Command);
+            }
+        }
+
+        mContext->OMSetRenderTargets(1, &Target.mColor, Target.mDepth);
+        mContext->OMSetDepthStencilState(mDepthReadOnly.Get(), 0);
+        mContext->OMSetBlendState(mOverlayBlend.Get(), nullptr, 0xFFFFFFFFu);
+        mContext->RSSetViewports(1, &Target.mViewport);
+        mContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        mViewBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 1);
+        return SubmitMeshCommands(nullptr, EMeshPass::LandscapeDebug, DebugCommands, false);
+    }
+
     ID3D11BlendState* Renderer::FRenderer::GetTranslucencyBlendState(const Asset::UMaterial* Material) const {
         return Material != nullptr && Material->GetBlendMode() == Asset::EBlendMode::Additive ? mAdditiveBlend.Get() : mOverlayBlend.Get();
     }
@@ -1962,9 +2054,18 @@ namespace Renderer {
      * @brief 정렬된 드로 목록을 상태 변경을 줄여 제출하고 인스턴스를 묶어 그립니다.
      */
     Uint32 Renderer::FRenderer::SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers) {
+        // LandscapeSplat.hlsli의 가중치와 레이어 슬롯입니다.
+        constexpr UINT WeightmapTextureSlot{32};
+        constexpr UINT LandscapeLayerTextureSlot{33};
+        constexpr UINT WeightmapSamplerSlot{2};
+        constexpr UINT LandscapeLayerSamplerSlot{11};
+        constexpr Index_t WeightmapConstantsSlot{8};
         const bool OpaquePass{Pass == Renderer::EMeshPass::OpaqueMeshPass};
         const bool TranslucencyPass{Pass == Renderer::EMeshPass::TranslucencyMeshPass};
-        const bool SurfacePass{Pass != Renderer::EMeshPass::ShadowDepth};
+        const bool SurfacePass{OpaquePass || TranslucencyPass};
+        const bool LandscapeDebug{Pass == Renderer::EMeshPass::LandscapeDebug};
+        using RenderCore::EShaderStage;
+        const auto LodStages{LandscapeDebug ? EShaderStage::Vertex | EShaderStage::Pixel : EShaderStage::Vertex};
         const auto ReceivesDecals{[](const Renderer::FMeshDrawCommand& Command) {
             return Command.mParticleInstance == nullptr && Command.mPrimitive->mProxy->mReceivesDecals;
         }};
@@ -2052,7 +2153,11 @@ namespace Renderer {
 
                 Asset::UTexture2D* Texture{Command.mMaterial->GetBaseColorTexture()};
                 ID3D11ShaderResourceView* Resource{Texture != nullptr ? Texture->GetShaderResourceView() : mDefaultMaterialTexture->GetShaderResourceView()};
-				ID3D11SamplerState* Sampler{Command.mPrimitive->mProxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape ? mMaterialClampSampler.Get() : mMaterialSampler.Get()};
+                const bool Landscape{Command.mPrimitive->mProxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape};
+                const bool GraphMaterial{Command.mMaterial->GetMaterialGraph().has_value()};
+                ID3D11SamplerState* Sampler{
+                    Landscape && !GraphMaterial ? mMaterialClampSampler.Get() : mMaterialSampler.Get(),
+                };
 
                 Command.mMaterial->BindConstants(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 2);
 
@@ -2071,12 +2176,28 @@ namespace Renderer {
                 mContext->VSSetSamplers(0, 1, &Sampler);
                 mContext->PSSetSamplers(0, 1, &Sampler);
 
-                if (Command.mMaterial->GetMaterialGraph()) {
+                if (GraphMaterial) {
                     Command.mMaterial->BindMaterialGraph(mContext.Get(), mDefaultMaterialTexture->GetShaderResourceView(), Sampler, mMaterialClampSampler.Get());
                     GraphResourcesBound = true;
                 } else if (GraphResourcesBound) {
                     UnbindMaterialGraph(mContext.Get());
                     GraphResourcesBound = false;
+                }
+
+                if (SurfacePass && Landscape && !GraphMaterial) {
+                    const auto& Textures{Command.mMaterial->GetLandscapeLayerTextures()};
+                    Core::TStaticArray<ID3D11ShaderResourceView*, Asset::UMaterial::LandscapeLayerCount * 2> Views{};
+                    for (Index_t Index{}; Index < Views.size(); ++Index) {
+                        const auto* LayerTexture{Textures[Index].Get()};
+                        Views[Index] = LayerTexture != nullptr ? LayerTexture->GetShaderResourceView() : nullptr;
+                    }
+
+                    // 공용 레이어 텍스처는 머티리얼 전환 시 바인딩하고, 가중치는 타일별로 바인딩합니다.
+                    ID3D11SamplerState* WeightmapSampler{mMaterialClampSampler.Get()};
+                    ID3D11SamplerState* LayerSampler{mMaterialSampler.Get()};
+                    mContext->PSSetShaderResources(LandscapeLayerTextureSlot, static_cast<UINT>(Views.size()), Views.data());
+                    mContext->PSSetSamplers(WeightmapSamplerSlot, 1, &WeightmapSampler);
+                    mContext->PSSetSamplers(LandscapeLayerSamplerSlot, 1, &LayerSampler);
                 }
 
                 LastMaterial = Command.mMaterial;
@@ -2110,9 +2231,41 @@ namespace Renderer {
                     Constants.mEdgeLods = TileLod->mEdgeLods;
                 }
 
-                // 표면과 그림자가 같은 드로우 제출 경로에서 동일한 b7 값을 받습니다.
+                // 표면, 그림자와 디버그 오버레이가 동일한 지형 LOD 데이터를 사용합니다.
                 mLandscapeLodBuffer.Update(mContext.Get(), Constants);
-                mLandscapeLodBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 7);
+                mLandscapeLodBuffer.Bind(mContext.Get(), LodStages, 7);
+
+                if (SurfacePass) {
+                    const auto& Landscape{static_cast<const Engine::FLandscapeComponentSceneProxy&>(*Command.mPrimitive->mProxy)};
+                    const auto& Weightmap{Landscape.GetWeightmapData()};
+                    const auto* Material{Weightmap.mMaterial.Get()};
+                    ID3D11ShaderResourceView* View{};
+                    FLandscapeWeightmapConstants WeightConstants{};
+
+                    // 머티리얼을 공유하는 타일도 각각의 Weightmap과 채널 배치를 바인딩합니다.
+                    if (!GraphResourcesBound && Weightmap.mTexture != nullptr &&
+                        Material != nullptr && Command.mMaterial == Material) {
+                        const auto& Layers{Material->GetLandscapeLayers()};
+                        if (Layers.size() == WeightConstants.mLayerTilesPerMeter.size()) {
+                            View = Weightmap.mTexture->GetShaderResourceView();
+                            WeightConstants.mChannelsByMaterialLayer = Weightmap.mChannelsByMaterialLayer;
+                            WeightConstants.mInverseWeightmapSize = {
+                                1.0f / static_cast<float>(Weightmap.mTexture->GetSizeX()),
+                                1.0f / static_cast<float>(Weightmap.mTexture->GetSizeY()),
+                            };
+                            WeightConstants.mEnabled = (View != nullptr ? 1u : 0u);
+
+                            // 반복 배율은 채널 배치와 같은 머티리얼 레이어 순서로 전달합니다.
+                            for (Index_t LayerIndex{}; LayerIndex < Layers.size(); ++LayerIndex) {
+                                WeightConstants.mLayerTilesPerMeter[LayerIndex] = Layers[LayerIndex].mTilesPerMeter;
+                            }
+                        }
+                    }
+
+                    mContext->PSSetShaderResources(WeightmapTextureSlot, 1, &View);
+                    mLandscapeWeightmapBuffer.Update(mContext.Get(), WeightConstants);
+                    mLandscapeWeightmapBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, WeightmapConstantsSlot);
+                }
             }
 
             if (Command.mPipeline->IsInstanced()) {
@@ -2132,7 +2285,7 @@ namespace Renderer {
         }
 
         mMeshInstanceBuffer.Unbind(mContext.Get(), 4);
-        mLandscapeLodBuffer.Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex, 7);
+        mLandscapeLodBuffer.Unbind(mContext.Get(), LodStages, 7);
 
         if (LastPipeline != nullptr) {
             LastPipeline->GetVertexFactory().UnbindResources(mContext.Get());
@@ -2140,7 +2293,14 @@ namespace Renderer {
 
         if (SurfacePass) {
             ID3D11ShaderResourceView* Empty{};
+            ID3D11SamplerState* EmptySampler{};
+            const Core::TStaticArray<ID3D11ShaderResourceView*, Asset::UMaterial::LandscapeLayerCount * 2> EmptyLayerResources{};
 
+            mContext->PSSetShaderResources(WeightmapTextureSlot, 1, &Empty);
+            mContext->PSSetShaderResources(LandscapeLayerTextureSlot, static_cast<UINT>(EmptyLayerResources.size()), EmptyLayerResources.data());
+            mContext->PSSetSamplers(WeightmapSamplerSlot, 1, &EmptySampler);
+            mContext->PSSetSamplers(LandscapeLayerSamplerSlot, 1, &EmptySampler);
+            mLandscapeWeightmapBuffer.Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, WeightmapConstantsSlot);
             mContext->PSSetShaderResources(0, 1, &Empty);
             mContext->VSSetShaderResources(1, 1, &Empty);
             mContext->PSSetShaderResources(1, 1, &Empty);
