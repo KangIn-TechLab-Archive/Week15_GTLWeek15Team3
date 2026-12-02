@@ -7,6 +7,7 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/FReflectionRegistry.h"
 #include "Engine/AActor.h"
+#include "Engine/ACharacter.h"
 #include "Engine/AGameMode.h"
 #include "Engine/AHUD.h"
 #include "Engine/APlayerController.h"
@@ -14,6 +15,7 @@
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/UBillboardTextComponent.h"
 #include "Engine/Component/UCameraComponent.h"
+#include "Engine/Component/UPathFollowingComponent.h"
 #include "Engine/Component/UPrimitiveComponent.h"
 #include "Engine/Component/UProjectileMovementComponent.h"
 #include "Engine/Component/USimpleVehicleMovementComponent.h"
@@ -142,6 +144,13 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         {"PostUpdateWork", Engine::ETickingGroup::PostUpdateWork}
     });
 
+    Lua.new_enum<Engine::EPathFollowingStatus>("PathFollowingStatus", {
+        {"Idle", Engine::EPathFollowingStatus::Idle},
+        {"Moving", Engine::EPathFollowingStatus::Moving},
+        {"Arrived", Engine::EPathFollowingStatus::Arrived},
+        {"Blocked", Engine::EPathFollowingStatus::Blocked}
+    });
+
     auto DepthOfField{Lua.new_usertype<Engine::FDepthOfFieldSettings>("DepthOfFieldSettings", sol::constructors<Engine::FDepthOfFieldSettings()>())};
     DepthOfField["Enabled"] = &Engine::FDepthOfFieldSettings::mEnabled;
     DepthOfField["FocalDistance"] = sol::property([](const Engine::FDepthOfFieldSettings& Settings) {
@@ -203,6 +212,21 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     // 변경은 다음 프레임 배치부터 적용됩니다.
     Component["SetTickGroup"] = [](const FLuaComponentRef& Ref, Engine::ETickingGroup Group) {
         return Ref.Resolve().SetTickGroup(Group);
+    };
+    Component["RequestPathMove"] = [](const FLuaComponentRef& Ref, const FVector& Goal) {
+        Engine::UPathFollowingComponent* PathFollowing{CoreUObject::Cast<Engine::UPathFollowingComponent>(&Ref.Resolve())};
+        Engine::ACharacter* Character{PathFollowing != nullptr ? CoreUObject::Cast<Engine::ACharacter>(PathFollowing->GetOwner()) : nullptr};
+        return Character != nullptr && Goal.IsFinite() && PathFollowing->RequestMove(*Character, Goal);
+    };
+    Component["AdvancePathMove"] = [](const FLuaComponentRef& Ref, float DeltaTime) {
+        Engine::UPathFollowingComponent* PathFollowing{CoreUObject::Cast<Engine::UPathFollowingComponent>(&Ref.Resolve())};
+        Engine::ACharacter* Character{PathFollowing != nullptr ? CoreUObject::Cast<Engine::ACharacter>(PathFollowing->GetOwner()) : nullptr};
+        return Character != nullptr ? PathFollowing->Advance(*Character, DeltaTime) : Engine::EPathFollowingStatus::Idle;
+    };
+    Component["CancelPathMove"] = [](const FLuaComponentRef& Ref) {
+        if (Engine::UPathFollowingComponent* PathFollowing{CoreUObject::Cast<Engine::UPathFollowingComponent>(&Ref.Resolve())}) {
+            PathFollowing->CancelMove();
+        }
     };
     Component["SetAnimGraphFloat"] =[](const FLuaComponentRef& Ref, const Core::FString& Name, float Value) {
         auto* Mesh{CoreUObject::Cast<Engine::USkeletalMeshComponent>(&Ref.Resolve())};

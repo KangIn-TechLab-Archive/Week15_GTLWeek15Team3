@@ -18,6 +18,7 @@
 #include "Core/FilePath.h"
 #include "Engine/FProject.h"
 #include "Engine/FWorldSerializer.h"
+#include "Engine/SceneSerializer.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 #include "Engine/Particles/ParticleAssets.h"
@@ -148,8 +149,14 @@ namespace {
     }
 
     bool RewriteJsonAssetReferences(Asset::EAssetType Type, Core::TArray<Uint8>& Payload, const std::function<Core::FString(const Core::FString&, bool)>& Remap, bool& Changed, Core::FString& Error) {
+        std::span<const Uint8> Json{Payload};
+        std::span<const Uint8> Navigation{};
+        if (Type == Asset::EAssetType::Scene && !Engine::FSceneSerializer::SplitPayload(Payload, Json, Navigation, Error)) {
+            return false;
+        }
+
         rapidjson::Document Document{};
-        Document.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(reinterpret_cast<const char*>(Payload.data()), Payload.size());
+        Document.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(reinterpret_cast<const char*>(Json.data()), Json.size());
         if (Document.HasParseError()) {
             Error = "Invalid asset JSON";
             return false;
@@ -166,6 +173,12 @@ namespace {
                 Error = "Cannot write asset JSON";
                 return false;
             }
+
+            if (Type == Asset::EAssetType::Scene) {
+                const std::span<const Uint8> Updated{reinterpret_cast<const Uint8*>(Buffer.GetString()), Buffer.GetSize()};
+                return Engine::FSceneSerializer::BuildPayload(Updated, Navigation, Payload, Error);
+            }
+
             Payload.assign(Buffer.GetString(), Buffer.GetString() + Buffer.GetSize());
         }
 

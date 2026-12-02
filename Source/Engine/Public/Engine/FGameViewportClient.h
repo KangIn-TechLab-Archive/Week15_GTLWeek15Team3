@@ -51,6 +51,7 @@ namespace Engine {
 
         /** @brief 이 게임 뷰포트의 피사계 심도 표시 플래그를 설정합니다. */
         void SetDepthOfFieldShowFlag(bool Enabled);
+        void SetMovementPathsShowFlag(bool Enabled, float LineThickness);
         void SetPhysicsBodiesView(bool Enabled, float LineThickness);
 
 		// 게임 뷰포트에서 월드 파티션 셀 시각화 모드 활성 여부를 설정
@@ -80,6 +81,7 @@ namespace Engine {
          */
         Engine::FWorldHandle mWorld{};
         bool mShowDepthOfField{true};
+        float mMovementPathLineThickness{};
         float mPhysicsBodyLineThickness{};
 		bool mShowWorldPartitionCells{};
 		FVector2 mLastViewportSize{};

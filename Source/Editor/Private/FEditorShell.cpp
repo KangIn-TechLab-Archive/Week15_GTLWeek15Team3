@@ -228,6 +228,14 @@ void FLevelEditorToolkit::FEditorShell::DrawMenu() {
             ImGui::EndMenu();
         }
 
+        if (ImGui::BeginMenu("Build")) {
+            if (ImGui::MenuItem("Build Navigation", nullptr, false, mToolkit.mContext->CanEditWorld() && !mToolkit.mContext->IsSceneEditActive())) {
+                mToolkit.mContext->BuildNavigation();
+            }
+
+            ImGui::EndMenu();
+        }
+
         if (ImGui::BeginMenu("Window")) {
             if (ActiveHost != nullptr) {
                 ActiveHost->DrawWindowMenu();

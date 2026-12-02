@@ -19,6 +19,7 @@
 #include "Core/Input.h"
 #include "Engine/FSceneViewFamily.h"
 #include "Engine/FPrimitiveDrawInterface.h"
+#include "Engine/Navigation/UNavigationSystem.h"
 #include "Engine/PhysicsBodyDrawing.h"
 #include "RenderCore/IRendererModule.h"
 
@@ -79,6 +80,10 @@ namespace Engine {
 
     void Engine::FGameViewportClient::SetDepthOfFieldShowFlag(bool Enabled) {
         mShowDepthOfField = Enabled;
+    }
+
+    void Engine::FGameViewportClient::SetMovementPathsShowFlag(bool Enabled, float LineThickness) {
+        mMovementPathLineThickness = Enabled ? LineThickness : 0.0f;
     }
 
     void Engine::FGameViewportClient::SetPhysicsBodiesView(bool Enabled, float LineThickness) {
@@ -144,12 +149,13 @@ namespace Engine {
 		// 씬과 카메라가 모두 유효할 때만 월드 패스를 실행하고 아니면 배경을 초기화
 		if (CanRenderScene) {
 			Engine::FSceneViewFamily Family{World->GetScene(), Target, View, nullptr};
-			Engine::FPrimitiveDrawInterface PhysicsBodies{};
+			Engine::FPrimitiveDrawInterface DrawInterface{};
 			Family.mShowFlags.mDepthOfField = mShowDepthOfField;
+			Family.mShowFlags.mMovementPaths = mMovementPathLineThickness > 0.0f;
 
 			if (mPhysicsBodyLineThickness > 0.0f) {
-				Engine::PhysicsBodyDrawing::DrawWorldBodies(PhysicsBodies, *World, mPhysicsBodyLineThickness);
-				Family.mEditorElements = &PhysicsBodies;
+				Engine::PhysicsBodyDrawing::DrawWorldBodies(DrawInterface, *World, mPhysicsBodyLineThickness);
+				Family.mEditorElements = &DrawInterface;
 				Family.mViewMode = Engine::EViewMode::PhysicsBodies;
 			} else if (mShowWorldPartitionCells) {
 				Family.mViewMode = Engine::EViewMode::WorldPartitionCells;
@@ -157,6 +163,15 @@ namespace Engine {
 				if (const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()}) {
 					Family.mWorldPartitionGridOrigin = WorldSettings->GetWorldPartitionGridOrigin();
 					Family.mWorldPartitionCellSize = WorldSettings->GetWorldPartitionCellSize();
+				}
+			}
+
+			if (const auto* NavigationSystem{Family.mShowFlags.mMovementPaths ? World->GetSubsystem<Engine::UNavigationSystem>() : nullptr}; NavigationSystem != nullptr) {
+				NavigationSystem->DrawMovementPaths(DrawInterface, mMovementPathLineThickness);
+				if (Family.mEditorElements == nullptr && !DrawInterface.GetLines().empty()) {
+					Family.mEditorElements = &DrawInterface;
+					Family.mShowFlags.mLightIcons = false;
+					Family.mShowFlags.mFogIcons = false;
 				}
 			}
 
