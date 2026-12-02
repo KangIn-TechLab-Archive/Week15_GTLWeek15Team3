@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Asset/FMaterialGraph.h"
+#include "Asset/MaterialGraph/FMaterialGraph.h"
 
 namespace Renderer::MaterialGraphShader {
     Core::FString Generate(const Asset::FMaterialGraphProgram& Program);

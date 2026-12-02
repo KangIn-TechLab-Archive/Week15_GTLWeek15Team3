@@ -6,8 +6,8 @@
 
 #include "FAssetEditorManager.h"
 #include "FAssetEditorToolkit.h"
-#include "FMaterialEditorToolkit.h"
-#include "FMaterialInstanceEditorToolkit.h"
+#include "MaterialGraph/FMaterialEditorToolkit.h"
+#include "MaterialGraph/FMaterialInstanceEditorToolkit.h"
 #include "FTextureEditorToolkit.h"
 #include "FPhysicsAssetEditorToolkit.h"
 #include "FParticleEditorToolkit.h"

@@ -13,7 +13,7 @@
 #include "Core/FName.h"
 #include "Core/FRevision.h"
 #include "Asset/EBlendMode.h"
-#include "Asset/FMaterialGraph.h"
+#include "Asset/MaterialGraph/FMaterialGraph.h"
 #include "CoreUObject/UObject.h"
 #include "Core/Math/FVector4.h"
 #include "RenderCore/TConstantBuffer.h"

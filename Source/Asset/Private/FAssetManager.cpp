@@ -14,7 +14,7 @@
 #include "Asset/USkeleton.h"
 #include "Asset/UTexture2D.h"
 #include "Asset/UMaterial.h"
-#include "Asset/UMaterialInstance.h"
+#include "Asset/MaterialGraph/UMaterialInstance.h"
 #include "RenderCore/Shader/UShader.h"
 #include "Asset/Sequence/ULevelSequence.h"
 #include "Asset/Animation/UAnimSequence.h"

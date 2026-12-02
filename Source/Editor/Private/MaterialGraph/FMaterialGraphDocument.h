@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Asset/FMaterialGraph.h"
+#include "Asset/MaterialGraph/FMaterialGraph.h"
 #include "TGL/Graph.h"
 
 namespace Editor {

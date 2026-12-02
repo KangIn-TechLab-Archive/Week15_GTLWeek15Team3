@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "Asset/FMaterialGraph.h"
+#include "Asset/MaterialGraph/FMaterialGraph.h"
 #include <optional>
 
 #include "Core/Types.h"

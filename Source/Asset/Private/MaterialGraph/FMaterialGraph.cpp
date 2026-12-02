@@ -1,4 +1,4 @@
-#include "Asset/FMaterialGraph.h"
+#include "Asset/MaterialGraph/FMaterialGraph.h"
 #include "Core/GuidHash.h"
 
 #include <algorithm>

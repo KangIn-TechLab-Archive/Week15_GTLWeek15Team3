@@ -1,4 +1,4 @@
-#include "Asset/UMaterialInstance.h"
+#include "Asset/MaterialGraph/UMaterialInstance.h"
 #include "Asset/FAssetManager.h"
 #include "Asset/UTexture2D.h"
 

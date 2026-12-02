@@ -1,7 +1,7 @@
 #include "Asset/FAssetManager.h"
 
 #include "Asset/UMaterial.h"
-#include "Asset/UMaterialInstance.h"
+#include "Asset/MaterialGraph/UMaterialInstance.h"
 #include "RenderCore/Shader/UShader.h"
 #include "Asset/UStaticMesh.h"
 #include "Asset/USkeletalMesh.h"

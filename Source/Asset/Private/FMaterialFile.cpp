@@ -9,7 +9,7 @@
 #include "Asset/FAssetManager.h"
 #include "Asset/UMaterial.h"
 #include "Asset/FAssetFile.h"
-#include "Asset/UMaterialInstance.h"
+#include "Asset/MaterialGraph/UMaterialInstance.h"
 #include "Core/FilePath.h"
 #include "Serialization/MemoryArchive.h"
 

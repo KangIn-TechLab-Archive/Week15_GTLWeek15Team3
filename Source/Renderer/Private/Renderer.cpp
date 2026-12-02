@@ -40,7 +40,7 @@
 #include "FDecalPass.h"
 #include "FDeferredLightingPass.h"
 #include "FMaterialPipeline.h"
-#include "MaterialGraphShader.h"
+#include "MaterialGraph/MaterialGraphShader.h"
 #include "FVertexFactory.h"
 #include "FGameUIRenderer.h"
 #include "FShaderInstance.h"

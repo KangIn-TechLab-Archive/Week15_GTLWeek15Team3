@@ -1,7 +1,7 @@
 #pragma once
 
 #include "FAssetEditorToolkit.h"
-#include "Asset/UMaterialInstance.h"
+#include "Asset/MaterialGraph/UMaterialInstance.h"
 #include "Editor/FAssetPicker.h"
 #include "Engine/EPrimitiveType.h"
 #include "Viewer/FAssetViewer.h"
