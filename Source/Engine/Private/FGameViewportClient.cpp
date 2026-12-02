@@ -187,7 +187,7 @@ namespace Engine {
 						for (const auto& Component : Actor->GetComponents()) {
 							if (const Engine::UShapeComponent* Shape{CoreUObject::Cast<Engine::UShapeComponent>(Component.get())}) {
 								if (!Shape->IsHiddenInGame()) {
-									Shape->DrawDebug(PhysicsBodies);
+									Shape->DrawDebug(DrawInterface);
 									HasVisibleGameShapes = true;
 								}
 							}
@@ -196,7 +196,9 @@ namespace Engine {
 				}
 
 				if (HasVisibleGameShapes) {
-					Family.mEditorElements = &PhysicsBodies;
+					Family.mEditorElements = &DrawInterface;
+					Family.mShowFlags.mLightIcons = false;
+					Family.mShowFlags.mFogIcons = false;
 				}
 			}
 
