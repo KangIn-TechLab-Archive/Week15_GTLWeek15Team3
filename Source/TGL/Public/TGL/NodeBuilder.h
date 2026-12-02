@@ -48,7 +48,8 @@ namespace TGL {
          * @param Label UI 항목의 표시 이름입니다.
          * @param Value 표시·비교하거나 적용할 값입니다.
          */
-        void FitProperty(const char* Label, const char* Value);
+        void FitProperty(const char* Label, const char* Value, float ValuePadding = 0.0f);
+        void FitColumns(float InputMinimum, float OutputMinimum);
 
         /**
          * @brief 노드를 시작합니다.
@@ -110,6 +111,9 @@ namespace TGL {
          */
         void BeginPropertyInput(const char* Label) const;
 
+        void DrawPreview(ImTextureID Texture, const char* Placeholder, float Size, bool AlignRight) const;
+        void DrawAdvancedOptions(bool& Open) const;
+
         /**
          * @brief 노드를 끝내고 헤더 배경을 그립니다.
          */
@@ -160,6 +164,9 @@ namespace TGL {
          * @brief 속성 값 열의 계산된 픽셀 너비입니다.
          */
         float mValueWidth{};
+        float mInputWidth{};
+        float mOutputWidth{};
+        float mOutputSpace{};
 
         /**
          * @brief 노드 내용이 시작하는 캔버스 X 위치입니다.

@@ -130,6 +130,7 @@ namespace TGL::Canvas {
      * @return 그래프 캔버스 좌표계의 위치입니다.
      */
     ImVec2 GetPointerPosition();
+    ImVec2 ToScreen(const ImVec2& Position);
     /**
      * @brief 현재 캔버스 배율을 조회합니다.
      * @return 캔버스의 확대 배율입니다.

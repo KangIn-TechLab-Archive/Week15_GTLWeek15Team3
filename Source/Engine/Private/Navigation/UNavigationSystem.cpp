@@ -23,7 +23,7 @@ namespace Engine {
 
     Engine::ANavigationData* UNavigationSystem::EnsureDefaultNavData() {
         if (auto* NavData{GetDefaultNavData()}; NavData != nullptr) {
-            return NavData;
+            return NavData; 
         }
 
         auto* World{GetWorld()};
@@ -63,7 +63,9 @@ namespace Engine {
     }
 
     bool UNavigationSystem::BuildNavigation(Core::FString& Error) {
-        auto* NavData{EnsureDefaultNavData()};
+        // Build -> World -> Build Navigation 으로 연결. 여기서 시작. 
+        auto* NavData{EnsureDefaultNavData()}; // < 유효한 Nav Data 가 있는지 확인. 
+        // Navdata 는 NavigationMesh 를 의미함. 
 
         if (NavData == nullptr) {
             Error = "Place a valid NavMesh Bounds Volume to build navigation.";

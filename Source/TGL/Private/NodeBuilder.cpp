@@ -121,13 +121,23 @@ namespace TGL {
         const float ValueWidth{ Input != nullptr && DefaultValue != nullptr ? DefaultValueWidth(DefaultValue) + IconSpacing : 0.0f };
         const float Spacing{ Input != nullptr && Output != nullptr ? 14.0f : 0.0f };
 
+        mInputWidth = std::max(mInputWidth, InputWidth + ValueWidth);
+        mOutputWidth = std::max(mOutputWidth, OutputWidth);
         mWidth = std::max(mWidth, InputWidth + ValueWidth + Spacing + OutputWidth);
     }
 
-    void FNodeBuilder::FitProperty(const char* Label, const char* Value) {
+    void FNodeBuilder::FitProperty(const char* Label, const char* Value, float ValuePadding) {
         mLabelWidth = std::max(mLabelWidth, ImGui::CalcTextSize(Label).x);
-        mValueWidth = std::max(mValueWidth, ImGui::CalcTextSize(Value).x);
+        mValueWidth = std::max(mValueWidth, ImGui::CalcTextSize(Value).x + ValuePadding);
         mWidth = std::max(mWidth, mLabelWidth + PropertySpacing + mValueWidth);
+    }
+
+    void FNodeBuilder::FitColumns(float InputMinimum, float OutputMinimum) {
+        constexpr float ColumnGap{16.0f};
+        const float InputWidth{std::max({InputMinimum, mInputWidth, mLabelWidth + PropertySpacing + mValueWidth})};
+        const float OutputWidth{std::max(OutputMinimum, mOutputWidth)};
+        mOutputSpace = OutputWidth > 0.0f ? ColumnGap + OutputWidth : 0.0f;
+        mWidth = std::max(mWidth, InputWidth + mOutputSpace);
     }
 
     void FNodeBuilder::Begin(TGL::Canvas::NodeId Id, float MinWidth, bool Movable) {
@@ -216,7 +226,7 @@ namespace TGL {
         const float Height{std::max(ImGui::CalcTextSize(Label).y, ImGui::CalcTextSize(Value).y)};
         ImDrawList* DrawList{ImGui::GetWindowDrawList()};
 
-        ImGui::Dummy({mWidth, Height});
+        ImGui::Dummy({mWidth - mOutputSpace, Height});
         DrawList->AddText(Position, ImGui::GetColorU32(SecondaryColor), Label);
         DrawList->AddText({Position.x + ValueOffset, Position.y}, ImGui::GetColorU32(Bound ? BindingColor : ValueColor), Value);
     }
@@ -228,7 +238,62 @@ namespace TGL {
         ImGui::SameLine(0.0f, PropertySpacing);
         const float X{std::max(ImGui::GetCursorPosX(), mStartX + mLabelWidth + PropertySpacing)};
         ImGui::SetCursorPosX(X);
-        ImGui::SetNextItemWidth(std::max(40.0f, mWidth - (X - mStartX)));
+        ImGui::SetNextItemWidth(std::max(40.0f, mWidth - mOutputSpace - (X - mStartX)));
+    }
+
+    void FNodeBuilder::DrawPreview(ImTextureID Texture, const char* Placeholder, float Size, bool AlignRight) const {
+        const float X{mStartScreenX + (AlignRight ? mWidth - Size : 0.0f)};
+        const ImVec2 Min{X, ImGui::GetCursorScreenPos().y};
+        const ImVec2 Max{Min.x + Size, Min.y + Size};
+        ImGui::SetCursorScreenPos(Min);
+        ImGui::Dummy({Size, Size});
+        ImDrawList* DrawList{ImGui::GetWindowDrawList()};
+
+        if (Texture != ImTextureID_Invalid) {
+            DrawList->AddImage(ImTextureRef{Texture}, Min, Max);
+        } else {
+            const ImVec2 TextSize{ImGui::CalcTextSize(Placeholder)};
+            const Canvas::Style& Style{Canvas::GetStyle()};
+            DrawList->AddRectFilled(Min, Max, ImGui::GetColorU32(Style.mNodeFieldBackground), 3.0f);
+            DrawList->AddText({Min.x + (Size - TextSize.x) * 0.5f, Min.y + (Size - TextSize.y) * 0.5f}, ImGui::GetColorU32(ImGuiCol_TextDisabled), Placeholder);
+        }
+    }
+
+    void FNodeBuilder::DrawAdvancedOptions(bool& Open) const {
+        const float Height{ImGui::GetFrameHeight()};
+        const ImVec2 Position{mStartScreenX, ImGui::GetCursorScreenPos().y};
+        ImGui::SetCursorScreenPos(Position);
+        if (ImGui::InvisibleButton("##AdvancedOptions", {mWidth, Height}, ImGuiButtonFlags_EnableNav)) {
+            Open = !Open;
+        }
+
+        const bool Hovered{ImGui::IsItemHovered()};
+        const ImVec2 Center{Position.x + mWidth * 0.5f, Position.y + Height * 0.5f};
+        const float HalfWidth{ImGui::GetFontSize() * 0.40f};
+        const float HalfHeight{HalfWidth * (Open ? -0.5f : 0.5f)};
+        const ImVec2 Points[]{{Center.x - HalfWidth, Center.y - HalfHeight}, {Center.x, Center.y + HalfHeight}, {Center.x + HalfWidth, Center.y - HalfHeight}};
+        ImDrawList* DrawList{ImGui::GetWindowDrawList()};
+        if (Hovered) {
+            DrawList->AddRectFilled(Position, {Position.x + mWidth, Position.y + Height}, ImGui::GetColorU32(ImGuiCol_HeaderHovered, 0.35f), 3.0f);
+        }
+
+        DrawList->AddPolyline(Points, 3, ImGui::GetColorU32(Hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), ImDrawFlags_None, 1.7f);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            constexpr char Tooltip[]{"Advanced options"};
+            const bool MouseHovered{ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride)};
+            const ImVec2 ScreenCenter{Canvas::ToScreen(Center)};
+            Canvas::Suspend();
+            const ImVec2 Anchor{MouseHovered ? ImGui::GetMousePos() : ScreenCenter};
+            const ImVec2 TextSize{ImGui::CalcTextSize(Tooltip)};
+            const ImVec2 Padding{ImGui::GetStyle().WindowPadding};
+            const ImGuiViewport& Viewport{*ImGui::GetWindowViewport()};
+            const float Gap{ImGui::GetFontSize() * 0.75f};
+            const bool PlaceLeft{Anchor.x + Gap + TextSize.x + Padding.x * 2.0f > Viewport.WorkPos.x + Viewport.WorkSize.x};
+            const bool PlaceAbove{Anchor.y + Gap + TextSize.y + Padding.y * 2.0f > Viewport.WorkPos.y + Viewport.WorkSize.y};
+            ImGui::SetNextWindowPos({Anchor.x + (PlaceLeft ? -Gap : Gap), Anchor.y + (PlaceAbove ? -Gap : Gap)}, ImGuiCond_Always, {PlaceLeft ? 1.0f : 0.0f, PlaceAbove ? 1.0f : 0.0f});
+            ImGui::SetTooltip("%s", Tooltip);
+            Canvas::Resume();
+        }
     }
 
     void FNodeBuilder::End() {

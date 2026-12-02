@@ -20,6 +20,7 @@
 #include "Renderer/Renderer.h"
 #include "TGL/GraphEditor.h"
 #include "Viewer/FMeshViewerContent.h"
+#include <algorithm>
 #include <imgui.h>
 #include <utility>
 
@@ -236,8 +237,24 @@ void FMaterialEditorToolkit::DrawGraph() {
         ImGui::TextWrapped("%s", mMaterialError.c_str());
     }
 
-    const TGL::FGraphEvents Events{mGraphEditor->Draw("MaterialGraph", *mGraphDocument, *mGraphDocument, CanEdit ? mGraphDocument.get() : nullptr)};
+    const auto ResolvePreview{[this](const TGL::FNodeView& Node) -> std::optional<TGL::FGraphEditor::FNodePreview> {
+        const auto Property{std::ranges::find(Node.mProperties, "Texture", &TGL::FPropertyView::mKey)};
+        if (Property == Node.mProperties.end()) {
+            return std::nullopt;
+        }
 
+        const auto& Reference{std::get<std::string>(Property->mValue)};
+        Core::FGuid Guid{Core::FGuid::Null()};
+        if (!Core::FGuid::Parse(Reference, Guid)) {
+            return TGL::FGraphEditor::FNodePreview{ImTextureID_Invalid, "No Texture"};
+        }
+
+        void* Thumbnail{mThumbnails->GetTextureThumbnail(Guid)};
+        const ImTextureID Texture{Thumbnail != nullptr ? static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(Thumbnail)) : ImTextureID_Invalid};
+        return TGL::FGraphEditor::FNodePreview{Texture, "No Preview"};
+    }};
+
+    const TGL::FGraphEvents Events{mGraphEditor->Draw("MaterialGraph", *mGraphDocument, *mGraphDocument, CanEdit ? mGraphDocument.get() : nullptr, {}, {}, true, ResolvePreview)};
     if (Events.mEdit) {
         TrackGraphEdit(*Events.mEdit);
     }
@@ -245,7 +262,8 @@ void FMaterialEditorToolkit::DrawGraph() {
 
 void FMaterialEditorToolkit::DrawGraphDetails() {
     const TGL::FEditResult Edit{mGraphEditor->DrawDetails(*mGraphDocument, mContext->CanEditWorld() ? mGraphDocument.get() : nullptr, [this](const TGL::FPropertyView& Property, TGL::FPropertyValue& Value) {
-        if (Property.mCustomEditor != "Texture") {
+        const bool TextureObject{Property.mCustomEditor == "Texture Object"};
+        if (!TextureObject && Property.mCustomEditor != "Texture") {
             return false;
         }
 
@@ -269,7 +287,8 @@ void FMaterialEditorToolkit::DrawGraphDetails() {
 
         Core::FString Path{mGraphTexturePath};
 
-        if (!mAssetPicker.Draw(*mAssetCatalog, *mThumbnails, "Graph Texture", Path, Asset::EAssetType::Texture, {}, "White (Default)", {}, false)) {
+        const char* EmptyLabel{TextureObject || Property.mReadOnly ? "None" : "White (Default)"};
+        if (!mAssetPicker.Draw(*mAssetCatalog, *mThumbnails, "Graph Texture", Path, Asset::EAssetType::Texture, {}, EmptyLabel, {}, false)) {
             return false;
         }
 

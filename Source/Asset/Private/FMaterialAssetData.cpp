@@ -19,7 +19,7 @@ namespace Asset {
             Archive.Serialize("Output", Input.mOutput);
         }
 
-        void SerializeGraph(Serialization::FMemoryArchive& Archive, Asset::FMaterialGraph& Graph) {
+        void SerializeGraph(Serialization::FMemoryArchive& Archive, Asset::FMaterialGraph& Graph, Uint32 Version) {
             Archive.Serialize("OutputX", Graph.mOutputX);
             Archive.Serialize("OutputY", Graph.mOutputY);
             Archive.Serialize("TwoSided", Graph.mTwoSided);
@@ -57,8 +57,26 @@ namespace Asset {
                     Archive.Serialize("Texture", Expression.mTexture);
                 }
 
-                for (Asset::FMaterialExpressionInput& Input : Expression.mInputs) {
-                    SerializeInput(Archive, Input);
+                const Uint32 InputCount{Version >= 7 ? Asset::FMaterialExpression::MaxInputs : Version == 6 ? 4u : 2u};
+                for (Uint32 Index{}; Index < InputCount; ++Index) {
+                    SerializeInput(Archive, Expression.mInputs[Index]);
+                }
+
+                if (Version >= 6 && Expression.mType == Asset::EMaterialExpression::TextureSample) {
+                    Uint32 MipMode{static_cast<Uint32>(Expression.mMipMode)};
+                    Uint32 SamplerSource{static_cast<Uint32>(Expression.mSamplerSource)};
+                    Uint32 SamplerType{static_cast<Uint32>(Expression.mSamplerType)};
+                    Archive.Serialize("MipMode", MipMode);
+                    Archive.Serialize("SamplerSource", SamplerSource);
+                    Archive.Serialize("SamplerType", SamplerType);
+                    Archive.Serialize("MipValue", Expression.mMipValue);
+                    Expression.mMipMode = static_cast<Asset::EMaterialMipMode>(MipMode);
+                    Expression.mSamplerSource = static_cast<Asset::EMaterialSamplerSource>(SamplerSource);
+                    Expression.mSamplerType = static_cast<Asset::EMaterialSamplerType>(SamplerType);
+                } else if (Version >= 7 && Expression.mType == Asset::EMaterialExpression::TextureObject) {
+                    Uint32 SamplerType{static_cast<Uint32>(Expression.mSamplerType)};
+                    Archive.Serialize("SamplerType", SamplerType);
+                    Expression.mSamplerType = static_cast<Asset::EMaterialSamplerType>(SamplerType);
                 }
             }
         }
@@ -98,11 +116,11 @@ namespace Asset {
      * @brief 재질 설정을 바이너리 아카이브에 기록하거나 읽고 지원하지 않는 버전을 거부합니다.
      */
     void Asset::FMaterialAssetData::Serialize(Serialization::FMemoryArchive& Archive) {
-        Uint32 Version{mMaterialGraph ? 5u : 4u};
+        Uint32 Version{mMaterialGraph ? 7u : 4u};
 
         Archive.Serialize("Version", Version);
 
-        if (Archive.HasError() || Version < 1 || Version > 5) {
+        if (Archive.HasError() || Version < 1 || Version > 7) {
             Archive.SetError("Unsupported material asset version");
 
             return;
@@ -110,12 +128,12 @@ namespace Asset {
 
         Archive.Serialize("Name", mName);
 
-        if (Version == 5) {
+        if (Version >= 5) {
             if (Archive.IsLoading()) {
                 mMaterialGraph.emplace();
             }
 
-            SerializeGraph(Archive, *mMaterialGraph);
+            SerializeGraph(Archive, *mMaterialGraph, Version);
 
             return;
         }

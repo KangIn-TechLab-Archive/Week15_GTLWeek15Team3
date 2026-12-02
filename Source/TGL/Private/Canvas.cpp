@@ -431,6 +431,10 @@ ImVec2 TGL::Canvas::GetPointerPosition() {
     return Current->mPointerPosition;
 }
 
+ImVec2 TGL::Canvas::ToScreen(const ImVec2& Position) {
+    return ax::NodeEditor::CanvasToScreen(Position);
+}
+
 float TGL::Canvas::GetZoom() {
     return ax::NodeEditor::GetCurrentZoom();
 }
