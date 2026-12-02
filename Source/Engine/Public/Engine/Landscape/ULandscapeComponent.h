@@ -8,6 +8,7 @@
 
 #include "Core/Literals/QuantityTypes.h"
 #include "Core/Math/FBox.h"
+#include "CoreUObject/TObjectRef.h"
 #include "Engine/Component/UPrimitiveComponent.h"
 #include "Engine/Landscape/FLandscapeHeightmapRegion.h"
 #include "Engine/Landscape/FLandscapeSection.h"
@@ -20,6 +21,7 @@ namespace Engine {
 
     inline constexpr Core::FLength LandscapeQuadSize{Core::FLength::FromBase(1.0f)}; ///< 로컬 지형 쿼드 한 변의 길이이며 1미터입니다.
 
+    class ULandscapeHeightfieldCollisionComponent;
     class ULandscapeSubsystem;
 
     /** @brief 타일 좌표와 높이맵 영역을 바탕으로 지형 한 조각을 배치하고 씬에 제출합니다. */
@@ -28,18 +30,21 @@ namespace Engine {
         GENERATED_BODY()
 
     public:
+        ULandscapeComponent();
+
+    public:
         /**
          * @brief 내장 프리미티브 메시 종류가 없음을 표시합니다.
          * @return 커스텀 격자 메시를 사용하는 EPrimitiveType::Count입니다.
          */
         Engine::EPrimitiveType GetPrimitiveType() const override;
         /**
-         * @brief 타일 해상도에 맞춰 공유하는 평면 격자 메시를 조회합니다.
+         * @brief 타일의 원본 해상도 피킹용 평면 격자 메시를 조회합니다.
          * @return 컴포넌트가 공유 소유하는 메시의 비소유 주소입니다. 준비되기 전에는 nullptr입니다.
          */
         Asset::UStaticMesh* GetStaticMesh() const override;
         /**
-         * @brief 타일을 렌더링하는 데 사용하는 평면 격자 데이터를 조회합니다.
+         * @brief 타일의 홀을 제외한 평면 격자 데이터를 조회합니다.
          * @return 격자 메시 데이터의 참조입니다. 메시가 없으면 빈 데이터입니다.
          */
         const Asset::FMeshData& GetMeshData() const override;
@@ -66,8 +71,7 @@ namespace Engine {
          */
         bool ShouldCreateRenderState() const override;
 
-        /** @brief 물리 바디 생성에 사용할 타일의 런타임 충돌 데이터를 반환합니다. */
-        const PhysicsRuntime::UBodySetup* GetBodySetup() const override;
+        Engine::ULandscapeHeightfieldCollisionComponent* GetCollisionComponent() const;
 
         /**
          * @brief 타일을 변형하는 높이맵 샘플 범위를 조회합니다.
@@ -79,6 +83,16 @@ namespace Engine {
 
         /** @brief 타일의 충돌 쿼드를 시작 꼭짓점에서 반대편 꼭짓점으로 나눌지 반환합니다. */
         bool UsesCollisionTessFlag() const;
+
+        /** @brief 로컬 쿼드에서 PhysX 재질 슬롯 0과 1에 대응하는 두 홀 비트를 조회합니다. */
+        Uint8 GetQuadHoleMask(Uint32 X, Uint32 Y) const;
+
+        /**
+         * @brief 쿼드별 홀 마스크를 저장하고 등록된 타일의 렌더링과 충돌을 갱신합니다.
+         * @param[in] QuadHoleMasks 로컬 Y, X 순서로 배치한 쿼드당 1바이트입니다. 빈 배열로 전체를 복원합니다.
+         * @return 배열 크기와 비트가 유효하고 격자 갱신이 가능하면 true입니다.
+         */
+        bool SetQuadHoleMasks(Core::TArray<Uint8> QuadHoleMasks);
 
         /**
          * @brief 전체 지형에서 타일의 X축 위치를 조회합니다.
@@ -121,14 +135,12 @@ namespace Engine {
 
     private:
         friend class ALandscapeStreamingProxy; ///< 프록시가 영역 원점 변경 후 소유 타일을 재배치할 수 있게 합니다.
+        friend class ULandscapeHeightfieldCollisionComponent;
 
         /** @brief 렌더 격자를 확보하고 타일 배치와 월드 지형 인덱스를 갱신합니다. */
         void OnRegister() override;
         /** @brief 월드 인덱스에서 타일을 제거하고 높이맵과 격자 참조를 해제합니다. */
         void OnUnregister() override;
-        bool ShouldCreatePhysicsState() const override;
-        void OnCreatePhysicsState() override;
-        void OnDestroyPhysicsState() override;
         /**
          * @brief 타일을 기존 좌표에서 제거하고 새 좌표로 배치하고 등록합니다.
          * @param[in] X 새 X 타일 좌표입니다.
@@ -141,8 +153,10 @@ namespace Engine {
          * @return 월드가 소유하는 서브시스템의 비소유 주소입니다. 조회할 수 없으면 nullptr입니다.
          */
         Engine::ULandscapeSubsystem* GetLandscapeSubsystem() const;
-        /** @brief 타일을 갱신합니다. 최초 등록에서는 기반 클래스가 물리 상태를 만듭니다. */
-        void UpdateTile(bool RefreshPhysics = true);
+        /** @brief 타일의 높이맵과 배치를 갱신합니다. */
+        void UpdateTile();
+        /** @brief 홀 마스크를 검증하고 원본 해상도의 피킹 격자를 준비합니다. */
+        bool BuildPickingGrid(const Core::TArray<Uint8>& QuadHoleMasks, std::shared_ptr<Asset::UStaticMesh>& Grid) const;
         /** @brief 필요하면 프록시 루트에 부착하고 영역 원점을 기준으로 타일을 배치합니다. */
         void UpdateTilePlacement();
 
@@ -159,10 +173,14 @@ namespace Engine {
         UPROPERTY(Serialize)
         Uint32 mQuadsPerSide{}; ///< 등록 시 확보할 평면 격자의 한 변 쿼드 수입니다.
 
-        std::shared_ptr<Asset::UStaticMesh> mGrid{}; ///< 등록한 타일이 사용하는 평면 격자 메시의 공유 소유권입니다.
+        UPROPERTY(Serialize)
+        Core::TArray<Uint8> mQuadHoleMasks{}; ///< 로컬 쿼드별 삼각형 홀 비트입니다. 빈 배열은 전체가 막힌 지형입니다.
+
+        std::shared_ptr<Asset::UStaticMesh> mBaseGrid{}; ///< 원본 격자와 타일 전체 경계를 유지합니다.
+        std::shared_ptr<Asset::UStaticMesh> mGrid{}; ///< 원본 해상도에서 피킹에 사용하는 홀 필터링 격자입니다.
         Engine::FLandscapeHeightmapRegion mHeightmapRegion{}; ///< 높이맵 텍스처에서 이 타일이 읽는 영역입니다.
         Engine::FLandscapeWeightmapData mWeightmapData{}; ///< 타일 등록 중 생성한 가중치 리소스입니다.
-        std::shared_ptr<PhysicsRuntime::UBodySetup> mBodySetup{}; ///< 물리 상태가 사용하는 타일 충돌 데이터입니다.
+        CoreUObject::TObjectRef<Engine::ULandscapeHeightfieldCollisionComponent> mCollisionComponent{};
         FBox mLocalBounds{}; ///< 높이맵을 적용한 타일의 로컬 경계 상자입니다.
     };
 

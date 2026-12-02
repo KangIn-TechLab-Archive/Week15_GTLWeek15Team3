@@ -13,6 +13,61 @@
 
 namespace Asset {
 
+    namespace {
+        constexpr Uint32 ShaderSettingsVersion{4};
+        constexpr Uint32 AmbiguousMaterialVersion{5};
+        constexpr Uint32 TaggedMaterialVersion{6};
+
+        void SerializeInput(Serialization::FMemoryArchive& Archive, Asset::FMaterialExpressionInput& Input) {
+            Archive.Serialize("Expression", Input.mExpression);
+            Archive.Serialize("Output", Input.mOutput);
+        }
+
+        void SerializeGraph(Serialization::FMemoryArchive& Archive, Asset::FMaterialGraph& Graph) {
+            Archive.Serialize("OutputX", Graph.mOutputX);
+            Archive.Serialize("OutputY", Graph.mOutputY);
+            Archive.Serialize("TwoSided", Graph.mTwoSided);
+            SerializeInput(Archive, Graph.mBaseColor);
+            SerializeInput(Archive, Graph.mEmissive);
+
+            Uint32 Count{static_cast<Uint32>(Graph.mExpressions.size())};
+            Archive.Serialize("ExpressionCount", Count);
+
+            if (Archive.HasError() || Count > Asset::FMaterialGraph::MaxExpressions) {
+                Archive.SetError("Invalid material expression count");
+
+                return;
+            }
+
+            if (Archive.IsLoading()) {
+                Graph.mExpressions.resize(Count);
+            }
+
+            for (Asset::FMaterialExpression& Expression : Graph.mExpressions) {
+                Archive.Serialize("Id", Expression.mId);
+                Uint32 Type{static_cast<Uint32>(Expression.mType)};
+                Archive.Serialize("Type", Type);
+                Expression.mType = static_cast<Asset::EMaterialExpression>(Type);
+                Archive.Serialize("X", Expression.mX);
+                Archive.Serialize("Y", Expression.mY);
+                Archive.Serialize("Value", Expression.mValue);
+                Archive.Serialize("Components", Expression.mComponents);
+                Archive.Serialize("Mask", Expression.mMask);
+                Archive.Serialize("ParameterName", Expression.mName);
+                bool HasTexture{Expression.mTexture.IsValid()};
+                Archive.Serialize("HasTexture", HasTexture);
+
+                if (HasTexture) {
+                    Archive.Serialize("Texture", Expression.mTexture);
+                }
+
+                for (Asset::FMaterialExpressionInput& Input : Expression.mInputs) {
+                    SerializeInput(Archive, Input);
+                }
+            }
+        }
+    }
+
     /**
      * @brief 기본 설정으로 FMaterialAssetData 객체를 초기화합니다.
      */
@@ -40,27 +95,73 @@ namespace Asset {
 		  mNormalStrength{Material.GetNormalStrength()},
 		  mTwoSided{Material.IsTwoSided()},
 		  mBlendMode{Material.GetBlendMode()},
-		  mLandscapeLayers{Material.GetLandscapeLayers()} {
+		  mLandscapeLayers{Material.GetLandscapeLayers()},
+		  mMaterialGraph{Material.GetMaterialGraph()} {
     }
 
     /**
      * @brief 재질 설정을 바이너리 아카이브에 기록하거나 읽고 지원하지 않는 버전을 거부합니다.
      */
     void Asset::FMaterialAssetData::Serialize(Serialization::FMemoryArchive& Archive) {
-        constexpr Uint32 LandscapeLayersVersion{5};
-        Uint32 Version{LandscapeLayersVersion};
+        Uint32 Version{mMaterialGraph || !mLandscapeLayers.empty() ? TaggedMaterialVersion : ShaderSettingsVersion};
 
         Archive.Serialize("Version", Version);
 
-        if (Archive.HasError() || Version < 1 || Version > LandscapeLayersVersion) {
+        if (Archive.HasError() || Version < 1 || Version > TaggedMaterialVersion) {
             Archive.SetError("Unsupported material asset version");
 
             return;
         }
 
         Archive.Serialize("Name", mName);
+        if (Archive.HasError()) {
+            return;
+        }
 
-        if (Version >= 4) {
+        bool HasGraph{!Archive.IsLoading() && mMaterialGraph.has_value()};
+        if (Version == AmbiguousMaterialVersion) {
+            // 양쪽 브랜치가 버전 5를 사용했습니다. 그래프 전체를 읽을 수 있을 때만 그래프로 해석합니다.
+            // 문자열 위치 콜백은 실제로 선택한 형식을 읽을 때만 실행합니다.
+            auto Probe{Archive};
+            Probe.SetStringReader({});
+            Asset::FMaterialGraph Graph{};
+            SerializeGraph(Probe, Graph);
+
+            Asset::FMaterialGraphProgram Program{};
+            Core::FString Error{};
+            Uint32 ErrorExpression{};
+            HasGraph = !Probe.HasError() && Probe.GetRemainingBytes() == 0 &&
+                Graph.Build(Program, Error, ErrorExpression);
+        } else if (Version == TaggedMaterialVersion) {
+            Archive.Serialize("HasGraph", HasGraph);
+        }
+
+        if (Archive.HasError()) {
+            return;
+        }
+
+        if (Archive.IsLoading()) {
+            mMaterialGraph.reset();
+            mLandscapeLayers.clear();
+            if (HasGraph) {
+                mMaterialGraph.emplace();
+            }
+        }
+
+        if (HasGraph) {
+            SerializeGraph(Archive, *mMaterialGraph);
+        } else {
+            SerializeShaderSettings(Archive, Version);
+        }
+
+        if (!Archive.HasError() && (Version == TaggedMaterialVersion ||
+            (Version == AmbiguousMaterialVersion && !HasGraph))) {
+            SerializeLandscapeLayers(Archive);
+        }
+    }
+
+    void Asset::FMaterialAssetData::SerializeShaderSettings(Serialization::FMemoryArchive& Archive, Uint32 Version) {
+        if (Version >= ShaderSettingsVersion) {
             Archive.Serialize("Shader", mShaderGuid);
 
             if (!mShaderGuid.IsValid()) {
@@ -105,13 +206,9 @@ namespace Asset {
                 mBlendMode = static_cast<Asset::EBlendMode>(BlendMode);
             }
         }
+    }
 
-        // 구버전 파일은 기존 필드에서 끝납니다.
-        if (Version < LandscapeLayersVersion) {
-            mLandscapeLayers.clear();
-            return;
-        }
-
+    void Asset::FMaterialAssetData::SerializeLandscapeLayers(Serialization::FMemoryArchive& Archive) {
         Uint32 LayerCount{static_cast<Uint32>(mLandscapeLayers.size())};
         if (!Archive.BeginArray("LandscapeLayers", LayerCount)) {
             return;
@@ -143,6 +240,17 @@ namespace Asset {
      * @brief 저장한 재질 설정을 각 Setter의 검증을 거쳐 런타임 재질에 적용합니다.
      */
     bool Asset::FMaterialAssetData::ApplyTo(Asset::UMaterial& Material, Core::FString& Error, Asset::FAssetManager* Assets) const {
+        if (!Material.SetLandscapeLayers(mLandscapeLayers)) {
+            Error = "Invalid landscape material layers";
+            return false;
+        }
+
+        if (mMaterialGraph) {
+            Uint32 ErrorExpression{};
+
+            return Assets != nullptr && Material.SetName(mName) && Material.SetMaterialGraph(mMaterialGraph, *Assets, Error, ErrorExpression);
+        }
+
         CoreUObject::TObjectRef<RenderCore::UShader> Shader{};
 
         if (mShaderGuid.IsValid()) {
@@ -165,11 +273,6 @@ namespace Asset {
             return false;
         }
 
-        if (!Material.SetLandscapeLayers(mLandscapeLayers)) {
-            Error = "Invalid landscape material layers";
-            return false;
-        }
-
         return true;
     }
 
@@ -183,17 +286,24 @@ namespace Asset {
             return false;
         }
 
-        for (const Core::FString* Reference : {&mLegacyShaderPath, &mBaseColorTexturePath, &mNormalMapTexturePath, &mSpecularTexturePath, &mEmissiveTexturePath, &mReflectionTexturePath}) {
-            if (!Reference->empty() && Assets.ResolvePath(Core::FilePath::FromUtf8(*Reference), Error).empty()) {
-                return false;
-            }
-        }
-
         for (const auto& Layer : mLandscapeLayers) {
             for (const Core::FString* Path : {&Layer.mAlbedoTexturePath, &Layer.mNormalTexturePath}) {
                 if (Assets.ResolvePath(Core::FilePath::FromUtf8(*Path), Error).empty()) {
                     return false;
                 }
+            }
+        }
+
+        if (mMaterialGraph) {
+            Asset::FMaterialGraphProgram Program{};
+            Uint32 ErrorExpression{};
+
+            return mMaterialGraph->Build(Program, Error, ErrorExpression);
+        }
+
+        for (const Core::FString* Reference : {&mLegacyShaderPath, &mBaseColorTexturePath, &mNormalMapTexturePath, &mSpecularTexturePath, &mEmissiveTexturePath, &mReflectionTexturePath}) {
+            if (!Reference->empty() && Assets.ResolvePath(Core::FilePath::FromUtf8(*Reference), Error).empty()) {
+                return false;
             }
         }
 

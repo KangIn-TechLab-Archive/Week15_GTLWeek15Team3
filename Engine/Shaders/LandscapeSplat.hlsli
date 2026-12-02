@@ -3,9 +3,9 @@
 
 #include "LandscapeWeightmap.hlsli"
 
-Texture2D<float4> LandscapeWeightmap : register(t20);
-Texture2D<float4> LandscapeAlbedo[4] : register(t21);
-Texture2D<float4> LandscapeNormal[4] : register(t25);
+Texture2D<float4> LandscapeWeightmap : register(t32);
+Texture2D<float4> LandscapeAlbedo[4] : register(t33);
+Texture2D<float4> LandscapeNormal[4] : register(t37);
 SamplerState LandscapeWeightmapSampler : register(s2);
 
 void EvaluateLandscapeSplat(FPixelInput Input, out float3 Albedo, out float3 NormalWS) {

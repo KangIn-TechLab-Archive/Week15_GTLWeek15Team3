@@ -67,6 +67,17 @@ namespace RenderCore {
             return false;
         }
 
+        if (!mPixelCoverageInclude.empty()) {
+            if (!mTargetProfile.starts_with("ps_")) {
+                Diagnostics = "Pixel coverage requires a pixel shader profile";
+                return false;
+            }
+
+            if (!RenderCore::ShaderFile::NormalizePath(mPixelCoverageInclude, mPixelCoverageInclude, Diagnostics)) {
+                return false;
+            }
+        }
+
         for (std::filesystem::path& Directory : mIncludeDirectories) {
             if (!RenderCore::ShaderFile::NormalizePath(Directory, Directory, Diagnostics)) {
                 return false;
@@ -117,6 +128,15 @@ namespace RenderCore {
 
         for (const std::filesystem::path& Directory : mIncludeDirectories) {
             RenderCore::ShaderFile::AppendString(Data, Core::FilePath::ToGenericUtf8(Directory));
+        }
+
+        if (!mPixelCoverageInclude.empty()) {
+            RenderCore::ShaderFile::AppendString(Data, "Macaw-PixelCoverage-1");
+            RenderCore::ShaderFile::AppendString(Data, Core::FilePath::ToGenericUtf8(mPixelCoverageInclude));
+        }
+
+        if (!mGeneratedSource.empty()) {
+            RenderCore::ShaderFile::AppendString(Data, mGeneratedSource);
         }
 
         return Core::FString{reinterpret_cast<const char*>(Data.data()), Data.size()};

@@ -83,6 +83,11 @@ namespace RenderCore {
          * @brief HLSL 컴파일러에 전달할 컴파일 옵션 비트입니다.
          */
         Uint32 mCompileFlags{D3DCOMPILE_ENABLE_STRICTNESS};
+
+        /** @brief 픽셀 진입점에 삽입할 ApplyMacawPixelCoverage(float2) 함수의 include 경로입니다. */
+        std::filesystem::path mPixelCoverageInclude{};
+
+        Core::FString mGeneratedSource{};
     };
 
 }

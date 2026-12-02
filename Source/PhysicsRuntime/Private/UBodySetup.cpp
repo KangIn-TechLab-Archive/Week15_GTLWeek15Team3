@@ -73,12 +73,16 @@ namespace PhysicsRuntime {
         return mAggGeom;
     }
 
-    void PhysicsRuntime::UBodySetup::SetHeightField(Core::TArray<std::uint16_t> Samples, Uint32 SamplesPerSide, float QuadSize, float MinimumHeight, float MaximumHeight, bool SetTessFlag) {
-        mHeightField = {std::move(Samples), SamplesPerSide, QuadSize, MinimumHeight, MaximumHeight, SetTessFlag};
+    void PhysicsRuntime::UBodySetup::SetHeightField(Core::TArray<std::uint16_t> Samples, Uint32 SamplesPerSide, float QuadSize, float MinimumHeight, float MaximumHeight, bool SetTessFlag, Core::TArray<Uint8> QuadHoleMasks) {
+        mHeightField = {std::move(Samples), SamplesPerSide, QuadSize, MinimumHeight, MaximumHeight, SetTessFlag, std::move(QuadHoleMasks)};
     }
 
     bool PhysicsRuntime::UBodySetup::HasHeightField() const {
         return !mHeightField.mSamples.empty();
+    }
+
+    const PhysicsRuntime::FHeightFieldData* PhysicsRuntime::UBodySetup::GetHeightField() const {
+        return HasHeightField() ? &mHeightField : nullptr;
     }
 
     bool PhysicsRuntime::UBodySetup::AttachHeightField(physx::PxRigidActor& Actor, const FVector& Scale, const PhysicsRuntime::FPhysicsRuntime& Runtime, const physx::PxMaterial& Material) const {
@@ -87,6 +91,11 @@ namespace PhysicsRuntime {
         constexpr Int32 SampleOffset{32768};
         const Uint32 Side{mHeightField.mSamplesPerSide};
         if (Side < 2 || mHeightField.mSamples.size() != static_cast<Index_t>(Side) * Side) {
+            return false;
+        }
+        const Index_t Quads{Side - 1};
+        const auto& QuadHoleMasks{mHeightField.mQuadHoleMasks};
+        if (!QuadHoleMasks.empty() && QuadHoleMasks.size() != Quads * Quads) {
             return false;
         }
 
@@ -107,13 +116,17 @@ namespace PhysicsRuntime {
         }
 
         Core::TArray<physx::PxHeightFieldSample> Samples(mHeightField.mSamples.size());
+        constexpr physx::PxU8 Hole{physx::PxHeightFieldMaterial::eHOLE};
         for (Index_t Index{}; Index < Samples.size(); ++Index) {
             const Int32 Packed{mHeightField.mSamples[Index]};
             const Int32 Ordered{FirstHeight <= LastHeight ? Packed : MaxPackedHeight - Packed};
             auto& Sample{Samples[Index]};
             Sample.height = static_cast<physx::PxI16>(std::round((Ordered - SampleOffset) * SampleScale));
-            Sample.materialIndex0 = 0;
-            Sample.materialIndex1 = 0;
+            const Index_t X{Index % Side};
+            const Index_t Y{Index / Side};
+            const Uint8 HoleMask{!QuadHoleMasks.empty() && X < Quads && Y < Quads ? QuadHoleMasks[Y * Quads + X] : Uint8{0}};
+            Sample.materialIndex0 = (HoleMask & HeightFieldTriangle0Hole) != 0 ? Hole : physx::PxU8{0};
+            Sample.materialIndex1 = (HoleMask & HeightFieldTriangle1Hole) != 0 ? Hole : physx::PxU8{0};
             if (mHeightField.mSetTessFlag) {
                 Sample.setTessFlag();
             } else {

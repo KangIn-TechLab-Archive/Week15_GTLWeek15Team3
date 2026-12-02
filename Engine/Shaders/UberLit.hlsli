@@ -5,7 +5,7 @@
 
 #include "LightingCommon.hlsli"
 
-#if defined(MACAW_LANDSCAPE_SPLAT)
+#if defined(MACAW_LANDSCAPE_SPLAT) && !defined(MACAW_MATERIAL_GRAPH)
 #include "LandscapeSplat.hlsli"
 #endif
 
@@ -29,8 +29,7 @@ struct FSurfaceMaterial {
  */
 FSurfaceMaterial ReadSurfaceMaterial(FPixelInput Input, bool IsFrontFace) {
     FSurfaceMaterial Surface = {(FSurfaceMaterial)0};
-
-#if defined(MACAW_LANDSCAPE_SPLAT)
+#if defined(MACAW_LANDSCAPE_SPLAT) && !defined(MACAW_MATERIAL_GRAPH)
     if (LandscapeWeightmapEnabled != 0u) {
         float3 Albedo;
         EvaluateLandscapeSplat(Input, Albedo, Surface.mNormal);
@@ -38,7 +37,13 @@ FSurfaceMaterial ReadSurfaceMaterial(FPixelInput Input, bool IsFrontFace) {
     } else
 #endif
     {
+#if defined(MACAW_MATERIAL_GRAPH)
+        float3 GraphBaseColor;
+        EvaluateMaterialGraph(Input, GraphBaseColor, Surface.mEmissive);
+        Surface.mColor = float4(GraphBaseColor, 1.0f);
+#else
         Surface.mColor = BaseColor * Input.mColor * BaseColorTexture.Sample(MaterialSampler, Input.mUV);
+#endif
         Surface.mNormal = SafeNormal(Input.mNormal);
 
 #if defined(MACAW_PREVIEW_FLOOR)
@@ -57,6 +62,7 @@ FSurfaceMaterial ReadSurfaceMaterial(FPixelInput Input, bool IsFrontFace) {
 
 #if !defined(MACAW_UNLIT) && !defined(WORLD_NORMAL)
     Surface.mSpecularTint = SpecularColor.rgb;
+#if !defined(MACAW_MATERIAL_GRAPH)
     Surface.mEmissive = EmissiveColor.rgb;
 
     if (TextureFlags.x > 0.0f) {
@@ -82,6 +88,7 @@ FSurfaceMaterial ReadSurfaceMaterial(FPixelInput Input, bool IsFrontFace) {
         Surface.mEmissive += ReflectionTexture.SampleLevel(MaterialSampler, ReflectionUV, 0).rgb * Surface.mReflectionTint;
         Surface.mReflectionTint = 0.0f;
     }
+#endif
 #endif
 #endif
 

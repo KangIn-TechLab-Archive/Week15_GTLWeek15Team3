@@ -13,11 +13,13 @@
 #include "Core/FName.h"
 #include "Core/FRevision.h"
 #include "Asset/EBlendMode.h"
+#include "Asset/FMaterialGraph.h"
 #include "CoreUObject/UObject.h"
 #include "Core/Math/FVector4.h"
 #include "RenderCore/TConstantBuffer.h"
 
 #include <d3d11.h>
+#include <optional>
 #include <wrl/client.h>
 #include "UMaterial.generated.h"
 
@@ -59,6 +61,11 @@ namespace Asset {
         const Core::TArray<Asset::FLandscapeMaterialLayer>& GetLandscapeLayers() const;
         bool SetLandscapeLayers(Core::TArray<Asset::FLandscapeMaterialLayer> Layers);
         const FLandscapeLayerTextures& GetLandscapeLayerTextures() const;
+
+        const std::optional<Asset::FMaterialGraph>& GetMaterialGraph() const;
+        const Asset::FMaterialGraphProgram& GetMaterialGraphProgram() const;
+        bool SetMaterialGraph(const std::optional<Asset::FMaterialGraph>& Graph, Asset::FAssetManager& Assets, Core::FString& Error, Uint32& ErrorExpression);
+        void BindMaterialGraph(ID3D11DeviceContext* Context, ID3D11ShaderResourceView* DefaultTexture) const;
 
         /**
          * @brief 머티리얼의 셰이더 객체 참조를 반환합니다.
@@ -493,6 +500,11 @@ namespace Asset {
          * @brief GPU 상수 버퍼 갱신 필요 여부입니다.
          */
         bool mConstantsDirty{true};
+        std::optional<Asset::FMaterialGraph> mMaterialGraph{};
+        Asset::FMaterialGraphProgram mMaterialGraphProgram{};
+        Core::TStaticArray<CoreUObject::TObjectRef<Asset::UTexture2D>, Asset::FMaterialGraph::MaxTextures> mGraphTextures{};
+        RenderCore::TConstantBuffer<Core::TStaticArray<float, Asset::FMaterialGraph::MaxParameters * 4>> mGraphParameters{};
+        bool mGraphParametersDirty{true};
     };
 
 }

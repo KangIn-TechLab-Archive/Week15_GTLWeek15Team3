@@ -2,6 +2,7 @@
 #include "Engine/Landscape/ULandscapeComponent.h"
 #include "Asset/UStaticMesh.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "PhysicsRuntime/UBodySetup.h"
 
 #include <bit>
 #include <mutex>
@@ -11,14 +12,18 @@ using namespace Engine;
 
 /** @brief 프록시가 공유할 타일 격자 메시를 생성하는 내부 구현입니다. */
 namespace {
+    constexpr Uint32 MaxLandscapeQuads{1024};
 
     /**
      * @brief 원점을 첫 모서리로 하는 타일용 평면 격자와 UV를 만듭니다.
      * @param[in] BaseQuads 타일 크기를 정하는 원본 쿼드 수입니다.
      * @param[in] GridQuads 각 LOD의 한 변 쿼드 수입니다.
+     * @param[in] SetTessFlag 홀이 있는 쿼드에 사용할 PhysX 대각선 방향입니다.
+     * @param[in] QuadHoleMasks 원본 해상도 격자에 적용할 쿼드별 홀 비트입니다.
+     * @param[in] OmitHoles 피킹용 격자에서 홀 삼각형을 제외할지 지정합니다.
      * @return 각 쿼드를 위쪽을 향하는 삼각형 두 개로 나눈 메시 데이터입니다.
      */
-    Asset::FMeshData BuildGrid(Uint32 BaseQuads, Uint32 GridQuads) {
+    Asset::FMeshData BuildGrid(Uint32 BaseQuads, Uint32 GridQuads, bool SetTessFlag, std::span<const Uint8> QuadHoleMasks, bool OmitHoles) {
         // 타일 크기는 고정하고 LOD에 따라 정점 간격을 조절합니다.
         const float TileWidth{Engine::LandscapeQuadSize.GetBase() * static_cast<float>(BaseQuads)};
         const float VertexSpacing{TileWidth / static_cast<float>(GridQuads)};
@@ -47,31 +52,50 @@ namespace {
             }
         }
 
-        // 기존 그리드와 같은 정점 순서로 쿼드당 삼각형 두 개를 만듭니다.
+        // 기본 Plane과 같은 정점 순서로 각 Quad를 위쪽을 향하는 삼각형 두 개로 나눕니다.
         for (Uint32 Y{}; Y < GridQuads; ++Y) {
             for (Uint32 X{}; X < GridQuads; ++X) {
-                const Uint32 Start{Y * Side + X};
-                Indices.insert(Indices.end(), {Start, Start + 1u, Start + Side + 1u, Start, Start + Side + 1u, Start + Side});
+                const Uint32 A{Y * Side + X};
+                const Uint32 B{A + 1};
+                const Uint32 D{A + Side};
+                const Uint32 C{D + 1};
+                const Uint8 HoleMask{QuadHoleMasks.empty() ? Uint8{0} : QuadHoleMasks[Y * GridQuads + X]};
+                const bool UseDefaultDiagonal{SetTessFlag || HoleMask == 0};
+                const Uint8 OmittedFaces{OmitHoles ? HoleMask : Uint8{0}};
+                if ((OmittedFaces & PhysicsRuntime::HeightFieldTriangle1Hole) == 0) {
+                    Indices.insert(Indices.end(), {UseDefaultDiagonal ? A : B, UseDefaultDiagonal ? B : C, UseDefaultDiagonal ? C : D});
+                }
+                if ((OmittedFaces & PhysicsRuntime::HeightFieldTriangle0Hole) == 0) {
+                    Indices.insert(Indices.end(), {A, UseDefaultDiagonal ? C : B, D});
+                }
             }
         }
 
         return Mesh;
     }
 
-    std::shared_ptr<Asset::UStaticMesh> CreateLandscapeGrid(Uint32 BaseQuads, Uint32 GridQuads) {
+    std::shared_ptr<Asset::UStaticMesh> CreateLandscapeGrid(Uint32 BaseQuads, Uint32 GridQuads, bool SetTessFlag = true, std::span<const Uint8> QuadHoleMasks = {}, bool OmitHoles = true) {
+        auto Data{BuildGrid(BaseQuads, GridQuads, SetTessFlag, QuadHoleMasks, OmitHoles)};
+        if (Data.GetIndices().empty()) {
+            return {};
+        }
+
         std::shared_ptr<Asset::UStaticMesh> Mesh{CoreUObject::NewObject<Asset::UStaticMesh>()};
-        if (Mesh == nullptr || !Mesh->SetMeshData(BuildGrid(BaseQuads, GridQuads))) {
+        if (Mesh == nullptr || !Mesh->SetMeshData(std::move(Data))) {
             return {};
         }
 
         return Mesh;
     }
+
 }
 
-std::shared_ptr<Asset::UStaticMesh> Engine::AcquireLandscapeGrid(Uint32 Quads) {
-    constexpr Uint32 MaxQuads{1024};
-    if (Quads == 0u || Quads > MaxQuads) {
+std::shared_ptr<Asset::UStaticMesh> Engine::AcquireLandscapeGrid(Uint32 Quads, bool SetTessFlag, std::span<const Uint8> QuadHoleMasks) {
+    if (Quads == 0u || Quads > MaxLandscapeQuads) {
         return {};
+    }
+    if (!QuadHoleMasks.empty()) {
+        return QuadHoleMasks.size() == static_cast<Index_t>(Quads) * Quads ? CreateLandscapeGrid(Quads, Quads, SetTessFlag, QuadHoleMasks) : nullptr;
     }
 
     static Core::TMap<Uint32, std::weak_ptr<Asset::UStaticMesh>> Grids{};
@@ -87,6 +111,14 @@ std::shared_ptr<Asset::UStaticMesh> Engine::AcquireLandscapeGrid(Uint32 Quads) {
     auto Mesh{CreateLandscapeGrid(Quads, Quads)};
     CachedGrid = Mesh;
     return Mesh;
+}
+
+std::shared_ptr<Asset::UStaticMesh> Engine::CreateLandscapeSurfaceGrid(Uint32 Quads, std::span<const Uint8> QuadHoleMasks) {
+    if (Quads == 0u || Quads > MaxLandscapeQuads || QuadHoleMasks.size() != static_cast<Index_t>(Quads) * Quads) {
+        return {};
+    }
+
+    return CreateLandscapeGrid(Quads, Quads, false, QuadHoleMasks, false);
 }
 
 std::shared_ptr<const Engine::FLandscapeGridLods> Engine::AcquireLandscapeGridLods(Uint32 BaseQuads) {
@@ -126,13 +158,18 @@ std::shared_ptr<const Engine::FLandscapeGridLods> Engine::AcquireLandscapeGridLo
     return Lods;
 }
 
-FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap, const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding, std::shared_ptr<const FLandscapeGridLods> GridLods, const FLandscapeTileLocation& TileLocation, const FLandscapeWeightmapData& WeightmapData)
+FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(
+    std::shared_ptr<Asset::UStaticMesh> Grid, std::shared_ptr<Asset::UTexture2D> Heightmap,
+    const FVector2& HeightmapOrigin, const FLandscapeHeightEncoding& HeightEncoding,
+    std::shared_ptr<const FLandscapeGridLods> GridLods, const FLandscapeTileLocation& TileLocation,
+    FLandscapeHoleMask HoleMask, const FLandscapeWeightmapData& WeightmapData)
     : mGrid{std::move(Grid)},
       mHeightmap{std::move(Heightmap)},
       mHeightmapOrigin{HeightmapOrigin},
       mHeightEncoding{HeightEncoding},
       mGridLods{std::move(GridLods)},
       mTileLocation{TileLocation},
+      mHoleMask{std::move(HoleMask)},
       mWeightmapData{WeightmapData} {
 }
 
