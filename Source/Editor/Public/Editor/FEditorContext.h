@@ -60,6 +60,7 @@ namespace Editor {
 
     class UEditorActorSubsystem;
     class USubobjectDataSubsystem;
+	class FWorldPartitionEditorCache;
 
     class FEditorViewport;
     struct FLandscapeCreateSettings;
@@ -652,6 +653,8 @@ namespace Editor {
          * @return 컨텍스트가 유지하는 경로의 참조입니다.
          */
         const std::filesystem::path& GetScenePath() const;
+		Uint64 GetSceneRevision() const;
+		FWorldPartitionEditorCache& GetWorldPartitionCache();
 
         /**
          * @brief 마지막 저장 이후 변경 여부를 반환합니다.
@@ -1146,6 +1149,7 @@ namespace Editor {
          * @brief 현재 장면 파일 경로입니다.
          */
         std::filesystem::path mScenePath{};
+		std::unique_ptr<FWorldPartitionEditorCache> mWorldPartitionCache{};
 
         /**
          * @brief 실행 취소·다시 실행할 장면 편집 명령 목록입니다.

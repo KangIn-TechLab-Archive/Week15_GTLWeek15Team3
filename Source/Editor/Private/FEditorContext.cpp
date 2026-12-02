@@ -11,6 +11,7 @@
 #include "Editor/Subsystem/UEditorActorSubsystem.h"
 #include "Editor/Subsystem/USubobjectDataSubsystem.h"
 #include "Editor/FEditorViewport.h"
+#include "WorldPartition/FWorldPartitionBuilder.h"
 #include "Editor/Landscape/FLandscapeCreateSettings.h"
 #include "Core/FilePath.h"
 #include "Engine/FProject.h"
@@ -118,7 +119,8 @@ namespace Editor {
      * @brief 편집에 필요한 엔진의 비소유 연결을 구성합니다.
      */
     Editor::FEditorContext::FEditorContext(Engine::UEngine* Engine)
-		: mEngine{Engine} {
+		: mEngine{Engine},
+		  mWorldPartitionCache{std::make_unique<Editor::FWorldPartitionEditorCache>()} {
         RegisterConsoleCommands();
     }
 
@@ -1181,6 +1183,7 @@ namespace Editor {
 
         mScenePath = ScenePath;
         mSavedSceneRevision = mSceneRevision;
+		mWorldPartitionCache->InvalidateBuildStatus();
 
         AddLog("Saved " + Core::FilePath::ToUtf8(ScenePath));
 
@@ -1414,6 +1417,14 @@ namespace Editor {
     const std::filesystem::path& Editor::FEditorContext::GetScenePath() const {
         return mScenePath;
     }
+
+	Uint64 Editor::FEditorContext::GetSceneRevision() const {
+		return mSceneRevision;
+	}
+
+	Editor::FWorldPartitionEditorCache& Editor::FEditorContext::GetWorldPartitionCache() {
+		return *mWorldPartitionCache;
+	}
 
     /**
      * @brief 저장 후 변경되어 저장이 필요한 장면인지 검사합니다.
