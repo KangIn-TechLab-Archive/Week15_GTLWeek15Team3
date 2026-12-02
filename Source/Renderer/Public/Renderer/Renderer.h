@@ -512,7 +512,7 @@ namespace Renderer {
          * @brief 머티리얼 텍스처용 반복 샘플러입니다.
          */
         Microsoft::WRL::ComPtr<ID3D11SamplerState> mMaterialSampler{};
-        Microsoft::WRL::ComPtr<ID3D11SamplerState> mMaterialClampSampler{};
+		Microsoft::WRL::ComPtr<ID3D11SamplerState> mMaterialClampSampler{};
 
         /**
          * @brief 셰이더와 양면 정책별 파이프라인 캐시입니다.

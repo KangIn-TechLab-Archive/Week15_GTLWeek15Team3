@@ -158,6 +158,9 @@ namespace Engine {
         void UpdateTilePlacement();
 
     private:
+        UPROPERTY(Serialize)
+        Core::FString mMaterialPath{}; ///< 이 지형 타일에 적용할 표면 재질의 프로젝트 상대 경로입니다.
+
         UPROPERTY(Edit, Serialize, Category = "Landscape", Getter = GetTileX, Setter = SetTileX)
         Int32 mTileX{}; ///< 전체 지형의 X 타일 좌표입니다.
 
