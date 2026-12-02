@@ -15,15 +15,17 @@ namespace Asset {
 
     namespace {
         constexpr Uint32 ShaderSettingsVersion{4};
-        constexpr Uint32 AmbiguousMaterialVersion{5};
-        constexpr Uint32 TaggedMaterialVersion{6};
+        constexpr Uint32 InitialGraphVersion{5};
+        constexpr Uint32 TextureSamplingGraphVersion{6};
+        constexpr Uint32 TextureObjectGraphVersion{7};
+        constexpr Uint32 TaggedMaterialVersion{8};
 
         void SerializeInput(Serialization::FMemoryArchive& Archive, Asset::FMaterialExpressionInput& Input) {
             Archive.Serialize("Expression", Input.mExpression);
             Archive.Serialize("Output", Input.mOutput);
         }
 
-        void SerializeGraph(Serialization::FMemoryArchive& Archive, Asset::FMaterialGraph& Graph) {
+        void SerializeGraph(Serialization::FMemoryArchive& Archive, Asset::FMaterialGraph& Graph, Uint32 Version) {
             Archive.Serialize("OutputX", Graph.mOutputX);
             Archive.Serialize("OutputY", Graph.mOutputY);
             Archive.Serialize("TwoSided", Graph.mTwoSided);
@@ -61,10 +63,42 @@ namespace Asset {
                     Archive.Serialize("Texture", Expression.mTexture);
                 }
 
-                for (Asset::FMaterialExpressionInput& Input : Expression.mInputs) {
-                    SerializeInput(Archive, Input);
+                const Uint32 InputCount{Version >= TextureObjectGraphVersion ? Asset::FMaterialExpression::MaxInputs
+                    : Version == TextureSamplingGraphVersion ? 4u : 2u};
+                for (Uint32 Index{}; Index < InputCount; ++Index) {
+                    SerializeInput(Archive, Expression.mInputs[Index]);
+                }
+
+                if (Version >= TextureSamplingGraphVersion && Expression.mType == Asset::EMaterialExpression::TextureSample) {
+                    Uint32 MipMode{static_cast<Uint32>(Expression.mMipMode)};
+                    Uint32 SamplerSource{static_cast<Uint32>(Expression.mSamplerSource)};
+                    Uint32 SamplerType{static_cast<Uint32>(Expression.mSamplerType)};
+                    Archive.Serialize("MipMode", MipMode);
+                    Archive.Serialize("SamplerSource", SamplerSource);
+                    Archive.Serialize("SamplerType", SamplerType);
+                    Archive.Serialize("MipValue", Expression.mMipValue);
+                    Expression.mMipMode = static_cast<Asset::EMaterialMipMode>(MipMode);
+                    Expression.mSamplerSource = static_cast<Asset::EMaterialSamplerSource>(SamplerSource);
+                    Expression.mSamplerType = static_cast<Asset::EMaterialSamplerType>(SamplerType);
+                } else if (Version >= TextureObjectGraphVersion && Expression.mType == Asset::EMaterialExpression::TextureObject) {
+                    Uint32 SamplerType{static_cast<Uint32>(Expression.mSamplerType)};
+                    Archive.Serialize("SamplerType", SamplerType);
+                    Expression.mSamplerType = static_cast<Asset::EMaterialSamplerType>(SamplerType);
                 }
             }
+        }
+
+        bool CanReadStandaloneGraph(const Serialization::FMemoryArchive& Archive, Uint32 Version) {
+            auto Probe{Archive};
+            Probe.SetStringReader({});
+            Asset::FMaterialGraph Graph{};
+            SerializeGraph(Probe, Graph, Version);
+
+            Asset::FMaterialGraphProgram Program{};
+            Core::FString Error{};
+            Uint32 ErrorExpression{};
+            return !Probe.HasError() && Probe.GetRemainingBytes() == 0 &&
+                Graph.Build(Program, Error, ErrorExpression);
         }
     }
 
@@ -103,7 +137,8 @@ namespace Asset {
      * @brief 재질 설정을 바이너리 아카이브에 기록하거나 읽고 지원하지 않는 버전을 거부합니다.
      */
     void Asset::FMaterialAssetData::Serialize(Serialization::FMemoryArchive& Archive) {
-        Uint32 Version{mMaterialGraph || !mLandscapeLayers.empty() ? TaggedMaterialVersion : ShaderSettingsVersion};
+        Uint32 Version{!mLandscapeLayers.empty() ? TaggedMaterialVersion
+            : mMaterialGraph ? TextureObjectGraphVersion : ShaderSettingsVersion};
 
         Archive.Serialize("Version", Version);
 
@@ -118,21 +153,20 @@ namespace Asset {
             return;
         }
 
-        bool HasGraph{!Archive.IsLoading() && mMaterialGraph.has_value()};
-        if (Version == AmbiguousMaterialVersion) {
-            // 양쪽 브랜치가 버전 5를 사용했습니다. 그래프 전체를 읽을 수 있을 때만 그래프로 해석합니다.
-            // 문자열 위치 콜백은 실제로 선택한 형식을 읽을 때만 실행합니다.
-            auto Probe{Archive};
-            Probe.SetStringReader({});
-            Asset::FMaterialGraph Graph{};
-            SerializeGraph(Probe, Graph);
-
-            Asset::FMaterialGraphProgram Program{};
-            Core::FString Error{};
-            Uint32 ErrorExpression{};
-            HasGraph = !Probe.HasError() && Probe.GetRemainingBytes() == 0 &&
-                Graph.Build(Program, Error, ErrorExpression);
-        } else if (Version == TaggedMaterialVersion) {
+        bool HasGraph{Version == TextureObjectGraphVersion};
+        bool HasLandscapeSection{Version == TaggedMaterialVersion};
+        Uint32 GraphVersion{Version};
+        if (Version == InitialGraphVersion || Version == TextureSamplingGraphVersion) {
+            // 이전 브랜치에서 5와 6은 그래프 전용 형식과 지형 레이어 형식에 모두 사용했습니다.
+            HasGraph = CanReadStandaloneGraph(Archive, Version);
+            HasLandscapeSection = !HasGraph;
+            if (HasLandscapeSection && Version == TextureSamplingGraphVersion) {
+                // 이전 병합의 버전 6은 태그 뒤에 버전 5 그래프를 저장했습니다.
+                Archive.Serialize("HasGraph", HasGraph);
+                GraphVersion = InitialGraphVersion;
+            }
+        } else if (HasLandscapeSection) {
+            HasGraph = !Archive.IsLoading() && mMaterialGraph.has_value();
             Archive.Serialize("HasGraph", HasGraph);
         }
 
@@ -149,13 +183,12 @@ namespace Asset {
         }
 
         if (HasGraph) {
-            SerializeGraph(Archive, *mMaterialGraph);
+            SerializeGraph(Archive, *mMaterialGraph, GraphVersion);
         } else {
             SerializeShaderSettings(Archive, Version);
         }
 
-        if (!Archive.HasError() && (Version == TaggedMaterialVersion ||
-            (Version == AmbiguousMaterialVersion && !HasGraph))) {
+        if (!Archive.HasError() && HasLandscapeSection) {
             SerializeLandscapeLayers(Archive);
         }
     }

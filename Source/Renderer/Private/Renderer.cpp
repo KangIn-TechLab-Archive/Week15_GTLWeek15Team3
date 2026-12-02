@@ -84,8 +84,10 @@ namespace Renderer {
 
         void UnbindMaterialGraph(ID3D11DeviceContext* Context) {
             Core::TStaticArray<ID3D11ShaderResourceView*, Asset::FMaterialGraph::MaxTextures> Resources{};
+            Core::TStaticArray<ID3D11SamplerState*, Asset::FMaterialGraph::MaxTextures + 1> Samplers{};
             ID3D11Buffer* Parameters{};
             Context->PSSetShaderResources(Asset::FMaterialGraph::TextureSlot, static_cast<UINT>(Resources.size()), Resources.data());
+            Context->PSSetSamplers(Asset::FMaterialGraph::ClampSamplerSlot, static_cast<UINT>(Samplers.size()), Samplers.data());
             Context->PSSetConstantBuffers(Asset::FMaterialGraph::ParameterSlot, 1, &Parameters);
         }
 
@@ -257,7 +259,7 @@ namespace Renderer {
         mDefaultMaterialTexture.reset();
         mCheckerboardBackground.Reset();
         mMaterialSampler.Reset();
-        mLandscapeWeightmapSampler.Reset();
+        mMaterialClampSampler.Reset();
 
         mLineVertexShader.Reset();
         mLinePixelShader.Reset();
@@ -1195,7 +1197,7 @@ namespace Renderer {
         Sampler.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
         Sampler.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
         Sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-        if (FAILED(mDevice->CreateSamplerState(&Sampler, mLandscapeWeightmapSampler.GetAddressOf()))) {
+        if (FAILED(mDevice->CreateSamplerState(&Sampler, mMaterialClampSampler.GetAddressOf()))) {
             return false;
         }
 
@@ -1990,6 +1992,7 @@ namespace Renderer {
         constexpr UINT WeightmapTextureSlot{32};
         constexpr UINT LandscapeLayerTextureSlot{33};
         constexpr UINT WeightmapSamplerSlot{2};
+        constexpr UINT LandscapeLayerSamplerSlot{11};
         constexpr Index_t WeightmapConstantsSlot{8};
         const bool OpaquePass{Pass == Renderer::EMeshPass::OpaqueMeshPass};
         const bool TranslucencyPass{Pass == Renderer::EMeshPass::TranslucencyMeshPass};
@@ -2081,7 +2084,11 @@ namespace Renderer {
 
                 Asset::UTexture2D* Texture{Command.mMaterial->GetBaseColorTexture()};
                 ID3D11ShaderResourceView* Resource{Texture != nullptr ? Texture->GetShaderResourceView() : mDefaultMaterialTexture->GetShaderResourceView()};
-                ID3D11SamplerState* Sampler{mMaterialSampler.Get()};
+                const bool Landscape{Command.mPrimitive->mProxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape};
+                const bool GraphMaterial{Command.mMaterial->GetMaterialGraph().has_value()};
+                ID3D11SamplerState* Sampler{
+                    Landscape && !GraphMaterial ? mMaterialClampSampler.Get() : mMaterialSampler.Get(),
+                };
 
                 Command.mMaterial->BindConstants(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 2);
 
@@ -2100,16 +2107,15 @@ namespace Renderer {
                 mContext->VSSetSamplers(0, 1, &Sampler);
                 mContext->PSSetSamplers(0, 1, &Sampler);
 
-                if (Command.mMaterial->GetMaterialGraph()) {
-                    Command.mMaterial->BindMaterialGraph(mContext.Get(), mDefaultMaterialTexture->GetShaderResourceView());
+                if (GraphMaterial) {
+                    Command.mMaterial->BindMaterialGraph(mContext.Get(), mDefaultMaterialTexture->GetShaderResourceView(), Sampler, mMaterialClampSampler.Get());
                     GraphResourcesBound = true;
                 } else if (GraphResourcesBound) {
                     UnbindMaterialGraph(mContext.Get());
                     GraphResourcesBound = false;
                 }
 
-                if (SurfacePass && !GraphResourcesBound &&
-                    Command.mPrimitive->mProxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape) {
+                if (SurfacePass && Landscape && !GraphMaterial) {
                     const auto& Textures{Command.mMaterial->GetLandscapeLayerTextures()};
                     Core::TStaticArray<ID3D11ShaderResourceView*, Asset::UMaterial::LandscapeLayerCount * 2> Views{};
                     for (Index_t Index{}; Index < Views.size(); ++Index) {
@@ -2118,9 +2124,11 @@ namespace Renderer {
                     }
 
                     // 공용 레이어 텍스처는 머티리얼 전환 시 바인딩하고, 가중치는 타일별로 바인딩합니다.
-                    ID3D11SamplerState* WeightmapSampler{mLandscapeWeightmapSampler.Get()};
+                    ID3D11SamplerState* WeightmapSampler{mMaterialClampSampler.Get()};
+                    ID3D11SamplerState* LayerSampler{mMaterialSampler.Get()};
                     mContext->PSSetShaderResources(LandscapeLayerTextureSlot, static_cast<UINT>(Views.size()), Views.data());
                     mContext->PSSetSamplers(WeightmapSamplerSlot, 1, &WeightmapSampler);
+                    mContext->PSSetSamplers(LandscapeLayerSamplerSlot, 1, &LayerSampler);
                 }
 
                 LastMaterial = Command.mMaterial;
@@ -2222,6 +2230,7 @@ namespace Renderer {
             mContext->PSSetShaderResources(WeightmapTextureSlot, 1, &Empty);
             mContext->PSSetShaderResources(LandscapeLayerTextureSlot, static_cast<UINT>(EmptyLayerResources.size()), EmptyLayerResources.data());
             mContext->PSSetSamplers(WeightmapSamplerSlot, 1, &EmptySampler);
+            mContext->PSSetSamplers(LandscapeLayerSamplerSlot, 1, &EmptySampler);
             mLandscapeWeightmapBuffer.Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, WeightmapConstantsSlot);
             mContext->PSSetShaderResources(0, 1, &Empty);
             mContext->VSSetShaderResources(1, 1, &Empty);

@@ -65,7 +65,7 @@ namespace Asset {
         const std::optional<Asset::FMaterialGraph>& GetMaterialGraph() const;
         const Asset::FMaterialGraphProgram& GetMaterialGraphProgram() const;
         bool SetMaterialGraph(const std::optional<Asset::FMaterialGraph>& Graph, Asset::FAssetManager& Assets, Core::FString& Error, Uint32& ErrorExpression);
-        void BindMaterialGraph(ID3D11DeviceContext* Context, ID3D11ShaderResourceView* DefaultTexture) const;
+        void BindMaterialGraph(ID3D11DeviceContext* Context, ID3D11ShaderResourceView* DefaultTexture, ID3D11SamplerState* DefaultSampler, ID3D11SamplerState* ClampSampler) const;
 
         /**
          * @brief 머티리얼의 셰이더 객체 참조를 반환합니다.

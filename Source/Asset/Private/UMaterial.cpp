@@ -101,14 +101,30 @@ namespace Asset {
             }
 
             for (Index_t Index{}; Index < Program.mTextures.size(); ++Index) {
-                const Core::FGuid& Guid{Program.mTextures[Index]};
+                const Asset::FMaterialGraphTexture& Sample{Program.mTextures[Index]};
+                const Core::FGuid& Guid{Sample.mGuid};
+
+                if (Sample.mRequiresTexture && !Guid.IsValid()) {
+                    ErrorExpression = Sample.mExpression;
+                    Error = "Assign a texture to this Texture Object.";
+
+                    return false;
+                }
 
                 if (Guid.IsValid()) {
                     Asset::UTexture2D* Texture{Assets.LoadTextureByGuid(Guid, Error)};
 
                     if (Texture == nullptr) {
-                        ErrorExpression = Program.mTextureExpressions[Index];
+                        ErrorExpression = Sample.mExpression;
                         Error = "Cannot resolve graph texture " + Guid.ToString() + ": " + Error;
+
+                        return false;
+                    }
+
+                    const bool NeedsSRGB{Sample.mSamplerType == Asset::EMaterialSamplerType::Color};
+                    if (Sample.mSamplerType != Asset::EMaterialSamplerType::Auto && Texture->IsSRGB() != NeedsSRGB) {
+                        ErrorExpression = Sample.mExpression;
+                        Error = NeedsSRGB ? "The Color sampler requires an sRGB texture." : "This sampler type requires a linear texture.";
 
                         return false;
                     }
@@ -131,14 +147,20 @@ namespace Asset {
         return true;
     }
 
-    void Asset::UMaterial::BindMaterialGraph(ID3D11DeviceContext* Context, ID3D11ShaderResourceView* DefaultTexture) const {
+    void Asset::UMaterial::BindMaterialGraph(ID3D11DeviceContext* Context, ID3D11ShaderResourceView* DefaultTexture, ID3D11SamplerState* DefaultSampler, ID3D11SamplerState* ClampSampler) const {
         Core::TStaticArray<ID3D11ShaderResourceView*, Asset::FMaterialGraph::MaxTextures> Views{};
+        Core::TStaticArray<ID3D11SamplerState*, Asset::FMaterialGraph::MaxTextures + 1> Samplers{};
+        Samplers[0] = ClampSampler;
 
         for (Index_t Index{}; Index < mMaterialGraphProgram.mTextures.size(); ++Index) {
-            Views[Index] = mGraphTextures[Index] != nullptr ? mGraphTextures[Index]->GetShaderResourceView() : DefaultTexture;
+            Asset::UTexture2D* Texture{mGraphTextures[Index].Get()};
+            Views[Index] = Texture != nullptr ? Texture->GetShaderResourceView() : DefaultTexture;
+            ID3D11SamplerState* Sampler{Texture != nullptr ? Texture->GetMaterialSampler() : nullptr};
+            Samplers[Index + 1] = Sampler != nullptr ? Sampler : DefaultSampler;
         }
 
         Context->PSSetShaderResources(Asset::FMaterialGraph::TextureSlot, static_cast<UINT>(Views.size()), Views.data());
+        Context->PSSetSamplers(Asset::FMaterialGraph::ClampSamplerSlot, static_cast<UINT>(Samplers.size()), Samplers.data());
 
         if (mMaterialGraphProgram.mParameters.empty()) {
             decltype(mGraphParameters)::Unbind(Context, RenderCore::EShaderStage::Pixel, Asset::FMaterialGraph::ParameterSlot);
@@ -364,7 +386,7 @@ namespace Asset {
 
         if (mMaterialGraph) {
             for (const auto& Texture : mGraphTextures) {
-                if (Texture != nullptr && (!Texture->CreateResources(Device) || Texture->GetShaderResourceView() == nullptr)) {
+                if (Texture != nullptr && (!Texture->CreateResources(Device) || Texture->GetShaderResourceView() == nullptr || !Texture->CreateMaterialSampler(Device))) {
                     return false;
                 }
             }
