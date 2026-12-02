@@ -18,6 +18,7 @@
 #include "Renderer/Renderer.h"
 #include "Viewer/FMeshViewerContent.h"
 #include <imgui.h>
+#include <algorithm>
 #include <utility>
 
 using namespace Editor;
@@ -30,6 +31,7 @@ FMaterialEditorToolkit::FMaterialEditorToolkit(FEditorContext* Context, const st
 	  mAssetCatalog{&Catalog},
 	  mThumbnails{&Thumbnails},
 	  mViewer{Context->GetRenderer(), Context->GetProject()->GetAssets(), true} {
+    LoadLandscapeLayerDrafts();
     GetTab().SetIcon(EEditorIcon::Material, IM_COL32(64, 192, 64, 255));
     FEditorToolkitHost& Host{GetToolkitHost()};
     Host.AddWidget("Preview", "Viewport", [this](float) {
@@ -57,10 +59,40 @@ void FMaterialEditorToolkit::UpdateEditor(float) {
 }
 
 bool FMaterialEditorToolkit::SaveMaterial() {
-    if (mEditingMaterial == nullptr || !mContext->GetProject()->GetAssets()->SaveMaterial(GetAssetPath(), *mEditingMaterial, mMaterialError)) {
+    if (mEditingMaterial == nullptr) {
         return false;
     }
 
+    auto& Assets{*mContext->GetProject()->GetAssets()};
+    Core::TArray<Asset::FLandscapeMaterialLayer> PreviousLayers{};
+    if (mLandscapeLayersDirty) {
+        Core::TArray<Asset::FLandscapeMaterialLayer> Layers{};
+        if (mUseLandscapeLayers) {
+            Layers.reserve(mLandscapeLayerDrafts.size());
+            for (const auto& Draft : mLandscapeLayerDrafts) {
+                Layers.push_back({Core::FName{Draft.mName}, Draft.mAlbedoTexturePath, Draft.mNormalTexturePath, Draft.mTilesPerMeter});
+            }
+        }
+
+        // 작업 중인 레이어는 편집기에 유지하고 저장할 때 네 레이어를 함께 적용합니다.
+        PreviousLayers = mEditingMaterial->GetLandscapeLayers();
+        if (!mEditingMaterial->SetLandscapeLayers(std::move(Layers))) {
+            mMaterialError = "Landscape layers need distinct names, an albedo and normal texture for each layer, and positive tiling values.";
+            return false;
+        }
+    }
+
+    if ((mLandscapeLayersDirty && !mEditingMaterial->ResolveTexture(Assets, mMaterialError)) ||
+        !Assets.SaveMaterial(GetAssetPath(), *mEditingMaterial, mMaterialError)) {
+        if (mLandscapeLayersDirty) {
+            mEditingMaterial->SetLandscapeLayers(std::move(PreviousLayers));
+            Core::FString RestoreError{};
+            mEditingMaterial->ResolveTexture(Assets, RestoreError);
+        }
+        return false;
+    }
+
+    mLandscapeLayersDirty = false;
     mMaterialDirty = false;
     NotifyChanged();
     mContext->AddLog("Saved " + Core::FilePath::ToUtf8(GetAssetPath()));
@@ -107,6 +139,7 @@ bool FMaterialEditorToolkit::ReloadMaterial() {
         return false;
     }
 
+    LoadLandscapeLayerDrafts();
     mMaterialDirty = false;
 
     return true;
@@ -380,9 +413,63 @@ void FMaterialEditorToolkit::DrawDetails() {
         mMaterialDirty = true;
     }
 
+    DrawLandscapeLayerDetails();
     ImGui::EndDisabled();
 
     if (!mMaterialError.empty()) {
         ImGui::TextWrapped("%s", mMaterialError.c_str());
     }
+}
+
+void FMaterialEditorToolkit::LoadLandscapeLayerDrafts() {
+    if (mEditingMaterial == nullptr) {
+        return;
+    }
+
+    constexpr Core::TStaticArray<const char*, Asset::UMaterial::LandscapeLayerCount> DefaultNames{
+        "Grass", "Dirt", "Rock", "Sand",
+    };
+    const auto& Layers{mEditingMaterial->GetLandscapeLayers()};
+
+    mUseLandscapeLayers = !Layers.empty();
+    mLandscapeLayersDirty = false;
+    for (Index_t Index{}; Index < mLandscapeLayerDrafts.size(); ++Index) {
+        auto& Draft{mLandscapeLayerDrafts[Index]};
+        if (mUseLandscapeLayers) {
+            const auto& Layer{Layers[Index]};
+            Draft = {Layer.mLayerName.ToString(), Layer.mAlbedoTexturePath, Layer.mNormalTexturePath, Layer.mTilesPerMeter};
+        } else {
+            Draft = {DefaultNames[Index]};
+        }
+    }
+}
+
+void FMaterialEditorToolkit::DrawLandscapeLayerDetails() {
+    if (!ImGui::CollapsingHeader("Landscape Layers")) {
+        return;
+    }
+
+    bool Changed{ImGui::Checkbox("Use Landscape Layers", &mUseLandscapeLayers)};
+    if (mUseLandscapeLayers) {
+        for (Index_t Index{}; Index < mLandscapeLayerDrafts.size(); ++Index) {
+            auto& Layer{mLandscapeLayerDrafts[Index]};
+            ImGui::PushID(static_cast<int>(Index));
+            if (ImGui::TreeNode("Landscape Layer", "%s", Layer.mName.empty() ? "Unnamed Layer" : Layer.mName.c_str())) {
+                Core::TArray<char> NameBuffer(std::max<std::size_t>(256, Layer.mName.size() + 1));
+                std::copy(Layer.mName.begin(), Layer.mName.end(), NameBuffer.begin());
+                if (ImGui::InputText("Layer Name", NameBuffer.data(), NameBuffer.size())) {
+                    Layer.mName = NameBuffer.data();
+                    Changed = true;
+                }
+                Changed |= mAssetPicker.Draw(*mAssetCatalog, *mThumbnails, "Albedo", Layer.mAlbedoTexturePath, Asset::EAssetType::Texture);
+                Changed |= mAssetPicker.Draw(*mAssetCatalog, *mThumbnails, "Normal", Layer.mNormalTexturePath, Asset::EAssetType::Texture);
+                Changed |= ImGui::InputFloat("Tiles per Meter", &Layer.mTilesPerMeter);
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
+    }
+
+    mLandscapeLayersDirty |= Changed;
+    mMaterialDirty |= Changed;
 }
