@@ -3221,7 +3221,7 @@ namespace Asset {
         Asset::FAssetFile::GetIdentity(Target, ExistingType, ExistingGuid, HeaderError);
         Candidate->RestoreGuid(ExistingGuid.IsValid() ? ExistingGuid : Material.GetGuid());
 
-        if (LoadAsset(Material.GetShader().GetGuid(), Error, RenderCore::UShader::StaticClass()) == nullptr || !ValidateAssetIdentity(Target, Candidate->GetGuid(), Error)) {
+        if ((!Material.GetMaterialGraph() && LoadAsset(Material.GetShader().GetGuid(), Error, RenderCore::UShader::StaticClass()) == nullptr) || !ValidateAssetIdentity(Target, Candidate->GetGuid(), Error)) {
             return false;
         }
 
@@ -3272,6 +3272,12 @@ namespace Asset {
      * @brief 캐시 객체의 주소를 유지하면서 머티리얼 설정과 텍스처 참조를 갱신합니다.
      */
     bool Asset::FAssetManager::ApplyMaterialSettings(Asset::UMaterial& Target, const Asset::UMaterial& Source, Core::FString& Error) {
+        Uint32 ErrorExpression{};
+
+        if (!Target.SetMaterialGraph(Source.GetMaterialGraph(), *this, Error, ErrorExpression)) {
+            return false;
+        }
+
         Target.SetName(Source.GetName());
         Target.SetShader(Source.GetShader());
         Target.SetBaseColor(Source.GetBaseColor());
@@ -3291,7 +3297,7 @@ namespace Asset {
         Target.SetEmissiveTexturePath(Source.GetEmissiveTexturePath());
         Target.SetReflectionTexturePath(Source.GetReflectionTexturePath());
 
-        return Target.ResolveShader(*this, Error) && Target.ResolveTexture(*this, Error);
+        return Source.GetMaterialGraph() || (Target.ResolveShader(*this, Error) && Target.ResolveTexture(*this, Error));
     }
 
     /**

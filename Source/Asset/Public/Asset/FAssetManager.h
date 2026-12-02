@@ -256,6 +256,7 @@ namespace Asset {
          * @return 캐시된 에셋의 비소유 주소이며, 로드에 실패하면 nullptr입니다.
          */
         Asset::UTexture2D* LoadTexture(const std::filesystem::path& Path, Core::FString& Error);
+        Asset::UTexture2D* LoadTextureByGuid(const Core::FGuid& Guid, Core::FString& Error);
 
         /**
          * @brief 노멀 맵을 선형 색상으로 로드하고 전용 캐시에 보관합니다.

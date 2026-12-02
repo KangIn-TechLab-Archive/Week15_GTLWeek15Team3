@@ -28,6 +28,7 @@
 #include "Engine/ADecalActor.h"
 #include "Engine/Landscape/ALandscape.h"
 #include "Engine/Landscape/ULandscapeComponent.h"
+#include "Engine/Navigation/UNavigationSystem.h"
 #include "Engine/ALevelSequenceActor.h"
 #include "Engine/AParticleSystemActor.h"
 #include "Engine/APawn.h"
@@ -541,6 +542,12 @@ namespace Editor {
 
         mDrawInterface.Clear();
 
+        if (mShowFlags.mMovementPaths) {
+            if (const auto* NavigationSystem{World->GetSubsystem<Engine::UNavigationSystem>()}; NavigationSystem != nullptr) {
+                NavigationSystem->DrawMovementPaths(mDrawInterface, mLineThickness);
+            }
+        }
+
         if (mViewMode == Engine::EViewMode::PhysicsBodies) {
             Engine::PhysicsBodyDrawing::DrawWorldBodies(mDrawInterface, *World, mLineThickness);
             const Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, &mDrawInterface, mViewMode};
@@ -693,6 +700,12 @@ namespace Editor {
                         }
                     }
                 }
+            }
+        }
+
+        if (mShowFlags.mNavigation) {
+            if (const auto* NavigationSystem{World->GetSubsystem<Engine::UNavigationSystem>()}; NavigationSystem != nullptr) {
+                NavigationSystem->DrawNavigation(mDrawInterface);
             }
         }
 
