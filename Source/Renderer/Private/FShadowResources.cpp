@@ -176,9 +176,10 @@ namespace Renderer {
             return Corners;
         }
 
-        FDirectionalShadowCull MakeDirectionalCasterVolume(const Engine::FSceneView& View, const Core::TStaticArray<FVector, 8>& Corners, const FVector& Direction, const FVector& Center, float MinimumLightDepth, bool FarCascade) {
+        FDirectionalShadowCull MakeDirectionalCasterVolume(const Engine::FSceneView& View, const Core::TStaticArray<FVector, 8>& Corners, const FVector& Direction, float MinimumLightDepth, bool FarCascade) {
             constexpr Core::TStaticArray<Core::TStaticArray<Index_t, 3>, 6> Faces{{{0, 1, 2}, {4, 5, 6}, {0, 2, 4}, {1, 3, 5}, {0, 1, 4}, {2, 3, 6}}};
             constexpr Core::TStaticArray<Core::TStaticArray<Index_t, 2>, 12> Edges{{{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7}, {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}}};
+            const FVector InteriorPoint{std::accumulate(Corners.begin(), Corners.end(), FVector{}) / static_cast<float>(Corners.size())};
             FDirectionalShadowCull Cull{};
             Cull.mOrigin = View.mLocation;
             Cull.mFarCascade = FarCascade;
@@ -188,7 +189,7 @@ namespace Renderer {
             for (const auto& Face : Faces) {
                 const FVector& A{Corners[Face[0]]};
                 FVector Normal{(Corners[Face[1]] - A).Cross(Corners[Face[2]] - A).Normalized()};
-                if (Normal.Dot(Center - A) < 0.0f) {
+                if (Normal.Dot(InteriorPoint - A) < 0.0f) {
                     Normal = -Normal;
                 }
 
@@ -204,7 +205,7 @@ namespace Renderer {
                     continue;
                 }
 
-                if (Normal.Dot(Center - A) < 0.0f) {
+                if (Normal.Dot(InteriorPoint - A) < 0.0f) {
                     Normal = -Normal;
                 }
 
@@ -262,7 +263,7 @@ namespace Renderer {
 
             DepthConstants = {{{Direction, 1.0f}, {ConstantBias, SlopeBias, 1.0f, 0.0f}}};
             const float MinimumLightDepth{Center.Dot(Direction) - std::max(Radius, (10485.76_m).GetBase())};
-            Cull = MakeDirectionalCasterVolume(View, Corners, Direction, Center, MinimumLightDepth, FarCascade);
+            Cull = MakeDirectionalCasterVolume(View, Corners, Direction, MinimumLightDepth, FarCascade);
         }
     }
 
