@@ -14,6 +14,7 @@
 #include "Engine/AHUD.h"
 #include "Engine/ALevelSequenceActor.h"
 #include "Engine/ALevelTransitionVolume.h"
+#include "Engine/ATeleportVolume.h"
 #include "Engine/APawn.h"
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/APlayerController.h"
@@ -94,7 +95,8 @@ namespace Editor {
 			|| CoreUObject::Cast<Engine::AWindSourceActor>(&Actor) != nullptr
 			|| CoreUObject::Cast<Engine::ALandscape>(&Actor) != nullptr
 			|| CoreUObject::Cast<Engine::ALevelSequenceActor>(&Actor) != nullptr
-			|| CoreUObject::Cast<Engine::ALevelTransitionVolume>(&Actor) != nullptr) {
+			|| CoreUObject::Cast<Engine::ALevelTransitionVolume>(&Actor) != nullptr
+			|| CoreUObject::Cast<Engine::ATeleportVolume>(&Actor) != nullptr) {
 			return true;
 		}
 

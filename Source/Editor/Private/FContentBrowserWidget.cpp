@@ -1184,6 +1184,12 @@ void FContentBrowserWidget::DrawContentContextMenu(const std::filesystem::path& 
         CreateLuaScript();
     }
 
+	if (ImGui::MenuItem("New Vehicle", nullptr, false, CanEdit)) {
+		const std::filesystem::path Root{mContext->GetProject()->GetAssets()->GetContentRoot()};
+		const std::filesystem::path PreferredDir{mContentDirectory.has_root_directory() ? std::filesystem::path{} : (Root / mContentDirectory)};
+		mContext->RequestNewVehicleModal(PreferredDir);
+	}
+
     if (const auto Type{mAssetTypes.find(mSelectedContentPath)}; !mSelectedContentPath.empty() && !mSelectedContentPath.has_root_directory() && Type != mAssetTypes.end() && Type->second == Asset::EAssetType::SkeletalMesh) {
         ImGui::Separator();
 

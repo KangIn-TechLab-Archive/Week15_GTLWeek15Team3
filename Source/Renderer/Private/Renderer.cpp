@@ -246,6 +246,7 @@ namespace Renderer {
         mDefaultMaterialTexture.reset();
         mCheckerboardBackground.Reset();
         mMaterialSampler.Reset();
+        mLandscapeMaterialSampler.Reset();
 
         mLineVertexShader.Reset();
         mLinePixelShader.Reset();
@@ -1159,6 +1160,12 @@ namespace Renderer {
             return false;
         }
 
+        Sampler.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+        Sampler.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        if (FAILED(mDevice->CreateSamplerState(&Sampler, mLandscapeMaterialSampler.GetAddressOf()))) {
+            return false;
+        }
+
         Core::FString BufferError{};
 
         if (!mLandscapeLodBuffer.Create(mDevice.Get(), BufferError)) {
@@ -1927,7 +1934,7 @@ namespace Renderer {
 
                 Asset::UTexture2D* Texture{Command.mMaterial->GetBaseColorTexture()};
                 ID3D11ShaderResourceView* Resource{Texture != nullptr ? Texture->GetShaderResourceView() : mDefaultMaterialTexture->GetShaderResourceView()};
-                ID3D11SamplerState* Sampler{mMaterialSampler.Get()};
+                ID3D11SamplerState* Sampler{Command.mPrimitive->mProxy->GetVertexFactoryType() == Engine::EVertexFactoryType::Landscape ? mLandscapeMaterialSampler.Get() : mMaterialSampler.Get()};
 
                 Command.mMaterial->BindConstants(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 2);
 

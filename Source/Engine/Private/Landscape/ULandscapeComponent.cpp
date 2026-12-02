@@ -1,12 +1,16 @@
 #include "Engine/Landscape/ULandscapeComponent.h"
 
+#include "Asset/FAssetManager.h"
+#include "Asset/UMaterial.h"
 #include "Asset/UStaticMesh.h"
 #include "Asset/UTexture2D.h"
+#include "Core/FilePath.h"
 #include "Core/Math/FRay.h"
 #include "Core/Math/MathUtility.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/EPrimitiveType.h"
+#include "Engine/FPrimitiveSceneProxy.h"
 #include "Engine/Landscape/ALandscape.h"
 #include "Engine/Landscape/ALandscapeStreamingProxy.h"
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
@@ -107,6 +111,12 @@ namespace Engine {
         Engine::FLandscapeHoleMask HoleMask{HasHoles ? Engine::FLandscapeHoleMask{mQuadHoleMasks, mQuadsPerSide, SetTessFlag} : Engine::FLandscapeHoleMask{}};
         auto Proxy{std::make_unique<Engine::FLandscapeComponentSceneProxy>(SurfaceGrid, std::move(Texture), Origin, Region.mHeightEncoding, std::move(LodGrids), TileLocation, std::move(HoleMask))};
         InitializeSceneProxy(*Proxy);
+        if (!mMaterialPath.empty()) {
+            if (const Engine::UWorld* World{GetWorld()}; World != nullptr && World->GetAssets() != nullptr) {
+                Core::FString Error{};
+                Proxy->mMaterial = World->GetAssets()->LoadMaterial(Core::FilePath::FromUtf8(mMaterialPath), Error);
+            }
+        }
         Proxy->mMesh = SurfaceGrid.get();
 
         return Proxy;
