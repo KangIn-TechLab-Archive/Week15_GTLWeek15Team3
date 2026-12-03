@@ -129,16 +129,23 @@ namespace Engine {
             return nullptr;
         }
 
-        if (!Navigation.empty()) {
-            Serialization::FMemoryArchive NavigationArchive{Navigation};
-            LoadNavigation(*Context->GetWorld()->GetPersistentLevel(), NavigationArchive);
-            if (NavigationArchive.HasError()) {
-                Error = NavigationArchive.GetError();
-                return nullptr;
-            }
+        if (!RestoreNavigation(*Context->GetWorld()->GetPersistentLevel(), Navigation, Error)) {
+            return nullptr;
         }
 
         return Context;
+    }
+
+    bool Engine::FSceneSerializer::RestoreNavigation(const Engine::ULevel& Level, std::span<const Uint8> Navigation, Core::FString& Error) {
+        if (!Navigation.empty()) {
+            Serialization::FMemoryArchive Archive{Navigation};
+            LoadNavigation(Level, Archive);
+            if (Archive.HasError()) {
+                Error = Archive.GetError();
+                return false;
+            }
+        }
+        return true;
     }
 
     bool Engine::FSceneSerializer::SplitPayload(std::span<const Uint8> Payload, std::span<const Uint8>& Json, std::span<const Uint8>& Navigation, Core::FString& Error) {

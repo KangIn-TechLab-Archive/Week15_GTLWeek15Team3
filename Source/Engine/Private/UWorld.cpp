@@ -116,6 +116,11 @@ namespace Engine {
 		mPendingTransitionRequest = Request;
 		mHasPendingTransitionRequest = true;
 
+		// 경로 검사를 통과해 새 요청을 접수한 시점에만 이전 오류 초기화
+		if (mGameInstance != nullptr) {
+			mGameInstance->SetLastLevelTransitionError({});
+		}
+
 		return true;
 	}
 
