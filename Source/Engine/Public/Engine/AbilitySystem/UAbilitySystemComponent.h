@@ -17,6 +17,7 @@ namespace Engine {
         UAbilitySystemComponent();
         void BeginPlay() override;
         void EndPlay() override;
+        void Tick(float DeltaTime) override;
         bool IsPlaying() const;
         static UAbilitySystemComponent* Find(const AActor* Actor);
 
@@ -57,7 +58,26 @@ namespace Engine {
         FActiveGameplayEffectHandle ApplyGameplayEffectSpecToTarget(const FGameplayEffectSpec& Spec,
             UAbilitySystemComponent* Target, bool* OutApplied = nullptr);
 
+        bool RemoveActiveGameplayEffect(FActiveGameplayEffectHandle Handle, Int32 Stacks = -1);
+        Int32 RemoveActiveEffectsWithGrantedTags(const FGameplayTagContainer& Tags);
+        float GetCooldownTimeRemaining(const FGameplayTagContainer& Tags);
+
+        CoreUObject::TDelegate<FActiveGameplayEffectHandle> OnActiveEffectAdded, OnActiveEffectRemoved;
+
     private:
+        // Reentrant calls may append to arrays. Keep handles, never array references across callbacks.
+        struct FScopedEffectLock {
+            UAbilitySystemComponent& Owner;
+            explicit FScopedEffectLock(UAbilitySystemComponent& ASC) : Owner{ASC} { ++Owner.mScopeLockCount; }
+            ~FScopedEffectLock();
+            FScopedEffectLock(const FScopedEffectLock&) = delete;
+        };
+        FActiveGameplayEffect* FindActiveEffect(FActiveGameplayEffectHandle Handle);
+        void ProcessActiveEffectTime(float Now);
+        void RecalculateModifiedAttributes(const UGameplayEffect& Def);
+        Core::TArray<FActiveGameplayEffect> mActiveEffects;
+        Int32 mScopeLockCount{};
+        bool mProcessingTime{};
         void InitializeSet(UAttributeSet& Set);
         void SetCurrentValueAndNotify(const FGameplayAttribute& Attribute, float Value);
         void RecalculateAttribute(const FGameplayAttribute& Attribute);

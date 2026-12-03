@@ -17,4 +17,32 @@ namespace Engine {
     public:
         GE_SlashCost();
     };
+
+    UCLASS()
+    class GE_SlashCooldown : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_SlashCooldown();
+    };
+
+    UCLASS()
+    class GE_Stun : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_Stun();
+    };
+
+    UCLASS()
+    class GE_PowerUp : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_PowerUp();
+    };
+
+    UCLASS()
+    class GE_PowerMul : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_PowerMul();
+    };
 }

@@ -4,6 +4,7 @@
 #include "Engine/AbilitySystem/UGameplayEffectExecutionCalculation.h"
 #include "Engine/AActor.h"
 #include "Engine/UWorld.h"
+#include <algorithm>
 #include <cmath>
 
 namespace Engine {
@@ -27,11 +28,50 @@ namespace Engine {
         const FGameplayEffectSpec& Spec, bool* OutApplied) {
         if (OutApplied) *OutApplied = false;
         if (!IsPlaying() || !Spec.IsValid() || !Spec.Def->ApplicationTagRequirements.RequirementsMet(mTags)) return {};
-        if (Spec.Def->DurationPolicy != EGameplayEffectDurationType::Instant) return {};
         UWorld::FDispatchScope Scope{GetWorld()};
-        const bool Applied = ExecuteSpec(Spec);
-        if (OutApplied) *OutApplied = Applied;
-        return {};
+        FScopedEffectLock Lock{*this};
+        const auto& Def = *Spec.Def;
+        for (const auto& Mod : Def.Modifiers) {
+            float Magnitude{};
+            if (!FindAttributeSetFor(Mod.Attribute) || !Mod.ModifierMagnitude.Evaluate(Spec, Magnitude)) return {};
+        }
+        if (Def.DurationPolicy == EGameplayEffectDurationType::Instant) {
+            const bool Applied = ExecuteSpec(Spec);
+            if (OutApplied) *OutApplied = Applied;
+            return {};
+        }
+
+        const float Now = GetWorld()->GetTimeSeconds();
+        float Duration = -1;
+        if (Def.DurationPolicy == EGameplayEffectDurationType::HasDuration &&
+            (!Def.DurationMagnitude.Evaluate(Spec, Duration) || Duration <= 0 || !std::isfinite(Now + Duration))) return {};
+        if (Def.Period > 0 && (Now + Def.Period <= Now || !std::isfinite(Now + Def.Period))) return {};
+
+        if (Def.StackingType == EGameplayEffectStackingType::AggregateByTarget) {
+            for (auto& Active : mActiveEffects) {
+                if (Active.bPendingRemove || Active.Spec.Def != &Def) continue;
+                const auto Handle = Active.Handle;
+                if (Active.StackCount < Def.StackLimitCount) ++Active.StackCount;
+                Active.StartTime = Now;
+                if (OutApplied) *OutApplied = true;
+                RecalculateModifiedAttributes(Def);
+                return Handle;
+            }
+        }
+
+        const auto Handle = FActiveGameplayEffectHandle::New();
+        mActiveEffects.push_back({Handle, Spec, Now, Duration, Now + Def.Period});
+        if (OutApplied) *OutApplied = true;
+        mTags.UpdateTagCountDeferred(Def.GrantedTags, +1);
+        mBlockedAbilityTags.UpdateTagCountDeferred(Def.BlockAbilityTags, +1);
+        RecalculateModifiedAttributes(Def);
+        mTags.BroadcastPendingEvents();
+        mBlockedAbilityTags.BroadcastPendingEvents();
+        if (IsPlaying() && FindActiveEffect(Handle) && Def.Period > 0 && Def.bExecutePeriodicEffectOnApplication) {
+            ExecuteSpec(Spec);
+        }
+        if (IsPlaying() && FindActiveEffect(Handle)) OnActiveEffectAdded.Broadcast(Handle);
+        return Handle;
     }
 
     bool UAbilitySystemComponent::ExecuteSpec(const FGameplayEffectSpec& Spec) {
@@ -74,7 +114,57 @@ namespace Engine {
         return true;
     }
 
-    void UAbilitySystemComponent::RecalculateAttribute(const FGameplayAttribute& Attr) {
-        SetCurrentValueAndNotify(Attr, GetNumericAttributeBase(Attr));
+    UAbilitySystemComponent::FScopedEffectLock::~FScopedEffectLock() {
+        if (--Owner.mScopeLockCount != 0) return;
+        std::erase_if(Owner.mActiveEffects, [](const auto& Effect) { return Effect.bPendingRemove; });
+    }
+
+    FActiveGameplayEffect* UAbilitySystemComponent::FindActiveEffect(FActiveGameplayEffectHandle Handle) {
+        for (auto& Effect : mActiveEffects) {
+            if (Effect.Handle == Handle && !Effect.bPendingRemove) return &Effect;
+        }
+        return nullptr;
+    }
+
+    void UAbilitySystemComponent::RecalculateModifiedAttributes(const UGameplayEffect& Def) {
+        if (Def.Period > 0) return; // Periodic modifiers execute on Base.
+        for (const auto& Mod : Def.Modifiers) {
+            if (!IsPlaying()) break;
+            RecalculateAttribute(Mod.Attribute);
+        }
+    }
+
+    bool UAbilitySystemComponent::RemoveActiveGameplayEffect(FActiveGameplayEffectHandle Handle, Int32 Stacks) {
+        auto* Effect = FindActiveEffect(Handle);
+        if (!Effect) return false;
+        UWorld::FDispatchScope Scope{GetWorld()};
+        FScopedEffectLock Lock{*this};
+        const auto& Def = *Effect->Spec.Def;
+        if (Stacks > 0 && Stacks < Effect->StackCount) {
+            Effect->StackCount -= Stacks;
+            RecalculateModifiedAttributes(Def);
+            return true;
+        }
+        Effect->bPendingRemove = true;
+        mTags.UpdateTagCountDeferred(Def.GrantedTags, -1);
+        mBlockedAbilityTags.UpdateTagCountDeferred(Def.BlockAbilityTags, -1);
+        RecalculateModifiedAttributes(Def);
+        mTags.BroadcastPendingEvents();
+        mBlockedAbilityTags.BroadcastPendingEvents();
+        OnActiveEffectRemoved.Broadcast(Handle);
+        return true;
+    }
+
+    Int32 UAbilitySystemComponent::RemoveActiveEffectsWithGrantedTags(const FGameplayTagContainer& Tags) {
+        UWorld::FDispatchScope Scope{GetWorld()};
+        Core::TArray<FActiveGameplayEffectHandle> Handles;
+        for (const auto& Effect : mActiveEffects) {
+            if (!Effect.bPendingRemove && Effect.Spec.Def->GrantedTags.HasAny(Tags)) Handles.push_back(Effect.Handle);
+        }
+        Int32 Count{};
+        for (const auto Handle : Handles) {
+            if (RemoveActiveGameplayEffect(Handle)) ++Count;
+        }
+        return Count;
     }
 }

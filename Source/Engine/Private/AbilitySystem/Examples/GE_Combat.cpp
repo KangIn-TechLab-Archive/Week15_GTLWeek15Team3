@@ -13,4 +13,32 @@ namespace Engine {
         Modifiers.push_back({UCombatAttributeSet::GetManaAttribute(), EGameplayModOp::AddBase,
                              FGameplayEffectMagnitude::Constant(-10.0f)});
     }
+
+    GE_SlashCooldown::GE_SlashCooldown() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(3.0f);
+        GrantedTags.AddTag(TAG_Cooldown_Attack_Slash);
+    }
+
+    GE_Stun::GE_Stun() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(1.0f);
+        GrantedTags.AddTag(TAG_State_Stunned);
+        CancelAbilityTags.AddTag(TAG_Ability_Attack);
+        GameplayCues.push_back(TAG_GameplayCue_Status_Stun);
+    }
+
+    GE_PowerUp::GE_PowerUp() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(5.0f);
+        Modifiers.push_back({UCombatAttributeSet::GetAttackPowerAttribute(), EGameplayModOp::AddBase,
+                             FGameplayEffectMagnitude::Constant(10.0f)});
+    }
+
+    GE_PowerMul::GE_PowerMul() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(5.0f);
+        Modifiers.push_back({UCombatAttributeSet::GetAttackPowerAttribute(), EGameplayModOp::MultiplyAdditive,
+                             FGameplayEffectMagnitude::Constant(1.5f)});
+    }
 }
