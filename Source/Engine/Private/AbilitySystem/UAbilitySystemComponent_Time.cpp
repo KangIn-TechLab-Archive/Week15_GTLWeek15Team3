@@ -90,7 +90,7 @@ namespace Engine {
                     }
                     // A callback may remove this effect or grow the active array.
                     const FGameplayEffectSpec Spec = Effect->Spec;
-                    ExecuteSpec(Spec);
+                    ExecuteSpec(Spec, Handle);
                     continue;
                 }
                 if (Effect->IsExpired(Now)) RemoveActiveGameplayEffect(Handle);

@@ -1,6 +1,8 @@
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 
 #include "Engine/AActor.h"
+#include "Engine/AbilitySystem/UGameplayCueManager.h"
+#include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/UWorld.h"
 #include <cmath>
 
@@ -53,6 +55,11 @@ namespace Engine {
         mLooseCounts.clear();
         mAttributeChangeDelegates.clear();
         mAttributeSets.clear();
+        // World subsystems survive EndPlay until Shutdown. Drop presentation state on Stop too.
+        if (GetWorld() && GetWorld()->GetPlayState() == EWorldPlayState::Stopping) {
+            if (auto* Cues = GetWorld()->GetSubsystem<UGameplayCueManager>()) Cues->ClearActiveCues();
+            if (auto* Audio = GetWorld()->GetSubsystem<UAudioSubsystem>()) Audio->StopAllSounds();
+        }
         mState = EState::Inactive;
     }
 

@@ -11,6 +11,7 @@
 #include "Asset/FAssetManager.h"
 #include "Engine/ATestCharacter.h"
 #include "Engine/AActor.h"
+#include "Engine/Particles/ParticleAssets.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UWorld.h"
 #include <cmath>
@@ -253,6 +254,7 @@ namespace Engine {
         Asset::FAssetManager Assets{"Templates/ThirdPerson/Content"};
         FWorldContext Context{EWorldType::PIE};
         auto* World = Context.GetWorld();
+        RegisterParticleAssetTypes(Assets);
         World->SetAssets(&Assets);
         auto* Actor = World->SpawnActor(ATestCharacter::StaticClass());
         GAS_CHECK(Actor && World->BeginPlay());
@@ -280,11 +282,15 @@ namespace Engine {
     }
 
     bool RunGASGraphChecks();
+    bool RunGASLifetimeChecks();
+    bool RunGASCueChecks();
+    bool RunGASAudioChecks();
 
     bool RunGASSelfTests() {
         return RunGameplayTagSelfTest() && CheckInstant() && CheckInstant() &&
                CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
-               CheckAbility(60) && CheckAbility(64) && CheckDeath() && RunGASGraphChecks();
+               CheckAbility(60) && CheckAbility(64) && CheckDeath() && RunGASGraphChecks() &&
+               RunGASLifetimeChecks() && RunGASCueChecks() && RunGASAudioChecks();
     }
 }
 

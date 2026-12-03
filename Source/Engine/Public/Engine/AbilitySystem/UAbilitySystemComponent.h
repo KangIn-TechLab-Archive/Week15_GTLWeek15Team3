@@ -2,6 +2,7 @@
 
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/AbilitySystem/FActiveGameplayEffect.h"
+#include "Engine/AbilitySystem/FGameplayCueTypes.h"
 #include "Engine/AbilitySystem/FGameplayTagCountContainer.h"
 #include "Engine/AbilitySystem/UAttributeSet.h"
 #include "Engine/AbilitySystem/UGameplayAbility.h"
@@ -81,6 +82,7 @@ namespace Engine {
         FOnGameplayEvent& GetGameplayEventDelegate(const FGameplayTag& Tag);
         Int32 HandleGameplayEvent(const FGameplayTag& Tag, const FGameplayEventData& Payload);
         void HandleAnimNotify(const Core::FString& NotifyName);
+        void ExecuteGameplayCue(const FGameplayTag& Tag, const FGameplayCueParameters& Params = {});
 
     private:
         friend class UGameplayAbility;
@@ -104,7 +106,9 @@ namespace Engine {
         void InitializeSet(UAttributeSet& Set);
         void SetCurrentValueAndNotify(const FGameplayAttribute& Attribute, float Value);
         void RecalculateAttribute(const FGameplayAttribute& Attribute);
-        bool ExecuteSpec(const FGameplayEffectSpec& Spec);
+        bool ExecuteSpec(const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle = {});
+        void InvokeGameplayCues(const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle,
+            EGameplayCueEvent Event);
 
         enum class EState { Inactive, Playing, EndingPlay };
         EState mState{EState::Inactive};

@@ -69,13 +69,15 @@ namespace Engine {
         mBlockedAbilityTags.BroadcastPendingEvents();
         if (IsPlaying() && FindActiveEffect(Handle)) CancelAbilities(&Def.CancelAbilityTags);
         if (IsPlaying() && FindActiveEffect(Handle) && Def.Period > 0 && Def.bExecutePeriodicEffectOnApplication) {
-            ExecuteSpec(Spec);
+            ExecuteSpec(Spec, Handle);
         }
+        if (IsPlaying() && FindActiveEffect(Handle)) InvokeGameplayCues(Spec, Handle, EGameplayCueEvent::OnActive);
+        if (IsPlaying() && FindActiveEffect(Handle)) InvokeGameplayCues(Spec, Handle, EGameplayCueEvent::WhileActive);
         if (IsPlaying() && FindActiveEffect(Handle)) OnActiveEffectAdded.Broadcast(Handle);
         return Handle;
     }
 
-    bool UAbilitySystemComponent::ExecuteSpec(const FGameplayEffectSpec& Spec) {
+    bool UAbilitySystemComponent::ExecuteSpec(const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle) {
         auto Mods = Spec.Def->Modifiers;
         if (Spec.Def->Execution) {
             auto Object = Spec.Def->Execution->CreateInstance();
@@ -112,6 +114,7 @@ namespace Engine {
             SetNumericAttributeBase(Attr, Value);
             if (IsPlaying()) FindAttributeSetFor(Attr)->PostGameplayEffectExecute({Spec, Attr, M, Old, *this});
         }
+        if (IsPlaying()) InvokeGameplayCues(Spec, Handle, EGameplayCueEvent::Executed);
         return true;
     }
 
@@ -147,12 +150,14 @@ namespace Engine {
             RecalculateModifiedAttributes(Def);
             return true;
         }
+        const auto RemovedSpec = Effect->Spec;
         Effect->bPendingRemove = true;
         mTags.UpdateTagCountDeferred(Def.GrantedTags, -1);
         mBlockedAbilityTags.UpdateTagCountDeferred(Def.BlockAbilityTags, -1);
         RecalculateModifiedAttributes(Def);
         mTags.BroadcastPendingEvents();
         mBlockedAbilityTags.BroadcastPendingEvents();
+        InvokeGameplayCues(RemovedSpec, Handle, EGameplayCueEvent::Removed);
         OnActiveEffectRemoved.Broadcast(Handle);
         return true;
     }

@@ -10,10 +10,13 @@
 #include "Engine/AbilitySystem/Examples/UCombatAttributeSet.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/UGameplayCueManager.h"
+#include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/Animation/FAnimNode_StateMachine.h"
 #include "Engine/Animation/UAnimGraphInstance.h"
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
+#include "Engine/Particles/ParticleAssets.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UWorld.h"
 #include <cstdio>
@@ -50,6 +53,7 @@ namespace Engine {
 
             bool Start() {
                 GRAPH_CHECK(World);
+                RegisterParticleAssetTypes(Assets);
                 World->SetAssets(&Assets);
                 auto* Player = Spawn({0.f, 0.f, 0.f});
                 auto* Enemy = Spawn({1.2f, 0.f, 0.f});
@@ -102,6 +106,9 @@ namespace Engine {
             GRAPH_CHECK(Test.Graph->GetBoolVariable("WantsAttack") && Test.Stats->GetMana() == 20);
             GRAPH_CHECK(Test.Tick(32) && Test.Events == "SH" && Test.EnemyStats->GetHealth() == 80);
             GRAPH_CHECK(!Test.Graph->GetBoolVariable("WantsAttack"));
+            auto* Cues = Test.World->GetSubsystem<UGameplayCueManager>();
+            auto* Audio = Test.World->GetSubsystem<UAudioSubsystem>();
+            GRAPH_CHECK(Cues && Audio && Cues->GetBurstParticleCount() == 1 && Audio->GetActiveSoundCount() == 1);
             Test.ASC->HandleAnimNotify("Event.Attack.Hit"); // Deliberate duplicate between Start and End.
             GRAPH_CHECK(Test.Tick(96) && Test.IsMoving() && Test.Events == "SHHE");
             GRAPH_CHECK(!Test.ASC->HasMatchingGameplayTag(TAG_State_Attacking));
