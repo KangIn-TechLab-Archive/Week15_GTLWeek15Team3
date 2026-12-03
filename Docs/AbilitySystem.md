@@ -1789,7 +1789,7 @@ Ability는 그래프 변수 `WantsAttack`으로 공격 동작을 요청한다. �
 
 **완성 목표**　F는 피해 20, H는 피해 40을 준다. 같은 시퀀스·Notify·피해 GE·Cue를 쓰고, 기존 검 공격의 타격 판정과 종료 처리를 상속한다.
 
-`GA_Demo_HeavySlash`와 H 바인딩은 **독자가 추가할 예시**다. 저장소에는 기본 배율 1인 `GA_Demo_MeleeSlash`만 있다. 아래의 인라인 코드는 새로 작성할 줄이고, 앞 단계의 접힌 코드 블록은 기존 소스 원문이다.
+`GA_Demo_HeavySlash`와 H 바인딩은 **독자가 추가할 예시**다. 저장소에는 기본 배율 1인 `GA_Demo_MeleeSlash`만 있다. ①의 Tag 선언·정의와 ②·③의 ‘예시’ 표시가 붙은 코드를 추가한다. 구현 1~6단계의 접힌 코드 블록은 저장소의 소스 원문이다.
 
 ### ① Tag 등록
 
@@ -1804,46 +1804,93 @@ Heavy와 Melee는 같은 Parent인 `Demo.Ability.Attack`에 속한다.
 
 ### ② 검 공격을 상속하고 Tag와 배율 변경
 
-`Source/Engine/Public/Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h`를 만들고 아래 줄을 순서대로 넣는다. generated 헤더 파일 자체는 빌드 도구가 만든다.
+아래 두 파일을 새로 만든다. generated 헤더는 빌드 도구가 생성하므로 직접 만들지 않는다.
 
-| 줄 | 새 헤더에 쓸 코드 |
-|---|---|
-| 1 | `#pragma once` |
-| 2 | `#include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"` |
-| 3 | `#include "GA_Demo_HeavySlash.generated.h"` |
-| 4 | `namespace Engine {` |
-| 5 | `UCLASS()` |
-| 6 | `class GA_Demo_HeavySlash : public GA_Demo_MeleeSlash {` |
-| 7 | `GENERATED_BODY()` |
-| 8 | `public:` |
-| 9 | `GA_Demo_HeavySlash();` |
-| 10 | `};` |
-| 11 | `}` |
+`Source/Engine/Public/Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h` · **독자가 추가할 예시 · 저장소에 없음**
 
-`Source/Engine/Private/AbilitySystem/Examples/GA_Demo_HeavySlash.cpp`도 만든다.
+```cpp
+// 독자가 추가할 예시 · 저장소에 없음
+#pragma once
 
-| 줄 | 새 cpp에 쓸 코드 |
-|---|---|
-| 1 | `#include "Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h"` |
-| 2 | `#include "Engine/AbilitySystem/GameplayTags.h"` |
-| 3 | `namespace Engine {` |
-| 4 | `GA_Demo_HeavySlash::GA_Demo_HeavySlash() {` |
-| 5 | `AbilityTags.RemoveTag(TAG_Demo_Ability_Attack_Melee);` |
-| 6 | `AbilityTags.AddTag(TAG_Demo_Ability_Attack_Heavy);` |
-| 7 | `mDamageMultiplier = 2.f;` |
-| 8 | `}` |
-| 9 | `}` |
+#include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"
+#include "GA_Demo_HeavySlash.generated.h"
 
-부모 생성자가 먼저 Melee Tag를 붙이므로 5번 줄에서 제거한다. 부모의 `OnAttackHit`가 `Power * mDamageMultiplier`를 Spec에 넣는다. 검 공격 콜백과 그래프를 복사할 필요가 없다.
+namespace Engine {
+    UCLASS()
+    class GA_Demo_HeavySlash : public GA_Demo_MeleeSlash {
+        GENERATED_BODY()
+    public:
+        GA_Demo_HeavySlash();
+    };
+}
+```
+
+`Source/Engine/Private/AbilitySystem/Examples/GA_Demo_HeavySlash.cpp` · **독자가 추가할 예시 · 저장소에 없음**
+
+```cpp
+// 독자가 추가할 예시 · 저장소에 없음
+#include "Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+
+namespace Engine {
+    GA_Demo_HeavySlash::GA_Demo_HeavySlash() {
+        AbilityTags.RemoveTag(TAG_Demo_Ability_Attack_Melee);
+        AbilityTags.AddTag(TAG_Demo_Ability_Attack_Heavy);
+        mDamageMultiplier = 2.f;
+    }
+}
+```
+
+부모 생성자가 먼저 Melee Tag를 붙이므로 자식 생성자에서 제거한다. 부모의 `OnAttackHit`가 `Power * mDamageMultiplier`를 Spec에 넣는다. 검 공격 콜백과 그래프를 복사할 필요가 없다.
 
 ### ③ Player에게만 부여하고 H로 요청
 
-`Source/Engine/Private/ATestCharacter.cpp`에 `#include "Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h"`를 추가한다. H는 기본 ATestCharacter와 Player Lab에서 사용하지 않는다. ThirdPersonController.lua는 H를 사용하므로 이 스크립트를 함께 쓴다면 다른 키를 고른다.
+H는 기본 ATestCharacter와 Player Lab에서 사용하지 않는다. ThirdPersonController.lua는 H를 사용하므로 이 스크립트를 함께 쓴다면 다른 키를 고른다.
 
-| 위치 | 추가할 코드 |
-|---|---|
-| `BeginPlay`에서 AttributeSet 초기화 성공 후, 기존 GiveAbility 옆 | `if (ShouldAutoPossessPlayer()) ASC->GiveAbility(GA_Demo_HeavySlash::StaticClass());` |
-| `Input`의 ASC 확인 분기 안, F 분기 바로 앞 | `if (Input.WasPressed(Core::EKey::H, Core::EInputRoute::Game)) ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Heavy);` |
+아래 세 블록은 기존 파일의 일부다. 앞뒤 줄은 위치를 찾는 데 쓰고, 가운데 새 코드만 추가한다.
+
+**헤더 포함**　MeleeSlash 헤더 다음에 HeavySlash 헤더를 추가한다.
+
+`Source/Engine/Private/ATestCharacter.cpp` · **독자가 추가할 예시 · 저장소에 없음**
+
+```cpp
+// 독자가 추가할 예시 · 저장소에 없음
+#include "Engine/AbilitySystem/Examples/GA_Demo_Death.h"
+#include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"
+#include "Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h"
+#include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+```
+
+**BeginPlay**　기존 검 공격을 부여한 다음, 자동 빙의할 Player에게만 강공격을 부여한다.
+
+`Source/Engine/Private/ATestCharacter.cpp` · **독자가 추가할 예시 · 저장소에 없음**
+
+```cpp
+// 독자가 추가할 예시 · 저장소에 없음
+		if (ASC && ASC->InitAttributeSet<UDemoAttributeSet>()) {
+			ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
+			if (ShouldAutoPossessPlayer()) {
+				ASC->GiveAbility(GA_Demo_HeavySlash::StaticClass());
+			}
+			ASC->GiveAbility(GA_Demo_Death::StaticClass());
+			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
+```
+
+**Input**　F 분기 바로 앞에 H 분기를 추가한다. F 분기는 그대로 둔다.
+
+`Source/Engine/Private/ATestCharacter.cpp` · **독자가 추가할 예시 · 저장소에 없음**
+
+```cpp
+// 독자가 추가할 예시 · 저장소에 없음
+		if (auto* ASC = UAbilitySystemComponent::Find(this)) {
+			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
+			if (Input.WasPressed(Core::EKey::H, Core::EInputRoute::Game)) {
+				ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Heavy);
+			}
+			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
+				const auto Result = ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee);
+```
 
 Player Lab에서는 Player만 자동 빙의된다. `EnableGASPlayerLab`도 켜 두면 상속한 타격 처리 뒤에 표적 체력 로그가 나온다.
 
