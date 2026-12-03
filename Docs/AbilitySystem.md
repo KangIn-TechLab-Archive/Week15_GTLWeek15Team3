@@ -3,6 +3,9 @@
 > **목표**  ThirdPerson 예제에서 검 공격을 실행해 보고, 같은 구조로 새 스킬을 만든다. 아래 C++ 블록은 `KangIn/GAS`에서 빌드한 소스 일부다. 파일 경로는 저장소 루트 기준이다.
 
 ## 검 공격 한 번의 전체 흐름
+
+**읽는 법**　실행 순서는 아래 표를, 개발 순서는 표 다음의 8단계를 따른다. **공통**은 다른 스킬에도 쓰는 GAS 규칙, **검 공격 예제**는 엔진에 들어 있는 전투 코드와 수치, **씬 전용**은 ThirdPerson 템플릿의 Player Lab 배치와 에셋이다. 소스 링크는 실습에 사용한 `2c0de771`에 고정했다.
+
 입력은 시전자의 ASC(Ability System Component)로 들어간다. 타격이 확정되면 대상의 ASC가 피해와 연출을 처리한다. 마지막 End는 시전자의 스킬을 종료한다.
 
 | 순서 | 실행되는 일 | 담당 파일 |
@@ -27,6 +30,44 @@
 8. [그래프와 Notify 연결 · 5절](#attack-상태와-notify) — 상태 전이와 시퀀스에 시작·타격·종료 시점을 지정한다.
 
 ## 1 · 먼저 검 공격을 실행해 보기
+
+### 씬 전용 · Player Lab에서 바로 플레이하기
+Debug x64 에디터에서 ThirdPerson 템플릿으로 새 프로젝트를 만든다. 콘텐츠 브라우저에서 `Content/Maps/GAS_PlayerLab.masset`을 열고 PIE를 시작한다. 게임 뷰를 클릭하고 움직이기 전에 **F**를 누른다. **WASD**로 이동하고 마우스로 시점을 돌린다. 별도 전투 AI나 체력 HUD는 없다.
+
+| 구역 | 배치와 조작 |
+|---|---|
+| Player | 입력 대상·자동 빙의·카메라 활성화. 시작 위치에서 +X를 바라본다. |
+| 01 SLASH | 정면 1.2 거리에 Target_01. 바로 F를 눌러 단일 적중을 확인한다. |
+| 02 CLEAVE | Target_02·03이 나란히 서 있다. 두 표적 사이를 향해 약 1.2 거리에서 F를 누른다. |
+
+**카메라와 입력 확인**　저장된 월드의 `ActiveCamera`는 `ACameraActor_1`의 카메라 컴포넌트다. PIE가 시작되면 `Source/Engine/Private/ATestCharacter.cpp`의 `BeginPlay`가 입력 대상인 Player의 `FollowCamera`를 활성화한다. 게임 뷰가 캐릭터를 따라오지 않으면 월드의 `InputTarget`이 Player인지, Player의 `AutoPossessPlayer`와 `AutoActivateCamera`가 켜져 있는지 확인한다. 표적 세 명은 두 옵션이 모두 꺼져 있다.
+
+네 캐릭터는 모두 ATestCharacter다. 세 표적은 조작되지 않고 피격·사망 반응만 보여준다. 표지판은 고정 안내다. 체력 수치는 UCombatAttributeSet::PostGameplayEffectExecute에서, 공격력은 GA_MeleeSlash::OnAttackHit에서 디버거로 확인한다.
+
+### 씬 전용 · 기존 ThirdPerson 프로젝트에 추가하기
+
+기존 프로젝트에는 템플릿 변경이 자동 반영되지 않는다. 저장소의 `Templates/ThirdPerson/Content/`에서 아래 파일을 프로젝트의 `Content/`로 복사한다. 하위 폴더 구조는 그대로 유지한다.
+- `Maps/GAS_PlayerLab.masset`
+- `GASDemo/AG_Combat.masset` — 맵 캐릭터의 DefaultAnimGraphPath
+- `GASDemo/AS_Slash.masset` — 기존 UAL1_Standard 검 공격의 사본. Attack Player가 참조한다.
+- `Particles/P_HitSlash.masset`, `Particles/P_Stun.masset`, `Audio/HitSlash.wav` — GC_Combat.cpp와 경로 일치
+
+동명 파일은 먼저 비교하고 동일하면 건너뛴다. 기존 Main과 시작 씬, 원본 그래프와 시퀀스는 유지한다. 복사가 끝나면 프로젝트에서 `Maps/GAS_PlayerLab.masset`을 다시 연다.
+
+### 검 공격 예제 · 한 번에 한 조건만 바꿔 보기
+각 행은 PIE를 새로 시작한다. 마나는 30이고 자동 회복이 없어 한 번의 플레이에서 비용을 세 번 지불할 수 있다.
+
+| 조작 | 기대 결과 | 확인할 절 |
+|---|---|---|
+| 시작 지점에서 F | 마나 20, 표적 체력 80, 타격 연출 1회 | 3·4·8절 |
+| 표적을 등지고 F | 마나 20, 피해와 타격 연출 없음 | 4·5절 |
+| Y 직후 F | 공격력 30, 표적 체력 70 | 3·4절 |
+| F 직후 Hit 전에 T | 체력 100, 기절 연출 1초, 비용·쿨다운 유지 | 5·8절 |
+| 두 표적을 정면에 두고 F | 두 체력 모두 80, 비용은 한 번만 지불 | 5절 |
+
+### 공통 · Player Lab 없이 ThirdPerson에서 재현하기
+Player Lab을 열었다면 아래의 템플릿 배치와 그래프 복사는 생략한다.
+
 1. Debug x64로 Macaw를 빌드하고 갱신된 **ThirdPerson 템플릿**에서 프로젝트를 만든다. 에디터에서 테스트용 씬을 열어 `ATestCharacter` 두 명을 마주 보게 배치한다. 입력을 받는 캐릭터의 정면 약 1.2 월드 단위에 다른 캐릭터를 둔다.
 2. PIE를 시작하고 게임 뷰에 포커스를 준 뒤 **F**를 누른다. 마나가 30에서 20으로 줄고 약 0.38초에 상대 체력이 100에서 80으로 줄어든다. 적중 위치에서 파티클과 소리가 한 번 재생된다.
 3. 시퀀스가 끝나기 전에 F를 다시 누르면 `AlreadyActive`, 종료 후 쿨다운이 남아 있으면 `OnCooldown`이다. 비용 확정 후 3초가 지나면 다시 사용할 수 있다.
@@ -38,6 +79,9 @@
 - `Particles/P_HitSlash.masset`, `Particles/P_Stun.masset`, `Audio/HitSlash.wav`
 
 ## 2 · 무엇을 새로 만들까?
+
+**공통 · 변경 범위**　기존 검 공격의 숫자만 바꾸면 그 설정을 공유하는 모든 캐릭터가 영향을 받는다. 플레이어 전용 기술을 추가하려면 기존 공격을 남겨 두고 새 Ability 태그와 GA를 만든 뒤, 6절에서 플레이어에게 부여하고 입력을 연결한다. 같은 피해 처리는 재사용할 수 있다.
+
 | 바꾸고 싶은 것 | 수정할 곳 |
 |---|---|
 | 다른 비용·쿨다운·버프 | `UGameplayEffect` 하위 클래스의 생성자 |
@@ -52,6 +96,9 @@
 `GE_SlashCooldown`을 재사용하면 두 스킬이 쿨다운을 공유한다. 독립적으로 쓰려면 새 쿨다운 GE와 전용 부여 태그를 함께 만든다. 같은 그래프와 이벤트를 쓰는 공격끼리는 `BlockAbilitiesWithTag`로 동시 실행을 막는다.
 
 ## 3 · 태그와 속성
+
+**검 공격 예제 · 값의 주인 확인하기**　[GameplayTags.cpp](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/AbilitySystem/GameplayTags.cpp)에서 `Event.Attack.Hit`을 찾고 [UCombatAttributeSet.h](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Public/Engine/AbilitySystem/Examples/UCombatAttributeSet.h)에서 공격력과 체력을 찾는다. [PostGameplayEffectExecute](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/AbilitySystem/Examples/UCombatAttributeSet.cpp#L23)에 중단점을 걸고 F를 누른다. 비용 처리 때는 플레이어의 Mana, 명중 때는 표적의 Damage를 관찰한다. Damage는 소비 후 0으로 돌아가므로 최종 결과는 표적의 Health에서 읽는다.
+
 ### 태그 등록
 공통 선언과 정의를 한 쌍으로 추가한다. 변수 이름은 `TAG_` 뒤에 점을 밑줄로 바꾼 형태다. 이벤트처럼 문자열로만 쓰는 태그도 같은 파일에 등록한다.
 
@@ -189,6 +236,9 @@ namespace Engine {
 `Damage`는 피해를 전달하는 임시 속성이다. `PostGameplayEffectExecute`가 읽고 0으로 되돌린 뒤 체력을 줄인다. 사망 이벤트는 이 경로에서 발생한다. 체력을 직접 0으로 설정하는 것만으로는 예제의 사망 스킬이 시작되지 않는다.
 
 ## 4 · 효과 정의
+
+**검 공격 예제 · 빗나가도 비용이 드는 이유**　[GE_Combat.cpp](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/AbilitySystem/Examples/GE_Combat.cpp#L6)와 [CommitAbility](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/AbilitySystem/UGameplayAbility.cpp#L75)를 함께 읽는다. 쿨다운과 비용은 공격을 시작할 때 시전자에게 적용한다. 피해 GE는 Hit 때 찾은 대상에게만 적용한다. Y의 강화가 Hit 전에 만료되면 원래 공격력으로 피해를 계산한다.
+
 공유 객체인 GE에는 설정만 담는다. 매번 바뀌는 수치와 적중 위치는 `FGameplayEffectSpec`에 넣는다. 새 클래스의 헤더에는 `UCLASS()`와 `GENERATED_BODY()`가 필요하다.
 
 `Source/Engine/Public/Engine/AbilitySystem/Examples/GE_Combat.h`
@@ -240,6 +290,11 @@ namespace Engine {
 지속 보정은 `AddBase → MultiplyAdditive / DivideAdditive → MultiplyCompound → AddFinal` 순으로 집계한다. `Override`가 있으면 마지막에 추가한 값이 우선한다. 1.5배 두 개는 가산 배율이면 2배, 복리 배율이면 2.25배다. 적용 전 조건에는 `ApplicationTagRequirements`, 스킬 차단과 취소에는 `BlockAbilityTags`와 `CancelAbilityTags`를 쓴다.
 
 ## 5 · 스킬과 그래프
+
+**검 공격 예제 · 판정 시점 따라가기**　[GA_MeleeSlash 생성자와 활성화](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/AbilitySystem/Examples/GA_MeleeSlash.cpp#L20) → [HandleAnimNotify](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/AbilitySystem/UAbilitySystemComponent_Events.cpp#L36) → [OnAttackHit와 판정 함수](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/AbilitySystem/Examples/GA_MeleeSlash.cpp#L65) 순서로 중단점을 건다. 첫 Hit에서 거리 1.5·반각 60° 안의 다른 ASC마다 별도 Spec을 만든다. 벽·팀·사망 대상 필터는 없다. 사거리나 대상 규칙을 바꾸려면 이 판정 함수부터 본다.
+
+**씬 전용 · 열어 볼 에셋**　`GASDemo/AG_Combat.masset`의 Attack 상태에서 `GASDemo/AS_Slash.masset`을 연다. Start 0.02초 → Hit 0.38초 → End 약 1.483초의 이름을 아래 이벤트 태그와 대조한다. 그래프와 시퀀스는 ThirdPerson 예제의 사본이다.
+
 ### 실행 규칙과 구독
 스킬 인스턴스는 액터별로 재사용한다. 타격 여부 같은 실행 상태는 `ActivateAbility` 맨 앞에서 초기화한다.
 
@@ -409,6 +464,9 @@ namespace Engine {
 다른 클립을 쓰면 제한 시간을 전이와 재생 길이에 맞춘다. Notify 자체에는 재생 ID가 없으므로 다른 클립의 이벤트가 새 Start 이후에 섞이지 않도록 그래프를 구성한다.
 
 ## 6 · 부여와 입력
+
+**공통 · 부여와 조작은 별개다.** [ATestCharacter::BeginPlay](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/ATestCharacter.cpp#L112)에서 스킬을 부여하고 [ATestCharacter::Input](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/ATestCharacter.cpp#L142)에서 입력을 활성화 요청으로 바꾼다. **씬 전용**　표적도 같은 클래스로 스킬을 받지만 자동 빙의와 입력은 Player에만 설정했다.
+
 ### 스킬 부여
 캐릭터의 `BeginPlay`에서 ASC를 찾거나 추가한다. AttributeSet을 준비한 후 스킬을 부여한다. 같은 클래스를 다시 부여하면 기존 핸들을 돌려준다.
 
@@ -440,6 +498,9 @@ namespace Engine {
 `Success`는 활성화가 시작됐다는 뜻이다. 명중 여부나 이후의 Commit 성공을 뜻하지 않는다. UI는 `GetGameplayAttributeValueChangeDelegate`나 `RegisterGameplayTagEvent`로 변화를 구독할 수 있다. 외부에서 직접 구독했다면 수명이 끝날 때 해제한다.
 
 ## 7 · 이벤트로 다른 스킬 시작하기
+
+**검 공격 예제 · 표적의 사망 확인하기**　새 PIE에서 Y를 빠르게 8회 누른 뒤 강화가 만료되기 전에 F로 명중시킨다. 공격력 100으로 체력이 0이 되면 표적의 [GA_Death](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/AbilitySystem/Examples/GA_Death.cpp)가 시작된다. [UpdateAnimationParameters](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/ATestCharacter.cpp#L465)에서 `State.Dead`가 `IsDead`로 전달되는지 확인한다.
+
 `ListenForGameplayEvent`는 실행 중인 스킬이 정확히 같은 태그를 기다릴 때 쓴다. `AbilityTriggers`는 이벤트를 받아 스킬을 새로 시작할 때 쓴다. ASC는 이벤트 태그부터 부모 순서로 트리거를 시도한 후 정확히 일치하는 구독자에게 방송한다.
 
 `Source/Engine/Private/AbilitySystem/Examples/UCombatAttributeSet.cpp`
@@ -466,6 +527,9 @@ namespace Engine {
 `GA_Death`는 의도적으로 종료하지 않는다. 활성 상태로 `State.Dead`를 유지하며 공격을 취소한다. `ATestCharacter::UpdateAnimationParameters`가 태그를 읽어 `IsDead`를 갱신한다. `WantsAttack`은 스킬에서만 바꾼다.
 
 ## 8 · Cue 연결
+
+**검 공격 예제 · 연출이 두 번 나오거나 안 나올 때**　Notify에는 이벤트 이름만 둔다. 타격음과 파티클을 시퀀스에도 넣으면 빗나가도 재생되거나 적중 시 중복될 수 있다. 체력이 줄었다면 [GameplayCueRegistry.cpp](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/AbilitySystem/Examples/GameplayCueRegistry.cpp)의 등록과 [GC_Combat.cpp](https://github.com/tiresomenist/GTLWeek15Team3/blob/2c0de771e36235fdb19635145dfdda08b3435570/Source/Engine/Private/AbilitySystem/Examples/GC_Combat.cpp)의 에셋 경로를 확인한다. Player Lab에서는 1절의 파일 목록과 대조한다.
+
 ### Burst와 Looping 중 무엇을 쓸까?
 | 형식 | 선택 기준 | 반응하는 이벤트 | 설정 필드 |
 |---|---|---|---|
@@ -543,6 +607,9 @@ namespace Engine {
 단발 파티클은 수명이 끝나는 템플릿을 사용한다. 지속 Cue는 대상·효과 핸들·태그별로 독립 생성되며 제거 시 방출을 멈추고 남은 입자가 끝나면 회수한다. 즉시 연출만 필요하면 ASC의 `ExecuteGameplayCue`를 호출한다. 파일 누락은 로그로 확인하며 피해는 유지된다.
 
 ## 9 · 빌드와 문제 진단
+
+**씬 전용 · ThirdPerson 템플릿 PIE 검증**　템플릿의 맵을 물리 런타임이 연결된 콘솔 PIE에서 열었다. D와 W 입력 중 매 프레임 Player가 카메라의 추적 대상이고 FollowCamera가 활성 상태인지 확인했다. 이동을 멈추고 카메라 지연이 해소되면 두 방향 모두 플레이어와 카메라가 같은 방향으로 2.625 월드 단위 이동했다. 액터 Notify와 ASC 이벤트를 각각 기록해 두 목록이 모두 Start → Hit → End 1회인지 검사했다. 정면 체력 80·마나 20·타격 파티클 1·음원 1을 확인했다. 기절 취소와 루프 종료, 강화 후 사망, 이동도 검사했다. 복수 적중은 플레이어 위치를 테스트에서 지정해 체력 80·80을 확인했다. 렌더 화면과 스피커 청감은 확인하지 않았다.
+
 1. 헤더는 `Source/Engine/Public/Engine/AbilitySystem/Examples`, 구현은 `Source/Engine/Private/AbilitySystem/Examples`에 둔다. `*.generated.h`는 해당 헤더의 마지막 include로 넣고 직접 작성하지 않는다.
 2. 새 파일을 추가했다면 준비된 작업 트리에서 `.\.tools\premake-5.0.0-beta8\premake5.exe vs2026`으로 프로젝트를 재생성한다. 새 환경은 저장소의 `Build.bat`로 도구와 의존성을 준비한다. `Engine.vcxproj`와 `Engine.vcxproj.filters`에 새 파일이 포함됐는지 확인한다.
 3. 다른 빌드가 끝난 뒤 저장소 루트에서 `.\Scripts\RunGASChecks.ps1`을 실행한다. Debug x64와 Windows MCI가 필요하다. 기존 검사 외에 새 스킬의 성공·비용 부족·취소·중복 이벤트 사례를 추가한다.
