@@ -1932,17 +1932,70 @@ ThirdPerson의 캐릭터와 `Animation/BS_AllClips.masset`도 필요하다. 기�
 
 # 플레이어·보스·잡몹 전투를 함께 개발하기
 
-**실제 게임용 이름 예시**　`Ability.Attack.Player.Heavy`와 `Data.Damage`는 팀에서 새로 정의할 이름이다. 데모의 `Demo.*`와 계층이 분리되어 자동으로 일치하지 않는다. 실제 게임으로 옮길 때는 입력·Ability·Effect·Cue·Notify가 같은 Tag를 참조하도록 함께 바꾼다.
+GAS는 캐릭터의 ASC에서 Ability를 실행하고 Effect로 Attribute나 Tag를 바꾸며 Cue로 소리와 시각 효과를 재생하는 시스템이다.
 
-**공격자는 누구를 맞혔고 얼마의 피해를 보낼지 결정한다. 피격자는 자신의 체력을 어떻게 바꾸고, 체력이 0이 됐을 때 무엇을 할지 결정한다.**
+- **공통**　플레이어·보스·잡몹은 부모 AttributeSet, 공통 피해 Effect, 공통 Tag를 공유한다.
+- **파트별**　각 담당자가 Ability, Cue, 파생 AttributeSet과 전용 Effect를 만든다.
+- **읽는 순서**　구현 방법은 01 체험과 F 흐름 → 02 구현 6단계 → 03 강공격 만들기의 데모 코드를 참고한다. 실제 게임에 연결할 때는 아래 약속을 따른다.
 
-예를 들어 플레이어의 강공격이 보스와 잡몹을 동시에 맞히면, Ability는 두 대상의 ASC에 피해 Effect를 각각 보낸다. 잡몹은 쓰러지고 보스는 전투를 계속할 수 있다. 플레이어 코드에서 보스의 체력 변수를 찾거나 잡몹의 사망 함수를 호출할 필요가 없다.
+**공통 기반은 아직 저장소에 없다.** 아래 클래스명과 폴더는 제안안이다. 게임용 Tag는 아래 표의 이름을 쓰고, 실습용 `Demo.*`와 구분한다.
 
-Player Lab의 네 캐릭터는 모두 `ATestCharacter`다. 아래는 **실제 게임을 위한 분담과 합의안** 이다. 보스 패턴, 잡몹 AI, 진영과 무적 판정은 데모에 구현되어 있지 않다.
+## 공통과 파트별
+
+| 구분 | 공통 (한 번 만들고 셋이 공유) | 파트별 (각자 만듦) |
+| --- | --- | --- |
+| Attribute | 부모에 Health, MaxHealth, Damage(피해 전달용 메타 Attribute) | 파생에 보스 Groggy, 플레이어 Stamina 등 |
+| Mana·AttackPower · 팀 결정 필요 | 셋이 같은 의미로 쓰는 수치만 부모에 둔다. | 몬스터가 자원을 쓰지 않으면 Mana는 플레이어 파생에 둔다. AttackPower도 필요한 파트에만 둘 수 있다. |
+| Effect | 공통 피해 GE가 SetByCaller로 `Data.Damage`를 읽어 Damage에 더한다. | 버프·디버프·Cost·Cooldown 등 전용 GE |
+| Tag | 아래 여섯 Tag | `Ability.Attack.Player.*`, `Ability.Attack.Boss.*`, `Ability.Attack.Monster.*` 등 |
+| Ability·Cue | 없음 | 공격·회복·패턴 Ability와 타격·상태 Cue 전부 |
+
+## 공통 기반 약속
+
+| 약속 | 내용 | 이유 |
+| --- | --- | --- |
+| 부모 AttributeSet | `UCombatAttributeSet`에 Health, MaxHealth, Damage를 정의한다. 제안 위치는 헤더 `Source/Engine/Public/Engine/AbilitySystem/Combat/`, 구현 `Source/Engine/Private/AbilitySystem/Combat/`이다. | 공통 GE가 캐릭터 종류와 무관하게 같은 Attribute를 가리킨다. |
+| 피해 전달 | 공격 Ability가 양수 피해량을 Spec의 `Data.Damage`에 넣는다. 공통 Instant GE는 부모의 Damage에 AddBase로 더한다. | 공격마다 다른 피해량을 하나의 GE로 전달한다. |
+| 피해 후처리 | 부모의 `PostGameplayEffectExecute`에서 Damage를 읽고 0으로 비운다. Health의 Base Value에서 피해량을 빼고 0부터 MaxHealth까지로 제한한다. | 이전 피해가 누적되거나 일시적인 Health Modifier가 Base Value에 섞이는 것을 막는다. |
+| 사망 | 재계산된 Health의 Current Value가 양수에서 0으로 바뀌고 `State.Dead`가 없을 때만 사망을 한 번 판정한다. 대상에 `State.Dead`를 남기고 `Event.Death`로 알린다. | 재시작·클리어·제거는 각 파트에서 한 번만 처리한다. |
+| 대상 필터 | 공격 Ability가 적중 시점에 같은 팀과 `State.Dead` 대상을 제외한 뒤 피해 GE를 적용한다. | 범위 공격에서도 아군과 사망한 대상에 피해를 주지 않는다. |
+| 담당과 시점 | player combat 담당이 첫 통합 전에 부모 AttributeSet과 공통 피해 GE를 만든다. 다른 파트는 그때까지 데모 클래스를 임시로 써도 된다. 이름이 확정되면 게임용 클래스와 Tag로 교체한다. | 세 파트가 병렬로 개발하고 통합 시 같은 피해 경로를 쓴다. |
+
+Base Value 차감과 Current Value 사망 판정은 [구현 1단계의 UDemoAttributeSet 코드](#step-1)와 같은 규칙이다. 팀·사망 대상 필터는 실제 게임의 공격 Ability에 추가한다.
+
+### 공통 Tag
+
+| Tag | 쓰임 |
+| --- | --- |
+| `Data.Damage` | Spec에서 양수 피해량을 쓰고 읽는 SetByCaller 키다. |
+| `State.Dead` | 사망한 캐릭터를 표시해 중복 사망 처리와 추가 피격을 막는다. |
+| `State.Stunned` | 기절 중 새 공격을 막고 진행 중인 공격을 취소하는 기준이다. |
+| `Event.Death` | 사망이 판정된 순간 대상의 사망 처리 로직에 보내는 Gameplay Event다. |
+| `Team.Player` | 플레이어 편 캐릭터의 ASC에 부여한다. |
+| `Team.Enemy` | 적 편인 보스·잡몹의 ASC에 부여한다. |
+
+팀을 비교할 때는 양쪽이 **같은 구체적인 Team Tag**를 갖는지 확인한다. 부모 `Team`만 검사하면 양쪽 모두 일치한다.
+
+### 부모의 Damage를 파생 AttributeSet에서도 찾는 이유
+
+`UAbilitySystemComponent::FindAttributeSetFor`는 등록된 Set 중 `Set->IsA(Attribute.GetAttributeSetClass())`가 참인 첫 Set을 반환한다. 따라서 부모의 `GetDamageAttribute()`를 지정한 GE는 보스나 플레이어의 파생 Set에서도 상속한 Damage를 찾는다.
+
+캐릭터 ASC에는 해당 파트의 파생 Set 하나만 초기화한다. 부모까지 따로 등록하면 먼저 찾은 Set을 쓴다. 파생에서 피해 후처리를 확장할 때는 부모의 공통 처리가 한 번 실행되도록 한다.
+
+### 보스 공격 예시 · 독자가 추가할 코드
+
+아래 이름과 흐름은 설명용이며 저장소에 구현되어 있지 않다.
+
+| 순서 | 추가할 내용 |
+| --- | --- |
+| 1 · 보스 준비 | `UBossAttributeSet : public UCombatAttributeSet`에 Groggy를 추가한다. 보스 ASC에서 `InitAttributeSet<UBossAttributeSet>()`을 호출하고 보스 전용 `GA_Boss_Slam`을 부여한다. |
+| 2 · 공격 | 보스 AI가 Ability를 요청한다. Hit Notify를 받으면 Ability가 범위 안에서 같은 팀과 사망 대상을 제외한다. |
+| 3 · 피해와 Cue | Ability가 공통 `GE_CombatDamage`의 Spec에 `Data.Damage`를 넣어 플레이어 ASC에 적용한다. 적중 Cue는 보스 파트가 재생한다. |
+| 4 · 반대 방향 | 플레이어가 보스를 공격해도 같은 GE를 쓴다. 보스의 파생 Set에서 상속한 Damage와 Health가 처리된다. Groggy 변화는 보스 전용 Effect로 분리한다. |
 
 ## 역할별로 어디까지 구현할까?
 
-각 캐릭터에 ASC와 공통 AttributeSet을 준비하고, 그 캐릭터가 쓸 Ability를 부여한다. **언제 시도할지** 는 입력·AI가 결정하고, **시작할 수 있는지** 는 ASC와 Ability가 검사한다.
+각 캐릭터에 ASC와 해당 파트의 파생 AttributeSet을 준비하고, 그 캐릭터가 쓸 Ability를 부여한다. **언제 시도할지** 는 입력·AI가 결정하고, **시작할 수 있는지** 는 ASC와 Ability가 검사한다.
 
 | 담당 | 시작 조건과 전투 로직 | 참고할 데모 |
 | --- | --- | --- |
@@ -1954,26 +2007,14 @@ Player Lab의 네 캐릭터는 모두 `ATestCharacter`다. 아래는 **실제 �
 
 **예를 들어 보스의 회복 패턴** 에 Recovery를 응용하면, GA는 GE를 적용하고 곧바로 끝난다. 다음 패턴을 회복이 끝난 뒤 시작하려면 AI가 Recovering Tag의 Count가 0이 되는 시점을 기다린다. 플레이어 UI도 같은 Tag를 구독해 상태 아이콘을 숨길 수 있다.
 
-## 통합 전에 합의할 규칙
+## 팀 결정 필요
 
-먼저 공통 AttributeSet과 피해량의 의미를 정한다. 그다음 대상 판정, 상태 수명, Cue 규칙을 맞춘다.
-
-| 합의할 항목 | 권장 규칙 |
+| 항목 | 통합 전에 정할 선택지 |
 | --- | --- |
-| 공통 Attribute와 피해량 | 세 파트가 같은 AttributeSet의 `Health`·`Damage`를 참조한다. 공격자는 `Data.Damage`에 양수 피해량을 담는다. 방어력·무적과 최종 체력 차감을 누가 처리할지 한 곳으로 정한다. |
-| Ability·상태 Tag | 실행 요청에는 `Ability.Attack.Player.Heavy`처럼 구체적인 Tag를 쓴다. `Ability.Attack`으로 묶어 취소할 공격과 기절에 면역인 보스 패턴을 구분한다. Cooldown을 공유할 Ability도 정한다. |
-| 대상과 타격 횟수 | 아군·사망 대상·벽 너머 대상을 거르는 공통 기준을 정한다. 한 번의 휘두르기에서 같은 대상에게 몇 번 피해를 줄지도 정한다. |
-| Notify와 취소 | 단타는 Start → Hit → End를 사용한다. 다단히트에 데모의 ‘첫 Hit만 처리’ 규칙을 그대로 쓰면 후속 타격이 빠진다. 타격별 중복 방지와 취소 후 늦은 Notify 처리 규칙을 정한다. |
-| 피격·사망 | 체력이 양수에서 0이 될 때 대상이 `Event.Death`를 한 번 보낸다. `State.Dead`와 공격 취소는 공통으로 처리하고, 재시작·클리어·제거는 각 담당자가 연결한다. |
-| Cue와 에셋 | 공격 종류별 Cue Tag와 에셋 경로를 정한다. 적중음·파티클은 피해 Effect에 연결하고 Notify에 중복해서 넣지 않는다. |
-
-**공통화할 때 주의할 점**　`GE_Demo_Damage`는 `UDemoAttributeSet`의 Attribute와 베기 Cue를 직접 참조한다. 다른 AttributeSet에 같은 이름의 `Health`를 선언하는 것만으로는 연결되지 않는다. 먼저 공통 AttributeSet과 피해 GE를 정하고, 베기·타격·마법에 맞춰 Cue를 선택할 방법을 정한다.
-
-**계산이나 해제가 두 번 일어나기 쉬운 지점**
-
-- **피해 계산 주체**　공격자가 보낸 SetByCaller 값이 방어 전 피해인지 최종 피해인지 정한다. 대상의 방어력을 Execution에서 반영한다면 AttributeSet에서 같은 계산을 반복하지 않는다.
-- **수명과 중첩**　독립 만료와 AggregateByTarget 중 무엇을 쓸지, 사망·페이즈 전환 시 누가 Infinite GE와 Loose Tag를 해제할지 정한다. Tag Count만으로 Stack을 표시하지 않는다.
-- **체력 보정**　데모는 Health의 Base Value에서 피해를 차감한다. 지속 Modifier가 두 번 반영되는 것을 막고, 재계산한 Current Value로 사망을 판단한다.
+| 방어력 | 공격 Ability에서 최종 피해량을 계산할지, 공통 피해 GE의 Execution에서 대상 방어력을 반영할지 정한다. 한 곳에서만 계산한다. |
+| 다단히트 | 같은 대상을 공격당 한 번만 맞힐지, Hit Notify마다 다시 맞힐지 정한다. |
+| Lua | 입력·AI의 Ability 요청을 C++로만 처리할지, Lua에서도 호출할지 정한다. |
+| Mana·AttackPower 위치 | 두 Attribute를 각각 판단한다. 셋이 공유하면 부모에, 일부만 쓰면 그 파트의 파생 Set에 둔다. |
 
 ## 이렇게 나누면 어떤 이점이 있을까?
 
