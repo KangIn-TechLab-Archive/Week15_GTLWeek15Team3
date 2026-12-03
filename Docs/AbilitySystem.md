@@ -1,8 +1,8 @@
 # Player Lab에서 전투 GAS 체험하기
 
-**먼저 F로 검 공격을 해 보자.** 정면 표적을 맞히면 마나와 표적 체력이 줄고 타격음이 난다. 다음으로 Focus와 Recovery를 사용해 공격력과 마나가 바뀌는 과정을 살펴본다. 표적 세 명은 반격하지 않는다.
+**처음 읽는다면 체험 → F 실행 흐름 → [강공격 만들기](#heavy) 순서로 읽자.** 구현 1~6단계는 필요한 코드를 찾을 때 펼친다.
 
-이 페이지는 **플레이 → GAS 실행 흐름 → 구현 6단계 → 새 Ability 작성 → 팀 협업** 순서로 읽는다.
+**먼저 F로 검 공격을 해 보자.** 정면 표적을 맞히면 마나와 표적 체력이 줄고 타격음이 난다. 다음으로 Focus와 Recovery를 사용해 공격력과 마나가 바뀌는 과정을 살펴본다. 표적 세 명은 반격하지 않는다.
 
 ## 씬 열기
 
@@ -15,13 +15,15 @@ ThirdPerson 템플릿으로 만든 프로젝트에서 `Content/Maps/GAS_PlayerLa
 | 01 · 검 공격 | F · 1 · 2 | 단일·복수 적중, 강화, 기절 취소 |
 | 02 · Focus와 마나 회복 | 4 · F · 5 | 공격력 중첩과 주기적 마나 회복 |
 | 03 · 연산과 값 변화 | 3 · 0 | Modifier 6종 비교, Base Value와 Current Value 변경 추적 |
-| 04 · 해제와 차단 | 6 · 7 · 8 · 9 | GE 제거, Ability 회수·재부여, Cue 단독 실행, Focus 적용 차단 |
+| 04 · 해제와 차단 | 6 · 7 · 8 · 9 | Recovery 제거, Ability 회수·재부여, Cue 단독 실행, Focus 적용 차단 |
 
-표의 예상 수치는 새 PIE 기준이다. 각 실습을 처음부터 재현하려면 PIE를 다시 시작한다.
+예상 수치는 새 PIE에서 Focus·PowerUp 없이 체력 100인 표적을 처음 맞히는 기준이다. 각 실습을 처음부터 재현하려면 PIE를 다시 시작한다.
 
 ## 첫 실습 · F로 공격하기
 
 시작 위치에서 **F** 를 누른다. 마나가 30 → 20으로 줄고, 공격 동작이 시작된 지 약 0.38초 뒤 표적 체력이 100 → 80이 된다. 맞은 위치에서 파티클과 소리가 한 번 나온다. `[Hit]`는 이때 자동으로 뜨는 로그다.
+
+각 행은 초기 상태에서 표에 적힌 키만 사용한다.
 
 | 조작 | 확인할 결과 |
 | --- | --- |
@@ -31,33 +33,35 @@ ThirdPerson 템플릿으로 만든 프로젝트에서 `Content/Maps/GAS_PlayerLa
 | 1 → 바로 F | 5초 동안 공격력 +10. 첫 명중 후 표적 체력은 70이다. |
 | F → 즉시 2 | 타격 전에 기절하면 공격이 끊긴다. 피격 동작과 파티클이 나오고 표적 체력은 그대로다. |
 
-F의 Cooldown은 3초다. 마나 30을 모두 쓴 뒤 Cooldown이 끝나고 다시 F를 누르면 `CannotAffordCost`가 뜬다. 다음 실습의 Recovery로 마나를 회복할 수 있다.
+F의 Cooldown은 3초다. Cooldown이 끝나도 마나가 Cost 10 미만이면 F를 누를 때 `CannotAffordCost`가 뜬다. 다음 실습의 Recovery로 마나를 회복할 수 있다.
 
 ## 두 번째 실습 · 강화하고 마나 회복하기
 
 **4 → F → 공격이 끝난 뒤 5** 순서로 누른다.
 
-1. **4 · Focus**　공격력이 20 → 25가 된다. 최대 3회까지 쌓이며 직접 해제할 때까지 유지된다.
+1. **4 · Focus**　공격력이 20 → 25가 된다. 최대 3회까지 쌓이며 실습에서는 PIE를 다시 시작하면 초기화된다.
 2. **F · 검 공격**　한 번 강화한 상태라면 정면 표적의 체력은 100 → 75, 마나는 30 → 20이 된다.
-3. **5 · Recovery**　Focus가 있으면 회복이 시작된다. 1초마다 마나가 20 → 25 → 30으로 오르고, 최대치에 도달하면 더 늘지 않는다. 회복 중에는 새 공격을 시작할 수 없다.
+3. **5 · Recovery**　Focus가 있어야 한다. 1·2·3초에 각각 `min(5, MaxMana - Mana)`만큼 회복한다. 공격 한 번 뒤라면 마나는 20 → 25 → 30 → 30이다. 회복 중에는 새 공격을 시작할 수 없다.
 
 기절과 회복은 같은 파티클을 사용한다. 회복 여부는 `Recovering`과 `Mana` 로그로 확인한다.
 
 **회복은 언제 멈출까?**　회복을 시작하는 행동이 **Gameplay Ability** 이고, 1초마다 마나를 채우는 규칙이 **Gameplay Effect(GE)** 다.
 
 - **7 · Ability 회수**　새 회복을 시작할 수 없지만 진행 중인 회복은 계속된다. 다시 누르면 Ability를 재부여한다.
-- **6 · GE 제거**　진행 중인 회복과 Focus가 끝난다. 이미 회복한 마나는 남는다.
+- **6 · GE 제거**　Recovery만 끝난다. Focus와 이미 회복한 마나는 남는다.
 
 ## 선택 실습
 
 <details>
 <summary>키별 조작과 기대 결과 · Modifier, Stacking, Ability 회수, Cue, Loose Tag</summary>
 
+각 행은 새 PIE, 공격력 20, Focus·PowerUp 없음, 첫 명중 기준이다.
+
 | 키 | 해 볼 일 | 확인할 결과 |
 | --- | --- | --- |
 | 0 | Base Value와 Current Value 변경 관찰 | 두 값이 바뀌는 순서와 GE 추가·제거 로그가 나온 뒤 공격력이 복원된다. |
 | 3 | Modifier 연산 6종 비교 | 같은 Base Value에서 연산 조합별 Current Value가 출력된다. |
-| 4를 네 번 → 6 | Focus 중첩 후 해제 | 공격력 25 → 30 → 35 → 35. Tag Count는 1이고 해제 후 공격력은 20이다. |
+| 4를 네 번 → 5 → 6 | 중첩 후 회복 중지 | 공격력 25 → 30 → 35 → 35. 6을 눌러도 Focus Count 1과 공격력 35는 유지된다. |
 | 5 → 4 → F 직후 5 | Recovery의 시작 조건과 공격 취소 | 처음에는 TagsMissing. Focus를 얻은 뒤에는 진행 중인 공격을 취소하고 회복한다. |
 | 4 → 5 → F | 회복 중 공격 요청 | TagsBlocked가 뜬다. |
 | 4 → 7 → 5 → 7 → 5 | Ability 회수·재부여 | NotGranted를 확인한 뒤 다시 부여하면 Success가 뜬다. |
@@ -69,10 +73,10 @@ F의 Cooldown은 3초다. 마나 30을 모두 쓴 뒤 Cooldown이 끝나고 다�
 <details>
 <summary>로그 예시와 실습 초기화</summary>
 
-- 0은 Focus와 Sealed가 없는 살아 있는 플레이어에서 실행한다. Current가 20 → 25 → 30 → 25로 변한 뒤 Base가 20 → 21이 되면 Current도 25 → 26이 된다. 마지막에는 두 값 모두 20으로 돌아온다.
+- 0과 3은 Base 20이며 Focus·PowerUp 등 활성 AttackPower Modifier가 없어야 한다. 0은 Sealed·사망 중에도 실행할 수 없다. Current가 20 → 25 → 30 → 25로 변한 뒤 Base가 20 → 21이 되면 Current도 25 → 26이 된다. 마지막에는 두 값 모두 20으로 돌아온다.
 - 3의 결과는 AddBase 45, MultiplyAdditive 40, DivideAdditive 10, MultiplyCompound 45, AddFinal 40, Override 50이다. AddBase와 AddFinal은 같은 +10을 ×1.5 전후에 적용한다.
 - 회복은 시작·종료 소리와 몸에 붙는 파티클로 표시한다. 기존 에셋을 재사용해 기절과 같은 파티클이 나오지만 기절 상태는 아니다.
-- 6은 Focus와 Recovery만 해제한다. Cooldown, Sealed, Ability 부여 여부까지 초기화하려면 PIE를 다시 시작한다.
+- 6은 Recovery만 해제한다. Focus, Cooldown, Sealed, Ability 부여 여부까지 초기화하려면 PIE를 다시 시작한다.
 
 </details>
 
@@ -251,7 +255,7 @@ namespace Engine {
         const float Damage = GetDamage();
         InitDamage(0.f);
         const float Before = GetHealth();
-        SetHealth(Before - Damage);
+        SetHealth(Data.Target.GetNumericAttributeBase(GetHealthAttribute()) - Damage);
         // A Health change delegate may itself have delivered lethal damage.
         if (Before > 0 && GetHealth() <= 0 && Data.Target.IsPlaying() &&
             !Data.Target.HasMatchingGameplayTag(TAG_Demo_State_Dead)) {
@@ -273,6 +277,8 @@ namespace Engine {
 
 - **Base Value** 는 일시적인 강화나 약화를 빼고 저장하는 값이다. 마나를 쓰거나 피해를 받으면 Base Value 자체가 바뀐다.
 - **Current Value** 는 Base Value에 지금 적용 중인 Effect와 값 제한을 반영한 값이다. 공격할 때 읽는 공격력이나 체력 바에 표시하는 체력이 여기에 해당한다.
+
+아래는 새 PIE에서 공격력 20에 PowerUp 하나만 적용한 예다. **`AddBase`의 Base는 Attribute의 Base Value를 뜻하지 않는다.** 어느 값을 바꿀지는 Duration Policy와 Period가 결정한다.
 
 | 공격력 | Base Value | Current Value |
 | --- | --- | --- |
@@ -308,53 +314,13 @@ namespace Engine {
 
 Base Value를 바꾸면 ASC가 Base Value를 먼저 저장하고 Current Value를 다시 계산한다. **Post는 해당 값이 실제로 달라졌을 때만** 호출된다. 위의 공격력 강화와 만료에서는 Current Value만 달라진다.
 
-**데모에서는 네 함수 모두 재정의한다.** 두 Pre 함수는 같은 범위 검사 코드를 공유한다. 두 Post 함수는 `Demo.State.Inspecting`이 있을 때 공격력의 이전 값과 새 값을 기록한다. Base의 Post가 먼저 호출되므로 최종 Current Value에 반응할 때는 `PostAttributeChange`를 쓴다.
-
-<details>
-<summary>코드 보기 · Base·Current 변경, Stack 하나 제거, 임시 구독 해제</summary>
-
-`Source/Engine/Private/AbilitySystem/Examples/DemoPlayerLab.cpp`
-
-```cpp
-        void InspectChanges(UAbilitySystemComponent& ASC) {
-            if (ASC.HasMatchingGameplayTag(TAG_Demo_State_Focus) || ASC.HasMatchingGameplayTag(TAG_Demo_State_Sealed) ||
-                ASC.HasMatchingGameplayTag(TAG_Demo_State_Dead)) {
-                MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][0] Requires no Focus, Seal or Death");
-                return;
-            }
-            const auto Power = UDemoAttributeSet::GetAttackPowerAttribute();
-            const float Base = ASC.GetNumericAttributeBase(Power);
-            ASC.AddLooseGameplayTag(TAG_Demo_State_Inspecting);
-            const auto Added = ASC.OnActiveEffectAdded.Add([](FActiveGameplayEffectHandle) {
-                MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][0] Active GE added");
-            });
-            const auto Removed = ASC.OnActiveEffectRemoved.Add([](FActiveGameplayEffectHandle) {
-                MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][0] Active GE removed");
-            });
-            const auto Spec = ASC.MakeOutgoingSpec(GE_Demo_Focus::StaticClass());
-            const auto Handle = ASC.ApplyGameplayEffectSpecToSelf(Spec);
-            if (Handle.IsValid()) {
-                ASC.ApplyGameplayEffectSpecToSelf(Spec);
-                ASC.RemoveActiveGameplayEffect(Handle, 1);
-                ASC.SetNumericAttributeBase(Power, Base + 1.f);
-                ASC.SetNumericAttributeBase(Power, Base);
-                ASC.RemoveActiveGameplayEffect(Handle);
-            }
-            ASC.OnActiveEffectRemoved.Remove(Removed);
-            ASC.OnActiveEffectAdded.Remove(Added);
-            ASC.RemoveLooseGameplayTag(TAG_Demo_State_Inspecting);
-        }
-```
-
-</details>
-
-`InspectChanges`는 기존 Focus가 없을 때만 시작한다. 두 Stack을 적용해 하나를 제거하고, Base를 1 높였다가 복원한다. 끝에서 직접 만든 Handle과 Delegate 구독만 제거한다.
+**데모는 네 함수를 모두 재정의한다.** 두 Pre는 범위를 제한하고 두 Post는 달라진 값을 관찰한다. PostAttributeBaseChange는 Current Value 재계산 전에 호출된다. 관찰 코드는 5-4에 있다.
 
 **Effect 실행 후 · PostGameplayEffectExecute**
 
 Gameplay Effect 클래스는 변경 규칙을 정의하고, ASC가 Effect를 적용한다. **PostGameplayEffectExecute는 Effect가 Attribute 변경을 실행한 뒤 호출되는 후처리 함수다.**
 
-예를 들어 이 데모에서는 피해량을 체력에 반영한 뒤 `GetHealth()`로 **현재 체력(Current Value)** 을 읽는다. 체력이 양수에서 0이 되면 `Demo.Event.Death`를 보내 사망 처리를 시작한다.
+예를 들어 이 데모에서는 Health의 Base Value에서 피해량을 뺀 뒤 `GetHealth()`로 **현재 체력(Current Value)** 을 읽는다. 체력이 양수에서 0이 되면 `Demo.Event.Death`를 보내 사망 처리를 시작한다.
 
 5초 동안 공격력이 오르는 강화처럼 Current Value만 바뀌는 경우에는 이 함수가 호출되지 않는다.
 
@@ -543,11 +509,18 @@ Tag가 이미 등록돼 있다면 사용하는 cpp에서 `Engine/AbilitySystem/G
 <details>
 <summary>Instant GE나 Periodic GE에서도 같은 방식으로 계산할까?</summary>
 
-이 경우에는 실행할 때마다 각 Modifier를 Base Value에 순서대로 적용한다. `AddBase`와 `AddFinal`은 모두 덧셈이고 두 Multiply 연산은 모두 곱셈이다. `Override`는 그 시점의 Base Value를 지정한 값으로 바꾼다. GE가 끝나도 이전 Base Value로 자동 복원되지 않는다.
+이 경우에는 실행할 때마다 각 Modifier를 Base Value에 순서대로 적용한다. `AddBase`와 `AddFinal`은 모두 덧셈이고 두 Multiply 연산은 모두 곱셈이다. `DivideAdditive`는 나눗셈이다. `Override`는 그 시점의 Base Value를 지정한 값으로 바꾼다. GE가 끝나도 이전 Base Value로 자동 복원되지 않는다.
 
 연산 선언은 `UGameplayEffect.h`, 실행은 `UAbilitySystemComponent_Effects.cpp`, 지속 Modifier 계산은 `UAbilitySystemComponent_Time.cpp`에서 확인할 수 있다.
 
 </details>
+
+**`AddBase`의 Base는 Attribute의 Base Value를 뜻하지 않는다.** 어느 값을 바꿀지는 Duration Policy와 Period가 결정한다.
+
+| 같은 AddBase를 쓰는 GE | 설정 | 새 PIE에서의 변화 |
+|---|---|---|
+| `GE_Demo_PowerUp` | HasDuration, Period 0, +10 | 공격력 Base 20 유지, Current 20 → 30 → 20 |
+| `GE_Demo_SlashCost` | Instant, −10 | 마나 Base 30 → 20, Current도 20으로 재계산 |
 
 ### 2-2 · Magnitude — 숫자를 어디서 가져올까?
 
@@ -583,7 +556,7 @@ Modifier를 읽을 때는 **Attribute → 연산 → Magnitude** 순으로 본�
 
 ```cpp
             auto Spec = MakeOutgoingGameplayEffectSpec(GE_Demo_Damage::StaticClass());
-            Spec.SetSetByCallerMagnitude(TAG_Demo_Data_Damage, Power);
+            Spec.SetSetByCallerMagnitude(TAG_Demo_Data_Damage, Power * mDamageMultiplier);
             Spec.HitLocation = Target->GetActorLocation();
             Spec.bHasHitLocation = true;
             ASC->ApplyGameplayEffectSpecToTarget(Spec, TargetASC);
@@ -592,7 +565,7 @@ Modifier를 읽을 때는 **Attribute → 연산 → Magnitude** 순으로 본�
 </details>
 
 1. **요청**　`GetDamageAttribute()`는 표적에서 바꿀 Attribute를 지정한다. `SetByCaller(TAG_Demo_Data_Damage)`는 숫자를 꺼낼 키를 지정한다.
-2. **전달**　`OnAttackHit`가 공격력을 읽고 `Spec.SetSetByCallerMagnitude(TAG_Demo_Data_Damage, Power)`로 저장한다. 공격력이 30이면 이번 Spec의 `Demo.Data.Damage` 값이 30이다.
+2. **전달**　`OnAttackHit`가 공격력을 읽고 `Spec.SetSetByCallerMagnitude(TAG_Demo_Data_Damage, Power * mDamageMultiplier)`로 저장한다. 공격력이 30이면 이번 Spec의 `Demo.Data.Damage` 값이 30이다.
 3. **적용**　표적 ASC가 GE의 Modifier를 계산할 때 동일한 키로 30을 찾아 표적의 `Damage`에 더한다. 이후 AttributeSet의 `PostGameplayEffectExecute`가 체력에 반영한다.
 
 <details>
@@ -689,6 +662,8 @@ Modifier를 읽을 때는 **Attribute → 연산 → Magnitude** 순으로 본�
 </details>
 
 `GE_Demo_SlashCooldown`은 3초 동안 다음 사용을 막는다. `GE_Demo_AttackWindow`는 현재 공격이 끝나지 않을 때를 대비한 2.5초 제한이다. 정상 종료 시에는 AttackWindow만 먼저 제거한다.
+
+Periodic GE는 만료 시각과 같은 시점의 실행을 제외한다. `bExecutePeriodicEffectOnApplication`의 기본은 true다.
 
 ### 2-4 · Granted Tags — 누가 언제 어떤 Tag를 갖게 될까?
 
@@ -835,7 +810,7 @@ Ability가 이미 계산한 숫자를 넘길 때는 SetByCaller를 쓴다. 반�
 
 Recovery는 3.25초 동안 1초 간격으로 실행된다. `bExecutePeriodicEffectOnApplication = false`라서 1·2·3초에 실행한다. true면 적용 직후에도 한 번 실행한다.
 
-`Execute`는 부족한 마나를 0\~5로 제한해 `Out.Modifiers`에 담는다. ASC가 반환된 Modifier를 적용한다. 최대 마나가 30이고 현재 28이면 이번 회복량은 2다. 이 방식으로 대상의 방어력에 따라 피해량을 계산할 수도 있다.
+회복량은 `min(5, MaxMana - Mana)`다. `Execute`는 부족한 마나를 0\~5로 제한해 `Out.Modifiers`에 담는다. ASC가 반환된 Modifier를 적용한다. 최대 마나가 30이고 현재 28이면 이번 회복량은 2다. 이 방식으로 대상의 방어력에 따라 피해량을 계산할 수도 있다.
 
 <a id="step-3"></a>
 
@@ -939,6 +914,8 @@ namespace Engine {
 2. `GC_Demo_Hit_Slash`의 `GameplayCueTag`에 같은 Tag를 지정한다.
 3. `RegisterNativeGameplayCues`에서 `RegisterBurst`로 클래스를 등록한다. 기절처럼 지속되는 Cue는 `RegisterLooping`을 쓴다.
 
+Looping은 OnActive 또는 최초 WhileActive에서 시작하고 Removed에서 멈춘다. WhileActive는 매 프레임 호출되지 않는다. 적용 즉시 실행하는 주기 GE의 Burst는 OnActive와 Executed로 두 번 재생될 수 있다.
+
 ### 3-3 · 시작·유지·종료를 나누거나 Cue만 호출하기
 
 **수명이 다른 세 구간**　Recovery는 시작할 때 소리를 내고, 회복 중에는 파티클을 캐릭터에 붙이며, 끝날 때 다시 소리를 낸다.
@@ -1008,8 +985,10 @@ namespace Engine {
         GENERATED_BODY()
     public:
         GA_Demo_MeleeSlash();
-        static void LogPlayerLabStats(UAbilitySystemComponent* ASC, const char* Phase);
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
+
+    protected:
+        float mDamageMultiplier{1.f};
 
     private:
         void OnEndAbility(bool bWasCancelled) override;
@@ -1162,12 +1141,14 @@ namespace Engine {
             auto* TargetASC = UAbilitySystemComponent::Find(Target);
             if (!TargetASC || !TargetASC->IsPlaying()) continue;
             auto Spec = MakeOutgoingGameplayEffectSpec(GE_Demo_Damage::StaticClass());
-            Spec.SetSetByCallerMagnitude(TAG_Demo_Data_Damage, Power);
+            Spec.SetSetByCallerMagnitude(TAG_Demo_Data_Damage, Power * mDamageMultiplier);
             Spec.HitLocation = Target->GetActorLocation();
             Spec.bHasHitLocation = true;
             ASC->ApplyGameplayEffectSpecToTarget(Spec, TargetASC);
         }
-        LogPlayerLabStats(ASC, "Hit");
+        if (IsActive() && GetActivationSerial() == Serial && ASC->IsPlaying()) {
+            SendGameplayEvent(TAG_Demo_Event_Attack_Resolved, {});
+        }
     }
 
     void GA_Demo_MeleeSlash::OnAttackEnd(const FGameplayEventData&) {
@@ -1198,7 +1179,7 @@ namespace Engine {
 | --- | --- |
 | `GetNumericAttribute(UDemoAttributeSet::GetAttackPowerAttribute())` | 1단계에서 정의한 공격력의 Current Value를 읽는다. Hit 전에 강화가 만료되면 그 보정은 빠진다. Focus가 남아 있다면 그 보정은 포함된다. |
 | `MakeOutgoingGameplayEffectSpec(GE_Demo_Damage::StaticClass())` | 찾은 표적마다 2단계 피해 GE의 Spec을 새로 만든다. |
-| `SetSetByCallerMagnitude(TAG_Demo_Data_Damage, Power)` | GE가 기다리는 키에 공격력을 넣는다. `HitLocation`에는 해당 표적의 위치를 넣는다. |
+| `SetSetByCallerMagnitude(TAG_Demo_Data_Damage, Power * mDamageMultiplier)` | 공격력에 피해 배율(기본 1)을 곱해 같은 키로 전달한다. `HitLocation`에는 해당 표적의 위치를 넣는다. |
 | `ApplyGameplayEffectSpecToTarget(Spec, TargetASC)` | 대상 ASC에 GE를 적용한다. 표적의 AttributeSet이 피해를 체력에 반영하고, GE에 연결한 3단계 Cue가 재생된다. |
 
 ### 4-4 · 정상 종료와 취소 처리하기
@@ -1311,7 +1292,7 @@ namespace Engine {
 		if (ASC && ASC->InitAttributeSet<UDemoAttributeSet>()) {
 			ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
 			ASC->GiveAbility(GA_Demo_Death::StaticClass());
-			if (ShouldAutoPossessPlayer() && mDefaultAnimGraphPath == "GASDemo/AG_Combat.masset") SetupDemoPlayerLab(*ASC);
+			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
 		}
 ```
 
@@ -1341,7 +1322,7 @@ Player Lab의 표적도 같은 클래스라서 같은 Ability를 받는다. 키 
 				} else {
 					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: {}", ToString(Result));
 				}
-				GA_Demo_MeleeSlash::LogPlayerLabStats(ASC, "F");
+				if (mEnableGASPlayerLab) LogDemoPlayerLabStats(ASC, "F");
 			}
 ```
 
@@ -1354,18 +1335,18 @@ Player Lab의 표적도 같은 클래스라서 같은 Ability를 받는다. 키 
 <details>
 <summary>코드 보기 · 숫자 1·2로 Effect 적용하기</summary>
 
-`Source/Engine/Private/ATestCharacter.cpp`
+`Source/Engine/Private/AbilitySystem/Examples/DemoPlayerLab.cpp`
 
 ```cpp
-			if (Input.WasPressed(static_cast<Core::EKey>('1'), Core::EInputRoute::Game)) {
-				const auto Buff = ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_Demo_PowerUp::StaticClass()));
-				MACAW_LOG(LogCharacterAbilities, Log, "[PlayerLab][1] PowerUp={} AttackPower={}",
-					Buff.IsValid() ? "Applied" : "Failed", ASC->GetNumericAttribute(UDemoAttributeSet::GetAttackPowerAttribute()));
-			}
-			if (Input.WasPressed(static_cast<Core::EKey>('2'), Core::EInputRoute::Game)) {
-				const auto Stun = ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_Demo_Stun::StaticClass()));
-				MACAW_LOG(LogCharacterAbilities, Log, "[PlayerLab][2] Stun={}", Stun.IsValid() ? "Applied" : "Failed");
-			}
+        if (Pressed('1')) {
+            const auto Buff = ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_Demo_PowerUp::StaticClass()));
+            MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][1] PowerUp={} AttackPower={}",
+                Buff.IsValid() ? "Applied" : "Failed", ASC.GetNumericAttribute(UDemoAttributeSet::GetAttackPowerAttribute()));
+        }
+        if (Pressed('2')) {
+            const auto Stun = ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_Demo_Stun::StaticClass()));
+            MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][2] Stun={}", Stun.IsValid() ? "Applied" : "Failed");
+        }
 ```
 
 </details>
@@ -1382,11 +1363,11 @@ Player Lab의 표적도 같은 클래스라서 같은 Ability를 받는다. 키 
 | `TagsBlocked` | 기절·사망 등 실행을 막는 Tag를 확인한다. |
 | `CannotAffordCost` | 마나가 부족하다. Focus를 얻고 Recovery를 쓰거나 PIE를 다시 시작한다. |
 
-아무 로그도 없다면 게임 뷰를 클릭하고 다시 누른다. 숫자 1·2는 키보드 윗줄을 사용한다.
+아무 로그도 없다면 게임 뷰를 클릭하고 다시 누른다. 숫자 0~9는 키보드 윗줄을 사용한다.
 
 ### 5-4 · Ability를 회수하고 상태 변화 관찰하기
 
-확장 실습은 자동 빙의가 켜져 있고 `GASDemo/AG_Combat.masset`을 쓰는 캐릭터에만 연결한다. 표적 세 명에게 Recovery를 부여하거나 다른 씬의 숫자 키를 바꾸지 않기 위해서다.
+`ATestCharacter`의 반사 속성 `EnableGASPlayerLab`은 기본 false다. 씬에서는 Player만 true다. 숫자 0~9, Recovery 부여와 체력 요약 로그를 이 옵션으로 켠다. 그래프 경로나 빌드 구성과 무관하다. PIE 시작 전에 설정한다.
 
 <details>
 <summary>코드 보기 · 확장 실습 클래스 목록 · DemoPlayerLab.h</summary>
@@ -1404,6 +1385,7 @@ Player Lab의 표적도 같은 클래스라서 같은 Ability를 받는다. 키 
 namespace Core { class FInput; }
 
 namespace Engine {
+    void LogDemoPlayerLabStats(UAbilitySystemComponent* ASC, const char* Phase);
     void SetupDemoPlayerLab(UAbilitySystemComponent& ASC);
     void InputDemoPlayerLab(UAbilitySystemComponent& ASC, const Core::FInput& Input);
 
@@ -1496,7 +1478,7 @@ namespace Engine {
 `Source/Engine/Private/ATestCharacter.cpp`
 
 ```cpp
-			if (ShouldAutoPossessPlayer() && mDefaultAnimGraphPath == "GASDemo/AG_Combat.masset") InputDemoPlayerLab(*ASC, Input);
+			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
 ```
 
 </details>
@@ -1511,8 +1493,17 @@ namespace Engine {
         auto Pressed = [&](char Key) {
             return Input.WasPressed(static_cast<Core::EKey>(Key), Core::EInputRoute::Game);
         };
-        if (Pressed('0')) InspectChanges(ASC);
-        if (Pressed('3')) CompareModifiers(ASC);
+        if (Pressed('1')) {
+            const auto Buff = ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_Demo_PowerUp::StaticClass()));
+            MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][1] PowerUp={} AttackPower={}",
+                Buff.IsValid() ? "Applied" : "Failed", ASC.GetNumericAttribute(UDemoAttributeSet::GetAttackPowerAttribute()));
+        }
+        if (Pressed('2')) {
+            const auto Stun = ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_Demo_Stun::StaticClass()));
+            MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][2] Stun={}", Stun.IsValid() ? "Applied" : "Failed");
+        }
+        if (Pressed('0') && CanInspectPower(ASC, '0')) InspectChanges(ASC);
+        if (Pressed('3') && CanInspectPower(ASC, '3')) CompareModifiers(ASC);
         if (Pressed('4')) {
             const auto Handle = ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_Demo_Focus::StaticClass()));
             MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][4] Focus={} Count={} Power={}",
@@ -1525,7 +1516,6 @@ namespace Engine {
         }
         if (Pressed('6')) {
             FGameplayTagContainer Tags;
-            Tags.AddTag(TAG_Demo_State_Focus);
             Tags.AddTag(TAG_Demo_State_Recovering);
             const auto Removed = ASC.RemoveActiveEffectsWithGrantedTags(Tags);
             MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][6] Removed={} Power={}", Removed,
@@ -1554,7 +1544,7 @@ namespace Engine {
 </details>
 
 - **부여와 회수**　`GiveAbility`는 부여한 Ability의 Handle을 반환한다. `FindAbilitySpecByTag`로 찾은 Spec의 Handle을 `ClearAbility`에 넘기면 그 Ability를 회수한다. 이미 적용한 Recovery GE는 별도로 유지된다.
-- **해제**　Focus와 Recovering을 Container에 넣어 `RemoveActiveEffectsWithGrantedTags`에 넘긴다. 둘 중 하나를 부여하는 GE를 제거한다. Loose Tag나 다른 Cooldown에는 영향을 주지 않는다.
+- **해제**　6은 `Demo.State.Recovering`만 `RemoveActiveEffectsWithGrantedTags`에 넘긴다. Focus는 유지된다. 초기화하려면 PIE를 다시 시작한다.
 - **실행 대상**　Tag로 요청하면 일치하는 Ability 하나를 시도한다. 특정 부여 건을 정확히 선택하려면 저장해 둔 Handle로 `TryActivateAbility`를 호출한다.
 
 <details>
@@ -1565,6 +1555,9 @@ namespace Engine {
 ```cpp
     void SetupDemoPlayerLab(UAbilitySystemComponent& ASC) {
         ASC.GiveAbility(GA_Demo_Recover::StaticClass());
+        ASC.GetGameplayEventDelegate(TAG_Demo_Event_Attack_Resolved).Add([&ASC](const FGameplayEventData&) {
+            LogDemoPlayerLabStats(&ASC, "Hit");
+        });
         ASC.mOnAbilityEnded.Add([](FGameplayAbilitySpecHandle Handle, bool Cancelled) {
             MACAW_LOG(LogPlayerLab, Log, "[PlayerLab] Ability {} {}", Handle.mId, Cancelled ? "Cancelled" : "Ended");
         });
@@ -1581,7 +1574,7 @@ namespace Engine {
                 MACAW_LOG(LogPlayerLab, Log, "[PlayerLab] Sealed count={}", Count);
             });
         MACAW_LOG(LogPlayerLab, Log, "[PlayerLab] F Attack | 1 Power | 2 Stun | 3 Compare | 4 Focus | 5 Recover");
-        MACAW_LOG(LogPlayerLab, Log, "[PlayerLab] 6 Dispel | 7 Toggle Recover Ability | 8 Cue only | 9 Seal | 0 Inspect");
+        MACAW_LOG(LogPlayerLab, Log, "[PlayerLab] 6 Stop Recovery | 7 Toggle Recover Ability | 8 Cue only | 9 Seal | 0 Inspect");
     }
 ```
 
@@ -1592,9 +1585,95 @@ namespace Engine {
 | 체력 바·마나 표시 | `GetGameplayAttributeValueChangeDelegate`로 Current Value의 이전 값과 새 값을 받는다. |
 | 상태 아이콘·중첩 표시 | `RegisterGameplayTagEvent`로 상태의 유무 또는 Count 변화를 받는다. Count와 GE의 Stack 수는 구분한다. |
 | AI의 다음 행동 | `mOnAbilityEnded`에서 Handle과 취소 여부를 확인한다. 회복 완료 여부는 Recovering Tag로 따로 판단한다. |
-| 활성 GE의 생성·제거 | `OnActiveEffectAdded`와 `OnActiveEffectRemoved`를 구독한다. 1단계의 InspectChanges가 구독 해제까지 보여준다. |
+| 활성 GE의 생성·제거 | `OnActiveEffectAdded`와 `OnActiveEffectRemoved`를 구독한다. 아래 InspectChanges가 구독 해제까지 보여준다. |
 
 캐릭터보다 먼저 사라지는 UI나 다른 객체를 콜백에서 참조한다면 Delegate의 Handle을 보관하고 수명이 끝날 때 `Remove`한다. Ability의 `ListenForGameplayEvent`와 `ListenForGameplayTagChanged`는 종료·취소 시 자동으로 해제된다.
+
+**Base와 Current 관찰**　0은 `Demo.State.Inspecting`을 임시로 부여한다. 두 Post 함수는 이 Tag가 있을 때만 공격력 변화를 기록한다. Stack 두 개 중 하나를 제거하고 Base를 1 올렸다가 원래대로 돌린다.
+
+<details>
+<summary>코드 보기 · Base·Current 변경, Stack 하나 제거, 임시 구독 해제</summary>
+
+`Source/Engine/Private/AbilitySystem/Examples/DemoPlayerLab.cpp`
+
+```cpp
+        void InspectChanges(UAbilitySystemComponent& ASC) {
+            if (ASC.HasMatchingGameplayTag(TAG_Demo_State_Focus) || ASC.HasMatchingGameplayTag(TAG_Demo_State_Sealed) ||
+                ASC.HasMatchingGameplayTag(TAG_Demo_State_Dead)) {
+                MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][0] Requires no Focus, Seal or Death");
+                return;
+            }
+            const auto Power = UDemoAttributeSet::GetAttackPowerAttribute();
+            const float Base = ASC.GetNumericAttributeBase(Power);
+            ASC.AddLooseGameplayTag(TAG_Demo_State_Inspecting);
+            const auto Added = ASC.OnActiveEffectAdded.Add([](FActiveGameplayEffectHandle) {
+                MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][0] Active GE added");
+            });
+            const auto Removed = ASC.OnActiveEffectRemoved.Add([](FActiveGameplayEffectHandle) {
+                MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][0] Active GE removed");
+            });
+            const auto Spec = ASC.MakeOutgoingSpec(GE_Demo_Focus::StaticClass());
+            const auto Handle = ASC.ApplyGameplayEffectSpecToSelf(Spec);
+            if (Handle.IsValid()) {
+                ASC.ApplyGameplayEffectSpecToSelf(Spec);
+                ASC.RemoveActiveGameplayEffect(Handle, 1);
+                ASC.SetNumericAttributeBase(Power, Base + 1.f);
+                ASC.SetNumericAttributeBase(Power, Base);
+                ASC.RemoveActiveGameplayEffect(Handle);
+            }
+            ASC.OnActiveEffectRemoved.Remove(Removed);
+            ASC.OnActiveEffectAdded.Remove(Added);
+            ASC.RemoveLooseGameplayTag(TAG_Demo_State_Inspecting);
+        }
+```
+
+</details>
+
+**타격 후 체력 로그**　검 공격은 첫 Hit의 표적 처리를 마치면 `Demo.Event.Attack.Resolved`를 보낸다. Player Lab이 이 Event를 구독해 `[Hit]` 체력 요약을 출력한다. Resolved는 시퀀스에 넣는 Notify가 아니다. 빗나가도 판정이 끝나면 로그가 나오고, Hit 전에 취소되면 나오지 않는다.
+
+<details>
+<summary>코드 보기 · 비교 실습의 전제와 체력 로그</summary>
+
+`Source/Engine/Private/AbilitySystem/Examples/DemoPlayerLab.cpp`
+
+```cpp
+        bool CanInspectPower(const UAbilitySystemComponent& ASC, char Key) {
+            const auto Power = UDemoAttributeSet::GetAttackPowerAttribute();
+            if (ASC.HasActiveModifierFor(Power) || ASC.GetNumericAttributeBase(Power) != 20.f) {
+                MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][{}] Requires Base 20 and no active AttackPower GE. Wait or restart PIE.", Key);
+                return false;
+            }
+            return true;
+        }
+```
+
+`Source/Engine/Private/AbilitySystem/Examples/DemoPlayerLab.cpp`
+
+```cpp
+    void LogDemoPlayerLabStats(UAbilitySystemComponent* ASC, const char* Phase) {
+        if (!ASC || !ASC->IsPlaying()) return;
+        auto* Caster = CoreUObject::Cast<ATestCharacter>(ASC->GetOwner());
+        if (!Caster || !Caster->mEnableGASPlayerLab) return;
+        auto* Stats = ASC->GetAttributeSet<UDemoAttributeSet>();
+        if (!Stats || !Caster || !Caster->GetWorld()) return;
+        MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][{}] {} HP={} Mana={}",
+            Phase, Caster->GetName(), Stats->GetHealth(), Stats->GetMana());
+        for (const auto* Level : Caster->GetWorld()->GetActiveLevels()) {
+            if (!Level) continue;
+            for (const auto& Actor : Level->GetActors()) {
+                if (!Actor || Actor.get() == Caster) continue;
+                auto* Target = UAbilitySystemComponent::Find(Actor.get());
+                auto* Set = Target ? Target->GetAttributeSet<UDemoAttributeSet>() : nullptr;
+                if (Set) {
+                    MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][{}] {} HP={}",
+                        Phase, Actor->GetName(), Set->GetHealth());
+                }
+            }
+        }
+    }
+```
+
+</details>
 
 <a id="step-6"></a>
 
@@ -1606,7 +1685,7 @@ Ability는 그래프 변수 `WantsAttack`으로 공격 동작을 요청한다. �
 
 ### 6-1 · 그래프가 공격 요청을 받게 하기
 
-1. 캐릭터의 `DefaultAnimGraphPath`가 `GASDemo/AG_Combat.masset`인지 확인한다. 이 파일은 프로젝트의 `Content/` 아래에 있다.
+1. 캐릭터에 공격용 그래프를 지정한다. Player Lab은 `GASDemo/AG_Combat.masset`을 쓴다. 다른 그래프도 WantsAttack 전이와 아래 Notify가 있으면 된다. 숫자 키는 `EnableGASPlayerLab`으로 켠다.
 2. 그래프에 Bool 변수 `WantsAttack`을 둔다. Movement·Dance에서 이 값이 true면 Attack으로 들어가도록 전이를 연결한다.
 3. Attack 안에 **SequencePlayer** 를 두고 `GASDemo/AS_Slash.masset`을 지정한다. **Loop를 끄고 진입 시 재생 위치를 초기화** 한다.
 4. 클립이 끝나면 Movement로 돌아가게 한다. Attack 중에도 기절·사망으로 전환할 수 있도록 Hit Reaction·Death 전이를 둔다.
@@ -1683,7 +1762,7 @@ Ability는 그래프 변수 `WantsAttack`으로 공격 동작을 요청한다. �
 
 # 새 Ability 만들기와 문제 해결
 
-처음 만들 때는 아래 두 항목부터 펼친다. 나머지는 설정을 고르거나 실행이 막혔을 때 찾아보는 참고 자료다.
+공통 클래스 표를 살펴본 뒤 강공격 절을 따라 한다. 나머지는 설정을 고르거나 실행이 막혔을 때 찾아보는 참고 자료다.
 
 <details>
 <summary>무엇을 상속할까? · 공통 클래스와 실제 예제</summary>
@@ -1701,31 +1780,85 @@ Ability는 그래프 변수 `WantsAttack`으로 공격 동작을 요청한다. �
 
 </details>
 
-<details>
-<summary>따라 만들기 · Player Lab에 강공격 추가하기</summary>
+<a id="heavy"></a>
 
-**공통 · 변경 범위**　기존 검 공격의 숫자만 바꾸면 그 설정을 공유하는 모든 캐릭터가 영향을 받는다. 플레이어 전용 기술을 추가하려면 기존 공격을 남겨 두고 새 Ability Tag와 GA를 만든 뒤, 5단계에서 플레이어에게 부여하고 입력을 연결한다. 같은 피해 처리는 재사용할 수 있다.
+## 따라 만들기 · H로 두 배 피해를 주는 강공격
 
-| 바꾸고 싶은 것 | 수정할 곳 |
-| --- | --- |
-| 다른 Cost·Cooldown·버프 | `UGameplayEffect` 하위 클래스의 생성자 |
-| 다른 행동·타격 조건 | `UGameplayAbility` 하위 클래스 |
-| 타격 시점 | 공격 시퀀스의 Notify |
-| 다른 적중음·이펙트 | `GC_` 클래스와 Cue 등록 함수 |
-| 새 자원이나 능력치 | `UAttributeSet` 하위 클래스 |
-| 플레이어·AI가 쓸 수 있는 Ability | 해당 액터 ASC의 `GiveAbility`와 실행 요청 |
+**완성 목표**　F는 피해 20, H는 피해 40을 준다. 같은 시퀀스·Notify·피해 GE·Cue를 쓰고, 기존 검 공격의 타격 판정과 종료 처리를 상속한다.
 
-**아래 이름은 새로 만들 예시다.** 같은 모션에 피해 배율만 다른 강공격을 추가해 보자.
+`GA_Demo_HeavySlash`와 H 바인딩은 **독자가 추가할 예시**다. 저장소에는 기본 배율 1인 `GA_Demo_MeleeSlash`만 있다. 아래의 인라인 코드는 새로 작성할 줄이고, 앞 단계의 접힌 코드 블록은 기존 소스 원문이다.
 
-1. `GA_Demo_MeleeSlash.h/.cpp`를 `GA_Demo_HeavySlash.h/.cpp`로 복사한다. 클래스·생성자·콜백의 클래스명과 generated 헤더 이름을 바꾼다.
-2. `Demo.Ability.Attack.Player.Heavy`를 선언·정의하고 새 GA의 `AbilityTags`에 지정한다. 기존 검 공격 Tag는 뺀다.
-3. `OnAttackHit`에서 `Demo.Data.Damage`에 공격력의 두 배를 넣는다. 피해 GE와 타격 Cue는 재사용한다.
-4. Player에게 새 GA를 부여하고 사용하지 않는 키에서 같은 Child Tag로 실행을 요청한다.
-5. 강화 없이 체력 100인 표적을 한 번 맞힌다. 체력이 60이 되고 Cue가 한 번 나오는지 확인한다.
+### ① Tag 등록
 
-`GE_Demo_SlashCooldown`을 재사용하면 두 Ability가 Cooldown을 공유한다. 독립적으로 쓰려면 새 Cooldown GE와 전용 부여 Tag를 함께 만든다. 같은 그래프와 Event를 쓰는 공격끼리는 `BlockAbilitiesWithTag`로 동시 실행을 막는다.
+두 파일의 `namespace Engine` 안에 한 줄씩 추가한다.
 
-</details>
+| 파일 | 추가할 줄 |
+|---|---|
+| `Source/Engine/Public/Engine/AbilitySystem/GameplayTags.h` | `DECLARE_GAMEPLAY_TAG(TAG_Demo_Ability_Attack_Heavy);` |
+| `Source/Engine/Private/AbilitySystem/GameplayTags.cpp` | `DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Attack_Heavy, "Demo.Ability.Attack.Heavy");` |
+
+Heavy와 Melee는 같은 Parent인 `Demo.Ability.Attack`에 속한다.
+
+### ② 검 공격을 상속하고 Tag와 배율 변경
+
+`Source/Engine/Public/Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h`를 만들고 아래 줄을 순서대로 넣는다. generated 헤더 파일 자체는 빌드 도구가 만든다.
+
+| 줄 | 새 헤더에 쓸 코드 |
+|---|---|
+| 1 | `#pragma once` |
+| 2 | `#include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"` |
+| 3 | `#include "GA_Demo_HeavySlash.generated.h"` |
+| 4 | `namespace Engine {` |
+| 5 | `UCLASS()` |
+| 6 | `class GA_Demo_HeavySlash : public GA_Demo_MeleeSlash {` |
+| 7 | `GENERATED_BODY()` |
+| 8 | `public:` |
+| 9 | `GA_Demo_HeavySlash();` |
+| 10 | `};` |
+| 11 | `}` |
+
+`Source/Engine/Private/AbilitySystem/Examples/GA_Demo_HeavySlash.cpp`도 만든다.
+
+| 줄 | 새 cpp에 쓸 코드 |
+|---|---|
+| 1 | `#include "Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h"` |
+| 2 | `#include "Engine/AbilitySystem/GameplayTags.h"` |
+| 3 | `namespace Engine {` |
+| 4 | `GA_Demo_HeavySlash::GA_Demo_HeavySlash() {` |
+| 5 | `AbilityTags.RemoveTag(TAG_Demo_Ability_Attack_Melee);` |
+| 6 | `AbilityTags.AddTag(TAG_Demo_Ability_Attack_Heavy);` |
+| 7 | `mDamageMultiplier = 2.f;` |
+| 8 | `}` |
+| 9 | `}` |
+
+부모 생성자가 먼저 Melee Tag를 붙이므로 5번 줄에서 제거한다. 부모의 `OnAttackHit`가 `Power * mDamageMultiplier`를 Spec에 넣는다. 검 공격 콜백과 그래프를 복사할 필요가 없다.
+
+### ③ Player에게만 부여하고 H로 요청
+
+`Source/Engine/Private/ATestCharacter.cpp`에 `#include "Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h"`를 추가한다. H는 기존 캐릭터 조작과 Player Lab에서 사용하지 않는 키다.
+
+| 위치 | 추가할 코드 |
+|---|---|
+| `BeginPlay`에서 AttributeSet 초기화 성공 후, 기존 GiveAbility 옆 | `if (ShouldAutoPossessPlayer()) ASC->GiveAbility(GA_Demo_HeavySlash::StaticClass());` |
+| `Input`의 ASC 확인 분기 안, F 분기 바로 앞 | `if (Input.WasPressed(Core::EKey::H, Core::EInputRoute::Game)) ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Heavy);` |
+
+Player Lab에서는 Player만 자동 빙의된다. `EnableGASPlayerLab`도 켜 두면 상속한 타격 처리 뒤에 표적 체력 로그가 나온다.
+
+### ④ Cooldown과 동시 실행 선택
+
+부모 생성자의 다음 두 줄을 그대로 상속하면 된다. 강공격 생성자에 중복해서 넣지 않는다.
+
+- `CooldownGameplayEffectClass = GE_Demo_SlashCooldown::StaticClass();` — F와 H가 3초 Cooldown을 공유한다. 독립적으로 쓰려면 전용 Granted Tag를 주는 새 GE를 만들고 자식에서 이 필드를 교체한다.
+- `BlockAbilitiesWithTag.AddTag(TAG_Demo_Ability_Attack);` — 같은 Parent 아래 공격을 동시에 시작할 수 없다. 같은 Notify를 공유하는 동안은 이 설정을 유지한다.
+
+### ⑤ 빌드하고 한 번 맞히기
+
+1. 저장소 루트에서 `.\.tools\premake-5.0.0-beta8\premake5.exe vs2026`을 실행한다. 새 파일 두 개가 `Engine.vcxproj`와 `Engine.vcxproj.filters`에 들어갔는지 확인한다.
+2. 다른 빌드가 끝났는지 확인하고 Macaw 에디터를 다시 빌드한다. `.\Scripts\RunGASChecks.ps1`로 기존 기능을 검사한다.
+3. 새 PIE에서 Focus·PowerUp 없이 시작 위치에서 H를 누른다. Output Log의 `[PlayerLab][Hit] Target_01 HP=60`과 Player 마나 20을 확인한다. 적중 파티클이 한 번 나오는지 화면에서 확인하고 타격음도 한 번 들리는지 확인한다. 체력 로그만으로 Cue 횟수를 판단할 수는 없다.
+4. 공격 동작이 끝나고 H를 누른 시점부터 3초가 지나기 전에 F를 누르면 공유 Cooldown으로 막힌다. 3초 뒤 F로 같은 표적을 맞히면 체력은 40이다.
+
+## 설정과 문제 해결
 
 <details>
 <summary>Attribute 선언 규칙과 수명</summary>
@@ -1733,34 +1866,6 @@ Ability는 그래프 변수 `WantsAttack`으로 공격 동작을 요청한다. �
 새 AttributeSet은 `UAttributeSet`을 상속하고 `UCLASS`를 붙인다. `FGameplayAttributeData` 타입의 `UPROPERTY`로 선언하고 Getter·Setter를 지정하지 않는다. 등록된 Attribute가 없거나 타입이 다르면 Attribute 조회가 무효가 되고 오류가 기록된다.
 
 ASC에서 `InitAttributeSet<T>()`로 준비한다. Set 함수는 ASC 플레이 중에만 반영되며 EndPlay 후에는 AttributeSet이 사라진다.
-
-</details>
-
-<details>
-<summary>Effect의 Duration·Period·Stacking</summary>
-
-| 목적 | 설정 |
-| --- | --- |
-| 즉시 피해·회복 | 기본 `Instant`. Base Value를 변경한다. 성공해도 활성 핸들은 무효다. `ApplyGameplayEffectSpecToSelf/ToTarget`의 마지막 인자로 `bool* OutApplied`를 전달해 성공 여부를 읽는다. |
-| 일정 시간 보정 | `HasDuration`과 양수 `DurationMagnitude`. 반환된 핸들을 보관하면 `RemoveActiveGameplayEffect`로 조기 해제할 수 있다. |
-| 무기한 버프 | `Infinite`. 직접 제거하거나 대상 플레이가 끝날 때까지 유지한다. |
-| 독·재생 | 지속형에 양수 `Period`를 설정한다. `bExecutePeriodicEffectOnApplication`이 기본 true다. 각 주기에 Base Value를 변경하며 만료 시각 자체의 실행은 제외한다. |
-| 독립 적용 | 기본 `None`. Effect마다 별도 핸들·만료 시각·Tag 기여분을 갖는다. |
-| 합쳐서 적용 | `AggregateByTarget`과 `StackLimitCount`. 같은 정의를 다시 적용하면 기존 핸들을 유지하고 시간을 갱신한다. 최초 Spec과 지속 시간을 유지한다. |
-
-지속 Modifier는 `AddBase → MultiplyAdditive / DivideAdditive → MultiplyCompound → AddFinal` 순으로 집계한다. `Override`가 있으면 마지막에 추가한 값이 우선한다. 1.5배 두 개는 가산 배율이면 2배, 복리 배율이면 2.25배다. 적용 전 조건에는 `ApplicationTagRequirements`, Ability 차단과 취소에는 `BlockAbilityTags`와 `CancelAbilityTags`를 쓴다.
-
-</details>
-
-<details>
-<summary>일회성 Cue와 지속 Cue 고르기</summary>
-
-| 형식 | 선택 기준 | 반응하는 Event | 설정 필드 |
-| --- | --- | --- | --- |
-| `UGameplayCueNotify_Burst` | 타격음·섬광처럼 한 번 재생 | `Executed` 또는 `OnActive`마다 재생 | `BurstEffects` |
-| `AGameplayCueNotify_Looping` | 기절 표시처럼 Effect가 유지되는 동안 재생 | `OnActive` 또는 최초 `WhileActive`에서 시작, `Removed`에서 중지 | `ApplicationEffects`, `LoopingEffects`, `RemovalEffects` |
-
-`WhileActive`는 매 프레임 호출되지 않는다. 주기 GE를 적용 즉시 실행하도록 설정하면 Burst는 `Executed`와 `OnActive`로 처음에 두 번 재생될 수 있다.
 
 </details>
 
@@ -1775,9 +1880,9 @@ ASC에서 `InitAttributeSet<T>()`로 준비한다. Set 함수는 ASC 플레이 �
 
 ThirdPerson의 캐릭터와 `Animation/BS_AllClips.masset`도 필요하다. 기존 Main과 시작 씬은 그대로 두고 Player Lab을 직접 연다.
 
-**F는 되는데 0·3\~9가 안 된다면** Player의 `AutoPossessPlayer`가 켜져 있고 `DefaultAnimGraphPath`가 정확히 `GASDemo/AG_Combat.masset`인지 확인한다. 카메라가 따라오지 않으면 월드의 `InputTarget`과 Player의 `AutoActivateCamera`도 확인한다.
+**F는 되는데 숫자 키가 안 된다면** Player의 `EnableGASPlayerLab`을 켜고 PIE를 다시 시작한다. 카메라와 입력은 `InputTarget`, `AutoPossessPlayer`, `AutoActivateCamera`를 확인한다.
 
-**기본 검 공격만 따로 재현할 때**　`Animation/AG_ThirdPerson.masset`과 `Characters/UAL1_Standard/Animations/UAL1_Standard_Anim_Armature_Sword_Attack.masset`을 사용한다. 두 캐릭터를 정면 약 1.2 거리에 두고 6단계의 전이와 `Demo.Event.Attack.*` Notify를 확인한다. 이 그래프 경로에서는 확장 실습 키가 연결되지 않는다.
+**기본 검 공격만 따로 재현할 때**　`Animation/AG_ThirdPerson.masset`과 `Characters/UAL1_Standard/Animations/UAL1_Standard_Anim_Armature_Sword_Attack.masset`을 사용한다. 두 캐릭터를 정면 약 1.2 거리에 두고 6단계의 전이와 `Demo.Event.Attack.*` Notify를 확인한다. 숫자 키가 필요하면 플레이어에서만 `EnableGASPlayerLab`을 켠다.
 
 </details>
 
@@ -1801,6 +1906,7 @@ ThirdPerson의 캐릭터와 `Animation/BS_AllClips.masset`도 필요하다. 기�
 | 마나만 줄고 모션이 없음 | 프로젝트에 복사된 그래프의 WantsAttack과 상태 전이 |
 | 모션은 나오는데 피해가 없음 | Start·Hit 이름과 순서, 사거리·각도, 대상 ASC, 호출자 Tag와 값 |
 | 피해는 들어가는데 Cue가 없음 | GE의 Cue Tag, 등록 함수, 프로젝트 Content의 실제 파일, MCI 오류 로그 |
+| 0·3이 거부됨 | PowerUp 만료를 기다린다. Focus가 있으면 PIE를 다시 시작한다. 6으로는 해제되지 않는다. |
 | 숫자 5가 TagsMissing | 4로 Focus를 먼저 얻는다. 4도 거부되면 Sealed Count를 확인한다. |
 | 5가 NotGranted | 7로 Recovery Ability를 회수했는지 확인한다. 다시 7을 누르면 재부여된다. |
 | 7을 눌러도 마나가 계속 회복됨 | 이미 적용한 GE는 유지된다. 6으로 직접 제거한다. |
@@ -1825,7 +1931,7 @@ ThirdPerson의 캐릭터와 `Animation/BS_AllClips.masset`도 필요하다. 기�
 
 # 플레이어·보스·잡몹 전투를 함께 개발하기
 
-아래 `Ability.Attack.Player.Heavy`와 `Data.Damage`는 팀에서 새로 정의할 이름의 예시다. 데모의 `Demo.*`와 계층이 분리되어 자동으로 일치하지 않는다. 실제 게임으로 옮길 때는 입력·Ability·Effect·Cue·Notify가 같은 Tag를 참조하도록 함께 바꾼다.
+**실제 게임용 이름 예시**　`Ability.Attack.Player.Heavy`와 `Data.Damage`는 팀에서 새로 정의할 이름이다. 데모의 `Demo.*`와 계층이 분리되어 자동으로 일치하지 않는다. 실제 게임으로 옮길 때는 입력·Ability·Effect·Cue·Notify가 같은 Tag를 참조하도록 함께 바꾼다.
 
 **공격자는 누구를 맞혔고 얼마의 피해를 보낼지 결정한다. 피격자는 자신의 체력을 어떻게 바꾸고, 체력이 0이 됐을 때 무엇을 할지 결정한다.**
 
@@ -1866,7 +1972,7 @@ Player Lab의 네 캐릭터는 모두 `ATestCharacter`다. 아래는 **실제 �
 
 - **피해 계산 주체**　공격자가 보낸 SetByCaller 값이 방어 전 피해인지 최종 피해인지 정한다. 대상의 방어력을 Execution에서 반영한다면 AttributeSet에서 같은 계산을 반복하지 않는다.
 - **수명과 중첩**　독립 만료와 AggregateByTarget 중 무엇을 쓸지, 사망·페이즈 전환 시 누가 Infinite GE와 Loose Tag를 해제할지 정한다. Tag Count만으로 Stack을 표시하지 않는다.
-- **체력 보정**　데모는 현재 체력에서 피해를 뺀 값을 Base Value로 저장한다. Health 자체에 지속 Modifier를 붙이면 보정이 중복될 수 있다. MaxHealth를 보정할지, Base에서 피해를 차감할지 먼저 정한다.
+- **체력 보정**　데모는 Health의 Base Value에서 피해를 차감한다. 지속 Modifier가 두 번 반영되는 것을 막고, 재계산한 Current Value로 사망을 판단한다.
 
 ## 이렇게 나누면 어떤 이점이 있을까?
 
