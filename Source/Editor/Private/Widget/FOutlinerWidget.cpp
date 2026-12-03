@@ -5,8 +5,13 @@
  */
 
 #include "Editor/Widget/FOutlinerWidget.h"
+#include "Asset/FAssetFile.h"
+#include "Asset/FAssetManager.h"
+#include "Core/FilePath.h"
 #include "Engine/ALevelSequenceActor.h"
+#include "Engine/FProject.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/Subsystem/UEditorActorSubsystem.h"
 #include "EditorStyle.h"
 #include "Engine/AActor.h"
 #include "Engine/UWorld.h"
@@ -14,10 +19,13 @@
 #include "Engine/Component/USceneComponent.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/EPrimitiveType.h"
+#include "Widget/ActorTransformMenu.h"
 #include "Widget/ObjectRow.h"
 
 #include <imgui_internal.h>
 #include <algorithm>
+#include <cctype>
+#include <optional>
 
 namespace Editor {
 
@@ -30,6 +38,7 @@ namespace Editor {
         struct FOutlinerRow {
             FActorRef mActor{};
             float mIndent{};
+            std::optional<ImGuiID> mExpansionId{};
         };
 
         /**
@@ -42,8 +51,10 @@ namespace Editor {
             return Filter.PassFilter(Object->GetName().c_str()) || Filter.PassFilter(ObjectRow::GetTypeLabel(Object).c_str());
         }
 
-        Core::TArray<FOutlinerRow> BuildActorRows(const FEditorContext& Context, const Core::TArray<FActorRef>& Actors, const ImGuiTextFilter& Filter) {
-            Core::TMap<const Engine::AActor*, Core::TArray<Engine::AActor*>> Children{};
+        Core::TArray<FOutlinerRow> BuildActorRows(const FEditorContext& Context, const Core::TArray<FActorRef>& Actors, const ImGuiTextFilter& Filter, const ImGuiStorage& ExpansionState) {
+            Core::TMap<const Engine::AActor*, const Engine::AActor*> Parents{};
+            Core::TArray<Engine::AActor*> ResolvedActors{};
+            ResolvedActors.reserve(Actors.size());
 
             for (FActorRef Handle : Actors) {
                 auto* Actor{CoreUObject::Cast<Engine::AActor>(Context.ResolveObject(Handle))};
@@ -52,34 +63,64 @@ namespace Editor {
                     continue;
                 }
 
-                const Engine::USceneComponent* Root{Actor->GetRootComponent()};
-                const Engine::USceneComponent* Parent{Root != nullptr ? Root->GetAttachParent() : nullptr};
+                Parents.emplace(Actor, Actor->AActor::GetSceneOutlinerParent().Get());
+                ResolvedActors.push_back(Actor);
+            }
 
-                Children[Parent != nullptr ? Parent->GetOwner() : nullptr].push_back(Actor);
+            for (Engine::AActor* Actor : ResolvedActors) {
+                const Engine::AActor*& CurrentParent{Parents.at(Actor)};
+                const Engine::AActor* Parent{Actor->GetSceneOutlinerParent().Get()};
+
+                if (Parent == CurrentParent || (Parent != nullptr && !Parents.contains(Parent))) {
+                    continue;
+                }
+
+                const Engine::AActor* Ancestor{Parent};
+
+                for (Index_t Depth{}; Ancestor != nullptr && Ancestor != Actor && Depth < Parents.size(); ++Depth) {
+                    const auto AncestorEntry{Parents.find(Ancestor)};
+                    Ancestor = AncestorEntry != Parents.end() ? AncestorEntry->second : nullptr;
+                }
+
+                if (Ancestor == nullptr) {
+                    CurrentParent = Parent;
+                }
+            }
+
+            Core::TMap<const Engine::AActor*, Core::TArray<Engine::AActor*>> Children{};
+
+            for (Engine::AActor* Actor : ResolvedActors) {
+                const Engine::AActor* Parent{Parents.at(Actor)};
+                Children[Parents.contains(Parent) ? Parent : nullptr].push_back(Actor);
             }
 
             Core::TArray<FOutlinerRow> Rows{};
             Rows.reserve(Actors.size());
             const float IndentStep{ImGui::GetTreeNodeToLabelSpacing()};
-            const auto Visit{[&](const auto& VisitChildren, const Engine::AActor* Parent, float Indent) -> void {
-                const auto It{Children.find(Parent)};
-
-                if (It == Children.end()) {
-                    return;
-                }
-
-                for (Engine::AActor* Actor : It->second) {
+            const bool CanCollapse{!Filter.IsActive()};
+            const ImGuiID ExpansionScope{ImGui::GetID("##OutlinerExpansion")};
+            const auto Visit{[&](const auto& VisitChildren, const Core::TArray<Engine::AActor*>& Siblings, float Indent) -> void {
+                for (Engine::AActor* Actor : Siblings) {
                     const bool Matches{MatchesFilter(Filter, Actor)};
+                    const auto ActorChildren{Children.find(Actor)};
+                    std::optional<ImGuiID> ExpansionId{};
 
-                    if (Matches) {
-                        Rows.push_back({CoreUObject::MakeObjectRef(Actor), Indent});
+                    if (CanCollapse && ActorChildren != Children.end()) {
+                        const auto& GuidBytes{Actor->GetGuid().mBytes};
+                        ExpansionId = ImHashData(GuidBytes.data(), GuidBytes.size(), ExpansionScope);
                     }
 
-                    VisitChildren(VisitChildren, Actor, Matches ? Indent + IndentStep : Indent);
+                    if (Matches) {
+                        Rows.push_back({CoreUObject::MakeObjectRef(Actor), Indent, ExpansionId});
+                    }
+
+                    if (ActorChildren != Children.end() && (!ExpansionId || ExpansionState.GetBool(*ExpansionId, true))) {
+                        VisitChildren(VisitChildren, ActorChildren->second, Matches ? Indent + IndentStep : Indent);
+                    }
                 }
             }};
 
-            Visit(Visit, nullptr, 0.0f);
+            Visit(Visit, Children[nullptr], 0.0f);
 
             return Rows;
         }
@@ -118,6 +159,7 @@ namespace Editor {
      */
     void Editor::FOutlinerWidget::DrawContent(float) {
         Editor::FEditorContext* Context{GetEditorContext()};
+        auto* ActorSubsystem{Context->GetEditorActorSubsystem()};
 
         ImGui::BeginDisabled(!Context->CanEditWorld());
 
@@ -149,6 +191,12 @@ namespace Editor {
             if (ImGui::MenuItem("Billboard")) {
                 Context->SpawnBillboard();
             }
+
+			ImGui::Separator();
+
+			if (ImGui::MenuItem("New Vehicle...")) {
+				mOpenNewVehicleModal = true;
+			}
 
             if (ImGui::BeginMenu("Editor Icons")) {
                 if (ImGui::MenuItem("Spot Light Icon")) {
@@ -184,9 +232,10 @@ namespace Editor {
         ImGui::InputTextWithHint("##Search", "검색", mSearch.data(), mSearch.size());
 
         const ImGuiTextFilter Filter{mSearch.data()};
-        const auto Actors{Context->GetActorRefs()};
-        const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>> Selection{Context->GetSelectedActors()};
-        const auto Visible{BuildActorRows(*Context, Actors, Filter)};
+        const auto Actors{ActorSubsystem != nullptr ? ActorSubsystem->GetAllLevelActors() : Context->GetActorRefs()};
+        const auto Selection{ActorSubsystem != nullptr ? ActorSubsystem->GetSelectedLevelActors() : Context->GetSelectedActors()};
+        ImGuiStorage& ExpansionState{ *ImGui::GetStateStorage() };
+        const auto Visible{ BuildActorRows(*Context, Actors, Filter, ExpansionState) };
 
         const bool CanEdit{Context->CanEditWorld()};
         bool DuplicateRequested{};
@@ -208,7 +257,7 @@ namespace Editor {
             ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("DirectionalLightActor").x);
             ImGui::TableHeadersRow();
 
-            for (const auto& [Handle, Indent] : Visible) {
+            for (const auto& [Handle, Indent, ExpansionId] : Visible) {
                 Engine::AActor* Actor{CoreUObject::Cast<Engine::AActor>(Context->ResolveObject(Handle))};
 
                 if (Actor == nullptr) {
@@ -234,12 +283,19 @@ namespace Editor {
                 ImGui::EndDisabled();
 
                 const float RowAlpha{ImGui::GetStyle().Alpha * (Actor->IsVisible() ? 1.0f : 0.5f)};
+                bool Expanded{ !ExpansionId || ExpansionState.GetBool(*ExpansionId, true) };
 
                 ImGui::PushStyleVar(ImGuiStyleVar_Alpha, RowAlpha);
-                ObjectRow::DrawLabel(*Context, Actor, Selected, Indent);
+                ObjectRow::DrawLabel(*Context, Actor, Selected, Indent, ExpansionId ? &Expanded : nullptr);
                 ImGui::PopStyleVar();
 
-                if (ImGui::IsItemClicked()) {
+                const bool Toggled{ ExpansionId && ImGui::IsItemToggledOpen() };
+
+                if (Toggled) {
+                    ExpansionState.SetBool(*ExpansionId, Expanded);
+                }
+
+                if (!Toggled && ImGui::IsItemClicked()) {
                     const auto Anchor{Selection.empty() ? Visible.end() : std::ranges::find(Visible, Selection.back(), &FOutlinerRow::mActor)};
 
                     if (ImGui::GetIO().KeyCtrl) {
@@ -255,13 +311,17 @@ namespace Editor {
                         }
 
                         Range.push_back(Handle);
-                        Context->SetSelectedActors(Range);
+                        if (ActorSubsystem != nullptr) {
+                            ActorSubsystem->SetSelectedLevelActors(Range);
+                        } else {
+                            Context->SetSelectedActors(Range);
+                        }
                     } else {
                         Context->SelectActor(Handle);
                     }
                 }
 
-                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                if (!Toggled && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                     Context->FocusActor(Handle);
                     Context->OpenInSequencer(CoreUObject::Cast<Engine::ALevelSequenceActor>(Context->ResolveObject(Handle)));
                 }
@@ -281,6 +341,10 @@ namespace Editor {
                     }
 
                     ImGui::Separator();
+
+                    if (Context->CanSelectObject(Handle)) {
+                        Editor::ActorTransformMenu::Draw(*Context);
+                    }
 
                     if (ImGui::MenuItem("Use as PIE Camera", nullptr, false, CanEdit && Context->GetSelectedCamera() != nullptr)) {
                         Context->UseSelectedCamera();
@@ -307,6 +371,14 @@ namespace Editor {
                 Context->ClearSelection();
             }
 
+			if (ImGui::BeginPopupContextWindow("OutlinerBackgroundMenu", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
+				if (ImGui::MenuItem("New Vehicle...", nullptr, false, CanEdit)) {
+					mOpenNewVehicleModal = true;
+				}
+
+				ImGui::EndPopup();
+			}
+
             ImGui::EndTable();
         }
 
@@ -317,18 +389,313 @@ namespace Editor {
 
         // 순회 중인 핸들 목록이 바뀌지 않도록 테이블을 닫은 뒤 적용합니다.
         if (DuplicateRequested) {
-            Context->DuplicateSelectedActors();
+            if (ActorSubsystem != nullptr) {
+                ActorSubsystem->DuplicateSelectedActors();
+            } else {
+                Context->DuplicateSelectedActors();
+            }
         }
 
         if (DeleteRequested) {
-            Context->DestroySelectedActor();
+            if (ActorSubsystem != nullptr) {
+                ActorSubsystem->DeleteSelectedActors();
+            } else {
+                Context->DestroySelectedActor();
+            }
         } else if (DeletePressed) {
-            Context->DestroySelection();
+            if (ActorSubsystem != nullptr) {
+                ActorSubsystem->DeleteSelection();
+            } else {
+                Context->DestroySelection();
+            }
         }
 
         const Engine::UCameraComponent* Camera{Context->GetWorld() != nullptr ? Context->GetWorld()->GetActiveCamera() : nullptr};
 
         ImGui::TextDisabled("%zu actors (%zu selected) | PIE Camera: %s", Actors.size(), Selection.size(), Camera != nullptr ? Camera->GetOwner()->GetName().c_str() : "None");
+
+		DrawNewVehicleModal();
     }
+
+	void Editor::FOutlinerWidget::RefreshVehicleMeshCandidates() {
+		mVehicleMeshCandidates.clear();
+		mSelectedBodyMesh = -1;
+		mSelectedWheelLeftMesh = -1;
+		mSelectedWheelRightMesh = -1;
+
+		Editor::FEditorContext* Context{GetEditorContext()};
+		const Engine::FProject* Project{Context != nullptr ? Context->GetProject() : nullptr};
+		const Asset::FAssetManager* Assets{Project != nullptr ? Project->GetAssets() : nullptr};
+
+		if (Assets == nullptr) {
+			return;
+		}
+
+		const std::filesystem::path& ContentRoot{Assets->GetContentRoot()};
+		std::error_code Code{};
+
+		if (!std::filesystem::is_directory(ContentRoot, Code)) {
+			return;
+		}
+
+		for (const std::filesystem::directory_entry& Entry : std::filesystem::recursive_directory_iterator(ContentRoot, Code)) {
+			if (Code) {
+				break;
+			}
+
+			if (!Entry.is_regular_file(Code)) {
+				continue;
+			}
+
+			const std::filesystem::path FullPath{Entry.path()};
+			const std::filesystem::path RelativePath{std::filesystem::relative(FullPath, ContentRoot, Code)};
+			if (Code) {
+				continue;
+			}
+
+			const Core::FString RelativeUtf8{Core::FilePath::ToUtf8(RelativePath.generic_wstring())};
+			if (RelativeUtf8.find("/Generated/") != Core::FString::npos || RelativeUtf8.starts_with("Maps/")) {
+				continue;
+			}
+
+			Core::FString Extension{Core::FilePath::ToUtf8(FullPath.extension())};
+			std::transform(Extension.begin(), Extension.end(), Extension.begin(), [](unsigned char Character) {
+				return static_cast<char>(std::tolower(Character));
+			});
+
+			if (Extension == ".fbx") {
+				mVehicleMeshCandidates.push_back({RelativeUtf8 + " [FBX]", FullPath});
+			} else if (Extension == ".masset") {
+				Asset::EAssetType Type{};
+				Core::FString TypeError{};
+				if (Asset::FAssetFile::GetType(FullPath, Type, TypeError) && Type == Asset::EAssetType::Mesh) {
+					mVehicleMeshCandidates.push_back({RelativeUtf8 + " [StaticMesh]", FullPath});
+				}
+			}
+		}
+
+		std::sort(mVehicleMeshCandidates.begin(), mVehicleMeshCandidates.end(), [](const FVehicleMeshCandidate& Left, const FVehicleMeshCandidate& Right) {
+			return Left.mLabel < Right.mLabel;
+		});
+
+		// 이전 선택 경로가 목록에 남아 있으면 인덱스를 복원
+		for (Int32 Index{}; Index < static_cast<Int32>(mVehicleMeshCandidates.size()); ++Index) {
+			const std::filesystem::path& Path{mVehicleMeshCandidates[static_cast<Index_t>(Index)].mFullPath};
+			if (Path == mVehicleSettings.mBodyMeshSource) {
+				mSelectedBodyMesh = Index;
+			}
+			if (Path == mVehicleSettings.mWheelLeftMeshSource) {
+				mSelectedWheelLeftMesh = Index;
+			}
+			if (Path == mVehicleSettings.mWheelRightMeshSource) {
+				mSelectedWheelRightMesh = Index;
+			}
+		}
+	}
+
+	void Editor::FOutlinerWidget::DrawNewVehicleModal() {
+		Editor::FEditorContext* Context{GetEditorContext()};
+		std::filesystem::path PreferredDirectory{};
+		const bool RequestedFromContext{Context != nullptr && Context->ConsumeNewVehicleModalRequest(PreferredDirectory)};
+
+		if (mOpenNewVehicleModal || RequestedFromContext) {
+			RefreshVehicleMeshCandidates();
+			mVehicleModalError.clear();
+
+			// 요청 폴더가 있으면 해당 폴더의 차체와 바퀴 메시를 자동으로 미리 선택
+			if (!PreferredDirectory.empty()) {
+				Int32 FolderBody{-1};
+				Int32 FolderWheelL{-1};
+				Int32 FolderWheelR{-1};
+				Int32 FolderWheelGeneric{-1};
+
+				for (Int32 Index{}; Index < static_cast<Int32>(mVehicleMeshCandidates.size()); ++Index) {
+					const std::filesystem::path& Candidate{mVehicleMeshCandidates[static_cast<Index_t>(Index)].mFullPath};
+					std::error_code EqCode{};
+					if (!std::filesystem::equivalent(Candidate.parent_path(), PreferredDirectory, EqCode) || EqCode) {
+						continue;
+					}
+
+					Core::FString Stem{Core::FilePath::ToUtf8(Candidate.stem())};
+					std::transform(Stem.begin(), Stem.end(), Stem.begin(), [](unsigned char Character) {
+						return static_cast<char>(std::tolower(Character));
+					});
+
+					if (Stem.find("wheel_l") != Core::FString::npos && FolderWheelL < 0) {
+						FolderWheelL = Index;
+					} else if (Stem.find("wheel_r") != Core::FString::npos && FolderWheelR < 0) {
+						FolderWheelR = Index;
+					} else if (Stem.find("wheel") != Core::FString::npos && FolderWheelGeneric < 0) {
+						FolderWheelGeneric = Index;
+					} else if (Stem.find("body") != Core::FString::npos && FolderBody < 0) {
+						FolderBody = Index;
+					}
+				}
+
+				if (FolderBody >= 0) {
+					mSelectedBodyMesh = FolderBody;
+				}
+				if (FolderWheelL >= 0) {
+					mSelectedWheelLeftMesh = FolderWheelL;
+				} else if (FolderWheelGeneric >= 0) {
+					mSelectedWheelLeftMesh = FolderWheelGeneric;
+				}
+				if (FolderWheelR >= 0) {
+					mSelectedWheelRightMesh = FolderWheelR;
+				} else if (FolderWheelGeneric >= 0) {
+					mSelectedWheelRightMesh = FolderWheelGeneric;
+				}
+			}
+
+			ImGui::OpenPopup("New Vehicle");
+			mOpenNewVehicleModal = false;
+		}
+
+		ImGui::SetNextWindowSize(ImVec2{540.0f, 0.0f}, ImGuiCond_Appearing);
+		if (!ImGui::BeginPopupModal("New Vehicle", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+			return;
+		}
+
+		ImGui::InputText("Vehicle Name", mVehicleName.data(), mVehicleName.size());
+		ImGui::SameLine();
+		if (ImGui::Button("Refresh")) {
+			RefreshVehicleMeshCandidates();
+		}
+
+		ImGui::Separator();
+
+		const std::function<bool(const char*, Int32&)> DrawMeshCombo = [this](const char* Label, Int32& SelectedIndex) -> bool {
+			const char* Preview{(SelectedIndex >= 0 && SelectedIndex < static_cast<Int32>(mVehicleMeshCandidates.size())) ? mVehicleMeshCandidates[static_cast<Index_t>(SelectedIndex)].mLabel.c_str() : "<Select FBX or StaticMesh>"};
+			bool Changed{};
+
+			if (ImGui::BeginCombo(Label, Preview)) {
+				for (Int32 Index{}; Index < static_cast<Int32>(mVehicleMeshCandidates.size()); ++Index) {
+					const bool IsSelected{SelectedIndex == Index};
+					if (ImGui::Selectable(mVehicleMeshCandidates[static_cast<Index_t>(Index)].mLabel.c_str(), IsSelected)) {
+						SelectedIndex = Index;
+						Changed = true;
+					}
+					if (IsSelected) {
+						ImGui::SetItemDefaultFocus();
+					}
+				}
+				ImGui::EndCombo();
+			}
+
+			return Changed;
+		};
+
+		if (DrawMeshCombo("Body Mesh", mSelectedBodyMesh) && mSelectedBodyMesh >= 0) {
+			const std::filesystem::path SelectedDir{mVehicleMeshCandidates[static_cast<Index_t>(mSelectedBodyMesh)].mFullPath.parent_path()};
+			// 같은 폴더에 바퀴 후보 파일이 있으면 좌우 바퀴를 자동으로 채움
+			if (mSelectedWheelLeftMesh < 0 || mSelectedWheelRightMesh < 0) {
+				Int32 GenericWheel{-1};
+				for (Int32 Index{}; Index < static_cast<Int32>(mVehicleMeshCandidates.size()); ++Index) {
+					const std::filesystem::path& Candidate{mVehicleMeshCandidates[static_cast<Index_t>(Index)].mFullPath};
+					if (Candidate.parent_path() != SelectedDir) {
+						continue;
+					}
+
+					Core::FString Stem{Core::FilePath::ToUtf8(Candidate.stem())};
+					std::transform(Stem.begin(), Stem.end(), Stem.begin(), [](unsigned char Character) {
+						return static_cast<char>(std::tolower(Character));
+					});
+
+					if (Stem.find("wheel_l") != Core::FString::npos && mSelectedWheelLeftMesh < 0) {
+						mSelectedWheelLeftMesh = Index;
+					} else if (Stem.find("wheel_r") != Core::FString::npos && mSelectedWheelRightMesh < 0) {
+						mSelectedWheelRightMesh = Index;
+					} else if (Stem.find("wheel") != Core::FString::npos && GenericWheel < 0) {
+						GenericWheel = Index;
+					}
+				}
+
+				if (mSelectedWheelLeftMesh < 0 && GenericWheel >= 0) {
+					mSelectedWheelLeftMesh = GenericWheel;
+				}
+				if (mSelectedWheelRightMesh < 0 && GenericWheel >= 0) {
+					mSelectedWheelRightMesh = GenericWheel;
+				}
+			}
+		}
+
+		ImGui::Checkbox("Use Same Mesh for Left & Right Wheels", &mVehicleSettings.mUseSameWheelMesh);
+
+		if (mVehicleSettings.mUseSameWheelMesh) {
+			DrawMeshCombo("Wheel Mesh", mSelectedWheelLeftMesh);
+			mSelectedWheelRightMesh = mSelectedWheelLeftMesh;
+		} else {
+			DrawMeshCombo("Wheel Left Mesh", mSelectedWheelLeftMesh);
+			DrawMeshCombo("Wheel Right Mesh", mSelectedWheelRightMesh);
+		}
+
+		ImGui::Separator();
+		ImGui::Checkbox("Auto-Fit Size & Wheel Offsets from Meshes", &mVehicleSettings.mAutoFitFromMeshes);
+		ImGui::Checkbox("Attach Chase Camera & Drive Script (WASD / Space / R)", &mVehicleSettings.mAttachDriveScriptAndCamera);
+		ImGui::DragFloat("Chassis Mass (kg)", &mVehicleSettings.mChassisMassKg, 25.0f, 100.0f, 20000.0f, "%.0f");
+
+		if (!mVehicleSettings.mAutoFitFromMeshes) {
+			ImGui::Separator();
+			ImGui::TextDisabled("Manual Geometry Overrides (meters)");
+			float Extent[3]{mVehicleSettings.mChassisBoxExtent.x, mVehicleSettings.mChassisBoxExtent.y, mVehicleSettings.mChassisBoxExtent.z};
+			if (ImGui::DragFloat3("Chassis Half Extent", Extent, 0.05f, 0.1f, 20.0f, "%.2f")) {
+				mVehicleSettings.mChassisBoxExtent = FVector{Extent[0], Extent[1], Extent[2]};
+			}
+			ImGui::DragFloat("Chassis Center Z", &mVehicleSettings.mChassisBoxCenterZ, 0.05f, 0.1f, 10.0f, "%.2f");
+			ImGui::DragFloat("Wheel Radius", &mVehicleSettings.mWheelRadius, 0.02f, 0.1f, 5.0f, "%.3f");
+			ImGui::DragFloat("Wheel Width", &mVehicleSettings.mWheelWidth, 0.02f, 0.05f, 3.0f, "%.3f");
+			ImGui::DragFloat("Front Wheel X", &mVehicleSettings.mFrontWheelX, 0.05f, 0.1f, 10.0f, "%.3f");
+			ImGui::DragFloat("Rear Wheel X", &mVehicleSettings.mRearWheelX, 0.05f, -10.0f, -0.1f, "%.3f");
+			ImGui::DragFloat("Wheel Track Half Y", &mVehicleSettings.mWheelTrackHalfY, 0.05f, 0.2f, 10.0f, "%.3f");
+			ImGui::DragFloat("Wheel Center Z", &mVehicleSettings.mWheelCenterZ, 0.02f, 0.05f, 5.0f, "%.3f");
+		}
+
+		if (ImGui::CollapsingHeader("Suspension Settings")) {
+			ImGui::DragFloat("Wheel Mass (kg)", &mVehicleSettings.mWheelMassKg, 1.0f, 5.0f, 500.0f, "%.1f");
+			ImGui::DragFloat("Max Compression (m)", &mVehicleSettings.mMaxCompression, 0.01f, 0.05f, 2.0f, "%.2f");
+			ImGui::DragFloat("Max Droop (m)", &mVehicleSettings.mMaxDroop, 0.01f, 0.05f, 2.0f, "%.2f");
+			ImGui::DragFloat("Spring Strength", &mVehicleSettings.mSpringStrength, 500.0f, 1000.0f, 200000.0f, "%.0f");
+			ImGui::DragFloat("Damper Rate", &mVehicleSettings.mDamperRate, 100.0f, 0.0f, 50000.0f, "%.0f");
+		}
+
+		if (!mVehicleModalError.empty()) {
+			ImGui::Spacing();
+			ImGui::TextColored(ImVec4{0.96f, 0.35f, 0.35f, 1.0f}, "%s", mVehicleModalError.c_str());
+		}
+
+		ImGui::Spacing();
+		ImGui::Separator();
+
+		const bool HasBody{mSelectedBodyMesh >= 0 && mSelectedBodyMesh < static_cast<Int32>(mVehicleMeshCandidates.size())};
+		const bool HasWheelLeft{mSelectedWheelLeftMesh >= 0 && mSelectedWheelLeftMesh < static_cast<Int32>(mVehicleMeshCandidates.size())};
+		const bool HasWheelRight{mVehicleSettings.mUseSameWheelMesh || (mSelectedWheelRightMesh >= 0 && mSelectedWheelRightMesh < static_cast<Int32>(mVehicleMeshCandidates.size()))};
+		const bool CanCreate{Context != nullptr && Context->CanEditWorld() && HasBody && HasWheelLeft && HasWheelRight};
+
+		ImGui::BeginDisabled(!CanCreate);
+		if (ImGui::Button("Create Vehicle", ImVec2{140.0f, 0.0f})) {
+			mVehicleSettings.mName = mVehicleName[0] != '\0' ? Core::FString{mVehicleName.data()} : Core::FString{"Vehicle"};
+			mVehicleSettings.mBodyMeshSource = mVehicleMeshCandidates[static_cast<Index_t>(mSelectedBodyMesh)].mFullPath;
+			mVehicleSettings.mWheelLeftMeshSource = mVehicleMeshCandidates[static_cast<Index_t>(mSelectedWheelLeftMesh)].mFullPath;
+			mVehicleSettings.mWheelRightMeshSource = mVehicleSettings.mUseSameWheelMesh
+				? mVehicleSettings.mWheelLeftMeshSource
+				: mVehicleMeshCandidates[static_cast<Index_t>(mSelectedWheelRightMesh)].mFullPath;
+
+			Core::FString CreateError{};
+			if (Context->CreateVehicle(mVehicleSettings, CreateError) != nullptr) {
+				mVehicleModalError.clear();
+				ImGui::CloseCurrentPopup();
+			} else {
+				mVehicleModalError = CreateError.empty() ? Core::FString{"Failed to create vehicle."} : CreateError;
+			}
+		}
+		ImGui::EndDisabled();
+
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel", ImVec2{100.0f, 0.0f})) {
+			ImGui::CloseCurrentPopup();
+		}
+
+		ImGui::EndPopup();
+	}
 
 }

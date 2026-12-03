@@ -8,6 +8,7 @@
 
 #include "Core/ReflectionMacros.h"
 #include "Core/Guid.h"
+#include <memory>
 
 struct FMatrix;
 struct FBox;
@@ -79,9 +80,9 @@ namespace Engine {
 
         /**
          * @brief 프록시의 GUID로 렌더 장면에 프리미티브를 추가하거나 교체합니다.
-         * @param[in] Proxy 장면에 복사할 렌더 프록시입니다.
+         * @param[in] Proxy 장면이 소유할 렌더 프록시입니다.
          */
-        virtual void AddPrimitive(const Engine::FPrimitiveSceneProxy& Proxy) = 0;
+        virtual void AddPrimitive(std::unique_ptr<Engine::FPrimitiveSceneProxy> Proxy) = 0;
 
         /**
          * @brief 지정한 프리미티브의 월드 행렬과 경계 상자를 갱신합니다.
@@ -102,12 +103,6 @@ namespace Engine {
          * @return 현재 장면에 등록된 프리미티브 개수입니다.
          */
         virtual std::size_t GetPrimitiveCount() const = 0;
-
-        /**
-         * @brief 프리미티브 추가, 제거 또는 변환 갱신 시 증가하는 장면 개정 번호를 반환합니다.
-         * @return 프리미티브 추가, 제거 또는 변환 갱신 시 증가하는 장면 개정 번호입니다.
-         */
-        virtual Uint64 GetRevision() const = 0;
     };
 
 }

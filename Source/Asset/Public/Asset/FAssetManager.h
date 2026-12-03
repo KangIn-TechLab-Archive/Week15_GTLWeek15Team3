@@ -40,6 +40,7 @@ namespace Asset {
     class USkeleton;
     class UTexture2D;
     class UMaterial;
+    class UMaterialInstance;
     class ULevelSequence;
     class UAnimSequence;
     class UBlendSpace;
@@ -102,6 +103,7 @@ namespace Asset {
     public:
 
         bool RefreshAssetRegistry(Core::FString& Error);
+        static bool IsImportSource(const std::filesystem::path& Path);
         static bool IsTextureSource(const std::filesystem::path& Path);
         std::filesystem::path FindAssetPath(const Core::FGuid& Guid, Core::FString& Error);
         CoreUObject::UObject* LoadAsset(const Core::FGuid& Guid, Core::FString& Error, const CoreUObject::UClass* ExpectedClass = nullptr);
@@ -131,6 +133,12 @@ namespace Asset {
         void SetPhysicsRuntime(PhysicsRuntime::FPhysicsRuntime* Runtime);
         void SetAssetSavedHandler(std::function<void(const std::filesystem::path&, Asset::EAssetType)> Handler);
         bool MigrateAsset(const std::filesystem::path& Path, Core::FString& Error);
+
+		// 단일 월드 전환 시 이전 맵의 에셋 캐시와 은퇴 목록을 비워 피크 메모리를 낮춤
+		void ReleaseLevelCaches();
+
+		// 활성 월드에서 참조하지 않는 정적 및 스켈레탈 메시 캐시만 선택 회수
+		Uint32 PruneUnusedMeshes(const Core::TArray<const CoreUObject::UObject*>& ActiveMeshAssets);
 
         /**
          * @brief 이 관리자가 보유한 메시의 경로를 조회합니다.
@@ -250,6 +258,7 @@ namespace Asset {
          * @return 캐시된 에셋의 비소유 주소이며, 로드에 실패하면 nullptr입니다.
          */
         Asset::UTexture2D* LoadTexture(const std::filesystem::path& Path, Core::FString& Error);
+        Asset::UTexture2D* LoadTextureByGuid(const Core::FGuid& Guid, Core::FString& Error);
 
         /**
          * @brief 노멀 맵을 선형 색상으로 로드하고 전용 캐시에 보관합니다.
@@ -408,6 +417,7 @@ namespace Asset {
          * @return 저장과 캐시 갱신에 성공하면 true입니다.
          */
         bool SaveMaterial(const std::filesystem::path& Path, const Asset::UMaterial& Material, Core::FString& Error);
+        bool SaveMaterialInstance(const std::filesystem::path& Path, const Asset::UMaterialInstance& Instance, Core::FString& Error);
 
         /**
          * @brief 캐시 객체의 주소를 유지하면서 머티리얼 설정과 텍스처 참조를 갱신합니다.
@@ -450,7 +460,7 @@ namespace Asset {
          * @param Path 처리할 에셋 또는 파일 경로입니다.
          * @param PhysicsAsset 호출자가 수명을 보장하는 물리 에셋입니다.
          * @param Error 실패 원인을 기록할 출력 문자열입니다.
-         * @return 저장에 성공하면 true이며 실패 원인은 Error에 기록합니다.
+         * @return 저장에 성공하면 
          */
         bool SavePhysicsAsset(const std::filesystem::path& Path, const PhysicsRuntime::UPhysicsAsset& PhysicsAsset, Core::FString& Error);
 
@@ -471,6 +481,7 @@ namespace Asset {
          * @return 요청한 처리를 완료하면 true, 실패하면 false입니다.
          */
         bool SaveTexture(const std::filesystem::path& Path, const Asset::UTexture2D& Texture, Core::FString& Error);
+        bool SaveTexture(const std::filesystem::path& Path, Asset::UTexture2D& Texture, Asset::UTexture2D& Updated, Core::FString& Error);
 
         /**
          * @brief 기본 임포트 옵션으로 외부 에셋을 새 폴더에 가져오고 생성한 에셋 경로를 반환합니다.
@@ -522,6 +533,8 @@ namespace Asset {
         bool SaveAssetFile(const std::filesystem::path& Path, Asset::EAssetType Type, std::span<const Uint8> Payload, Core::FString& Error, const Core::FGuid& Guid);
         Core::FGuid GetSaveIdentity(const std::filesystem::path& Path, const Core::FGuid& Guid) const;
         bool ValidateAssetIdentity(const std::filesystem::path& Path, const Core::FGuid& Guid, Core::FString& Error);
+
+        bool ImportNativeAsset(const std::filesystem::path& Source, const std::filesystem::path& Parent, std::filesystem::path& ImportedPath, Core::FString& Error);
 
         /**
          * @brief 원본 메시와 재질·외부 텍스처를 임포트 옵션에 따라 프로젝트 에셋으로 가져와 메시 참조를 저장합니다.

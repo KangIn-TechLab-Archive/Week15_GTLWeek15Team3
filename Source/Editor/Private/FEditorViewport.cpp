@@ -9,6 +9,7 @@
 #include "Engine/FSceneViewport.h"
 #include "Engine/FRenderTarget.h"
 #include "ViewportToolbar.h"
+#include "Widget/ActorTransformMenu.h"
 #include "Editor/FViewportCommandInfo.h"
 #include "Editor/FAssetDragDrop.h"
 
@@ -40,7 +41,8 @@ namespace Editor {
      * @brief 공유 편집 컨텍스트와 창 이름으로 자체 클라이언트를 구성합니다.
      */
     Editor::FEditorViewport::FEditorViewport(Editor::FEditorContext* Context, Core::FString Name)
-		: mName{std::move(Name)},
+		: mContext{Context},
+		  mName{std::move(Name)},
 		  mClient{Context} {
     }
 
@@ -80,6 +82,7 @@ namespace Editor {
         mImageSize = {};
         mDrawList = nullptr;
         mMouseCaptured = false;
+        mActorContextClick = false;
         mViewport.reset();
     }
 
@@ -138,6 +141,7 @@ namespace Editor {
         SetPlayInputCaptured(false);
         mClient.GetGizmo().Cancel();
         mMouseCaptured = false;
+        mActorContextClick = false;
         mPlayClient = Client;
         mPlayInputCaptured = false;
         mPlayInputPending = false;
@@ -218,7 +222,9 @@ namespace Editor {
     void Editor::FEditorViewport::ReleaseInput() {
         SetPlayInputCaptured(false);
         mClient.GetGizmo().Cancel();
+        mClient.ReleaseLandscapeInput(mViewport.get());
         mMouseCaptured = false;
+        mActorContextClick = false;
         mPlayInputCaptured = false;
         mImageSize = {};
         mDrawList = nullptr;
@@ -246,7 +252,7 @@ namespace Editor {
                 const char* PlayStatus{};
 
                 if (mPlayClient != nullptr) {
-                    PlayStatus = mPlayInputCaptured ? "Playing | Shift+F1: Release input | Esc: Stop" : "Playing | Click viewport to control | Esc: Stop";
+                    PlayStatus = mPlayInputCaptured ? "Playing | F8: Eject | Shift+F1: Release input | Esc: Stop" : "Playing | Click viewport to control | F8: Eject | Esc: Stop";
                 }
 
                 Editor::ViewportToolbar::Draw(&mClient, Region.x, AllowInput, PlayStatus, SetViewType, DrawLayout);
@@ -379,6 +385,30 @@ namespace Editor {
                     }
                 }
 
+                if (Input.WasPressed(EKey::MouseRight)) {
+                    mActorContextClick = Hovered && !mClient.GetGizmo().IsDragging();
+                }
+
+                const bool Navigating{State.mAlt || State.mLeftDown || State.mMiddleDown || State.mWheel != 0.0f || State.mForward || State.mBackward || State.mLeft || State.mRight || State.mUp || State.mDown};
+                const ImVec2 RightDrag{ImGui::GetMouseDragDelta(ImGuiMouseButton_Right)};
+
+                if (Blocked || AssetDrag || Navigating || RightDrag.x != 0.0f || RightDrag.y != 0.0f) {
+                    mActorContextClick = false;
+                }
+
+                if (Input.WasReleased(EKey::MouseRight)) {
+                    if (mActorContextClick && Hovered && mClient.SelectActorForContextMenu(mViewport.get(), State.mMouse)) {
+                        ImGui::OpenPopup("ViewportActorMenu");
+                    }
+
+                    mActorContextClick = false;
+                }
+
+                if (ImGui::BeginPopup("ViewportActorMenu")) {
+                    Editor::ActorTransformMenu::Draw(*mContext);
+                    ImGui::EndPopup();
+                }
+
                 if (!AssetDrag && AllowInput) {
                     if (!mMouseCaptured) {
                         State.mLeftDown = false;
@@ -388,6 +418,8 @@ namespace Editor {
                     }
 
                     mClient.Input(mViewport.get(), State, DeltaTime);
+                } else {
+                    mClient.ReleaseLandscapeInput(mViewport.get());
                 }
 
                 Submitted = true;
@@ -395,7 +427,9 @@ namespace Editor {
         }
 
         if (!Submitted) {
+            mClient.ReleaseLandscapeInput(mViewport.get());
             SetPlayInputCaptured(false);
+            mActorContextClick = false;
         }
 
         if (!Submitted && mClient.GetGizmo().IsDragging() && (mClient.GetGizmo().IsPivotDrag() ? !Input.IsDown(EKey::MouseMiddle) : !Input.IsDown(EKey::MouseLeft))) {

@@ -56,6 +56,7 @@ namespace Engine {
          * @brief 소유 액터의 충돌 델리게이트에서 이벤트 수집 처리기를 제거합니다.
          */
         void DisconnectCollision();
+        void DisconnectAnimNotify();
 
     private:
         /**
@@ -77,6 +78,7 @@ namespace Engine {
          * @brief 소유 액터의 충돌 델리게이트에 등록한 처리기 핸들입니다.
          */
         CoreUObject::FDelegateHandle mCollisionHandle{};
+        CoreUObject::FDelegateHandle mAnimNotifyHandle{};
 
         /**
          * @brief 현재 실행 환경과 콜백입니다.
@@ -87,6 +89,7 @@ namespace Engine {
          * @brief 마지막 Tick 이후 수집한 충돌 이벤트입니다.
          */
         std::vector<FEvent> mEvents{};
+        Core::TArray<Core::FString> mAnimNotifies{};
 
         /**
          * @brief 스크립트가 실행 중인지 나타내며 콜백 오류가 나면 false가 되어 이후 호출을 멈춥니다.

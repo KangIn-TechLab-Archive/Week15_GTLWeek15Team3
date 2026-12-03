@@ -7,7 +7,12 @@
 #include "Core/Types.h"
 #include "Core/Literals/AngleFunctions.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/Subsystem/UEditorActorSubsystem.h"
+#include "Editor/Subsystem/USubobjectDataSubsystem.h"
 #include "Editor/FEditorViewport.h"
+#include "WorldPartition/FWorldPartitionBuilder.h"
+#include "Editor/Landscape/FLandscapeCreateSettings.h"
 #include "Core/FilePath.h"
 #include "Engine/FProject.h"
 #include "Engine/Component/UMeshComponent.h"
@@ -18,10 +23,15 @@
 #include "Engine/Component/UBillboardComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/FPrimitiveDrawInterface.h"
+#include "Asset/FAssetFile.h"
 #include "Asset/FClothingAssetFactory.h"
+#include "Asset/Import/FAssetImportOption.h"
+#include "Asset/UStaticMesh.h"
 #include "Asset/USkeletalMesh.h"
 #include "Asset/USkeleton.h"
 #include "ClothEditing.h"
+#include "PhysicsRuntime/CollisionTypes.h"
+#include "PhysicsRuntime/FBodyInstance.h"
 #include "PhysicsRuntime/FClothingSimulationNv.h"
 #include "PhysicsRuntime/UClothingAssetCommon.h"
 #include "RenderCore/IRendererModule.h"
@@ -30,10 +40,19 @@
 #include "Engine/FWorldContext.h"
 #include "Engine/FSceneViewport.h"
 #include "Engine/AActor.h"
+#include "Engine/APawn.h"
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/ACameraActor.h"
 #include "Engine/ALevelSequenceActor.h"
+#include "Engine/Landscape/ALandscape.h"
+#include "Engine/Component/UBoxComponent.h"
+#include "Engine/Navigation/ANavMeshBoundsVolume.h"
+#include "Engine/Navigation/ARecastNavMesh.h"
+#include "Engine/Navigation/UNavigationSystem.h"
 #include "Engine/Component/UCameraComponent.h"
+#include "Engine/Component/ULuaScriptComponent.h"
+#include "Engine/Component/USpringArmComponent.h"
+#include "Engine/Component/UVehicleMovementComponent4W.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/USceneComponent.h"
@@ -42,6 +61,9 @@
 #include "Engine/FWorldSerializer.h"
 #include "Serialization/MemoryArchive.h"
 #include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <fstream>
 #include <limits>
 #include "CoreUObject/FObjectRegistry.h"
 #include "CoreUObject/FPropertyChangedEvent.h"
@@ -54,6 +76,7 @@
 #include "Core/Log/OutputDeviceRedirector.h"
 
 #include <Windows.h>
+#include <optional>
 #include <utility>
 
 using namespace Core::Literals;
@@ -96,7 +119,8 @@ namespace Editor {
      * @brief 편집에 필요한 엔진의 비소유 연결을 구성합니다.
      */
     Editor::FEditorContext::FEditorContext(Engine::UEngine* Engine)
-		: mEngine{Engine} {
+		: mEngine{Engine},
+		  mWorldPartitionCache{std::make_unique<Editor::FWorldPartitionEditorCache>()} {
         RegisterConsoleCommands();
     }
 
@@ -164,6 +188,19 @@ namespace Editor {
         return mEngine != nullptr ? mEngine->GetWorld(mWorld) : nullptr;
     }
 
+    Engine::UEngine* Editor::FEditorContext::GetEngine() const {
+        return mEngine;
+    }
+
+    Editor::UEditorActorSubsystem* Editor::FEditorContext::GetEditorActorSubsystem() const {
+        auto* EditorEngine{CoreUObject::Cast<Editor::UEditorEngine>(mEngine)};
+        return EditorEngine != nullptr && EditorEngine->GetEditorContext() == this ? EditorEngine->GetEditorSubsystem<Editor::UEditorActorSubsystem>() : nullptr;
+    }
+
+    Editor::USubobjectDataSubsystem* Editor::FEditorContext::GetSubobjectDataSubsystem() const {
+        return mEngine != nullptr ? mEngine->GetEngineSubsystem<Editor::USubobjectDataSubsystem>() : nullptr;
+    }
+
     /**
      * @brief 정지한 편집 용도 월드인지 검사합니다.
      */
@@ -222,7 +259,7 @@ namespace Editor {
             return;
         }
 
-        if (Before.mBytes == After.mBytes) {
+        if (Before.mBytes == After.mBytes && Before.mBakedNavMeshes == After.mBakedNavMeshes) {
             return;
         }
 
@@ -280,13 +317,22 @@ namespace Editor {
     }
 
     bool Editor::FEditorContext::CaptureSceneMemento(FSceneMemento& State) {
+        const auto* Context{mEngine->GetWorldContext(mWorld)};
         Serialization::FMemoryArchive Archive{State.mBytes};
-        Engine::FWorldSerializer::Serialize(Archive, mEngine->GetWorldContext(mWorld));
+        Engine::FWorldSerializer::Serialize(Archive, Context);
 
         if (Archive.HasError()) {
             AddLog("Cannot capture scene history: " + Archive.GetError());
 
             return false;
+        }
+
+        for (const auto& Actor : Context->GetWorld()->GetPersistentLevel()->GetActors()) {
+            if (const auto* NavMesh{CoreUObject::Cast<Engine::ARecastNavMesh>(Actor.get())}; NavMesh != nullptr && !NavMesh->IsPendingDestroy()) {
+                if (auto Mesh{NavMesh->GetBakedNavMesh()}; Mesh != nullptr) {
+                    State.mBakedNavMeshes.emplace_back(NavMesh->GetGuid(), std::move(Mesh));
+                }
+            }
         }
 
         for (CoreUObject::TObjectRef<Engine::AActor> Handle : GetSelectedActors()) {
@@ -332,6 +378,16 @@ namespace Editor {
                 if (Component->GetGuid() == State.mSelectedObject) {
                     SelectedObject = CoreUObject::MakeObjectRef(Component);
                 }
+            }
+        }
+
+        for (const auto& [Guid, Mesh] : State.mBakedNavMeshes) {
+            const auto Position{Actors.find(Guid)};
+            auto* NavMesh{Position != Actors.end() ? CoreUObject::Cast<Engine::ARecastNavMesh>(Position->second.Get()) : nullptr};
+            Core::FString Error{};
+            if (NavMesh == nullptr || !NavMesh->SetBakedNavMesh(Mesh, Error)) {
+                AddLog(NavMesh == nullptr ? "Cannot restore scene history: missing NavMesh actor" : "Cannot restore scene history: " + Error);
+                return false;
             }
         }
 
@@ -414,12 +470,18 @@ namespace Editor {
         Core::TArray<CoreUObject::TObjectRef<Engine::AActor>> Handles{};
         const Engine::UWorld* World{GetWorld()};
 
-        if (World != nullptr && World->GetPersistentLevel() != nullptr) {
-            for (const auto& Actor : World->GetPersistentLevel()->GetActors()) {
-                if (!Actor->IsPendingDestroy()) {
-                    Handles.push_back(CoreUObject::MakeObjectRef(Actor));
-                }
-            }
+        if (World != nullptr) {
+			for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+				if (Level == nullptr) {
+					continue;
+				}
+
+				for (const auto& Actor : Level->GetActors()) {
+					if (!Actor->IsPendingDestroy()) {
+						Handles.push_back(CoreUObject::MakeObjectRef(Actor));
+					}
+				}
+			}
         }
 
         return Handles;
@@ -457,6 +519,10 @@ namespace Editor {
         return World != nullptr && World->ContainsObject(Object) ? Object : nullptr;
     }
 
+    bool Editor::FEditorContext::CanSelectObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const {
+        return !mPlayLocked && !IsChangingState() && ResolveSelectableObject(Handle) != nullptr;
+    }
+
     /**
      * @brief 유효한 액터를 선택하고 프로퍼티 편집 대상으로 지정합니다.
      */
@@ -474,11 +540,7 @@ namespace Editor {
             return false;
         }
 
-        Engine::AActor* Actor{CoreUObject::Cast<Engine::AActor>(Object)};
-
-        if (auto* Component{CoreUObject::Cast<Engine::UActorComponent>(Object)}) {
-            Actor = Component->GetOwner();
-        }
+        Engine::AActor* Actor{ GetSelectionActor(Object) };
 
         return SetSelection(Actor != nullptr ? Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>{CoreUObject::MakeObjectRef(Actor)} : Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>{}, Handle);
     }
@@ -498,21 +560,20 @@ namespace Editor {
             return false;
         }
 
-        FOperationScope Scope{&mChangingState};
-
         for (auto Position{Actors.begin()}; Position != Actors.end(); ++Position) {
-            const CoreUObject::TObjectRef<CoreUObject::UObject> Handle{*Position};
+            const CoreUObject::TObjectRef<Engine::AActor> Handle{ *Position };
 
-            if (CoreUObject::Cast<Engine::AActor>(ResolveObject(Handle)) == nullptr || std::find(Actors.begin(), Position, Handle) != Position) {
+            if (!Handle.IsValid() || !CanSelectObject(Handle) || std::find(Actors.begin(), Position, Handle) != Position) {
                 return false;
             }
         }
 
-        if (Object.IsValid() && ResolveObject(Object) == nullptr) {
+        if (Object.IsValid() && !CanSelectObject(Object)) {
             return false;
         }
 
         if (mSelectedActors != Actors || mSelectedObject != Object) {
+            FOperationScope Scope{&mChangingState};
             AssignSelection(Actors, Object);
         }
 
@@ -524,8 +585,27 @@ namespace Editor {
      */
     void Editor::FEditorContext::AssignSelection(const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>& Actors, CoreUObject::TObjectRef<CoreUObject::UObject> Object) {
         mSelectedActors = Actors;
-        mSelectedObject = Object;
+        std::erase_if(mSelectedActors, [this](CoreUObject::TObjectRef<Engine::AActor> Actor) {
+            return ResolveSelectableObject(Actor) == nullptr;
+        });
+
+        mSelectedObject = ResolveSelectableObject(Object) != nullptr ? Object : CoreUObject::TObjectRef<CoreUObject::UObject>{};
         ++mSelectionRevision;
+    }
+
+    Engine::AActor* Editor::FEditorContext::GetSelectionActor(CoreUObject::UObject* Object) {
+        if (const auto* Component{ CoreUObject::Cast<Engine::UActorComponent>(Object) }; Component != nullptr) {
+            return Component->GetOwner();
+        }
+
+        return CoreUObject::Cast<Engine::AActor>(Object);
+    }
+
+    CoreUObject::UObject* Editor::FEditorContext::ResolveSelectableObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const {
+        CoreUObject::UObject* Object{ ResolveObject(Handle) };
+        const Engine::AActor* Actor{ GetSelectionActor(Object) };
+
+        return Actor == nullptr || Actor->CanSelectInEditor() ? Object : nullptr;
     }
 
     /**
@@ -755,6 +835,7 @@ namespace Editor {
         }
 
         Component->SetName(Name);
+        Component->SetCreationMethod(Engine::EComponentCreationMethod::Instance);
 
         if (auto* SceneComponent{CoreUObject::Cast<Engine::USceneComponent>(Component.get())}; SceneComponent != nullptr && Actor->GetRootComponent() != nullptr) {
             if (!SceneComponent->SetTransform(Actor->GetRootComponent()->GetTransform())) {
@@ -886,6 +967,37 @@ namespace Editor {
         return Changed;
     }
 
+    bool Editor::FEditorContext::HasSelectedTransformLockedActors() const {
+        return std::ranges::any_of(mSelectedActors, [this](CoreUObject::TObjectRef<Engine::AActor> Handle) {
+            const auto* Actor{CoreUObject::Cast<Engine::AActor>(ResolveObject(Handle))};
+            return Actor != nullptr && Actor->IsEditorTransformLocked();
+        });
+    }
+
+    bool Editor::FEditorContext::ToggleSelectedActorsTransformLock() {
+        if (!CanModifyScene() || IsSceneEditActive()) {
+            return false;
+        }
+
+        const auto Actors{GetSelectedActors()};
+
+        if (Actors.empty()) {
+            return false;
+        }
+
+        const bool Locked{!HasSelectedTransformLockedActors()};
+        FSceneEditScope Edit{*this};
+
+        for (CoreUObject::TObjectRef<Engine::AActor> Handle : Actors) {
+            if (auto* Actor{CoreUObject::Cast<Engine::AActor>(ResolveObject(Handle))}; Actor != nullptr) {
+                Actor->SetEditorTransformLocked(Locked);
+            }
+        }
+
+        NoteSceneEdit();
+        return true;
+    }
+
     /**
      * @brief 현재 선택한 액터를 제거하고 관련 선택 상태를 초기화합니다.
      */
@@ -906,6 +1018,12 @@ namespace Editor {
         bool Removed{};
 
         for (CoreUObject::TObjectRef<Engine::AActor> Handle : Actors) {
+            if (const auto* Landscape{ CoreUObject::Cast<Engine::ALandscape>(ResolveObject(Handle)) }; Landscape != nullptr) {
+                for (const auto& Proxy : Landscape->GetStreamingProxies()) {
+                    Removed = World->DestroyActor(Proxy) || Removed;
+                }
+            }
+
             Removed = World->DestroyActor(Handle) || Removed;
         }
 
@@ -960,9 +1078,21 @@ namespace Editor {
      * @brief 편집 월드, 객체, 프로퍼티 소속과 편집 권한을 함께 검사합니다.
      */
     bool Editor::FEditorContext::CanEditProperty(CoreUObject::TObjectRef<CoreUObject::UObject> Handle, const CoreUObject::FProperty* Property) const {
-        CoreUObject::UObject* Object{ResolveObject(Handle)};
+        const CoreUObject::UObject* Object{ ResolveObject(Handle) };
 
-        return !mEditingProperty && CanEditWorld() && Object != nullptr && Property != nullptr && Object->GetClass()->FindClassProperty(Property->GetName()) == Property && Property->HasFlag(Core::EPropertyFlags::Edit) && !Property->HasFlag(Core::EPropertyFlags::ReadOnly);
+        if (Object == nullptr || Property == nullptr || Object->GetClass()->FindClassProperty(Property->GetName()) != Property) {
+            return false;
+        }
+
+        if (Property->GetName() == "Transform" && Object->IsA<Engine::USceneComponent>()) {
+            return CanTransformObject(Handle);
+        }
+
+        return CanWriteProperty(Property);
+    }
+
+    bool Editor::FEditorContext::CanWriteProperty(const CoreUObject::FProperty* Property) const {
+        return !mEditingProperty && CanEditWorld() && Property != nullptr && Property->HasFlag(Core::EPropertyFlags::Edit) && !Property->HasFlag(Core::EPropertyFlags::ReadOnly);
     }
 
     /**
@@ -1001,12 +1131,17 @@ namespace Editor {
      * @brief 액터 루트의 변환 프로퍼티를 에디터 편집 경로로 변경합니다.
      */
     bool Editor::FEditorContext::ApplyTransform(CoreUObject::TObjectRef<CoreUObject::UObject> Handle, const FTransform& Transform, bool Interactive) {
-        CoreUObject::UObject* Object{ResolveObject(Handle)};
-        Engine::AActor* Actor{CoreUObject::Cast<Engine::AActor>(Object)};
-        Engine::USceneComponent* Root{Actor != nullptr ? Actor->GetRootComponent() : CoreUObject::Cast<Engine::USceneComponent>(Object)};
-        const CoreUObject::FProperty* Property{Root != nullptr ? Root->GetClass()->FindClassProperty("Transform") : nullptr};
+        Engine::USceneComponent* Target{ ResolveTransformTarget(Handle) };
+        const CoreUObject::FProperty* Property{ Target != nullptr ? Target->GetClass()->FindClassProperty("Transform") : nullptr };
 
-        return Property != nullptr && EditProperty(CoreUObject::MakeObjectRef(Root), Property, CoreUObject::FPropertyValue{Transform}, Interactive);
+        return Property != nullptr && EditProperty(CoreUObject::MakeObjectRef(Target), Property, CoreUObject::FPropertyValue{ Transform }, Interactive);
+    }
+
+    Engine::USceneComponent* Editor::FEditorContext::ResolveTransformTarget(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const {
+        CoreUObject::UObject* Object{ ResolveObject(Handle) };
+        const auto* Actor{ CoreUObject::Cast<Engine::AActor>(Object) };
+
+        return Actor != nullptr ? Actor->GetRootComponent() : CoreUObject::Cast<Engine::USceneComponent>(Object);
     }
 
     /**
@@ -1048,6 +1183,7 @@ namespace Editor {
 
         mScenePath = ScenePath;
         mSavedSceneRevision = mSceneRevision;
+		mWorldPartitionCache->InvalidateBuildStatus();
 
         AddLog("Saved " + Core::FilePath::ToUtf8(ScenePath));
 
@@ -1282,6 +1418,14 @@ namespace Editor {
         return mScenePath;
     }
 
+	Uint64 Editor::FEditorContext::GetSceneRevision() const {
+		return mSceneRevision;
+	}
+
+	Editor::FWorldPartitionEditorCache& Editor::FEditorContext::GetWorldPartitionCache() {
+		return *mWorldPartitionCache;
+	}
+
     /**
      * @brief 저장 후 변경되어 저장이 필요한 장면인지 검사합니다.
      */
@@ -1290,6 +1434,10 @@ namespace Editor {
 
         return mSceneEditChanged || mSceneRevision != mSavedSceneRevision || (Context != nullptr && mCameraProvider && Context->GetEditorCamera() != mCameraProvider());
     }
+
+	bool Editor::FEditorContext::HasUnsavedSceneEdits() const {
+		return mSceneEditChanged || mSceneRevision != mSavedSceneRevision;
+	}
 
     /**
      * @brief 현재 연결된 프로젝트의 비소유 주소를 반환합니다.
@@ -2087,22 +2235,52 @@ namespace Editor {
         return Result;
     }
 
+    bool Editor::FEditorContext::CanTransformObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const {
+        const auto* Target{ ResolveTransformTarget(Handle) };
+
+        if (Target == nullptr || !CanWriteProperty(Target->GetClass()->FindClassProperty("Transform"))) {
+            return false;
+        }
+
+        const Engine::AActor* Actor{ Target->GetOwner() };
+
+        return Actor == nullptr || Actor->CanTransformInEditor();
+    }
+
     /**
      * @brief 선택 컴포넌트 또는 선택 액터들의 루트 변환 대상을 수집합니다.
      */
     Core::TArray<CoreUObject::TObjectRef<Engine::USceneComponent>> Editor::FEditorContext::GetTransformTargets() const {
         if (auto* Component{CoreUObject::Cast<Engine::USceneComponent>(GetSelectedObject())}; Component != nullptr) {
-            return {CoreUObject::MakeObjectRef(Component)};
+            const auto Handle{ CoreUObject::MakeObjectRef(Component) };
+
+            if (CanTransformObject(Handle)) {
+                return { Handle };
+            }
+
+            return {};
         }
 
         Core::TArray<CoreUObject::TObjectRef<Engine::USceneComponent>> Result{};
 
-        for (CoreUObject::TObjectRef<Engine::AActor> Handle : GetSelectedActors()) {
-            const auto* Actor{CoreUObject::Cast<Engine::AActor>(ResolveObject(Handle))};
+        const auto SelectedActors{ GetSelectedActors() };
 
-            if (Actor->GetRootComponent() != nullptr) {
-                Result.push_back(CoreUObject::MakeObjectRef(Actor->GetRootComponent()));
+        for (CoreUObject::TObjectRef<Engine::AActor> Handle : SelectedActors) {
+            const auto* Actor{CoreUObject::Cast<Engine::AActor>(ResolveObject(Handle))};
+            Engine::USceneComponent* Root{ Actor != nullptr ? Actor->GetRootComponent() : nullptr };
+
+            if (Root == nullptr || !CanTransformObject(CoreUObject::MakeObjectRef(Root))) {
+                continue;
             }
+
+            if (const auto* Proxy{ CoreUObject::Cast<Engine::ALandscapeStreamingProxy>(Actor) }; Proxy != nullptr && Root->GetAttachParent() == nullptr) {
+                const auto LandscapeRef{ Proxy->GetLandscapeActor() };
+                if (std::find(SelectedActors.begin(), SelectedActors.end(), LandscapeRef) != SelectedActors.end() && CanTransformObject(LandscapeRef)) {
+                    continue;
+                }
+            }
+
+            Result.push_back(CoreUObject::MakeObjectRef(Root));
         }
 
         return Result;
@@ -2215,6 +2393,17 @@ namespace Editor {
             return nullptr;
         }
 
+        if (Actor->IsA<Engine::ANavMeshBoundsVolume>()) {
+            auto* NavigationSystem{World->GetSubsystem<Engine::UNavigationSystem>()};
+
+            if (NavigationSystem == nullptr || NavigationSystem->EnsureDefaultNavData() == nullptr) {
+                World->DestroyActor(CoreUObject::MakeObjectRef(Actor));
+                AddLog("Could not create default navigation data.");
+
+                return nullptr;
+            }
+        }
+
         if (auto* Sprite{CoreUObject::Cast<Engine::UBillboardComponent>(Actor->GetRootComponent())}) {
             Sprite->SetTexturePath("/Engine/Editor/Icon/Pawn_64x.png");
         }
@@ -2223,5 +2412,491 @@ namespace Editor {
 
         return Actor;
     }
+
+    bool Editor::FEditorContext::BuildNavigation() {
+        if (!CanModifyScene() || IsSceneEditActive()) {
+            return false;
+        }
+
+        auto* NavigationSystem{GetWorld()->GetSubsystem<Engine::UNavigationSystem>()};
+
+        if (NavigationSystem == nullptr) {
+            return false;
+        }
+
+        std::optional<Editor::FEditorContext::FSceneEditScope> Edit{};
+
+        const auto* PreviousNavData{NavigationSystem->GetDefaultNavData()};
+        if (PreviousNavData != nullptr || !NavigationSystem->GetNavigationBounds().empty()) {
+            Edit.emplace(*this);
+        }
+
+        Core::FString Error{};
+        const bool Built{NavigationSystem->BuildNavigation(Error)};
+
+        if (Edit.has_value() && (Built || (PreviousNavData == nullptr && NavigationSystem->GetDefaultNavData() != nullptr))) {
+            NoteSceneEdit();
+        }
+
+        AddLog(Built ? Core::FString{"Navigation build finished."} : "Could not build navigation. " + Error);
+
+        return Built;
+    }
+
+    bool Editor::FEditorContext::CreateLandscape(const Editor::FLandscapeCreateSettings& Settings, Core::FString& Error) {
+        Error.clear();
+        Engine::UWorld* World{GetWorld()};
+
+        if (!CanModifyScene() || IsSceneEditActive() || World->IsDispatching()) {
+            Error = "Landscape creation requires a stopped, editable world.";
+
+            return false;
+        }
+
+        FTransform Placement{Settings.mLocation, {}, {1.0f, 1.0f, 1.0f}};
+        if (!Placement.IsValid()) {
+            Error = "Enter a valid Landscape location.";
+
+            return false;
+        }
+
+        FSceneEditScope Edit{*this};
+        if (!IsSceneEditActive()) {
+            Error = "Could not start an undoable Landscape creation.";
+
+            return false;
+        }
+
+        FOperationScope Scope{&mChangingState};
+        auto* Landscape{CoreUObject::Cast<Engine::ALandscape>(World->SpawnActor(Engine::ALandscape::StaticClass()))};
+        if (Landscape == nullptr) {
+            Error = "Could not create the Landscape actor.";
+
+            return false;
+        }
+
+        if (!Landscape->SetComponentCountX(Settings.mComponentCountX) || !Landscape->SetComponentCountY(Settings.mComponentCountY) || !Landscape->SetProxySizeInComponents(Settings.mProxySizeInComponents) || !Landscape->SetSectionsPerComponent(Settings.mSectionsPerComponent) || !Landscape->SetQuadsPerSection(Settings.mQuadsPerSection)) {
+            World->DestroyActor(CoreUObject::MakeObjectRef(Landscape));
+            Error = "Use positive component counts and proxy size, a 1 x 1 or 2 x 2 section layout, and 2^n - 1 quads per section.";
+
+            return false;
+        }
+
+        constexpr float HalfQuadSize{Engine::LandscapeQuadSize.GetBase() * 0.5f};
+        const FVector HalfSize{static_cast<float>(Landscape->GetSizeXInQuads()) * HalfQuadSize, static_cast<float>(Landscape->GetSizeYInQuads()) * HalfQuadSize, 0.0f};
+        Placement.mLocation -= Placement.ToMatrix().TransformVector(HalfSize);
+
+        if (!ApplySpawnPlacement(Landscape, Placement)) {
+            Error = "Could not set the Landscape location.";
+
+            return false;
+        }
+
+        Landscape->SetHeightmapPath(Settings.mHeightmapPath);
+        Landscape->SetFlipHeightmapY(Settings.mFlipHeightmapY);
+        Landscape->SetCollisionTessFlag(Settings.mSetCollisionTessFlag);
+        if (!Landscape->BuildLandscape(Error)) {
+            World->DestroyActor(CoreUObject::MakeObjectRef(Landscape));
+
+            return false;
+        }
+
+        CompleteActorSpawn(Landscape, "Created ");
+        return true;
+    }
+
+    bool Editor::FEditorContext::SculptLandscape(Engine::ALandscape& Landscape, const Engine::ULandscapeComponent& HitTile, std::span<const FVector2> Centers, const Engine::FLandscapeBrush& Brush, const Engine::FLandscapeSculptTool& Tool, float Seconds, bool Lower) {
+        if (!CanModifyScene() || !IsSceneEditActive() || Landscape.GetWorld() != GetWorld() || !Landscape.SculptHeight(HitTile, Centers, Brush, Tool, Seconds, Lower)) {
+            return false;
+        }
+
+        NoteSceneEdit();
+
+        return true;
+    }
+
+    bool Editor::FEditorContext::BuildLandscape(CoreUObject::TObjectRef<Engine::ALandscape> Landscape) {
+        auto* Actor{ CoreUObject::Cast<Engine::ALandscape>(ResolveObject(Landscape)) };
+
+        if (Actor == nullptr || !CanModifyScene() || IsSceneEditActive()) {
+            return false;
+        }
+
+        FSceneEditScope Edit{ *this };
+        FOperationScope Scope{ &mChangingState };
+        Core::FString Error{};
+
+        if (!Actor->BuildLandscape(Error)) {
+            AddLog(Error);
+
+            return false;
+        }
+
+        NoteSceneEdit();
+        AddLog("Built Landscape " + Actor->GetName());
+
+        return true;
+    }
+
+	Engine::APawn* Editor::FEditorContext::CreateVehicle(const Editor::FVehicleCreateSettings& Settings, Core::FString& Error) {
+		Error.clear();
+		Engine::UWorld* World{GetWorld()};
+		Engine::FProject* Project{GetProject()};
+
+		if (!CanModifyScene() || IsSceneEditActive() || World == nullptr || Project == nullptr || Project->GetAssets() == nullptr) {
+			Error = "Cannot create vehicle in the current editor state.";
+			return nullptr;
+		}
+
+		Asset::FAssetManager* Assets{Project->GetAssets()};
+
+		// 선택한 경로가 FBX면 같은 폴더에 스태틱 메시 에셋으로 자동 임포트한 뒤 로드
+		const std::function<bool(const std::filesystem::path&, Core::FString&, const Asset::UStaticMesh*&)> ResolveStaticMesh =
+			[Assets, &Error](const std::filesystem::path& SourcePath, Core::FString& OutRelativePath, const Asset::UStaticMesh*& OutMesh) -> bool {
+				OutRelativePath.clear();
+				OutMesh = nullptr;
+
+				if (SourcePath.empty()) {
+					Error = "Mesh path is empty.";
+					return false;
+				}
+
+				std::error_code Code{};
+				if (!std::filesystem::is_regular_file(SourcePath, Code)) {
+					Error = "Mesh file does not exist: " + Core::FilePath::ToUtf8(SourcePath);
+					return false;
+				}
+
+				Core::FString Extension{Core::FilePath::ToUtf8(SourcePath.extension())};
+				std::transform(Extension.begin(), Extension.end(), Extension.begin(), [](unsigned char Character) {
+					return static_cast<char>(std::tolower(Character));
+				});
+
+				std::filesystem::path AssetPath{SourcePath};
+
+				if (Extension == ".fbx") {
+					const std::filesystem::path SiblingAsset{SourcePath.parent_path() / (SourcePath.stem().wstring() + L".masset")};
+					Asset::EAssetType SiblingType{};
+					Core::FString TypeError{};
+
+					if (std::filesystem::is_regular_file(SiblingAsset, Code) && Asset::FAssetFile::GetType(SiblingAsset, SiblingType, TypeError) && SiblingType == Asset::EAssetType::Mesh) {
+						AssetPath = SiblingAsset;
+					} else {
+						Asset::FAssetImportOption ImportOption{};
+						ImportOption.mCombineMeshes = true;
+						ImportOption.mImportMesh = true;
+						ImportOption.mImportSkeleton = false;
+						ImportOption.mImportAnimations = false;
+						ImportOption.mImportMaterials = true;
+						ImportOption.mImportTextures = true;
+
+						std::filesystem::path ImportedPath{};
+						if (!Assets->ImportAsset(SourcePath, SourcePath.parent_path(), ImportOption, ImportedPath, Error)) {
+							return false;
+						}
+
+						AssetPath = ImportedPath;
+					}
+				} else if (Extension != ".masset") {
+					Error = "Unsupported mesh file extension: " + Extension;
+					return false;
+				}
+
+				Asset::UStaticMesh* LoadedMesh{Assets->LoadMesh(AssetPath, Error)};
+				if (LoadedMesh == nullptr) {
+					if (Error.empty()) {
+						Error = "Failed to load static mesh: " + Core::FilePath::ToUtf8(AssetPath);
+					}
+					return false;
+				}
+
+				OutRelativePath = Assets->GetRelativePath(AssetPath, Error);
+				if (OutRelativePath.empty()) {
+					if (Error.empty()) {
+						Error = "Selected mesh must be inside the project Content directory.";
+					}
+					return false;
+				}
+
+				OutMesh = LoadedMesh;
+				return true;
+			};
+
+		Core::FString BodyMeshPath{};
+		const Asset::UStaticMesh* BodyMesh{};
+		if (!ResolveStaticMesh(Settings.mBodyMeshSource, BodyMeshPath, BodyMesh)) {
+			AddLog("CreateVehicle failed: " + Error);
+			return nullptr;
+		}
+
+		const std::filesystem::path WheelLeftSource{Settings.mWheelLeftMeshSource};
+		const std::filesystem::path WheelRightSource{Settings.mUseSameWheelMesh || Settings.mWheelRightMeshSource.empty() ? WheelLeftSource : Settings.mWheelRightMeshSource};
+
+		Core::FString WheelLeftPath{};
+		const Asset::UStaticMesh* WheelLeftMesh{};
+		if (!ResolveStaticMesh(WheelLeftSource, WheelLeftPath, WheelLeftMesh)) {
+			AddLog("CreateVehicle failed: " + Error);
+			return nullptr;
+		}
+
+		Core::FString WheelRightPath{};
+		const Asset::UStaticMesh* WheelRightMesh{};
+		if (WheelRightSource == WheelLeftSource) {
+			WheelRightPath = WheelLeftPath;
+			WheelRightMesh = WheelLeftMesh;
+		} else if (!ResolveStaticMesh(WheelRightSource, WheelRightPath, WheelRightMesh)) {
+			AddLog("CreateVehicle failed: " + Error);
+			return nullptr;
+		}
+
+		FVector ChassisBoxExtent{Settings.mChassisBoxExtent};
+		float ChassisBoxCenterZ{Settings.mChassisBoxCenterZ};
+		float WheelRadius{Settings.mWheelRadius};
+		float WheelWidth{Settings.mWheelWidth};
+		float FrontWheelX{Settings.mFrontWheelX};
+		float RearWheelX{Settings.mRearWheelX};
+		float WheelTrackHalfY{Settings.mWheelTrackHalfY};
+		float WheelCenterZ{Settings.mWheelCenterZ};
+		float MaxCompression{Settings.mMaxCompression};
+		float MaxDroop{Settings.mMaxDroop};
+		FVector BodySpan{4.0f, 2.0f, 1.5f};
+
+		if (BodyMesh != nullptr) {
+			const FBox& BodyBounds{BodyMesh->GetBounds()};
+			const FVector MeasuredSpan{BodyBounds.mMaximum - BodyBounds.mMinimum};
+			if (MeasuredSpan.IsFinite() && MeasuredSpan.x > 0.01f && MeasuredSpan.y > 0.01f && MeasuredSpan.z > 0.01f) {
+				BodySpan = MeasuredSpan;
+			}
+		}
+
+		// 자동 맞춤 옵션이 켜져 있으면 임포트된 차체와 바퀴 바운드에서 치수를 자동 추정
+		if (Settings.mAutoFitFromMeshes) {
+			if (WheelLeftMesh != nullptr) {
+				const FBox& WheelBounds{WheelLeftMesh->GetBounds()};
+				const FVector WheelSpan{WheelBounds.mMaximum - WheelBounds.mMinimum};
+				if (WheelSpan.IsFinite() && WheelSpan.z > 0.05f && WheelSpan.y > 0.02f) {
+					WheelRadius = std::max(0.15f, WheelSpan.z * 0.5f);
+					WheelWidth = std::max(0.10f, WheelSpan.y);
+					WheelCenterZ = WheelRadius;
+					MaxCompression = std::clamp(WheelRadius * 0.45f, 0.20f, 0.45f);
+					MaxDroop = std::clamp(WheelRadius * 0.45f, 0.20f, 0.45f);
+				}
+			}
+
+			if (BodyMesh != nullptr) {
+				const FBox& BodyBounds{BodyMesh->GetBounds()};
+				const FVector BodyCenter{(BodyBounds.mMinimum + BodyBounds.mMaximum) * 0.5f};
+				ChassisBoxExtent = FVector{
+					std::max(0.5f, BodySpan.x * 0.44f),
+					std::max(0.4f, BodySpan.y * 0.44f),
+					std::max(0.3f, BodySpan.z * 0.35f)
+				};
+				ChassisBoxCenterZ = std::max(WheelRadius + ChassisBoxExtent.z * 0.5f, BodyCenter.z);
+				FrontWheelX = std::max(0.4f, BodySpan.x * 0.30f);
+				RearWheelX = -FrontWheelX;
+				WheelTrackHalfY = std::max(0.4f, BodySpan.y * 0.45f + WheelWidth * 0.5f);
+			}
+		}
+
+		FSceneEditScope Edit{*this};
+		FOperationScope Scope{&mChangingState};
+
+		Engine::APawn* Pawn{CoreUObject::Cast<Engine::APawn>(World->SpawnActor(Engine::APawn::StaticClass()))};
+		if (Pawn == nullptr) {
+			Error = "Failed to spawn vehicle pawn.";
+			AddLog(Error);
+			return nullptr;
+		}
+
+		if (!Settings.mName.empty()) {
+			Pawn->SetName(Settings.mName);
+		}
+
+		Pawn->SetAutoPossessPlayer(true);
+
+		std::unique_ptr<Engine::UBoxComponent> ChassisBoxOwner{CoreUObject::NewObject<Engine::UBoxComponent>()};
+		Engine::UBoxComponent* ChassisBox{ChassisBoxOwner.get()};
+		ChassisBox->SetName("ChassisBox");
+		ChassisBox->SetBoxExtent(ChassisBoxExtent);
+		ChassisBox->SetCollisionPreset(PhysicsRuntime::ECollisionPreset::BlockAll);
+		PhysicsRuntime::FBodyInstance BodyInstance{ChassisBox->GetBodyInstance()};
+		BodyInstance.SetSimulatePhysics(true);
+		BodyInstance.SetMassInKg(Core::FMass::FromBase(std::max(100.0f, Settings.mChassisMassKg)));
+		ChassisBox->SetBodyInstance(BodyInstance);
+
+		if (!Pawn->AddComponent(std::move(ChassisBoxOwner)) || !Pawn->SetRootComponent(ChassisBox)) {
+			World->DestroyActor(CoreUObject::MakeObjectRef(Pawn));
+			Error = "Failed to attach chassis box component.";
+			AddLog(Error);
+			return nullptr;
+		}
+
+		std::unique_ptr<Engine::UStaticMeshComponent> BodyMeshOwner{CoreUObject::NewObject<Engine::UStaticMeshComponent>()};
+		Engine::UStaticMeshComponent* BodyComp{BodyMeshOwner.get()};
+		BodyComp->SetName("BodyMesh");
+		BodyComp->SetCollisionEnabled(false);
+		BodyComp->SetCollisionPreset(PhysicsRuntime::ECollisionPreset::NoCollision);
+		BodyComp->SetTransform(FTransform{FVector{0.0f, 0.0f, -ChassisBoxCenterZ}, FQuat{}, FVector{1.0f, 1.0f, 1.0f}});
+
+		if (!Pawn->AddComponent(std::move(BodyMeshOwner)) || !BodyComp->SetAttachParent(ChassisBox) || !BodyComp->SetMeshPath(BodyMeshPath)) {
+			World->DestroyActor(CoreUObject::MakeObjectRef(Pawn));
+			Error = "Failed to attach body static mesh component.";
+			AddLog(Error);
+			return nullptr;
+		}
+
+		const float WheelLocalZ{WheelCenterZ - ChassisBoxCenterZ};
+		const Core::TStaticArray<FVector, 4> WheelOffsets{
+			FVector{FrontWheelX, -WheelTrackHalfY, WheelLocalZ},
+			FVector{FrontWheelX, WheelTrackHalfY, WheelLocalZ},
+			FVector{RearWheelX, -WheelTrackHalfY, WheelLocalZ},
+			FVector{RearWheelX, WheelTrackHalfY, WheelLocalZ}
+		};
+		const Core::TStaticArray<const char*, 4> WheelNames{"Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"};
+		const Core::TStaticArray<const Core::FString*, 4> WheelPaths{&WheelLeftPath, &WheelRightPath, &WheelLeftPath, &WheelRightPath};
+		Core::TStaticArray<Engine::UStaticMeshComponent*, 4> WheelComponents{};
+
+		for (Index_t Index{}; Index < 4; ++Index) {
+			std::unique_ptr<Engine::UStaticMeshComponent> WheelOwner{CoreUObject::NewObject<Engine::UStaticMeshComponent>()};
+			Engine::UStaticMeshComponent* WheelComp{WheelOwner.get()};
+			WheelComp->SetName(WheelNames[Index]);
+			WheelComp->SetCollisionEnabled(false);
+			WheelComp->SetCollisionPreset(PhysicsRuntime::ECollisionPreset::NoCollision);
+			WheelComp->SetTransform(FTransform{WheelOffsets[Index], FQuat{}, FVector{1.0f, 1.0f, 1.0f}});
+
+			if (!Pawn->AddComponent(std::move(WheelOwner)) || !WheelComp->SetAttachParent(ChassisBox) || !WheelComp->SetMeshPath(*WheelPaths[Index])) {
+				World->DestroyActor(CoreUObject::MakeObjectRef(Pawn));
+				Error = "Failed to attach wheel static mesh component.";
+				AddLog(Error);
+				return nullptr;
+			}
+
+			WheelComponents[Index] = WheelComp;
+		}
+
+		std::unique_ptr<Engine::UVehicleMovementComponent4W> MovementOwner{CoreUObject::NewObject<Engine::UVehicleMovementComponent4W>()};
+		Engine::UVehicleMovementComponent4W* Movement{MovementOwner.get()};
+		Movement->SetName("VehicleMovement");
+
+		Core::TArray<Engine::FVehicleWheelSettings> WheelSettings{};
+		WheelSettings.resize(4);
+
+		for (Index_t Index{}; Index < 4; ++Index) {
+			WheelSettings[Index].mCenterOffset = WheelOffsets[Index];
+			WheelSettings[Index].mRadius = Core::FLength::FromBase(std::max(0.1f, WheelRadius));
+			WheelSettings[Index].mWidth = Core::FLength::FromBase(std::max(0.05f, WheelWidth));
+			WheelSettings[Index].mMass = Core::FMass::FromBase(std::max(5.0f, Settings.mWheelMassKg));
+			WheelSettings[Index].mMaxCompression = Core::FLength::FromBase(std::max(0.05f, MaxCompression));
+			WheelSettings[Index].mMaxDroop = Core::FLength::FromBase(std::max(0.05f, MaxDroop));
+			WheelSettings[Index].mSpringStrength = Core::FSpringStiffness::FromBase(std::max(1000.0f, Settings.mSpringStrength));
+			WheelSettings[Index].mDamperRate = Core::FLinearDampingCoefficient::FromBase(std::max(0.0f, Settings.mDamperRate));
+		}
+
+		if (!Pawn->AddComponent(std::move(MovementOwner)) || !Movement->SetWheelSettings(WheelSettings)) {
+			World->DestroyActor(CoreUObject::MakeObjectRef(Pawn));
+			Error = "Failed to configure four wheel vehicle movement component.";
+			AddLog(Error);
+			return nullptr;
+		}
+
+		for (Uint32 Index{}; Index < 4; ++Index) {
+			Movement->SetWheelMesh(Index, WheelComponents[Index]);
+		}
+
+		// 기본 추적 카메라와 주행 스크립트 자동 생성 및 연결
+		if (Settings.mAttachDriveScriptAndCamera) {
+			std::unique_ptr<Engine::USpringArmComponent> BoomOwner{CoreUObject::NewObject<Engine::USpringArmComponent>()};
+			Engine::USpringArmComponent* Boom{BoomOwner.get()};
+			Boom->SetName("CameraBoom");
+			Boom->SetTargetArmLength(std::max(6.5f, BodySpan.x * 2.0f));
+			Boom->SetTargetOffset(FVector{0.0f, 0.0f, std::max(1.2f, BodySpan.z * 0.55f)});
+			Boom->SetUsePawnControlRotation(false);
+			Boom->SetTransform(FTransform{FVector{}, FQuat{FRotator{-14.0f, 0.0f, 0.0f}}, FVector{1.0f, 1.0f, 1.0f}});
+
+			if (Pawn->AddComponent(std::move(BoomOwner))) {
+				Boom->SetAttachParent(ChassisBox);
+
+				std::unique_ptr<Engine::UCameraComponent> CameraOwner{CoreUObject::NewObject<Engine::UCameraComponent>()};
+				Engine::UCameraComponent* Camera{CameraOwner.get()};
+				Camera->SetName("ChaseCamera");
+
+				if (Pawn->AddComponent(std::move(CameraOwner))) {
+					Camera->SetAttachParent(Boom);
+					Boom->UpdateDesiredArmLocation(0.0f);
+				}
+			}
+
+			const std::filesystem::path ScriptAbsolutePath{Assets->GetContentRoot() / "Scripts" / "VehicleDrive.lua"};
+			std::error_code ScriptCode{};
+
+			if (!std::filesystem::is_regular_file(ScriptAbsolutePath, ScriptCode)) {
+				std::filesystem::create_directories(ScriptAbsolutePath.parent_path(), ScriptCode);
+				std::ofstream ScriptFile{ScriptAbsolutePath, std::ios::binary | std::ios::trunc};
+				if (ScriptFile.is_open()) {
+					ScriptFile
+						<< "local Spawn = nil\n"
+						<< "local Movement = nil\n\n"
+						<< "function BeginPlay()\n"
+						<< "    Movement = assert(Actor:GetComponentByClass(\"UVehicleMovementComponent4W\"))\n"
+						<< "    local WheelFL = Actor:GetComponentByName(\"Wheel_FL\")\n"
+						<< "    local WheelFR = Actor:GetComponentByName(\"Wheel_FR\")\n"
+						<< "    local WheelRL = Actor:GetComponentByName(\"Wheel_RL\")\n"
+						<< "    local WheelRR = Actor:GetComponentByName(\"Wheel_RR\")\n"
+						<< "    if WheelFL then Movement:SetWheelMesh(0, WheelFL) end\n"
+						<< "    if WheelFR then Movement:SetWheelMesh(1, WheelFR) end\n"
+						<< "    if WheelRL then Movement:SetWheelMesh(2, WheelRL) end\n"
+						<< "    if WheelRR then Movement:SetWheelMesh(3, WheelRR) end\n"
+						<< "    Spawn = Actor:GetActorTransform()\n"
+						<< "    World.SetActiveCamera(Actor)\n"
+						<< "    Script:SetTickGroup(TickGroup.PostPhysics)\n"
+						<< "end\n\n"
+						<< "function Tick(DeltaTime)\n"
+						<< "    if Input.WasPressed(Key.R) or Actor.Location.z < -40 then\n"
+						<< "        Actor:SetActorTransform(Spawn)\n"
+						<< "        Movement:ResetDrive()\n"
+						<< "    end\n"
+						<< "    local Throttle = (Input.IsDown(Key.W) and 1 or 0) - (Input.IsDown(Key.S) and 1 or 0)\n"
+						<< "    local Steering = (Input.IsDown(Key.D) and 1 or 0) - (Input.IsDown(Key.A) and 1 or 0)\n"
+						<< "    local Brake = Input.IsDown(Key.Space) and 1 or 0\n"
+						<< "    Movement:SetDriveInput(Brake > 0 and 0 or Throttle, Brake, Steering)\n"
+						<< "end\n";
+				}
+			}
+
+			std::unique_ptr<Engine::ULuaScriptComponent> ScriptOwner{CoreUObject::NewObject<Engine::ULuaScriptComponent>()};
+			Engine::ULuaScriptComponent* ScriptComp{ScriptOwner.get()};
+			ScriptComp->SetName("VehicleDriveScript");
+			ScriptComp->SetScriptPath("Scripts/VehicleDrive.lua");
+			Pawn->AddComponent(std::move(ScriptOwner));
+		}
+
+		FTransform Placement{mPlacementProvider ? mPlacementProvider() : FTransform{}};
+		Placement.mLocation.z += ChassisBoxCenterZ + 0.1f;
+
+		if (!ApplySpawnPlacement(Pawn, Placement)) {
+			Error = "Failed to place created vehicle pawn.";
+			AddLog(Error);
+			return nullptr;
+		}
+
+		CompleteActorSpawn(Pawn, "Created vehicle ");
+		return Pawn;
+	}
+
+	void Editor::FEditorContext::RequestNewVehicleModal(const std::filesystem::path& PreferredDirectory) {
+		mNewVehicleModalRequested = true;
+		mNewVehiclePreferredDirectory = PreferredDirectory;
+	}
+
+	bool Editor::FEditorContext::ConsumeNewVehicleModalRequest(std::filesystem::path& OutPreferredDirectory) {
+		if (!mNewVehicleModalRequested) {
+			return false;
+		}
+
+		mNewVehicleModalRequested = false;
+		OutPreferredDirectory = mNewVehiclePreferredDirectory;
+		mNewVehiclePreferredDirectory.clear();
+		return true;
+	}
 
 }

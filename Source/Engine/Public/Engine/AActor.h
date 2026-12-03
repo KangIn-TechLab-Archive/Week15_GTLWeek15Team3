@@ -15,6 +15,7 @@
 #include "Engine/Tick/FTickFunction.h"
 #include "AActor.generated.h"
 
+struct FBox;
 struct FTransform;
 
 namespace Core {
@@ -23,6 +24,7 @@ namespace Core {
 
 namespace Engine {
 
+    class UGameInstance;
     class UWorld;
     class ULevel;
     class UActorComponent;
@@ -39,13 +41,16 @@ namespace Engine {
         GENERATED_BODY()
 
     public:
+        /** @brief 액터에 전달된 컴포넌트 충돌 알림의 종류입니다. */
         enum class EComponentCollision {
-            BeginOverlap,
-            EndOverlap,
-            Hit
+            BeginOverlap, ///< 다른 컴포넌트와의 겹침이 시작되었습니다.
+            EndOverlap, ///< 다른 컴포넌트와의 겹침이 끝났습니다.
+            Hit ///< 차단 충돌이 발생했습니다.
         };
 
-        using FComponentCollisionDelegate = CoreUObject::TDelegate<Engine::AActor::EComponentCollision, Engine::UPrimitiveComponent*, Engine::AActor*, Engine::UPrimitiveComponent*, const Engine::FHitResult*>;
+        using FAnimNotifyDelegate = CoreUObject::TDelegate<const Core::FString&>;
+
+        using FComponentCollisionDelegate = CoreUObject::TDelegate<Engine::AActor::EComponentCollision, Engine::UPrimitiveComponent*, Engine::AActor*, Engine::UPrimitiveComponent*, const Engine::FHitResult*>; ///< 이벤트 종류, 발생 컴포넌트, 상대 액터·컴포넌트와 선택적 적중 결과를 전달합니다.
 
     public:
         /**
@@ -65,6 +70,9 @@ namespace Engine {
          */
         Engine::UWorld* GetWorld() const;
 
+		// 소속 월드의 게임 인스턴스 조회
+		Engine::UGameInstance* GetGameInstance() const;
+
         /**
          * @brief 액터의 직접 외부 객체가 레벨이면 해당 레벨을 반환합니다.
          * @return 레벨의 비소유 주소이며, 레벨 밖의 액터는 nullptr입니다.
@@ -77,7 +85,7 @@ namespace Engine {
          * @return 조건을 만족하거나 작업이 성공하면 true, 그렇지 않으면 false입니다.
          */
         bool AddComponent(std::unique_ptr<Engine::UActorComponent> Component);
-        bool RemoveComponent(Engine::UActorComponent* Component);
+        virtual bool RemoveComponent(Engine::UActorComponent* Component);
 
         /**
          * @brief 액터가 소유한 컴포넌트 목록을 반환합니다.
@@ -86,6 +94,7 @@ namespace Engine {
         const Core::TArray<std::unique_ptr<Engine::UActorComponent>>& GetComponents() const;
 
         FComponentCollisionDelegate& GetOnComponentCollision();
+        FAnimNotifyDelegate& GetOnAnimNotify();
 
         /**
          * @brief 액터 변환을 제공하는 루트 컴포넌트의 비소유 주소를 반환합니다.
@@ -102,6 +111,33 @@ namespace Engine {
 
         bool CanPromoteRootComponent(const Engine::USceneComponent* Component) const;
         bool PromoteRootComponent(Engine::USceneComponent* Component);
+
+        /**
+         * @brief 씬 아웃라이너의 계층에 표시할 상위 액터를 조회합니다.
+         * @return 기본 구현에서는 루트가 부착된 부모 컴포넌트의 소유 액터이며 부모가 없으면 빈 참조입니다.
+         */
+        virtual CoreUObject::TObjectRef<Engine::AActor> GetSceneOutlinerParent() const;
+        /**
+         * @brief 에디터가 이 액터와 소유 컴포넌트를 선택해도 되는지 판정합니다.
+         * @return 선택을 허용하면 true입니다. 기반 액터는 선택을 허용합니다.
+         */
+        virtual bool CanSelectInEditor() const;
+        /**
+         * @brief 편집 도구가 액터의 변환을 수정해도 되는지 판정합니다.
+         * @return 기본 구현에서는 변환 잠금이 해제되어 있으면 true입니다.
+         */
+        virtual bool CanTransformInEditor() const;
+
+        /**
+         * @brief 장면에 저장되는 에디터 변환 잠금 상태를 조회합니다.
+         * @return 변환 편집이 잠겨 있으면 true입니다.
+         */
+        bool IsEditorTransformLocked() const;
+        /**
+         * @brief 에디터에서 사용하는 변환 잠금 플래그를 설정합니다.
+         * @param[in] Locked true이면 변환 편집을 잠급니다.
+         */
+        void SetEditorTransformLocked(bool Locked);
 
         /**
          * @brief 루트 공간 컴포넌트에 액터의 변환을 적용합니다.
@@ -234,10 +270,30 @@ namespace Engine {
          */
         void SetVisible(bool Visible);
 
+		// 월드 파티션 공간 스트리밍 대상 여부를 조회 및 설정
+		bool IsSpatiallyLoaded() const;
+		void SetSpatiallyLoaded(bool SpatiallyLoaded);
+
+		// 소유 프리미티브 컴포넌트의 월드 경계 상자를 합산해 반환
+		bool ComputeActorWorldBounds(FBox& OutBounds) const;
+
     protected:
         Engine::UActorComponent* FindDefaultComponent(const CoreUObject::UClass* Class, const Core::FName& Name) const;
 
     private:
+        friend class USceneComponent; ///< 루트 컴포넌트가 변환 변경을 액터에 알릴 수 있게 합니다.
+
+        /**
+         * @brief 액터의 월드 연결이 갱신된 뒤 파생 액터가 월드별 연결을 정리하고 다시 등록할 수 있게 합니다.
+         * @param[in] PreviousWorld 이전 월드의 비소유 주소입니다. 처음 연결할 때는 nullptr입니다.
+         */
+        virtual void OnWorldChanged(Engine::UWorld* PreviousWorld);
+        /**
+         * @brief 루트 컴포넌트의 월드 변환 변경을 파생 액터에 알립니다.
+         * @param[in] PreviousTransform 변경 전 액터의 월드 변환입니다.
+         */
+        virtual void OnActorTransformChanged(const FTransform& PreviousTransform);
+
         /**
          * @brief 객체가 소속된 월드 연결을 지정합니다.
          * @param[in] World 연결할 월드이며, nullptr이면 연결을 해제합니다.
@@ -284,6 +340,7 @@ namespace Engine {
         Core::TArray<std::unique_ptr<Engine::UActorComponent>> mComponents{};
 
         FComponentCollisionDelegate mOnComponentCollision{};
+        FAnimNotifyDelegate mOnAnimNotify{};
 
         /**
          * @brief 액터 변환을 제공하는 루트 컴포넌트의 비소유 주소입니다.
@@ -325,6 +382,13 @@ namespace Engine {
          */
         UPROPERTY(Serialize, Getter = IsVisible, Setter = SetVisible)
         bool mVisible{true};
+
+        UPROPERTY(Serialize, Getter = IsEditorTransformLocked, Setter = SetEditorTransformLocked)
+        bool mEditorTransformLocked{}; ///< 장면에 저장되는 에디터 변환 잠금 플래그입니다.
+
+		// 월드 파티션 빌드 시 공간 스트리밍 셀 배치 허용 여부
+		UPROPERTY(Edit, Serialize, Category = "World Partition", Getter = IsSpatiallyLoaded, Setter = SetSpatiallyLoaded)
+		bool mIsSpatiallyLoaded{true};
     };
 
 }

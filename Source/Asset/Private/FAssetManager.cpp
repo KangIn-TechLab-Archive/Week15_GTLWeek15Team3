@@ -14,6 +14,7 @@
 #include "Asset/USkeleton.h"
 #include "Asset/UTexture2D.h"
 #include "Asset/UMaterial.h"
+#include "Asset/MaterialGraph/UMaterialInstance.h"
 #include "RenderCore/Shader/UShader.h"
 #include "Asset/Sequence/ULevelSequence.h"
 #include "Asset/Animation/UAnimSequence.h"
@@ -24,6 +25,7 @@
 #include "FMaterialFile.h"
 #include "FMaterialAssetData.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/UClass.h"
 #include "Serialization/JsonArchive.h"
 #include "Serialization/MemoryArchive.h"
@@ -35,6 +37,7 @@
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <utility>
 
@@ -473,12 +476,12 @@ namespace Asset {
          * @param ForceRootLock 추출 여부와 별개인 루트 고정 설정입니다.
          * @param RootBone 루트 모션 추출 대상 본 이름입니다.
          */
-        void SerializeAnimSequence(Serialization::FMemoryArchive& Archive, Asset::FAnimDataModel& Model, bool& EnableRootMotion, Asset::ERootMotionRootLock& RootLock, bool& ForceRootLock, Core::FString& RootBone) {
-            Uint32 Version{2};
+        void SerializeAnimSequence(Serialization::FMemoryArchive& Archive, Asset::FAnimDataModel& Model, bool& EnableRootMotion, Asset::ERootMotionRootLock& RootLock, bool& ForceRootLock, Core::FString& RootBone, Core::TArray<Asset::FAnimNotifyEvent>& Notifies) {
+            Uint32 Version{ 3 };
 
             Archive.Serialize("AnimSequenceVersion", Version);
 
-            if (Archive.HasError() || (Version != 1 && Version != 2)) {
+            if (Archive.HasError() || Version < 1 || Version > 3) {
                 Archive.SetError("Unsupported animation sequence version");
 
                 return;
@@ -567,6 +570,34 @@ namespace Asset {
                 }
 
                 RootLock = static_cast<Asset::ERootMotionRootLock>(Lock);
+            }
+
+            if (Version >= 3 && !Archive.HasError()) {
+                Uint32 NotifyCount{ static_cast<Uint32>(Notifies.size()) };
+                constexpr std::size_t MinimumNotifyBytes{ sizeof(Uint64) + sizeof(Uint32) };
+
+                if (Notifies.size() > std::numeric_limits<Uint32>::max() || !Archive.BeginArray("Notifies", NotifyCount) || (Archive.IsLoading() && NotifyCount > Archive.GetRemainingBytes() / MinimumNotifyBytes)) {
+                    Archive.SetError("Invalid animation notify count");
+
+                    return;
+                }
+
+                if (Archive.IsLoading()) {
+                    Notifies.resize(NotifyCount);
+                }
+
+                for (Asset::FAnimNotifyEvent& Notify : Notifies) {
+                    if (Archive.HasError()) {
+                        break;
+                    }
+
+                    Uint64 TimeBits{ std::bit_cast<Uint64>(Notify.mTime) };
+                    Archive.Serialize("Time", TimeBits);
+                    Archive.Serialize("Name", Notify.mName);
+                    Notify.mTime = std::bit_cast<double>(TimeBits);
+                }
+
+                Archive.EndArray();
             }
 
             if (Archive.IsLoading()) {
@@ -1006,10 +1037,15 @@ namespace Asset {
         Core::TArray<FStringReplacement> Replacements{};
         Serialization::FMemoryArchive Archive{std::as_const(Payload)};
         Archive.SetStringReader([&](std::string_view Name, const Core::FString& Value, std::size_t Offset) {
+            const bool IsTextureOverride{Type == Asset::EAssetType::MaterialInstance && Name == "TextureOverride"};
+            if ((Type == Asset::EAssetType::MaterialInstance && Name != "Parent" && !IsTextureOverride) || (Type == Asset::EAssetType::Material && Name == "ParameterId")) {
+                return;
+            }
+
             const bool IsMaterialPath{Type == Asset::EAssetType::Material && (Name == "Shader" || Name == "BaseColorTexture" || Name == "NormalMap" || Name == "SpecularTexture" || Name == "EmissiveTexture" || Name == "ReflectionTexture")};
             const bool IsMeshPath{(Type == Asset::EAssetType::Mesh || Type == Asset::EAssetType::SkeletalMesh) && (Name == "Material" || Name == "PhysicsAsset" || Name == "PhysicsAssetPath")};
             const bool IsShaderPath{Type == Asset::EAssetType::Shader && Name == "Source"};
-            auto Replacement{Remap(Value, IsMaterialPath || IsMeshPath || IsShaderPath)};
+            auto Replacement{Remap(Value, IsMaterialPath || IsMeshPath || IsShaderPath || IsTextureOverride)};
             if (!Replacement.empty()) {
                 Replacements.push_back({Offset, Value.size(), std::move(Replacement)});
             }
@@ -1018,6 +1054,11 @@ namespace Asset {
         if (Type == Asset::EAssetType::Material) {
             Asset::FMaterialAssetData Material{};
             Material.Serialize(Archive);
+        } else if (Type == Asset::EAssetType::MaterialInstance) {
+            Core::FGuid Parent{Core::FGuid::Null()};
+            Core::FGuid PreviewMesh{Core::FGuid::Null()};
+            Core::TArray<Asset::FMaterialParameterOverride> Overrides{};
+            Asset::FMaterialFile::SerializeInstance(Archive, Parent, Overrides, PreviewMesh);
         } else if (Type == Asset::EAssetType::Mesh) {
             Asset::FMeshData Mesh{};
             SerializeMesh(Archive, Mesh);
@@ -1656,8 +1697,9 @@ namespace Asset {
         Asset::ERootMotionRootLock RootLock{Asset::ERootMotionRootLock::AnimFirstFrame};
         bool ForceRootLock{};
         Core::FString RootBone{};
+        Core::TArray<Asset::FAnimNotifyEvent> Notifies{};
 
-        SerializeAnimSequence(Archive, Model, EnableRootMotion, RootLock, ForceRootLock, RootBone);
+        SerializeAnimSequence(Archive, Model, EnableRootMotion, RootLock, ForceRootLock, RootBone, Notifies);
 
         if (Archive.HasError() || Archive.GetRemainingBytes() != 0) {
             Error = Archive.HasError() ? Archive.GetError() : "Invalid animation sequence asset data";
@@ -1667,7 +1709,7 @@ namespace Asset {
 
         auto Sequence{CoreUObject::NewObject<Asset::UAnimSequence>()};
 
-        if (!Sequence->SetDataModel(std::move(Model), Error)) {
+        if (!Sequence->SetDataModel(std::move(Model), Error) || !Sequence->SetNotifies(std::move(Notifies), Error)) {
             return nullptr;
         }
 
@@ -1950,8 +1992,9 @@ namespace Asset {
         Asset::ERootMotionRootLock RootLock{Sequence.GetRootMotionRootLock()};
         bool ForceRootLock{Sequence.IsRootLockForced()};
         Core::FString RootBone{Sequence.GetRootMotionBone()};
+        Core::TArray<Asset::FAnimNotifyEvent> Notifies{ Sequence.GetNotifies() };
 
-        SerializeAnimSequence(Archive, Model, EnableRootMotion, RootLock, ForceRootLock, RootBone);
+        SerializeAnimSequence(Archive, Model, EnableRootMotion, RootLock, ForceRootLock, RootBone, Notifies);
 
         if (Archive.HasError()) {
             Error = Archive.GetError();
@@ -2010,6 +2053,22 @@ namespace Asset {
         return true;
     }
 
+    bool FAssetManager::SaveTexture(const std::filesystem::path& Path, UTexture2D& Texture, UTexture2D& Updated, Core::FString& Error) {
+        Texture.SwapImageData(Updated);
+        if (SaveTexture(Path, Texture, Error)) {
+            return true;
+        }
+
+        Texture.SwapImageData(Updated);
+        return false;
+    }
+
+    bool FAssetManager::IsImportSource(const std::filesystem::path& Path) {
+        const auto Extension{Core::FilePath::ToLowerExtension(Path)};
+
+        return Extension == L".masset" || Extension == L".hlsl" || IsTextureSource(Path) || IMeshImporter::IsSupported(Path);
+    }
+
     bool FAssetManager::IsTextureSource(const std::filesystem::path& Path) {
         const auto Extension{Core::FilePath::ToLowerExtension(Path)};
 
@@ -2035,9 +2094,10 @@ namespace Asset {
             return ImportShader(Source, Directory, ImportedPath, Error);
         }
 
+        const bool NativeAsset{Extension == L".masset"};
         const bool Texture{IsTextureSource(Source)};
 
-        if (!Texture && !Asset::IMeshImporter::IsSupported(Source)) {
+        if (!NativeAsset && !Texture && !Asset::IMeshImporter::IsSupported(Source)) {
             Error = "Unsupported import file type: " + Core::FilePath::ToUtf8(Source.filename());
 
             return false;
@@ -2055,6 +2115,10 @@ namespace Asset {
             Error = "Cannot read the import source";
 
             return false;
+        }
+
+        if (NativeAsset) {
+            return ImportNativeAsset(Source, Parent, ImportedPath, Error);
         }
 
         std::filesystem::create_directories(Parent, Code);
@@ -2113,6 +2177,61 @@ namespace Asset {
         ImportedPath = Target.lexically_relative(mContentRoot);
 
         Scope.Commit();
+
+        return true;
+    }
+
+    bool FAssetManager::ImportNativeAsset(const std::filesystem::path& Source, const std::filesystem::path& Parent, std::filesystem::path& ImportedPath, Core::FString& Error) {
+        EAssetType Type{};
+        Core::FGuid Guid{Core::FGuid::Null()};
+
+        if (!FAssetFile::GetIdentity(Source, Type, Guid, Error)) {
+            return false;
+        }
+
+        if (Type == EAssetType::Redirector) {
+            Error = "Asset redirectors cannot be imported";
+
+            return false;
+        }
+
+        auto Target{Parent / Source.filename()};
+        Target.replace_extension(L".masset");
+
+        std::error_code Code{};
+        const bool Exists{std::filesystem::exists(Target, Code)};
+        if (Code || Exists) {
+            Error = Code ? "Cannot check the import destination: " + Code.message() : "An entry already exists at the import destination";
+
+            return false;
+        }
+
+        if (Guid.IsValid()) {
+            if (RenderCore::UShader::FindBuiltin(Guid) != nullptr) {
+                Error = "The asset GUID is reserved for a built-in shader";
+
+                return false;
+            }
+
+            if (!ValidateAssetIdentity(Target, Guid, Error)) {
+                return false;
+            }
+        }
+
+        const auto Relative{GetRelativePath(Target, Error)};
+        if (Relative.empty()) {
+            return false;
+        }
+
+        std::filesystem::create_directories(Parent, Code);
+        if (Code || !std::filesystem::copy_file(Source, Target, std::filesystem::copy_options::none, Code)) {
+            Error = "Cannot copy the asset to the import destination: " + Code.message();
+
+            return false;
+        }
+
+        ImportedPath = Core::FilePath::FromUtf8(Relative);
+        RetireAssets(Target);
 
         return true;
     }
@@ -2553,15 +2672,39 @@ namespace Asset {
             return Existing->second.get();
         }
 
-        auto Material{CoreUObject::NewObject<Asset::UMaterial>()};
-
-        if (!Asset::FMaterialFile::Load(ResolvedPath, *this, *Material, Error)) {
+        Asset::EAssetType Type{};
+        if (!Asset::FAssetFile::GetType(ResolvedPath, Type, Error)) {
             return nullptr;
+        }
+
+        std::unique_ptr<Asset::UMaterial> Material{};
+        if (Type == Asset::EAssetType::MaterialInstance) {
+            auto Instance{CoreUObject::NewObject<Asset::UMaterialInstance>()};
+            if (!Asset::FMaterialFile::LoadInstance(ResolvedPath, *this, *Instance, Error)) {
+                return nullptr;
+            }
+
+            Material = std::move(Instance);
+        } else {
+            Material = CoreUObject::NewObject<Asset::UMaterial>();
+            if (!Asset::FMaterialFile::Load(ResolvedPath, *this, *Material, Error)) {
+                return nullptr;
+            }
         }
 
         Asset::UMaterial* Result{Material.get()};
 
         mMaterials.emplace(Key, std::move(Material));
+
+        if (Type == Asset::EAssetType::Material && Result->GetMaterialGraph()) {
+            for (const auto& Entry : mMaterials) {
+                auto* Instance{CoreUObject::Cast<Asset::UMaterialInstance>(Entry.second.get())};
+                const Asset::UMaterial* Parent{Instance == nullptr ? nullptr : Instance->GetParent()};
+                if (Parent != nullptr && Parent != Result && Parent->GetGuid() == Result->GetGuid()) {
+                    Instance->SetParent(*Result, Error);
+                }
+            }
+        }
 
         return Result;
     }
@@ -3198,6 +3341,12 @@ namespace Asset {
      * @brief 머티리얼을 안전하게 저장하고 같은 경로의 캐시 객체를 갱신합니다.
      */
     bool Asset::FAssetManager::SaveMaterial(const std::filesystem::path& Path, const Asset::UMaterial& Material, Core::FString& Error) {
+        if (Material.IsA(Asset::UMaterialInstance::StaticClass())) {
+            Error = "Use SaveMaterialInstance for a Material Instance.";
+
+            return false;
+        }
+
         const auto Target{ResolveWritablePath(Path, Error)};
 
         if (Target.empty()) {
@@ -3208,10 +3357,15 @@ namespace Asset {
         Asset::EAssetType ExistingType{};
         Core::FGuid ExistingGuid{Core::FGuid::Null()};
         Core::FString HeaderError{};
-        Asset::FAssetFile::GetIdentity(Target, ExistingType, ExistingGuid, HeaderError);
+        if (Asset::FAssetFile::GetIdentity(Target, ExistingType, ExistingGuid, HeaderError) && ExistingType != Asset::EAssetType::Material) {
+            Error = "The target is not a Material asset.";
+
+            return false;
+        }
+
         Candidate->RestoreGuid(ExistingGuid.IsValid() ? ExistingGuid : Material.GetGuid());
 
-        if (LoadAsset(Material.GetShader().GetGuid(), Error, RenderCore::UShader::StaticClass()) == nullptr || !ValidateAssetIdentity(Target, Candidate->GetGuid(), Error)) {
+        if ((!Material.GetMaterialGraph() && LoadAsset(Material.GetShader().GetGuid(), Error, RenderCore::UShader::StaticClass()) == nullptr) || !ValidateAssetIdentity(Target, Candidate->GetGuid(), Error)) {
             return false;
         }
 
@@ -3227,6 +3381,67 @@ namespace Asset {
 
         if (Existing != mMaterials.end() && Existing->second.get() != &Material) {
             return ApplyMaterialSettings(*Existing->second, Material, Error);
+        }
+
+        return true;
+    }
+
+    bool Asset::FAssetManager::SaveMaterialInstance(const std::filesystem::path& Path, const Asset::UMaterialInstance& Instance, Core::FString& Error) {
+        const auto Target{ResolveWritablePath(Path, Error)};
+        if (Target.empty()) {
+            return false;
+        }
+
+        const Asset::UMaterial* Parent{Instance.GetParent()};
+        if (Parent == nullptr || !Parent->GetMaterialGraph()) {
+            Error = "Assign a parent Material with a graph.";
+
+            return false;
+        }
+
+        const auto ParentPath{FindAssetPath(Parent->GetGuid(), Error)};
+        Asset::EAssetType ParentType{};
+        if (ParentPath.empty() || !Asset::FAssetFile::GetType(ResolvePath(ParentPath, Error), ParentType, Error) || ParentType != Asset::EAssetType::Material) {
+            Error = "Save the parent Material before saving its instance.";
+
+            return false;
+        }
+
+        Asset::EAssetType ExistingType{};
+        Core::FGuid Guid{Core::FGuid::Null()};
+        Core::FString HeaderError{};
+        if (Asset::FAssetFile::GetIdentity(Target, ExistingType, Guid, HeaderError) && ExistingType != Asset::EAssetType::MaterialInstance) {
+            Error = "The target is not a Material Instance asset.";
+
+            return false;
+        }
+
+        if (!Guid.IsValid()) {
+            Guid = Instance.GetGuid();
+        }
+
+        const auto Existing{mMaterials.find(CacheKey(GetRelativePath(Path, Error)))};
+        auto* Cached{Existing == mMaterials.end() ? nullptr : CoreUObject::Cast<Asset::UMaterialInstance>(Existing->second.get())};
+        if (Existing != mMaterials.end() && (Cached == nullptr || Cached->GetGuid() != Guid)) {
+            Error = "The cached asset identity no longer matches the Material Instance file.";
+
+            return false;
+        }
+
+        if (!ValidateAssetIdentity(Target, Guid, Error) || !Asset::FMaterialFile::SaveInstance(Target, Instance, Guid, Error)) {
+            return false;
+        }
+
+        if (Cached != nullptr && Cached != &Instance) {
+            if (!Cached->SetParent(*Instance.GetParent(), Error) || !Cached->SetOverrides(Instance.GetOverrides(), Error, this)) {
+                return false;
+            }
+
+            Cached->SetPreviewMeshGuid(Instance.GetPreviewMeshGuid());
+        }
+
+        if (mAssetSaved) {
+            mAssetSaved(Target, Asset::EAssetType::MaterialInstance);
         }
 
         return true;
@@ -3249,6 +3464,27 @@ namespace Asset {
             return LoadMaterial(ResolvedPath, Error) != nullptr;
         }
 
+        if (auto* Instance{CoreUObject::Cast<Asset::UMaterialInstance>(Existing->second.get())}) {
+            auto Candidate{CoreUObject::NewObject<Asset::UMaterialInstance>()};
+            if (!Asset::FMaterialFile::LoadInstance(ResolvedPath, *this, *Candidate, Error)) {
+                return false;
+            }
+
+            if (Candidate->GetGuid() != Instance->GetGuid()) {
+                Error = "The cached asset identity no longer matches the Material Instance file.";
+
+                return false;
+            }
+
+            if (!Instance->SetParent(*Candidate->GetParent(), Error) || !Instance->SetOverrides(Candidate->GetOverrides(), Error, this)) {
+                return false;
+            }
+
+            Instance->SetPreviewMeshGuid(Candidate->GetPreviewMeshGuid());
+
+            return true;
+        }
+
         auto Candidate{CoreUObject::NewObject<Asset::UMaterial>()};
 
         if (!Asset::FMaterialFile::Load(ResolvedPath, *this, *Candidate, Error)) {
@@ -3262,6 +3498,17 @@ namespace Asset {
      * @brief 캐시 객체의 주소를 유지하면서 머티리얼 설정과 텍스처 참조를 갱신합니다.
      */
     bool Asset::FAssetManager::ApplyMaterialSettings(Asset::UMaterial& Target, const Asset::UMaterial& Source, Core::FString& Error) {
+        Uint32 ErrorExpression{};
+
+        if (!Target.SetMaterialGraph(Source.GetMaterialGraph(), *this, Error, ErrorExpression)) {
+            return false;
+        }
+
+        if (!Target.SetLandscapeLayers(Source.GetLandscapeLayers())) {
+            Error = "Invalid landscape material layers";
+            return false;
+        }
+
         Target.SetName(Source.GetName());
         Target.SetShader(Source.GetShader());
         Target.SetBaseColor(Source.GetBaseColor());
@@ -3281,7 +3528,7 @@ namespace Asset {
         Target.SetEmissiveTexturePath(Source.GetEmissiveTexturePath());
         Target.SetReflectionTexturePath(Source.GetReflectionTexturePath());
 
-        return Target.ResolveShader(*this, Error) && Target.ResolveTexture(*this, Error);
+        return Source.GetMaterialGraph() || (Target.ResolveShader(*this, Error) && Target.ResolveTexture(*this, Error));
     }
 
     /**
@@ -3322,5 +3569,50 @@ namespace Asset {
 
         return Result;
     }
+
+	void Asset::FAssetManager::ReleaseLevelCaches() {
+		mMeshes.clear();
+		mSkeletalMeshes.clear();
+		mSkeletons.clear();
+		mLegacySkeletons.clear();
+		mPhysicsAssets.clear();
+		mAnimSequences.clear();
+		mTextures.clear();
+		mNormalMaps.clear();
+		mMaterials.clear();
+		mSequences.clear();
+		mBlendSpaces.clear();
+		mAnimGraphs.clear();
+		mRegisteredAssets.clear();
+		mRetired.clear();
+	}
+
+	Uint32 Asset::FAssetManager::PruneUnusedMeshes(const Core::TArray<const CoreUObject::UObject*>& ActiveMeshAssets) {
+		Uint32 RemovedCount{};
+
+		for (Core::TMap<Core::FString, std::unique_ptr<Asset::UStaticMesh>>::iterator It{mMeshes.begin()}; It != mMeshes.end();) {
+			const CoreUObject::UObject* Raw{It->second.get()};
+
+			if (Raw != nullptr && std::find(ActiveMeshAssets.begin(), ActiveMeshAssets.end(), Raw) == ActiveMeshAssets.end()) {
+				It = mMeshes.erase(It);
+				++RemovedCount;
+			} else {
+				++It;
+			}
+		}
+
+		for (Core::TMap<Core::FString, std::unique_ptr<Asset::USkeletalMesh>>::iterator It{mSkeletalMeshes.begin()}; It != mSkeletalMeshes.end();) {
+			const CoreUObject::UObject* Raw{It->second.get()};
+
+			if (Raw != nullptr && std::find(ActiveMeshAssets.begin(), ActiveMeshAssets.end(), Raw) == ActiveMeshAssets.end()) {
+				It = mSkeletalMeshes.erase(It);
+				++RemovedCount;
+			} else {
+				++It;
+			}
+		}
+
+		return RemovedCount;
+	}
 
 }

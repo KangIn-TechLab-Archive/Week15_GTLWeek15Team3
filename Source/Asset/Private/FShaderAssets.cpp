@@ -1,6 +1,7 @@
 #include "Asset/FAssetManager.h"
 
 #include "Asset/UMaterial.h"
+#include "Asset/MaterialGraph/UMaterialInstance.h"
 #include "RenderCore/Shader/UShader.h"
 #include "Asset/UStaticMesh.h"
 #include "Asset/USkeletalMesh.h"
@@ -107,6 +108,18 @@ std::filesystem::path FAssetManager::FindAssetPath(const Core::FGuid& Guid, Core
     return Found->second;
 }
 
+UTexture2D* FAssetManager::LoadTextureByGuid(const Core::FGuid& Guid, Core::FString& Error) {
+    Error.clear();
+
+    for (const auto& Entry : mTextures) {
+        if (Entry.second->GetGuid() == Guid) {
+            return Entry.second.get();
+        }
+    }
+
+    return static_cast<UTexture2D*>(LoadAsset(Guid, Error, UTexture2D::StaticClass()));
+}
+
 CoreUObject::UObject* FAssetManager::LoadAsset(const Core::FGuid& Guid, Core::FString& Error, const CoreUObject::UClass* ExpectedClass) {
     Error.clear();
 
@@ -135,7 +148,9 @@ CoreUObject::UObject* FAssetManager::LoadAsset(const Core::FGuid& Guid, Core::FS
     CoreUObject::UObject* Object{};
     const CoreUObject::UClass* ActualClass{Type == EAssetType::Shader ? UShader::StaticClass() : Type == EAssetType::Material ? UMaterial::StaticClass() : Type == EAssetType::Mesh ? UStaticMesh::StaticClass() : Type == EAssetType::SkeletalMesh ? USkeletalMesh::StaticClass() : Type == EAssetType::Skeleton ? USkeleton::StaticClass() : Type == EAssetType::Texture ? UTexture2D::StaticClass() : Type == EAssetType::AnimSequence ? UAnimSequence::StaticClass() : Type == EAssetType::Sequence ? ULevelSequence::StaticClass() : Type == EAssetType::BlendSpace ? UBlendSpace1D::StaticClass() : Type == EAssetType::AnimGraph ? UAnimGraph::StaticClass() : Type == EAssetType::PhysicsAsset ? PhysicsRuntime::UPhysicsAsset::StaticClass() : nullptr};
 
-    if (ActualClass == nullptr) {
+    if (Type == EAssetType::MaterialInstance) {
+        ActualClass = UMaterialInstance::StaticClass();
+    } else if (ActualClass == nullptr) {
         if (const FAssetTypeHandler* Handler{FindAssetTypeHandler(Type)}) {
             ActualClass = Handler->mClass;
         }
@@ -152,6 +167,7 @@ CoreUObject::UObject* FAssetManager::LoadAsset(const Core::FGuid& Guid, Core::FS
         Object = LoadShader(Path, Error);
         break;
     case EAssetType::Material:
+    case EAssetType::MaterialInstance:
         Object = LoadMaterial(Path, Error);
         break;
     case EAssetType::Mesh:
@@ -425,7 +441,7 @@ bool FAssetManager::ImportShader(const std::filesystem::path& Source, const std:
     const auto Target{Parent.empty() ? std::filesystem::path{} : MakeUniqueAssetPath(Parent, Core::FilePath::ToUtf8(Source.stem()) + "_Shader", Error)};
     std::error_code Code{};
 
-    if (Target.empty() || Source.extension() != L".hlsl" || !std::filesystem::is_regular_file(Source, Code) || Code) {
+    if (Target.empty() || Core::FilePath::ToLowerExtension(Source) != L".hlsl" || !std::filesystem::is_regular_file(Source, Code) || Code) {
         if (Error.empty()) {
             Error = "Cannot read the shader import source";
         }
@@ -443,7 +459,8 @@ bool FAssetManager::ImportShader(const std::filesystem::path& Source, const std:
     }
 
     Asset::FAssetImportScope Scope{SourceFolder};
-    const auto SourceTarget{SourceFolder / Source.filename()};
+    auto SourceTarget{SourceFolder / Source.filename()};
+    SourceTarget.replace_extension(L".hlsl");
 
     if (!Code) {
         std::filesystem::copy_file(Source, SourceTarget, std::filesystem::copy_options::none, Code);

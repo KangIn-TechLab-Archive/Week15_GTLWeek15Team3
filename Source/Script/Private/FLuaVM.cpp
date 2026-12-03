@@ -13,7 +13,7 @@
 using namespace Script;
 
 namespace {
-    constexpr Core::TStaticArray<const char*, static_cast<std::size_t>(ELuaCallback::Count)> CallbackNames{"BeginPlay", "Tick", "EndPlay", "OnOverlap", "OnEndOverlap", "OnHit"};
+    constexpr Core::TStaticArray<const char*, static_cast<std::size_t>(ELuaCallback::Count)> CallbackNames{"BeginPlay", "Tick", "EndPlay", "OnOverlap", "OnEndOverlap", "OnHit", "OnAnimNotify"}; ///< 이벤트 슬롯 순서로 저장한 엔진 콜백의 Lua 함수 이름입니다.
 }
 
 const char* FLuaExecution::GetCallbackName(ELuaCallback Callback) {

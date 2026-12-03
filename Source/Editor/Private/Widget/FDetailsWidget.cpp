@@ -9,14 +9,17 @@
 #include "Editor/Widget/FDetailsWidget.h"
 #include "Editor/Widget/FEditorQuantityInputWidget.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/Subsystem/USubobjectDataSubsystem.h"
 #include "Editor/FAssetDragDrop.h"
 #include "Editor/FGizmoCore.h"
 #include "Engine/AActor.h"
+#include "Engine/Landscape/ALandscape.h"
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/ULuaScriptComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/Component/UMeshComponent.h"
 #include "Engine/Component/ULightComponent.h"
+#include "Engine/Component/UDirectionalLightComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/Animation/UAnimInstance.h"
 #include "Engine/Animation/UAnimGraphInstance.h"
@@ -170,7 +173,7 @@ namespace Editor {
                 {"Actor", {"Actor Tick"}},
                 {"Animation", {"Animation"}},
                 {"Physics", {"Physics", "Collision"}},
-                {"Rendering", {"Rendering", "Materials", "Light", "Atmosphere", "Fog"}},
+                {"Rendering", {"Rendering", "Materials", "Light", "Cascaded Shadow Maps", "Atmosphere", "Fog"}},
                 {"Misc", {"Movement", "Component Tick"}},
             };
 
@@ -523,6 +526,16 @@ namespace Editor {
             ImGui::TextUnformatted(Actor->GetName().c_str());
             DrawComponentTree(Actor, CoreUObject::MakeObjectRef(Selected));
 
+            if (auto* Landscape{ CoreUObject::Cast<Engine::ALandscape>(Selected) }; Landscape != nullptr) {
+                ImGui::BeginDisabled(!Context->CanEditWorld());
+
+                if (ImGui::Button("Repartition")) {
+                    Context->BuildLandscape(CoreUObject::MakeObjectRef(Landscape));
+                }
+
+                ImGui::EndDisabled();
+            }
+
             if (mLockedContext != nullptr) {
                 Targets = mLockedTargets;
             } else if (CoreUObject::UObject* Current{Context->GetSelectedObject()}) {
@@ -780,8 +793,13 @@ namespace Editor {
                 ImGui::PushID(Class);
                 ImGui::BeginDisabled(!Context->CanAddComponent(Class));
 
-                if (ImGui::Selectable(Label.c_str(), false, ImGuiSelectableFlags_DontClosePopups) && Context->AddComponent(Class) != nullptr) {
-                    ImGui::CloseCurrentPopup();
+                if (ImGui::Selectable(Label.c_str(), false, ImGuiSelectableFlags_DontClosePopups)) {
+                    auto* Subobjects{Context->GetSubobjectDataSubsystem()};
+                    auto* Component{Subobjects != nullptr ? Subobjects->AddComponent(*Context, Class) : Context->AddComponent(Class)};
+
+                    if (Component != nullptr) {
+                        ImGui::CloseCurrentPopup();
+                    }
                 }
 
                 ImGui::EndDisabled();
@@ -804,30 +822,20 @@ namespace Editor {
     void Editor::FDetailsWidget::DrawComponentTree(Engine::AActor* Actor, CoreUObject::TObjectRef<CoreUObject::UObject> Selected) {
         Editor::FEditorContext* Context{GetEditorContext()};
         const CoreUObject::TObjectRef<CoreUObject::UObject> ActorHandle{CoreUObject::MakeObjectRef(Actor)};
-        Engine::USceneComponent* Root{Actor->GetRootComponent()};
-        Core::TMap<const Engine::USceneComponent*, Core::TArray<Engine::UActorComponent*>> Children{};
-
-        for (const auto& Component : Actor->GetComponents()) {
-            const auto* Scene{CoreUObject::Cast<Engine::USceneComponent>(Component.get())};
-            const Engine::USceneComponent* Parent{};
-
-            if (Scene != nullptr && Scene != Root) {
-                Parent = Scene->GetAttachParent() != nullptr ? Scene->GetAttachParent() : Root;
-            }
-
-            if (Scene != Root || Root == nullptr) {
-                Children[Parent].push_back(Component.get());
-            }
-        }
+        const auto Tree{Editor::USubobjectDataSubsystem::GatherActorComponents(*Actor)};
+        const auto& Children{Tree.mChildren};
+        auto* Root{Tree.mRoot};
+        const Index_t VisibleRows{Tree.mComponentCount + 1};
+        auto* Subobjects{Context->GetSubobjectDataSubsystem()};
 
         constexpr std::size_t MaxVisibleRows{8};
         const float RowHeight{ImGui::GetTextLineHeight() + ImGui::GetStyle().CellPadding.y * 2.0f};
-        const float Height{static_cast<float>(std::min(Actor->GetComponents().size() + 1, MaxVisibleRows)) * RowHeight + 4.0f};
+        const float Height{static_cast<float>(std::min(VisibleRows, MaxVisibleRows)) * RowHeight + 4.0f};
         constexpr ImGuiTableFlags Flags{ImGuiTableFlags_BordersOuter | ImGuiTableFlags_ScrollY};
         bool OpenRootDropMenu{};
 
         if (ImGui::BeginTable("##Components", 1, Flags, {0.0f, Height})) {
-            const auto DrawRow{[this, Context, Selected, &OpenRootDropMenu](CoreUObject::TObjectRef<CoreUObject::UObject> Handle, float Indent) {
+            const auto DrawRow{[this, Context, Selected, Subobjects, &OpenRootDropMenu](CoreUObject::TObjectRef<CoreUObject::UObject> Handle, float Indent) {
                 CoreUObject::UObject* Object{Context->ResolveObject(Handle)};
 
                 if (Object == nullptr) {
@@ -858,7 +866,11 @@ namespace Editor {
 
                 if (Scene != nullptr && Scene->GetAttachParent() != nullptr && ImGui::BeginPopupContextItem("AttachmentMenu")) {
                     if (ImGui::MenuItem("Detach from Parent", nullptr, false, Context->CanAttachComponent(Scene, nullptr))) {
-                        Context->AttachComponent(Scene, nullptr);
+                        if (Subobjects != nullptr) {
+                            Subobjects->AttachComponent(*Context, Scene, nullptr);
+                        } else {
+                            Context->AttachComponent(Scene, nullptr);
+                        }
                     }
 
                     ImGui::EndPopup();
@@ -912,11 +924,19 @@ namespace Editor {
                 ImGui::CloseCurrentPopup();
             } else {
                 if (ImGui::MenuItem("Make New Root")) {
-                    Context->PromoteRootComponent(Component);
+                    if (Subobjects != nullptr) {
+                        Subobjects->MakeNewSceneRoot(*Context, Component);
+                    } else {
+                        Context->PromoteRootComponent(Component);
+                    }
                 }
 
                 if (ImGui::MenuItem("Attach to Current Root", nullptr, false, Context->CanAttachComponent(Component, nullptr))) {
-                    Context->AttachComponent(Component, nullptr);
+                    if (Subobjects != nullptr) {
+                        Subobjects->AttachComponent(*Context, Component, nullptr);
+                    } else {
+                        Context->AttachComponent(Component, nullptr);
+                    }
                 }
             }
 
@@ -993,6 +1013,10 @@ namespace Editor {
 
                 const Core::FString& Name{Property->GetName()};
 
+                if (CommonClass->IsChildOf(Engine::UDirectionalLightComponent::StaticClass()) && (Name == "ShadowBiasMode" || Name == "ShadowBiasPreset" || Name == "ShadowSlopeBiasPreset")) {
+                    continue;
+                }
+
                 if (Targets.size() > 1 && Name == "Name") {
                     continue;
                 }
@@ -1039,7 +1063,7 @@ namespace Editor {
             });
         }
 
-        Core::TArray<Core::FString> Categories{"Script", "Transform", "Animation", "Mesh", "Materials", "Physics", "Collision", "Light", "Camera", "Fog", "Shape", "Movement", "Rendering", "General", "Settings", "Actor Tick", "Component Tick"};
+        Core::TArray<Core::FString> Categories{"Script", "Transform", "Animation", "Mesh", "Materials", "Physics", "Collision", "Light", "Cascaded Shadow Maps", "Camera", "Fog", "Shape", "Movement", "Rendering", "General", "Settings", "Actor Tick", "Component Tick"};
 
         // 정해 둔 순서에 없는 카테고리는 처음 나온 순서대로 General 앞에 둡니다.
         for (const FDetailRow& Row : Rows) {
@@ -1187,7 +1211,7 @@ namespace Editor {
             const bool Editable{Context->CanEditWorld() && Override.empty()};
             ImGui::BeginDisabled(!Editable);
             const Core::FString& Inherited{Override.empty() ? Slots[Slot].GetMaterialPath() : Override};
-            const bool Changed{DrawAssetPicker("##Slot", Path, Asset::EAssetType::Material, "Use mesh material", Inherited)};
+            const bool Changed{DrawAssetPicker("##Slot", Path, Asset::EAssetType::Material, "Use mesh material", Inherited, true)};
 
             ImGui::TableSetColumnIndex(2);
 
@@ -1339,6 +1363,7 @@ namespace Editor {
         }
 
         const bool LuaScript{Row.mProperty->GetName() == "ScriptPath" && Row.mProperty == Engine::ULuaScriptComponent::StaticClass()->FindClassProperty("ScriptPath")};
+        const bool ManualShadowBias{Row.mProperty->GetNativeType() == CoreUObject::GetNativeType<Engine::EShadowBiasPreset>()};
         CoreUObject::FPropertyValue Value{Row.mProperty->ReadValue(Object)};
         Core::TArray<std::pair<CoreUObject::TObjectRef<CoreUObject::UObject>, CoreUObject::FPropertyValue>> Defaults{};
         bool Mixed{};
@@ -1354,6 +1379,11 @@ namespace Editor {
             const CoreUObject::FPropertyValue CurrentValue{Target == First ? Value : Row.mProperty->ReadValue(Current)};
             Mixed = Mixed || !EqualValues(Value, CurrentValue);
             Editable = Editable && Context->CanEditProperty(Target, Row.mProperty);
+
+            if (ManualShadowBias) {
+                const auto* Light{CoreUObject::Cast<Engine::ULightComponent>(Current)};
+                Editable = Editable && (Light == nullptr || Light->GetShadowBiasMode() == Engine::EShadowBiasMode::Manual);
+            }
 
             if (auto Default{GetDefaultValue(Current->GetClass(), Row.mProperty)}; Default.has_value() && !EqualValues(CurrentValue, *Default)) {
                 Defaults.emplace_back(Target, std::move(*Default));
@@ -1925,7 +1955,7 @@ namespace Editor {
     /**
      * @brief 메시 또는 재질 선택과 드래그 앤 드롭을 표시합니다.
      */
-    bool Editor::FDetailsWidget::DrawAssetPicker(const char* Label, Core::FString& Path, Asset::EAssetType Type, const char* EmptyLabel, const Core::FString& InheritedPath) {
+    bool Editor::FDetailsWidget::DrawAssetPicker(const char* Label, Core::FString& Path, Asset::EAssetType Type, const char* EmptyLabel, const Core::FString& InheritedPath, bool IncludeMaterialInstances) {
         if (mAssetCatalog == nullptr || mThumbnails == nullptr) {
             ImGui::TextDisabled("%s", Path.empty() ? EmptyLabel : Path.c_str());
 
@@ -1933,14 +1963,14 @@ namespace Editor {
         }
 
         ImGui::PushID(Label);
-        bool Changed{mAssetPicker.Draw(*mAssetCatalog, *mThumbnails, "##AssetReference", Path, Type, InheritedPath, EmptyLabel, "Mesh", false)};
+        bool Changed{mAssetPicker.Draw(*mAssetCatalog, *mThumbnails, "##AssetReference", Path, Type, InheritedPath, EmptyLabel, "Mesh", false, IncludeMaterialInstances)};
 
         if (ImGui::BeginPopupContextItem("##AssetActions")) {
             const std::filesystem::path Selection{mGetSelectedAsset ? mGetSelectedAsset() : std::filesystem::path{}};
             const auto* Entry{!Selection.empty() ? mAssetCatalog->Find(Selection) : nullptr};
             const Core::FString& Effective{Path.empty() ? InheritedPath : Path};
 
-            if (ImGui::MenuItem("Use Selected Asset from Content Browser", nullptr, false, Entry != nullptr && Entry->GetType() == Type)) {
+            if (ImGui::MenuItem("Use Selected Asset from Content Browser", nullptr, false, Entry != nullptr && (Entry->GetType() == Type || (IncludeMaterialInstances && Entry->GetType() == Asset::EAssetType::MaterialInstance)))) {
                 Path = Core::FilePath::ToGenericUtf8(Entry->GetPath());
                 Changed = true;
             }

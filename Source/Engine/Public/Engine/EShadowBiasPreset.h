@@ -12,6 +12,13 @@
 
 namespace Engine {
 
+    /** @brief 라이트에 적용할 깊이 및 경사 그림자 바이어스의 선택 방식입니다. */
+    UENUM()
+    enum class EShadowBiasMode : Uint8 {
+        Manual, ///< 라이트에 지정한 그림자 바이어스 프리셋을 사용합니다.
+        Auto ///< 그림자 뷰와 지오메트리에 맞춰 바이어스 프리셋을 결정합니다.
+    };
+
     /**
      * @brief 깊이와 경사 바이어스를 단계별로 선택하는 그림자 프리셋입니다.
      * @ingroup Engine

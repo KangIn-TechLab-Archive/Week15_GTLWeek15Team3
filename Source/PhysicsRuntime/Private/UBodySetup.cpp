@@ -12,6 +12,7 @@
 #include "Core/Log/Log.h"
 
 #include <PxPhysicsAPI.h>
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -72,6 +73,83 @@ namespace PhysicsRuntime {
         return mAggGeom;
     }
 
+    void PhysicsRuntime::UBodySetup::SetHeightField(Core::TArray<std::uint16_t> Samples, Uint32 SamplesPerSide, float QuadSize, float MinimumHeight, float MaximumHeight, bool SetTessFlag, Core::TArray<Uint8> QuadHoleMasks) {
+        mHeightField = {std::move(Samples), SamplesPerSide, QuadSize, MinimumHeight, MaximumHeight, SetTessFlag, std::move(QuadHoleMasks)};
+    }
+
+    bool PhysicsRuntime::UBodySetup::HasHeightField() const {
+        return !mHeightField.mSamples.empty();
+    }
+
+    const PhysicsRuntime::FHeightFieldData* PhysicsRuntime::UBodySetup::GetHeightField() const {
+        return HasHeightField() ? &mHeightField : nullptr;
+    }
+
+    bool PhysicsRuntime::UBodySetup::AttachHeightField(physx::PxRigidActor& Actor, const FVector& Scale, const PhysicsRuntime::FPhysicsRuntime& Runtime, const physx::PxMaterial& Material) const {
+        using physx::PxReal;
+        constexpr Int32 MaxPackedHeight{65535};
+        constexpr Int32 SampleOffset{32768};
+        const Uint32 Side{mHeightField.mSamplesPerSide};
+        if (Side < 2 || mHeightField.mSamples.size() != static_cast<Index_t>(Side) * Side) {
+            return false;
+        }
+        const Index_t Quads{Side - 1};
+        const auto& QuadHoleMasks{mHeightField.mQuadHoleMasks};
+        if (!QuadHoleMasks.empty() && QuadHoleMasks.size() != Quads * Quads) {
+            return false;
+        }
+
+        // PhysX의 로컬 X/Y/Z는 각각 행/높이/열입니다. 행은 타일 Y, 열은 타일 X에 대응합니다.
+        const float RowSign{std::copysign(1.0f, Scale.y)};
+        const float ColumnSign{std::copysign(1.0f, Scale.x)};
+        const float UpSign{RowSign * ColumnSign};
+        const physx::PxMat33 Basis{{0.0f, RowSign, 0.0f}, {0.0f, 0.0f, UpSign}, {ColumnSign, 0.0f, 0.0f}};
+        const double FirstHeight{static_cast<double>(mHeightField.mMinimumHeight) * Scale.z * UpSign};
+        const double LastHeight{static_cast<double>(mHeightField.mMaximumHeight) * Scale.z * UpSign};
+        const double Step{std::abs(LastHeight - FirstHeight) / MaxPackedHeight};
+        const double HeightScale{std::max(Step, static_cast<double>(PX_MIN_HEIGHTFIELD_Y_SCALE))};
+        const double HeightOrigin{std::min(FirstHeight, LastHeight) + SampleOffset * Step};
+        const double SampleScale{Step / HeightScale};
+        const physx::PxTransform Pose{{0.0f, 0.0f, static_cast<float>(HeightOrigin * UpSign)}, physx::PxQuat{Basis}};
+        if (!Pose.isValid() || !std::isfinite(HeightScale)) {
+            return false;
+        }
+
+        Core::TArray<physx::PxHeightFieldSample> Samples(mHeightField.mSamples.size());
+        constexpr physx::PxU8 Hole{physx::PxHeightFieldMaterial::eHOLE};
+        for (Index_t Index{}; Index < Samples.size(); ++Index) {
+            const Int32 Packed{mHeightField.mSamples[Index]};
+            const Int32 Ordered{FirstHeight <= LastHeight ? Packed : MaxPackedHeight - Packed};
+            auto& Sample{Samples[Index]};
+            Sample.height = static_cast<physx::PxI16>(std::round((Ordered - SampleOffset) * SampleScale));
+            const Index_t X{Index % Side};
+            const Index_t Y{Index / Side};
+            const Uint8 HoleMask{!QuadHoleMasks.empty() && X < Quads && Y < Quads ? QuadHoleMasks[Y * Quads + X] : Uint8{0}};
+            Sample.materialIndex0 = (HoleMask & HeightFieldTriangle0Hole) != 0 ? Hole : physx::PxU8{0};
+            Sample.materialIndex1 = (HoleMask & HeightFieldTriangle1Hole) != 0 ? Hole : physx::PxU8{0};
+            if (mHeightField.mSetTessFlag) {
+                Sample.setTessFlag();
+            } else {
+                Sample.clearTessFlag();
+            }
+        }
+
+        physx::PxHeightFieldDesc Desc{};
+        Desc.nbRows = Side;
+        Desc.nbColumns = Side;
+        Desc.samples.data = Samples.data();
+        Desc.samples.stride = sizeof(physx::PxHeightFieldSample);
+        const std::unique_ptr<physx::PxHeightField, PhysicsRuntime::FPhysXRelease> HeightField{
+            Runtime.GetCooking()->createHeightField(Desc, Runtime.GetPhysics()->getPhysicsInsertionCallback())
+        };
+        const physx::PxHeightFieldGeometry Geometry{
+            HeightField.get(), {}, static_cast<float>(HeightScale), mHeightField.mQuadSize * std::abs(Scale.y), mHeightField.mQuadSize * std::abs(Scale.x)
+        };
+
+        // 붙인 형상이 높이 필드 참조를 유지합니다.
+        return Geometry.isValid() && AttachShape(Actor, Geometry, Pose, Material);
+    }
+
     /**
      * @brief 바디에 지정한 물리 재질을 반환합니다.
      */
@@ -115,6 +193,14 @@ namespace PhysicsRuntime {
         }
 
         Index_t Attached{};
+
+        if (HasHeightField()) {
+            if (AttachHeightField(Actor, Scale, Runtime, *Material)) {
+                ++Attached;
+            } else {
+                MACAW_LOG(LogPhysics, Warning, "Skipped invalid height field of body setup '{}'.", GetName());
+            }
+        }
 
         for (Index_t Index{}; Index < mAggGeom.mSphereElems.size(); ++Index) {
             const PhysicsRuntime::FKSphereElem Element{mAggGeom.mSphereElems[Index].GetScaled(Scale)};

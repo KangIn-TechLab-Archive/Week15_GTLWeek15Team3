@@ -20,6 +20,7 @@ namespace Engine {
 namespace Renderer {
 
     class FDXRenderTarget;
+    class FShadowResources;
     struct FPassTarget;
 
     /**
@@ -53,10 +54,12 @@ namespace Renderer {
             /**
              * @brief CPU와 셰이더 상수 배치의 정렬을 맞추는 패딩입니다.
              */
-            Uint32 mPadding{};
+            Uint32 mDirectionalShadowCount{};
+            Core::TStaticArray<float, 3> mDirectionalShadowDirection{};
+            Uint32 mDirectionalShadowStart{};
         };
 
-        static_assert(sizeof(FConstants) == 80);
+        static_assert(sizeof(FConstants) == 96);
 
     public:
 
@@ -74,7 +77,7 @@ namespace Renderer {
          * @param PixelCode 컴파일된 픽셀 셰이더 바이트코드입니다.
          * @return 두 셰이더를 생성했으면 true입니다.
          */
-        bool CreateShaders(ID3D11Device* Device, std::span<const Uint8> VertexCode, std::span<const Uint8> PixelCode);
+        bool CreateShaders(ID3D11Device* Device, std::span<const Uint8> VertexCode, std::span<const Uint8> PixelCode, std::span<const Uint8> DirectionalProjectionCode);
 
         /**
          * @brief GBuffer를 샘플링하여 조명 결과 또는 선택 버퍼를 출력 타깃에 그립니다.
@@ -85,7 +88,11 @@ namespace Renderer {
          * @param Rasterizer 호출자가 소유하는 래스터라이저 상태입니다.
          * @return 제출한 드로 호출 수입니다.
          */
-        Uint32 Render(ID3D11DeviceContext* Context, const Renderer::FDXRenderTarget& Target, const Renderer::FPassTarget& Output, const Engine::FSceneViewFamily& Family, ID3D11RasterizerState* Rasterizer);
+        Uint32 Render(ID3D11DeviceContext* Context, const Renderer::FDXRenderTarget& Target, const Renderer::FPassTarget& Output, const Engine::FSceneViewFamily& Family, ID3D11RasterizerState* Rasterizer, const FShadowResources* Shadows);
+
+    private:
+
+        bool ResizeDirectionalMask(ID3D11DeviceContext* Context, Uint32 Width, Uint32 Height);
 
     private:
 
@@ -93,6 +100,12 @@ namespace Renderer {
          * @brief 패스별 셰이더 상수를 전송하는 GPU 버퍼입니다.
          */
         RenderCore::TConstantBuffer<FConstants> mConstants{};
+
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> mDirectionalProjectionShader{};
+        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> mDirectionalMaskTarget{};
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> mDirectionalMaskResource{};
+        Uint32 mDirectionalMaskWidth{};
+        Uint32 mDirectionalMaskHeight{};
 
         /**
          * @brief 패스의 정점 셰이더입니다.

@@ -6,11 +6,13 @@
 
 #include "Widget/ObjectRow.h"
 #include "Editor/FEditorContext.h"
+#include "Editor/Subsystem/USubobjectDataSubsystem.h"
 #include "EditorStyle.h"
 #include "FEditorAnimation.h"
 #include "Asset/FAssetManager.h"
 #include "Asset/UTexture2D.h"
 #include "Engine/AActor.h"
+#include "Engine/Landscape/ALandscapeProxy.h"
 #include "Engine/ALevelSequenceActor.h"
 #include "Engine/AParticleSystemActor.h"
 #include "Engine/APawn.h"
@@ -22,6 +24,7 @@
 #include "Engine/Component/UBillboardTextComponent.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Component/UHeightFogComponent.h"
+#include "Engine/Landscape/ULandscapeComponent.h"
 #include "Engine/Component/ULightComponentBase.h"
 #include "Engine/Component/UMeshComponent.h"
 #include "Engine/Component/UParticleSystemComponent.h"
@@ -164,6 +167,10 @@ namespace Editor {
          * @return 객체를 대표하는 에디터 아이콘입니다.
          */
         EditorStyle::EIcon ObjectIcon(CoreUObject::UObject* Object) {
+            if (Object->IsA<Engine::ALandscapeProxy>() || Object->IsA<Engine::ULandscapeComponent>()) {
+                return EditorStyle::EIcon::Landscape;
+            }
+
             if (CoreUObject::Cast<Engine::ALevelSequenceActor>(Object) != nullptr) {
                 return EditorStyle::EIcon::Sequence;
             }
@@ -220,7 +227,7 @@ namespace Editor {
     /**
      * @brief 현재 행의 다음 컬럼에 종류별 아이콘과 이름을 표시합니다.
      */
-    void Editor::ObjectRow::DrawLabel(const Editor::FEditorContext& Context, CoreUObject::UObject* Object, bool Selected, float Indent) {
+    void Editor::ObjectRow::DrawLabel(const Editor::FEditorContext& Context, CoreUObject::UObject* Object, bool Selected, float Indent, bool* Expanded) {
         ImGui::TableNextColumn();
 
         const float X{ImGui::GetCursorScreenPos().x + ImGui::GetTreeNodeToLabelSpacing() + Indent};
@@ -229,8 +236,19 @@ namespace Editor {
         ImGui::PushStyleColor(ImGuiCol_Header, ImVec4{});
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4{});
         ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4{});
-        ImGui::TreeNodeEx("##Row", ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen | (Selected ? ImGuiTreeNodeFlags_Selected : 0));
+        const ImGuiTreeNodeFlags Flags{ ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen | (Selected ? ImGuiTreeNodeFlags_Selected : 0) | (Expanded != nullptr ? ImGuiTreeNodeFlags_OpenOnArrow : ImGuiTreeNodeFlags_Leaf) };
+
+        if (Expanded != nullptr) {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + Indent);
+            ImGui::SetNextItemOpen(*Expanded, ImGuiCond_Always);
+        }
+
+        const bool Open{ ImGui::TreeNodeEx("##Row", Flags) };
         ImGui::PopStyleColor(3);
+
+        if (Expanded != nullptr && ImGui::IsItemToggledOpen()) {
+            *Expanded = Open;
+        }
 
         const ImVec4 Target{Selected ? ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive) : ImGui::IsItemHovered() ? ImGui::GetStyleColorVec4(ImGuiCol_HeaderHovered) : ImVec4{}};
         const ImVec4 Background{FEditorAnimation::Color(ImGui::GetItemID(), "ObjectRow", Target, 0.12f, {})};
@@ -292,10 +310,20 @@ namespace Editor {
             const ImGuiPayload* Accepted{ImGui::AcceptDragDropPayload(PayloadType, ImGuiDragDropFlags_AcceptBeforeDelivery)};
 
             if (Accepted != nullptr && Accepted->IsDelivery()) {
+                auto* Subobjects{Context.GetSubobjectDataSubsystem()};
+
                 if (!CanPromote) {
-                    Context.AttachComponent(Child, Parent);
+                    if (Subobjects != nullptr) {
+                        Subobjects->AttachComponent(Context, Child, Parent);
+                    } else {
+                        Context.AttachComponent(Child, Parent);
+                    }
                 } else if (Actor != nullptr) {
-                    Context.PromoteRootComponent(Child);
+                    if (Subobjects != nullptr) {
+                        Subobjects->MakeNewSceneRoot(Context, Child);
+                    } else {
+                        Context.PromoteRootComponent(Child);
+                    }
                 } else {
                     RootCandidate = Child;
                 }

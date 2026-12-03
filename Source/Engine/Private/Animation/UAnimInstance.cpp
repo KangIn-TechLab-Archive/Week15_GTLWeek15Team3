@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace Engine {
@@ -31,6 +32,7 @@ namespace Engine {
         mOwner = Owner;
         mTrackToBone.clear();
         mPose.clear();
+        mAnimNotifies.clear();
         mOwnerVelocity = {};
         mHasLastOwnerLocation = false;
         ResetRootMotion();
@@ -47,6 +49,7 @@ namespace Engine {
     void UAnimInstance::UpdateAnimation(float DeltaSeconds) {
         DeltaSeconds = std::isfinite(DeltaSeconds) ? std::max(DeltaSeconds, 0.0f) : 0.0f;
         mRootMotionDelta = {};
+        mAnimNotifies.clear();
 
         if (mOwner != nullptr) {
             const FVector Location{mOwner->GetWorldMatrix().Origin()};
@@ -96,6 +99,64 @@ namespace Engine {
 
     void UAnimInstance::ResetNodeUpdate(Engine::FAnimNode_Base& Node) {
         mUpdatedNodes.erase(&Node);
+    }
+
+    void UAnimInstance::QueueSequenceNotifies(const Asset::UAnimSequence& Sequence, double PreviousTime, double CurrentTime, double DeltaTime, bool Looping, bool PlaybackStarted) {
+        const auto& Notifies{ Sequence.GetNotifies() };
+
+        if (Notifies.empty() || mOwner == nullptr || !mOwner->HasBegunPlay()) {
+            return;
+        }
+
+        const double Length{ Sequence.GetPlayLength() };
+        const bool Forward{ DeltaTime > 0.0 };
+        const double LoopExit{ Forward ? Length : 0.0 };
+        const double LoopEntry{ Forward ? 0.0 : Length };
+        const double WrapCount{ Looping ? std::round(std::abs((PreviousTime + DeltaTime) - CurrentTime) / Length) : 0.0 };
+        bool IncludeStart{ PlaybackStarted && PreviousTime == LoopEntry };
+
+        if (WrapCount >= static_cast<double>(mAnimNotifies.max_size() / Notifies.size())) {
+            return;
+        }
+
+        const auto QueueRange{ [this, &Notifies, Forward](double Start, double End, bool IncludeStartTime) {
+            const auto Lower{ [&Notifies](double Time) {
+                return std::ranges::lower_bound(Notifies, Time, {}, &Asset::FAnimNotifyEvent::mTime);
+            } };
+            const auto Upper{ [&Notifies](double Time) {
+                return std::ranges::upper_bound(Notifies, Time, {}, &Asset::FAnimNotifyEvent::mTime);
+            } };
+
+            if (Forward) {
+                const auto First{ IncludeStartTime ? Lower(Start) : Upper(Start) };
+                const auto Last{ Upper(End) };
+
+                for (auto Notify{ First }; Notify < Last; ++Notify) {
+                    mAnimNotifies.push_back(Notify->mName);
+                }
+            } else {
+                const auto First{ std::make_reverse_iterator(IncludeStartTime ? Upper(Start) : Lower(Start)) };
+                const auto Last{ std::make_reverse_iterator(Lower(End)) };
+
+                for (auto Notify{ First }; Notify < Last; ++Notify) {
+                    mAnimNotifies.push_back(Notify->mName);
+                }
+            }
+        } };
+
+        const auto Wraps{ static_cast<std::size_t>(WrapCount) };
+
+        for (std::size_t Wrap{}; Wrap < Wraps; ++Wrap) {
+            QueueRange(PreviousTime, LoopExit, IncludeStart);
+            PreviousTime = LoopEntry;
+            IncludeStart = true;
+        }
+
+        QueueRange(PreviousTime, CurrentTime, IncludeStart);
+    }
+
+    Core::TArray<Core::FString> UAnimInstance::TakeAnimNotifies() {
+        return std::exchange(mAnimNotifies, {});
     }
 
     const Core::TArray<FTransform>& UAnimInstance::GetPose() const {

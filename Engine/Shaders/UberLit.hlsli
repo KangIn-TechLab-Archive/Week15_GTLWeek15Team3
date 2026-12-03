@@ -5,6 +5,10 @@
 
 #include "LightingCommon.hlsli"
 
+#if defined(MACAW_LANDSCAPE_SPLAT) && !defined(MACAW_MATERIAL_GRAPH)
+#include "LandscapeSplat.hlsli"
+#endif
+
 #if !defined(MACAW_GBUFFER)
 #include "PixelLighting.hlsli"
 #endif
@@ -25,16 +29,38 @@ struct FSurfaceMaterial {
  */
 FSurfaceMaterial ReadSurfaceMaterial(FPixelInput Input, bool IsFrontFace) {
     FSurfaceMaterial Surface = {(FSurfaceMaterial)0};
-    Surface.mColor = BaseColor * Input.mColor * BaseColorTexture.Sample(MaterialSampler, Input.mUV);
-    Surface.mNormal = SafeNormal(Input.mNormal);
+#if defined(MACAW_LANDSCAPE_SPLAT) && !defined(MACAW_MATERIAL_GRAPH)
+    if (LandscapeWeightmapEnabled != 0u) {
+        float3 Albedo;
+        EvaluateLandscapeSplat(Input, Albedo, Surface.mNormal);
+        Surface.mColor = BaseColor * Input.mColor * float4(Albedo, 1.0f);
+    } else
+#endif
+    {
+        Surface.mNormal = SafeNormal(Input.mNormal);
+
+#if defined(MACAW_MATERIAL_GRAPH)
+        float3 GraphBaseColor;
+        float3 GraphNormal = {0.0f, 0.0f, 1.0f};
+        EvaluateMaterialGraph(Input, GraphBaseColor, Surface.mEmissive, GraphNormal);
+        Surface.mColor = float4(GraphBaseColor, 1.0f);
+
+#if defined(MACAW_MATERIAL_GRAPH_NORMAL)
+        const float3 WorldNormal = {TangentSpaceToWorldNormal(Input.mNormal, Input.mTangent, GraphNormal)};
+        Surface.mNormal = dot(WorldNormal, WorldNormal) > 0.0f ? WorldNormal : Surface.mNormal;
+#endif
+#else
+        Surface.mColor = BaseColor * Input.mColor * BaseColorTexture.Sample(MaterialSampler, Input.mUV);
+#endif
 
 #if defined(MACAW_PREVIEW_FLOOR)
-    Surface.mColor.rgb *= PreviewFloorGrid(Input.mUV, Surface.mNormal.z);
+        Surface.mColor.rgb *= PreviewFloorGrid(Input.mUV, Surface.mNormal.z);
 #endif
 
 #if defined(HAS_NORMAL_MAP)
-    Surface.mNormal = MappedNormal(Surface.mNormal, Input.mTangent, NormalMapTexture.Sample(MaterialSampler, Input.mUV).xyz);
+        Surface.mNormal = MappedNormal(Surface.mNormal, Input.mTangent, NormalMapTexture.Sample(MaterialSampler, Input.mUV).xyz);
 #endif
+    }
 
     // 양면 재질의 뒷면은 법선이 카메라 반대쪽을 보므로 뒤집어 뒷면도 앞면처럼 빛을 받게 합니다. 한쪽 면 재질은 뒷면을 그리지 않습니다.
     if (!IsFrontFace) {
@@ -43,6 +69,7 @@ FSurfaceMaterial ReadSurfaceMaterial(FPixelInput Input, bool IsFrontFace) {
 
 #if !defined(MACAW_UNLIT) && !defined(WORLD_NORMAL)
     Surface.mSpecularTint = SpecularColor.rgb;
+#if !defined(MACAW_MATERIAL_GRAPH)
     Surface.mEmissive = EmissiveColor.rgb;
 
     if (TextureFlags.x > 0.0f) {
@@ -68,6 +95,7 @@ FSurfaceMaterial ReadSurfaceMaterial(FPixelInput Input, bool IsFrontFace) {
         Surface.mEmissive += ReflectionTexture.SampleLevel(MaterialSampler, ReflectionUV, 0).rgb * Surface.mReflectionTint;
         Surface.mReflectionTint = 0.0f;
     }
+#endif
 #endif
 #endif
 
@@ -100,6 +128,10 @@ FGBufferOutput PixelMain(FPixelInput Input, bool IsFrontFace : SV_IsFrontFace) {
     Output.mEmission.rgb = Surface.mEmissive;
     Output.mAmbient.rgb = AmbientColor.rgb;
     Output.mReflection.rgb = Surface.mReflectionTint;
+
+#if defined(MACAW_MATERIAL_GRAPH_NORMAL)
+    Output.mAmbient.w = -1.0f;
+#endif
 
 #if defined(MACAW_RECEIVE_SHADOWS)
     Output.mSpecular.w = 1.0f;

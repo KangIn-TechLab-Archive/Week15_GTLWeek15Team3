@@ -138,11 +138,24 @@ for _, Name in ipairs(ModuleNames) do
         defines { "DIRECTX_TEX_IMPORT" }
     end
 
+    if Name == "Editor" then
+        local ImageEditor = "Source/Editor/ThirdParty/ImGuiImageEditor"
+        local TextureInspector = "Source/Editor/ThirdParty/ImGuiTexInspect"
+        files { ImageEditor .. "/**.h", ImageEditor .. "/addons/imguiyesaddons/imguiimageeditor.cpp", TextureInspector .. "/**.h", TextureInspector .. "/**.cpp" }
+        filter ("files:" .. ImageEditor .. "/addons/imguiyesaddons/imguiimageeditor.cpp")
+            defines { "IMGUIIMAGEEDITOR_ENABLE_NON_STB_PLUGINS" }
+            warnings "Off"
+        filter {}
+    end
+
     if Name == "Engine" then
         includedirs { "vcpkg_installed/x64-windows/include/luajit" }
         defines { "SOL_ALL_SAFETIES_ON=1" }
         -- sol2 바인딩은 템플릿 인스턴스가 많아 기본 COFF 섹션 한도(65,279)를 넘습니다.
         buildoptions { "/bigobj" }
+        filter "files:Source/Engine/Private/Landscape/FLandscapeHeightmapSource.cpp"
+            defines { "DIRECTX_TEX_IMPORT" }
+        filter {}
     end
 end
 
@@ -173,6 +186,11 @@ Configure("NativeIDE", "StaticLib")
         AddIncludes(Dependency, {})
     end
     links(Modules.NativeIDE.Private)
+
+Configure("TGL", "StaticLib")
+    files { "Source/TGL/Public/**.h", "Source/TGL/Private/**.h", "Source/TGL/Private/**.cpp" }
+    AddIncludes("TGL", {})
+    links { "imgui-node-editor" }
 
 Configure("Shaders", "Utility")
     files { "Engine/Shaders/**.hlsl", "Engine/Shaders/**.hlsli" }

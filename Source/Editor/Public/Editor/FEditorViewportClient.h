@@ -22,14 +22,17 @@
 namespace Engine {
     class AActor;
     class UCameraComponent;
+    class ULevel;
     class UPrimitiveComponent;
 }
 
 struct FBox;
+struct FRay;
 
 namespace Editor {
 
     class FEditorContext;
+    class FLandscapeWidget;
 
     /**
      * @brief 에디터 카메라, 선택, 변환 도구 상태와 공통 명령을 관리하고 기즈모 입력 및 장면 뷰 생성을 담당합니다.
@@ -38,15 +41,16 @@ namespace Editor {
      */
     class FEditorViewportClient final : public Engine::FViewportClient {
     private:
+        /** @brief 뷰포트 오버레이에 표시할 액터 종류별 아이콘 슬롯입니다. */
         enum class EActorIcon : Uint8 {
-            EmptyActor,
-            Decal,
-            LevelSequence,
-            ParticleSystem,
-            Pawn,
-            SkyAtmosphere,
-            Wind,
-            Count
+            EmptyActor, ///< 별도 형상이 없는 일반 액터의 표시입니다.
+            Decal, ///< 데칼 액터의 표시입니다.
+            LevelSequence, ///< 레벨 시퀀스 액터의 표시입니다.
+            ParticleSystem, ///< 파티클 시스템 액터의 표시입니다.
+            Pawn, ///< 폰 액터의 표시입니다.
+            SkyAtmosphere, ///< 하늘 대기 액터의 표시입니다.
+            Wind, ///< 바람 원천 액터의 표시입니다.
+            Count ///< 액터 아이콘 슬롯의 개수입니다.
         };
 
     public:
@@ -67,6 +71,9 @@ namespace Editor {
          * @param[in] Context 새 비소유 컨텍스트이며 nullptr이면 기존 연결을 유지합니다.
          */
         void SetEditorContext(Editor::FEditorContext* Context);
+
+        void SetLandscapeWidget(Editor::FLandscapeWidget* Widget);
+        void ReleaseLandscapeInput(const Engine::FSceneViewport* Viewport);
 
         /**
          * @brief 선택한 액터가 화면에 들어오도록 카메라 위치와 중심을 조정합니다.
@@ -120,6 +127,14 @@ namespace Editor {
          * @param[in] DeltaTime 이전 프레임 이후 경과한 시간(초)입니다.
          */
         void Input(Engine::FSceneViewport* Viewport, const Engine::FViewportInput& Input, float DeltaTime);
+
+        /**
+         * @brief 우클릭 위치의 액터가 선택 가능하면 메뉴 대상으로 삼고 필요할 때 선택을 갱신합니다.
+         * @param[in] Viewport 피킹할 씬 뷰포트입니다.
+         * @param[in] Position 뷰포트 안의 포인터 위치입니다.
+         * @return 메뉴 대상 액터가 이미 선택되어 있거나 새로 선택되었으면 true입니다.
+         */
+        bool SelectActorForContextMenu(const Engine::FSceneViewport* Viewport, const FVector2& Position);
 
         /**
          * @brief 카메라 뷰로 장면, 그리드와 기즈모를 뷰포트 렌더 타깃에 그립니다.
@@ -354,6 +369,13 @@ namespace Editor {
 
     private:
         /**
+         * @brief 피킹 결과를 입력 액터 또는 적중 컴포넌트의 소유 액터로 해석합니다.
+         * @param[in] Hit 피킹이 반환한 객체 참조를 담고 있습니다.
+         * @return 적중 액터의 비소유 참조입니다. 해석할 수 없으면 빈 참조입니다.
+         */
+        CoreUObject::TObjectRef<Engine::AActor> ResolveActorHit(const Engine::FHitProxy& Hit) const;
+
+        /**
          * @brief 실행 검사를 통과한 스냅 전환 명령을 기즈모 설정에 반영합니다.
          * @param[in] Command 전환할 스냅 설정의 명령입니다.
          * @return 설정을 전환하면 true이며 지원하지 않는 명령이거나 현재 모드 스냅에 대응하는 변환 모드가 없으면
@@ -407,6 +429,8 @@ namespace Editor {
          */
         FBox CalcComponentBounds(const Engine::UPrimitiveComponent* Component, const Engine::FSceneView& View) const;
 
+        Engine::FHitProxy FindObjectHitProxy(const Engine::ULevel& Level, const Engine::FSceneView& View, const FRay& Ray, float& Closest) const;
+
         /**
          * @brief 컴포넌트 경계 상자의 여덟 월드 모서리를 계산합니다.
          * @param[in] Component 경계를 계산할 컴포넌트의 비소유 주소입니다.
@@ -420,6 +444,7 @@ namespace Editor {
          * @brief 연결된 공통 편집 컨텍스트입니다.
          */
         Editor::FEditorContext* mContext{};
+        Editor::FLandscapeWidget* mLandscapeWidget{};
 
         /**
          * @brief 에디터 카메라의 월드 위치입니다.

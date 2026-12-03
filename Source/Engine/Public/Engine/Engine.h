@@ -14,6 +14,7 @@
 #include "CoreUObject/UObject.h"
 #include "Engine/EWorldType.h"
 #include "Engine/FWorldHandle.h"
+#include "Engine/Subsystem/FSubsystemCollection.h"
 #include "PhysicsRuntime/FClothingSystemRuntimeModuleNv.h"
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 #include "Engine.generated.h"
@@ -33,6 +34,7 @@ namespace Engine {
     class UWorld;
     class FProject;
     class FWorldContext;
+    class UEngineSubsystem;
 
     /**
      * @brief 현재 월드 컨텍스트와 렌더러 연결 및 월드 교체를 관리합니다.
@@ -233,6 +235,15 @@ namespace Engine {
          */
         Engine::FProject* GetProject() const;
 
+        /**
+         * @brief 이 엔진이 소유하는 지정 타입의 서브시스템을 조회합니다.
+         * @tparam T 조회할 구체 엔진 서브시스템 타입입니다.
+         * @return 엔진이 소유하는 인스턴스의 비소유 주소입니다. 생성되지 않았으면 nullptr입니다.
+         */
+        template <typename T>
+            requires std::derived_from<T, Engine::UEngineSubsystem>
+        T* GetEngineSubsystem() const;
+
     private:
 
         /**
@@ -242,6 +253,15 @@ namespace Engine {
          */
         Engine::FWorldContext* FindContext(Engine::FWorldHandle Handle) const;
 
+		// 컨텍스트 내부 월드를 지정한 장면으로 교체하고 이전 월드를 완전히 정리
+		bool TransitionContextToScene(Engine::FWorldContext& Context, const Core::FString& ScenePath, const Core::FString& PlayerStartTag, bool RequireActiveCamera, bool RestorePaused, Core::FString& Error);
+
+		// 점진적 로딩이 완료된 월드를 컨텍스트에 장착하고 실행 시작
+		bool CompleteLoadedSceneContext(Engine::FWorldContext& Context, std::unique_ptr<Engine::FWorldContext> LoadedContext, const Core::FString& ScenePath, const Core::FString& PlayerStartTag, bool RequireActiveCamera, bool RestorePaused, Core::FString& Error);
+
+		// 전환 실패 시 직전 씬을 다시 로드해 복구를 시도
+		bool TryRestorePreviousScene(Engine::FWorldContext& Context, Engine::EWorldType WorldType, const Core::FString& PreviousScenePath);
+
         /**
          * @brief 필요한 렌더 장면을 준비하고 컨텍스트를 빈 슬롯에 인수합니다.
          * @param[in] Context 엔진이 단독 소유권을 넘겨받을 컨텍스트입니다.
@@ -250,6 +270,8 @@ namespace Engine {
         Engine::FWorldHandle AdoptWorld(std::unique_ptr<Engine::FWorldContext> Context);
 
     private:
+
+        Engine::FSubsystemCollection mEngineSubsystems{}; ///< 엔진 범위 서비스 인스턴스와 초기화 상태를 보관합니다.
 
         /**
          * @brief 월드별 물리 장면이 공유하는 PhysX SDK 객체입니다.
@@ -284,6 +306,9 @@ namespace Engine {
          */
         Uint64 mWorldGeneration{};
 
+		// 프레임당 한 번씩 증가하는 엔진 틱 카운터
+		Uint64 mFrameStepCounter{};
+
         /**
          * @brief 초기화가 완료되어 월드를 생성할 수 있는지 나타냅니다.
          */
@@ -304,5 +329,11 @@ namespace Engine {
          */
         bool mShutdownRequested{};
     };
+
+    template <typename T>
+        requires std::derived_from<T, Engine::UEngineSubsystem>
+    T* UEngine::GetEngineSubsystem() const {
+        return mEngineSubsystems.Get<T>();
+    }
 
 }

@@ -20,7 +20,8 @@
 #include "CoreUObject/Reflection/NewObject.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/FSceneInterface.h"
-#include "Engine/FPrimitiveSceneProxy.h"
+#include "Engine/FSkeletalMeshSceneProxy.h"
+#include "Engine/FStaticMeshSceneProxy.h"
 #include "Engine/FPrimitiveDrawInterface.h"
 #include "Engine/PrimitiveMesh.h"
 #include "Engine/EditorMesh.h"
@@ -57,6 +58,7 @@ bool FMeshViewerContent::SetAsset(CoreUObject::UObject* Object, Asset::EAssetTyp
         mSkeleton = CoreUObject::Cast<Asset::USkeleton>(Object);
         break;
     case Asset::EAssetType::Material:
+    case Asset::EAssetType::MaterialInstance:
         mMaterial = CoreUObject::Cast<Asset::UMaterial>(Object);
         break;
     case Asset::EAssetType::SkeletalMesh:
@@ -132,23 +134,50 @@ bool FMeshViewerContent::SetAsset(CoreUObject::UObject* Object, Asset::EAssetTyp
 bool FMeshViewerContent::SetMaterialPreviewPrimitive(Engine::EPrimitiveType Type, Core::FString& Error) {
     Error.clear();
 
-    if (mMaterial == nullptr || mScene.GetScene() == nullptr || Type >= Engine::EPrimitiveType::Count) {
+    if (Type >= Engine::EPrimitiveType::Count) {
         Error = "Cannot set the material preview mesh";
         return false;
     }
 
     auto PrimitiveMesh{CoreUObject::NewObject<Asset::UStaticMesh>()};
-    auto* Device{static_cast<ID3D11Device*>(mRenderer->GetNativeDevice())};
-
-    if (!PrimitiveMesh->SetMeshData(Engine::GetPrimitiveMesh(Type)) || !PrimitiveMesh->CreateResources(Device)) {
-        Error = "Cannot create material preview mesh resources";
+    if (!PrimitiveMesh->SetMeshData(Engine::GetPrimitiveMesh(Type))) {
+        Error = "Cannot create the material preview primitive";
         return false;
     }
 
-    mMaterials.resize(PrimitiveMesh->GetMeshData().GetMaterialSlots().size());
+    const FMatrix Transform{Type == Engine::EPrimitiveType::Plane ? FTransform{{}, FRotator{90_deg, 0_deg, 0_deg}.Quaternion(), {1.0f, 1.0f, 1.0f}}.ToMatrix() : FMatrix{}};
+    if (!ApplyMaterialPreviewMesh(*PrimitiveMesh, Transform, Error)) {
+        return false;
+    }
+
     mPrimitiveMesh = std::move(PrimitiveMesh);
-    mMesh = mPrimitiveMesh.get();
-    mMaterialPreviewTransform = Type == Engine::EPrimitiveType::Plane ? FTransform{{}, FRotator{90_deg, 0_deg, 0_deg}.Quaternion(), {1.0f, 1.0f, 1.0f}}.ToMatrix() : FMatrix{};
+
+    return true;
+}
+
+bool FMeshViewerContent::SetMaterialPreviewMesh(Asset::UStaticMesh& Mesh, Core::FString& Error) {
+    if (!ApplyMaterialPreviewMesh(Mesh, FMatrix{}, Error)) {
+        return false;
+    }
+
+    if (&Mesh != mPrimitiveMesh.get()) {
+        mPrimitiveMesh.reset();
+    }
+
+    return true;
+}
+
+bool FMeshViewerContent::ApplyMaterialPreviewMesh(Asset::UStaticMesh& Mesh, const FMatrix& Transform, Core::FString& Error) {
+    Error.clear();
+    if (mMaterial == nullptr || mScene.GetScene() == nullptr || !Mesh.CreateResources(static_cast<ID3D11Device*>(mRenderer->GetNativeDevice()))) {
+        Error = "Cannot create material preview mesh resources";
+
+        return false;
+    }
+
+    mMesh = &Mesh;
+    mMaterialPreviewTransform = Transform;
+    mMaterials.clear();
     Refresh();
 
     return true;
@@ -211,33 +240,33 @@ void FMeshViewerContent::Synchronize() {
         return;
     }
 
-    Engine::FPrimitiveSceneProxy Proxy{};
-    Proxy.mId = mPrimitiveId;
-    Proxy.mMesh = mMesh;
-    Proxy.mBounds = mPose.GetRevision().IsValid() ? mPose.GetMeshData().GetBounds() : mMesh->GetBounds();
-    Proxy.mMaterial = mMaterial;
-    Proxy.mMaterials = mMaterials;
-
-    if (mMaterial != nullptr) {
-        Proxy.mWorld = mMaterialPreviewTransform;
-        Proxy.mBounds = Proxy.mBounds.Transformed(Proxy.mWorld);
-    }
-
-    if (mPose.GetRevision().IsValid()) {
-        Proxy.mSkeletalMesh = mSkeletalMesh;
-        Proxy.mSkinMatrices = mPose.GetSkinMatrices();
-        Proxy.mPoseRevision = mPose.GetRevision();
+    std::unique_ptr<Engine::FPrimitiveSceneProxy> Proxy{};
+    if (mSkeletalMesh != nullptr) {
+        auto SkeletalProxy{std::make_unique<Engine::FSkeletalMeshSceneProxy>(mSkeletalMesh, mPose.GetSkinMatrices(), mPose.GetRevision())};
 
         // 천 섹션은 렌더러가 이 결과의 입자 위치로 정점을 옮겨 그립니다.
-        if (!mClothSimData.empty()) {
-            Proxy.mClothSimData = mClothSimData;
-            Proxy.mClothBlendWeight = 1.0f;
-            Proxy.mClothRevision = mClothRevision;
+        if (mPose.GetRevision().IsValid() && !mClothSimData.empty()) {
+            SkeletalProxy->SetClothData(mClothSimData, 1.0f, mClothRevision);
         }
+
+        Proxy = std::move(SkeletalProxy);
+    } else {
+        Proxy = std::make_unique<Engine::FStaticMeshSceneProxy>();
     }
 
-    mBounds = Proxy.mBounds;
-    mScene.GetScene()->AddPrimitive(Proxy);
+    Proxy->mId = mPrimitiveId;
+    Proxy->mMesh = mMesh;
+    Proxy->mBounds = mPose.GetRevision().IsValid() ? mPose.GetMeshData().GetBounds() : mMesh->GetBounds();
+    Proxy->mMaterial = mMaterial;
+    Proxy->mMaterials = mMaterials;
+
+    if (mMaterial != nullptr) {
+        Proxy->mWorld = mMaterialPreviewTransform;
+        Proxy->mBounds = Proxy->mBounds.Transformed(Proxy->mWorld);
+    }
+
+    mBounds = Proxy->mBounds;
+    mScene.GetScene()->AddPrimitive(std::move(Proxy));
     mScene.Synchronize();
 }
 

@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "Core/Guid.h"
 #include "Core/ReflectionMacros.h"
 #include "Engine/FSceneView.h"
 #include "Engine/EViewMode.h"
@@ -16,6 +17,15 @@ namespace Engine {
     class FSceneInterface;
     class FRenderTarget;
     class FPrimitiveDrawInterface;
+
+    struct FLandscapeBrushPreview {
+        Core::FGuid mLandscapeId{Core::FGuid::Null()};
+        FVector2 mCenterInQuads{};
+        FVector mColor{};
+        float mRadiusInQuads{};
+        float mInnerRadiusInQuads{};
+        Uint32 mQuadsPerTile{};
+    };
 
     /**
      * @brief 렌더링할 장면, 출력 타깃, 뷰와 에디터 보조 도형을 묶습니다.
@@ -70,6 +80,12 @@ namespace Engine {
         bool mPreviewSky{};
 
         bool mCheckerboardBackground{};
+
+		// 월드 파티션 셀 시각화용 격자 원점과 셀 크기
+		FVector mWorldPartitionGridOrigin{};
+		float mWorldPartitionCellSize{128.0f};
+
+        Engine::FLandscapeBrushPreview mLandscapeBrush{};
     };
 
 }

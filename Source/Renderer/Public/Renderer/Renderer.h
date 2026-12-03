@@ -11,7 +11,9 @@
 #include "Engine/FSceneInterface.h"
 #include "Engine/FRenderTarget.h"
 #include "Engine/FSceneViewFamily.h"
+#include "Engine/FDrawVertex.h"
 #include "Engine/EPrimitiveType.h"
+#include "Engine/EVertexFactoryType.h"
 #include "Engine/EEditorMesh.h"
 #include "RenderCore/FRenderStats.h"
 #include "RenderCore/TConstantBuffer.h"
@@ -38,6 +40,7 @@ namespace Renderer {
     class FTextRenderer;
     class FSpriteRenderer;
     class FParticleRenderer;
+	class FGameUIRenderer;
     class FMaterialPipeline;
     class FShaderInstance;
     class FLightingResources;
@@ -46,6 +49,8 @@ namespace Renderer {
     class FSkyResources;
     class FGridResources;
     class FScene;
+    class FLandscapeRenderSystem;
+    struct FLandscapeViewLods;
     struct FPassTarget;
     struct FMeshPassParameters;
     struct FMeshDrawCommand;
@@ -176,6 +181,12 @@ namespace Renderer {
          */
         void BeginRenderingViewFamily(const Engine::FSceneViewFamily& Family) override;
 
+		// 씬 없이 뷰포트 렌더 타깃을 기본 배경색으로 초기화
+		void ClearViewportRenderTarget(Engine::FRenderTarget* Target) override;
+
+		// 씬이나 카메라 없이 지정한 렌더 타깃에 뷰포트 UI를 출력
+		void RenderViewportUI(Engine::FRenderTarget* Target, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize) override;
+
         /**
          * @brief UI 렌더링에 사용할 백 버퍼와 뷰포트를 설정합니다.
          */
@@ -276,20 +287,21 @@ namespace Renderer {
          * @brief 머티리얼별 GPU 파이프라인을 반환합니다.
          * @param[in] Material 조회할 머티리얼 설정입니다.
          * @param[in] Mode 파이프라인에 적용할 조명·와이어프레임·법선 표시 모드입니다.
-         * @param[in] Skinned 객체별 본 포즈를 적용하는 변형을 선택하려면 true입니다.
+         * @param[in] FactoryType 정적 메시, 스키닝, 지형 등 표면 셰이더의 정점 처리 경로입니다.
          * @return 대상의 비소유 주소이며, 없거나 유효하지 않으면 nullptr입니다.
          * @param[in] ReceiveShadows 그림자 수신 셰이더 변형의 사용 여부입니다.
-         * @param[in] Cloth 스키닝한 정점을 천 입자 위치로 옮기는 변형을 선택하려면 true이며 Skinned가 true일 때만 씁니다.
+         * @param[in] Cloth 스키닝 경로에서 천 시뮬레이션 정점을 적용할 파이프라인 변형을 선택합니다.
          */
-        Renderer::FMaterialPipeline* GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode = Engine::EViewMode::Lit_Phong, bool Skinned = false, bool ReceiveShadows = true, bool Cloth = false, bool ParticleMesh = false);
+        Renderer::FMaterialPipeline* GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode = Engine::EViewMode::Lit_Phong, Engine::EVertexFactoryType FactoryType = Engine::EVertexFactoryType::Static, bool ReceiveShadows = true, bool Cloth = false, bool LandscapeHoles = false, Core::FString* Error = nullptr);
+        bool ValidateMaterialGraph(Asset::UMaterial& Material, Core::FString& Error, Uint32& ErrorExpression);
 
         /**
          * @brief 그림자 아틀라스 깊이 패스에 사용할 깊이 전용 파이프라인을 반환합니다.
-         * @param[in] Skinned 베이스 패스와 같은 본 변형을 깊이에도 적용하려면 true입니다.
-         * @param[in] Cloth 스키닝한 정점을 천 입자 위치로 옮기는 변형을 선택하려면 true이며 Skinned가 true일 때만 씁니다.
+         * @param[in] FactoryType 깊이 셰이더에 적용할 지오메트리별 정점 처리 경로입니다.
+         * @param[in] Cloth 스키닝 경로에서 천 시뮬레이션 정점을 적용할 깊이 셰이더 변형을 선택합니다.
          * @return 대상의 비소유 주소이며, 셰이더를 다시 컴파일하는 중이거나 실패하면 nullptr입니다.
          */
-        Renderer::FMaterialPipeline* GetDepthPipeline(bool Skinned = false, bool Cloth = false);
+        Renderer::FMaterialPipeline* GetDepthPipeline(Engine::EVertexFactoryType FactoryType = Engine::EVertexFactoryType::Static, bool Cloth = false, bool LandscapeHoles = false);
 
         /**
          * @brief 머티리얼이 없는 메시가 사용할 기본 머티리얼을 반환합니다.
@@ -299,8 +311,9 @@ namespace Renderer {
 
         /**
          * @brief 프로젝트 콘텐츠의 셰이더 경로와 컴파일 캐시 경로를 설정합니다.
-         * @param[in] ContentRoot 프로젝트 에셋 경로의 기준 콘텐츠 폴더입니다.
+         * @param[in] Assets 셰이더 원본 경로를 제공하는 프로젝트 에셋 관리자입니다.
          * @param[in] CacheDirectory 컴파일된 셰이더의 캐시 파일을 보관할 폴더입니다.
+         * @param[in] ForwardShading true이면 포워드 셰이딩을 사용합니다.
          */
         void SetProjectPaths(const Asset::FAssetManager& Assets, const std::filesystem::path& CacheDirectory, bool ForwardShading = false);
         bool UsesForwardShading() const override;
@@ -320,7 +333,7 @@ namespace Renderer {
          * @param[in] SourceShader 컴파일 결과를 보관할 객체의 비소유 주소이며, nullptr이면 관리자가 소유하는 셰이더를 사용합니다.
          * @return 조합에 대응하는 공유 셰이더 인스턴스입니다.
          */
-        std::shared_ptr<Renderer::FShaderInstance> GetShaderInstance(const RenderCore::FShaderDescription& Description, Renderer::EMeshPass Pass, bool Instanced, bool Skinned, RenderCore::UShader* SourceShader = nullptr);
+        std::shared_ptr<Renderer::FShaderInstance> GetShaderInstance(const RenderCore::FShaderDescription& Description, Renderer::EMeshPass Pass, bool Instanced, bool Skinned, RenderCore::UShader* SourceShader = nullptr, Core::FString* Error = nullptr);
 
         /**
          * @brief 스왑 체인을 조정하고 백 버퍼 렌더 타깃 뷰를 생성합니다.
@@ -364,7 +377,8 @@ namespace Renderer {
          * @param[in] Elements 이번 프레임의 에디터 보조 도형입니다.
          * @param[in] DepthTest 깊이 검사를 적용할지 지정합니다.
          */
-        void DrawLines(const Engine::FPrimitiveDrawInterface* Elements, bool DepthTest);
+        void DrawLines(const Engine::FPrimitiveDrawInterface* Elements, bool DepthTest, bool DepthWrite = true);
+        void DrawTriangles(const Engine::FPrimitiveDrawInterface* Elements);
 
         /**
          * @brief 깊이 검사 단계에 해당하는 에디터 메시들을 GPU에 제출합니다.
@@ -399,7 +413,7 @@ namespace Renderer {
          * @param[in] Scene 그림자 캐스터와 광원을 가진 렌더 장면입니다.
          * @param[in] Family 현재 뷰 요청입니다.
          */
-        void DrawShadowDepths(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family);
+        void DrawShadowDepths(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const FLandscapeViewLods& LandscapeLods);
 
         /**
          * @brief 메시 패스 인스턴스가 만든 드로 목록을 패스 타깃에 그립니다.
@@ -413,6 +427,17 @@ namespace Renderer {
          */
         bool DrawMeshPass(Renderer::FMeshPass& Pass, const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const Renderer::FMeshPassParameters& Parameters, bool MarkDecalReceivers = false);
 
+        enum class ELandscapeDebugMode : Uint8 {
+            None,
+            LodColors,
+            WireframeOnTop,
+            Brush
+        };
+
+        Renderer::FMaterialPipeline* GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided);
+        Renderer::FMaterialPipeline* GetLandscapeDebugPipeline(ELandscapeDebugMode Mode, bool HasHoles, bool TwoSided);
+        Uint32 DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode, const Engine::FLandscapeBrushPreview* Brush = nullptr);
+
         /**
          * @brief 정렬된 드로 목록을 상태 변경을 줄여 제출하고 인스턴스를 묶어 그립니다.
          * @param[in] Rasterizer 메시 파이프라인의 래스터 상태를 덮어쓸 상태입니다.
@@ -421,7 +446,7 @@ namespace Renderer {
          * @param MarkDecalReceivers 명령의 데칼 수신 여부를 스텐실에 기록할지 여부입니다.
          * @return 제출한 드로 호출 수입니다.
          */
-        Uint32 SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers);
+        Uint32 SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers, const Engine::FLandscapeBrushPreview* Brush = nullptr);
         ID3D11BlendState* GetTranslucencyBlendState(const Asset::UMaterial* Material) const;
 
     private:
@@ -465,6 +490,7 @@ namespace Renderer {
          * @brief 보이는 메시를 머티리얼과 조명으로 장면 타깃에 그리는 메시 패스입니다.
          */
         std::unique_ptr<Renderer::FOpaqueMeshPass> mOpaqueMeshPass{};
+        std::unique_ptr<FLandscapeRenderSystem> mLandscapeRenderSystem{};
 
         /**
          * @brief 반투명 메시·스프라이트·텍스트 렌더링 패스의 소유 객체입니다.
@@ -497,6 +523,7 @@ namespace Renderer {
          * @brief 머티리얼 텍스처용 반복 샘플러입니다.
          */
         Microsoft::WRL::ComPtr<ID3D11SamplerState> mMaterialSampler{};
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> mMaterialClampSampler{};
 
         /**
          * @brief 셰이더와 양면 정책별 파이프라인 캐시입니다.
@@ -512,6 +539,9 @@ namespace Renderer {
          * @brief 폰트 아틀라스 텍스트 렌더러입니다.
          */
         std::unique_ptr<Renderer::FTextRenderer> mTextRenderer{};
+
+		// 스크린 공간 게임 UI 위젯 렌더러
+		std::unique_ptr<Renderer::FGameUIRenderer> mGameUIRenderer{};
 
         /**
          * @brief 투명 텍스처 쿼드 렌더러입니다.
@@ -584,10 +614,35 @@ namespace Renderer {
          */
         Microsoft::WRL::ComPtr<ID3D11InputLayout> mLineLayout{};
 
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> mTriangleVertexShader{};
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> mTriangleLayout{};
+
         /**
          * @brief 뷰·투영 상수 버퍼입니다.
          */
         RenderCore::TConstantBuffer<FMatrix> mViewBuffer{};
+
+        struct alignas(16) FLandscapeLodConstants {
+            Uint32 mBaseQuads{};
+            Uint32 mDrawLod{};
+            Uint32 mMaxLod{};
+            float mInteriorLod{};
+            Core::TStaticArray<float, 4> mEdgeLods{};
+        };
+
+        static_assert(sizeof(FLandscapeLodConstants) == 32);
+        RenderCore::TConstantBuffer<FLandscapeLodConstants> mLandscapeLodBuffer{};
+        RenderCore::TConstantBuffer<Core::TStaticArray<FVector4, 2>> mLandscapeBrushBuffer{};
+
+        struct alignas(16) FLandscapeWeightmapConstants {
+            Core::TStaticArray<Uint32, 4> mChannelsByMaterialLayer{};
+            Core::TStaticArray<float, 2> mInverseWeightmapSize{};
+            Uint32 mEnabled{};
+            Uint32 mPadding{};
+            Core::TStaticArray<float, 4> mLayerTilesPerMeter{};
+        };
+        static_assert(sizeof(FLandscapeWeightmapConstants) == 48);
+        RenderCore::TConstantBuffer<FLandscapeWeightmapConstants> mLandscapeWeightmapBuffer{};
 
         /**
          * @brief 화면 크기와 역수를 전달하는 선분 상수 버퍼입니다.
@@ -598,6 +653,8 @@ namespace Renderer {
          * @brief 보조 선분용 동적 정점 버퍼입니다.
          */
         RenderCore::TVertexBuffer<Renderer::FLineVertex> mLineBuffer{};
+
+        RenderCore::TVertexBuffer<Engine::FDrawVertex> mTriangleBuffer{};
 
         /**
          * @brief 메시 인스턴스의 객체 상수를 업로드하는 인스턴스 버퍼입니다.

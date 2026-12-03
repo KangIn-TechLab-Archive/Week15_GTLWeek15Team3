@@ -1,3 +1,9 @@
+/**
+ * @file
+ * @brief 파티클 곡선 분포의 보간에 쓰는 수학 함수를 제공합니다.
+ * @ingroup Engine
+ */
+
 #pragma once
 
 #include "Core/Math/FVector.h"

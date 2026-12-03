@@ -7,7 +7,7 @@
 #include "FContentBrowserWidget.h"
 #include "FEditorWorkspace.h"
 #include "FAssetImportController.h"
-#include "FAssetEditorManager.h"
+#include "Editor/Subsystem/UAssetEditorSubsystem.h"
 #include "Editor/FImGuiUIScale.h"
 #include "Editor/FEditorContext.h"
 #include "FPhysicsAssetEditing.h"
@@ -18,11 +18,17 @@
 #include "Core/FilePath.h"
 #include "Engine/FProject.h"
 #include "Engine/FWorldSerializer.h"
+#include "Engine/SceneSerializer.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 #include "Engine/Particles/ParticleAssets.h"
+#include "Engine/UI/WidgetAssets.h"
 #include "Serialization/JsonArchive.h"
+#include "Asset/MaterialGraph/FMaterialGraph.h"
 #include "Asset/UMaterial.h"
+#include "Asset/MaterialGraph/UMaterialInstance.h"
+#include "Asset/UTexture2D.h"
+#include "RenderCore/IRendererModule.h"
 #include "RenderCore/Shader/UShader.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Viewer/FAssetViewer.h"
@@ -36,8 +42,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <fstream>
+#include <new>
 #include <string_view>
 
 using namespace Editor;
@@ -49,6 +57,7 @@ namespace {
 
     constexpr char ContentMovePayload[]{"MacawContentMove"};
     constexpr float CutContentOpacity{0.65f};
+    constexpr int MaximumImageDimension{D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION};
 
     bool IsShaderSource(const std::filesystem::path& Path) {
         const auto Extension{Core::FilePath::ToLowerExtension(Path)};
@@ -142,8 +151,14 @@ namespace {
     }
 
     bool RewriteJsonAssetReferences(Asset::EAssetType Type, Core::TArray<Uint8>& Payload, const std::function<Core::FString(const Core::FString&, bool)>& Remap, bool& Changed, Core::FString& Error) {
+        std::span<const Uint8> Json{Payload};
+        std::span<const Uint8> Navigation{};
+        if (Type == Asset::EAssetType::Scene && !Engine::FSceneSerializer::SplitPayload(Payload, Json, Navigation, Error)) {
+            return false;
+        }
+
         rapidjson::Document Document{};
-        Document.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(reinterpret_cast<const char*>(Payload.data()), Payload.size());
+        Document.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(reinterpret_cast<const char*>(Json.data()), Json.size());
         if (Document.HasParseError()) {
             Error = "Invalid asset JSON";
             return false;
@@ -160,6 +175,12 @@ namespace {
                 Error = "Cannot write asset JSON";
                 return false;
             }
+
+            if (Type == Asset::EAssetType::Scene) {
+                const std::span<const Uint8> Updated{reinterpret_cast<const Uint8*>(Buffer.GetString()), Buffer.GetSize()};
+                return Engine::FSceneSerializer::BuildPayload(Updated, Navigation, Payload, Error);
+            }
+
             Payload.assign(Buffer.GetString(), Buffer.GetString() + Buffer.GetSize());
         }
 
@@ -167,12 +188,12 @@ namespace {
     }
 
     bool RewriteAssetReferences(const Asset::FAssetManager& Assets, Asset::EAssetType Type, Core::TArray<Uint8>& Payload, const std::function<Core::FString(const Core::FString&, bool)>& Remap, bool& Changed, Core::FString& Error) {
-        const bool Json{Type == Asset::EAssetType::Scene || Type == Asset::EAssetType::Sequence || Type == Asset::EAssetType::BlendSpace || Type == Asset::EAssetType::AnimGraph || Type == Asset::EAssetType::ParticleSystem};
+        const bool Json{Type == Asset::EAssetType::Scene || Type == Asset::EAssetType::Sequence || Type == Asset::EAssetType::BlendSpace || Type == Asset::EAssetType::AnimGraph || Type == Asset::EAssetType::ParticleSystem || Type == Asset::EAssetType::Widget};
         return Json ? RewriteJsonAssetReferences(Type, Payload, Remap, Changed, Error) : Assets.RewriteBinaryAssetReferences(Type, Payload, Remap, Changed, Error);
     }
 }
 
-FContentBrowserWidget::FContentBrowserWidget(FEditorContext* Context, Platform::FWindowsApplication* Platform, FEditorAssetCatalog& AssetCatalog, FAssetThumbnailCache& Thumbnails, FImGuiUIScale& UIScale, FEditorWorkspace& Workspace, FAssetImportController& Imports, FAssetEditorManager& AssetEditors)
+FContentBrowserWidget::FContentBrowserWidget(FEditorContext* Context, Platform::FWindowsApplication* Platform, FEditorAssetCatalog& AssetCatalog, FAssetThumbnailCache& Thumbnails, FImGuiUIScale& UIScale, FEditorWorkspace& Workspace, FAssetImportController& Imports, UAssetEditorSubsystem& AssetEditors)
 	: FEditorContextWidget{Context, "ContentBrowser"},
 	  mContext{Context},
 	  mPlatform{Platform},
@@ -277,19 +298,26 @@ void FContentBrowserWidget::DrawContent() {
         mRefreshContent = true;
     }
 
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!mContext->CanEditWorld() || mContentDirectory.has_root_directory());
+    if (EditorStyle::SmallButton("New Image")) {
+        BeginNewImage(mContentDirectory);
+    }
+    ImGui::EndDisabled();
+
     ImGui::Separator();
     DrawContentBreadcrumbs();
     ImGui::SetNextItemWidth(120.0f);
 
-    const char* FilterName{!mContentFilter.has_value() ? "All Assets" : *mContentFilter == Asset::EAssetType::Mesh         ? "Meshes" : *mContentFilter == Asset::EAssetType::SkeletalMesh ? "Skeletal Meshes" : *mContentFilter == Asset::EAssetType::Skeleton ? "Skeletons" : *mContentFilter == Asset::EAssetType::PhysicsAsset ? "Physics Assets" :*mContentFilter == Asset::EAssetType::Shader ? "Shaders" : *mContentFilter == Asset::EAssetType::Material ? "Materials" : *mContentFilter == Asset::EAssetType::Texture ? "Textures" : *mContentFilter == Asset::EAssetType::Sequence ? "Sequences" : *mContentFilter == Asset::EAssetType::AnimSequence ? "Animation Sequences" : *mContentFilter == Asset::EAssetType::BlendSpace ? "Blend Spaces" : *mContentFilter == Asset::EAssetType::AnimGraph ? "Anim Graphs" : *mContentFilter == Asset::EAssetType::ParticleSystem ? "Particle Systems" : "Scenes"};
+    const char* FilterName{!mContentFilter.has_value() ? "All Assets" : *mContentFilter == Asset::EAssetType::Mesh         ? "Meshes" : *mContentFilter == Asset::EAssetType::SkeletalMesh ? "Skeletal Meshes" : *mContentFilter == Asset::EAssetType::Skeleton ? "Skeletons" : *mContentFilter == Asset::EAssetType::PhysicsAsset ? "Physics Assets" :*mContentFilter == Asset::EAssetType::Shader ? "Shaders" : *mContentFilter == Asset::EAssetType::Material ? "Materials" : *mContentFilter == Asset::EAssetType::Texture ? "Textures" : *mContentFilter == Asset::EAssetType::Sequence ? "Sequences" : *mContentFilter == Asset::EAssetType::AnimSequence ? "Animation Sequences" : *mContentFilter == Asset::EAssetType::BlendSpace ? "Blend Spaces" : *mContentFilter == Asset::EAssetType::AnimGraph ? "Anim Graphs" : *mContentFilter == Asset::EAssetType::ParticleSystem ? "Particle Systems" : *mContentFilter == Asset::EAssetType::Widget ? "Widgets" : "Scenes"};
 
     if (ImGui::BeginCombo("##AssetType", FilterName)) {
         if (ImGui::Selectable("All Assets", !mContentFilter.has_value())) {
             mContentFilter.reset();
         }
 
-        for (Asset::EAssetType Type : {Asset::EAssetType::Mesh, Asset::EAssetType::SkeletalMesh, Asset::EAssetType::Skeleton, Asset::EAssetType::PhysicsAsset, Asset::EAssetType::Material, Asset::EAssetType::Shader, Asset::EAssetType::Texture, Asset::EAssetType::Scene, Asset::EAssetType::Sequence, Asset::EAssetType::AnimSequence, Asset::EAssetType::BlendSpace, Asset::EAssetType::AnimGraph, Asset::EAssetType::ParticleSystem}) {
-            const char* Name{Type == Asset::EAssetType::Mesh ? "Meshes" : Type == Asset::EAssetType::SkeletalMesh ? "Skeletal Meshes" : Type == Asset::EAssetType::Skeleton ? "Skeletons" : Type == Asset::EAssetType::PhysicsAsset ? "Physics Assets" : Type == Asset::EAssetType::Shader ? "Shaders" : Type == Asset::EAssetType::Material ? "Materials" : Type == Asset::EAssetType::Texture ? "Textures" : Type == Asset::EAssetType::Sequence ? "Sequences" : Type == Asset::EAssetType::AnimSequence ? "Animation Sequences" : Type == Asset::EAssetType::BlendSpace ? "Blend Spaces" : Type == Asset::EAssetType::AnimGraph ? "Anim Graphs" : Type == Asset::EAssetType::ParticleSystem ? "Particle Systems" : "Scenes"};
+        for (Asset::EAssetType Type : {Asset::EAssetType::Mesh, Asset::EAssetType::SkeletalMesh, Asset::EAssetType::Skeleton, Asset::EAssetType::PhysicsAsset, Asset::EAssetType::Material, Asset::EAssetType::Shader, Asset::EAssetType::Texture, Asset::EAssetType::Scene, Asset::EAssetType::Sequence, Asset::EAssetType::AnimSequence, Asset::EAssetType::BlendSpace, Asset::EAssetType::AnimGraph, Asset::EAssetType::ParticleSystem, Asset::EAssetType::Widget}) {
+            const char* Name{Type == Asset::EAssetType::Mesh ? "Meshes" : Type == Asset::EAssetType::SkeletalMesh ? "Skeletal Meshes" : Type == Asset::EAssetType::Skeleton ? "Skeletons" : Type == Asset::EAssetType::PhysicsAsset ? "Physics Assets" : Type == Asset::EAssetType::Shader ? "Shaders" : Type == Asset::EAssetType::Material ? "Materials" : Type == Asset::EAssetType::Texture ? "Textures" : Type == Asset::EAssetType::Sequence ? "Sequences" : Type == Asset::EAssetType::AnimSequence ? "Animation Sequences" : Type == Asset::EAssetType::BlendSpace ? "Blend Spaces" : Type == Asset::EAssetType::AnimGraph ? "Anim Graphs" : Type == Asset::EAssetType::ParticleSystem ? "Particle Systems" : Type == Asset::EAssetType::Widget ? "Widgets" : "Scenes"};
 
             if (ImGui::Selectable(Name, mContentFilter == Type)) {
                 mContentFilter = Type;
@@ -355,6 +383,7 @@ void FContentBrowserWidget::DrawContent() {
 
     DrawContentClipboardShortcuts(FolderPaneFocused);
     DrawContentActionPopup();
+    DrawNewImagePopup();
 }
 
 void FContentBrowserWidget::DrawContentClipboardShortcuts(bool FolderPaneFocused) {
@@ -943,7 +972,7 @@ bool FContentBrowserWidget::CheckDeleteReferences(const std::filesystem::path& R
         }
     }
 
-    if (!mAssetEditors.CollectSavePrompts().empty()) {
+    if (mAssetEditors.HasUnsavedChanges()) {
         Report(Root, "열린 에셋 편집기의 변경 사항을 저장한 뒤 다시 시도하세요.");
     }
 
@@ -1146,6 +1175,15 @@ void FContentBrowserWidget::DrawContentContextMenu(const std::filesystem::path& 
         CreateMaterial();
     }
 
+    const auto SelectedType{mAssetTypes.find(mSelectedContentPath)};
+    if (SelectedType != mAssetTypes.end() && SelectedType->second == Asset::EAssetType::Material && ImGui::MenuItem("Create Material Instance", nullptr, false, CanEditSelection)) {
+        CreateMaterialInstance(mSelectedContentPath);
+    }
+
+    if (ImGui::MenuItem("New Image", nullptr, false, CanEdit && !PasteDirectory.has_root_directory())) {
+        BeginNewImage(PasteDirectory);
+    }
+
     if (ImGui::MenuItem("New Blend Space 1D", nullptr, false, CanEdit)) {
         CreateBlendSpace();
     }
@@ -1158,9 +1196,19 @@ void FContentBrowserWidget::DrawContentContextMenu(const std::filesystem::path& 
         CreateParticleSystem();
     }
 
+	if (ImGui::MenuItem("New Widget (UI)", nullptr, false, CanEdit)) {
+		CreateWidgetAsset();
+	}
+
     if (ImGui::MenuItem("New Lua Script", nullptr, false, CanEdit)) {
         CreateLuaScript();
     }
+
+	if (ImGui::MenuItem("New Vehicle", nullptr, false, CanEdit)) {
+		const std::filesystem::path Root{mContext->GetProject()->GetAssets()->GetContentRoot()};
+		const std::filesystem::path PreferredDir{mContentDirectory.has_root_directory() ? std::filesystem::path{} : (Root / mContentDirectory)};
+		mContext->RequestNewVehicleModal(PreferredDir);
+	}
 
     if (const auto Type{mAssetTypes.find(mSelectedContentPath)}; !mSelectedContentPath.empty() && !mSelectedContentPath.has_root_directory() && Type != mAssetTypes.end() && Type->second == Asset::EAssetType::SkeletalMesh) {
         ImGui::Separator();
@@ -1208,6 +1256,10 @@ void FContentBrowserWidget::DrawContentContextMenu(const std::filesystem::path& 
 
     if (ImGui::MenuItem("Import...", nullptr, false, CanEdit)) {
         mImports.ImportAsset();
+    }
+
+    if (ImGui::MenuItem("Import Folder...", nullptr, false, CanEdit)) {
+        mImports.ImportAsset(true);
     }
 
     ImGui::Separator();
@@ -1759,7 +1811,7 @@ void FContentBrowserWidget::DrawContentEntries() {
         const auto Relative{Path.lexically_relative(mContentDirectory)};
         const bool InFolder{Recursive ? (mContentDirectory.empty() && !Path.has_root_directory()) || (!Relative.empty() && *Relative.begin() != L"..") : Path.parent_path() == mContentDirectory};
 
-        const bool MatchesFilter{!mContentFilter.has_value() || (Type != mAssetTypes.end() ? Type->second == *mContentFilter : *mContentFilter == Asset::EAssetType::Shader && IsShaderSource(Path))};
+        const bool MatchesFilter{!mContentFilter.has_value() || (Type != mAssetTypes.end() ? Type->second == *mContentFilter || (*mContentFilter == Asset::EAssetType::Material && Type->second == Asset::EAssetType::MaterialInstance) : *mContentFilter == Asset::EAssetType::Shader && IsShaderSource(Path))};
 
         if (!InFolder || !MatchesFilter || !Search.PassFilter(Core::FilePath::ToGenericUtf8(Path).c_str())) {
             continue;
@@ -1886,7 +1938,7 @@ void FContentBrowserWidget::DrawContentEntries() {
 
                     const bool Assignable{LuaScript || HasViewer || AnimSequence || BlendSpace || AnimGraph || Shader};
                     if ((Assignable || (Directory && !Path.has_root_directory()) || (HasAssetType && Core::FilePath::ToLowerExtension(Path) == L".masset")) && mContext->CanEditWorld() && ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
-                        const char* Payload{!Assignable ? ContentMovePayload : LuaScript ? Editor::EditorAssetDragDrop::LuaScriptPayload : Shader ? Editor::EditorAssetDragDrop::ShaderPayload : AnimSequence ? Editor::EditorAssetDragDrop::AnimSequencePayload : BlendSpace ? Editor::EditorAssetDragDrop::BlendSpacePayload : AnimGraph ? Editor::EditorAssetDragDrop::AnimGraphPayload : Type->second == Asset::EAssetType::Mesh || Type->second == Asset::EAssetType::SkeletalMesh ? Editor::EditorAssetDragDrop::MeshPayload : Type->second == Asset::EAssetType::Skeleton ? Editor::EditorAssetDragDrop::SkeletonPayload : Type->second == Asset::EAssetType::Material ? Editor::EditorAssetDragDrop::MaterialPayload : Editor::EditorAssetDragDrop::TexturePayload};
+                        const char* Payload{!Assignable ? ContentMovePayload : LuaScript ? Editor::EditorAssetDragDrop::LuaScriptPayload : Shader ? Editor::EditorAssetDragDrop::ShaderPayload : AnimSequence ? Editor::EditorAssetDragDrop::AnimSequencePayload : BlendSpace ? Editor::EditorAssetDragDrop::BlendSpacePayload : AnimGraph ? Editor::EditorAssetDragDrop::AnimGraphPayload : Type->second == Asset::EAssetType::Mesh || Type->second == Asset::EAssetType::SkeletalMesh ? Editor::EditorAssetDragDrop::MeshPayload : Type->second == Asset::EAssetType::Skeleton ? Editor::EditorAssetDragDrop::SkeletonPayload : Type->second == Asset::EAssetType::Material || Type->second == Asset::EAssetType::MaterialInstance ? Editor::EditorAssetDragDrop::MaterialPayload : Editor::EditorAssetDragDrop::TexturePayload};
 
                         ImGui::SetDragDropPayload(Payload, Actual.c_str(), Actual.size() + 1);
                         mAssetDragSourceId = ImGui::GetDragDropPayload()->SourceId;
@@ -1929,8 +1981,9 @@ void FContentBrowserWidget::CreateMaterialIn(const std::filesystem::path& Direct
 
     auto Material{CoreUObject::NewObject<Asset::UMaterial>()};
     Material->SetName(Core::FilePath::ToUtf8(Path.stem()));
+    Uint32 ErrorExpression{};
 
-    if (Code || !Assets->SaveMaterial(Path, *Material, mContentError)) {
+    if (Code || !Material->SetMaterialGraph(Asset::FMaterialGraph{}, *Assets, mContentError, ErrorExpression) || !Assets->SaveMaterial(Path, *Material, mContentError)) {
         mContext->AddLog(mContentError.empty() ? "Cannot create the material" : mContentError);
 
         return;
@@ -1940,6 +1993,181 @@ void FContentBrowserWidget::CreateMaterialIn(const std::filesystem::path& Direct
     mSelectedContentPath = Path;
 
     mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::Material);
+}
+
+void FContentBrowserWidget::CreateMaterialInstance(const std::filesystem::path& ParentPath) {
+    auto& Assets{*mContext->GetProject()->GetAssets()};
+    if (!Assets.MigrateAsset(ParentPath, mContentError)) {
+        mContext->AddLog(mContentError);
+
+        return;
+    }
+
+    Asset::UMaterial* Parent{Assets.LoadMaterial(ParentPath, mContentError)};
+    if (Parent == nullptr) {
+        mContext->AddLog(mContentError);
+
+        return;
+    }
+
+    const Core::FString Name{Core::FilePath::ToUtf8(ParentPath.stem()) + "_Instance"};
+    auto Path{ParentPath.parent_path() / Core::FilePath::FromUtf8(Name + ".masset")};
+    std::error_code Code{};
+    for (Index_t Index{1}; std::filesystem::exists(Assets.GetContentRoot() / Path, Code) && !Code; ++Index) {
+        Path = ParentPath.parent_path() / Core::FilePath::FromUtf8(Name + "_" + std::to_string(Index) + ".masset");
+    }
+
+    auto Instance{CoreUObject::NewObject<Asset::UMaterialInstance>()};
+    if (Code || !Instance->SetParent(*Parent, mContentError) || !Assets.SaveMaterialInstance(Path, *Instance, mContentError)) {
+        mContext->AddLog(Code ? Code.message() : mContentError);
+
+        return;
+    }
+
+    mRefreshContent = true;
+    mSelectedContentPath = Path;
+    mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::MaterialInstance);
+}
+
+void FContentBrowserWidget::BeginNewImage(const std::filesystem::path& Directory) {
+    mNewImage = {};
+    mNewImage.mDirectory = Directory;
+    constexpr char DefaultName[]{"NewImage"};
+    std::copy(std::begin(DefaultName), std::end(DefaultName), mNewImage.mName.begin());
+    mOpenNewImage = true;
+}
+
+void FContentBrowserWidget::DrawNewImagePopup() {
+    constexpr const char* Popup{"New Image###CreateContentImage"};
+    if (mOpenNewImage) {
+        ImGui::OpenPopup(Popup);
+        mOpenNewImage = false;
+    }
+    if (!ImGui::IsPopupOpen(Popup)) {
+        return;
+    }
+
+    const float PreferredWidth{ImGui::GetFontSize() * 24.0f};
+    const float AvailableWidth{ImGui::GetWindowViewport()->WorkSize.x - 2.0f * ImGui::GetStyle().DisplaySafeAreaPadding.x};
+    const float DialogWidth{AvailableWidth > 0.0f ? std::min(PreferredWidth, AvailableWidth) : PreferredWidth};
+    ImGui::SetNextWindowSize({DialogWidth, 0.0f}, ImGuiCond_Always);
+    if (!ImGui::BeginPopupModal(Popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        return;
+    }
+
+    const Core::FString Directory{Core::FilePath::ToGenericUtf8(std::filesystem::path{L"Content"} / mNewImage.mDirectory)};
+    ImGui::TextWrapped("%s", Directory.c_str());
+    EditorStyle::DrawFieldLabel("Name");
+    if (ImGui::IsWindowAppearing()) {
+        ImGui::SetKeyboardFocusHere();
+    }
+    const bool Confirmed{ImGui::InputText("##ImageName", mNewImage.mName.data(), mNewImage.mName.size(), ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue)};
+    EditorStyle::DrawFieldLabel("Width (px)");
+    ImGui::InputInt("##ImageWidth", &mNewImage.mWidth, 1, 64);
+    EditorStyle::DrawFieldLabel("Height (px)");
+    ImGui::InputInt("##ImageHeight", &mNewImage.mHeight, 1, 64);
+    EditorStyle::DrawFieldLabel("Background");
+    ImGui::Combo("##ImageBackground", &mNewImage.mBackground, "Transparent\0White\0Black\0Custom\0");
+    if (mNewImage.mBackground == 3) {
+        EditorStyle::DrawFieldLabel("Color");
+        ImGui::ColorEdit4("##ImageColor", mNewImage.mColor.data(), ImGuiColorEditFlags_AlphaBar);
+    }
+
+    const bool ValidName{std::string_view{mNewImage.mName.data()}.find_first_not_of(" \t\r\n") != std::string_view::npos};
+    const bool ValidSize{mNewImage.mWidth > 0 && mNewImage.mWidth <= MaximumImageDimension && mNewImage.mHeight > 0 && mNewImage.mHeight <= MaximumImageDimension};
+    const bool FitsAsset{ValidSize && static_cast<Uint64>(mNewImage.mWidth) * mNewImage.mHeight * 4 < Asset::FAssetFile::GetMaximumPayloadSize()};
+    if (!ValidSize) {
+        ImGui::TextWrapped("Width and height must be between 1 and %d pixels.", MaximumImageDimension);
+    } else if (!FitsAsset) {
+        ImGui::TextWrapped("The image exceeds the texture asset size limit.");
+    }
+    if (!mNewImage.mError.empty()) {
+        ImGui::TextWrapped("%s", mNewImage.mError.c_str());
+    }
+
+    const bool CanCreate{mContext->CanEditWorld() && ValidName && FitsAsset};
+    ImGui::BeginDisabled(!CanCreate);
+    const bool Create{ImGui::Button("Create")};
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || (CanCreate && (Create || Confirmed) && CreateImage())) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+bool FContentBrowserWidget::CreateImage() {
+    auto* Assets{mContext->GetProject()->GetAssets()};
+    auto Name{Core::FString{mNewImage.mName.data()}};
+    const auto InputPath{Core::FilePath::FromUtf8(Name)};
+    if (Core::FilePath::ToLowerExtension(InputPath) == L".masset") {
+        Name = Core::FilePath::ToUtf8(InputPath.stem());
+    }
+
+    const auto Target{Assets->MakeUniqueAssetPath(mNewImage.mDirectory, Name, mNewImage.mError)};
+    if (Target.empty()) {
+        return false;
+    }
+
+    std::error_code Code{};
+    if (!std::filesystem::is_directory(Target.parent_path(), Code)) {
+        mNewImage.mError = "Cannot find the destination folder.";
+        return false;
+    }
+    const auto Relative{Assets->GetRelativePath(Target, mNewImage.mError)};
+    if (Relative.empty()) {
+        return false;
+    }
+    const auto Path{Core::FilePath::FromUtf8(Relative)};
+
+    Core::TStaticArray<Uint8, 4> Color{};
+    if (mNewImage.mBackground == 1) {
+        Color.fill(255);
+    } else if (mNewImage.mBackground == 2) {
+        Color[3] = 255;
+    } else if (mNewImage.mBackground == 3) {
+        const auto& RGBA{mNewImage.mColor};
+        const ImU32 Packed{ImGui::ColorConvertFloat4ToU32({RGBA[0], RGBA[1], RGBA[2], RGBA[3]})};
+        Color = {static_cast<Uint8>(Packed >> IM_COL32_R_SHIFT), static_cast<Uint8>(Packed >> IM_COL32_G_SHIFT), static_cast<Uint8>(Packed >> IM_COL32_B_SHIFT), static_cast<Uint8>(Packed >> IM_COL32_A_SHIFT)};
+    }
+
+    try {
+        const auto Width{static_cast<Uint32>(mNewImage.mWidth)};
+        const auto Height{static_cast<Uint32>(mNewImage.mHeight)};
+        Core::TArray<Uint8> Pixels{};
+        Pixels.resize(static_cast<std::size_t>(Width) * Height * Color.size());
+        if (std::ranges::any_of(Color, [](Uint8 Channel) { return Channel != 0; })) {
+            std::memcpy(Pixels.data(), Color.data(), Color.size());
+            for (std::size_t Filled{Color.size()}; Filled < Pixels.size();) {
+                const auto Count{std::min(Filled, Pixels.size() - Filled)};
+                std::memcpy(Pixels.data() + Filled, Pixels.data(), Count);
+                Filled += Count;
+            }
+        }
+
+        auto Texture{CoreUObject::NewObject<Asset::UTexture2D>()};
+        auto* Device{static_cast<ID3D11Device*>(mContext->GetRenderer()->GetNativeDevice())};
+        if (!Texture || !Texture->SetPixels(Width, Height, Asset::ETextureFormat::RGBA8, std::move(Pixels)) || !Texture->CreateResources(Device)) {
+            mNewImage.mError = "Cannot allocate the image at this size.";
+            return false;
+        }
+
+        Texture->SetName(Core::FilePath::ToUtf8(Path.stem()));
+        if (!Assets->SaveTexture(Path, *Texture, mNewImage.mError)) {
+            return false;
+        }
+    } catch (const std::bad_alloc&) {
+        mNewImage.mError = "There is not enough memory to create the image.";
+        return false;
+    }
+
+    mContentFilter.reset();
+    mContentSearch.fill('\0');
+    NavigateContent(Path.parent_path());
+    mSelectedContentPath = Path;
+    mRefreshContent = true;
+    mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::Texture);
+    return true;
 }
 
 void FContentBrowserWidget::CreateAnimGraph() {
@@ -1986,6 +2214,21 @@ void FContentBrowserWidget::CreateParticleSystem() {
 
     mRefreshContent = true;
     mSelectedContentPath = Path;
+}
+
+void FContentBrowserWidget::CreateWidgetAsset() {
+	Core::FString Error{};
+	std::filesystem::path Path{};
+
+	if (Engine::CreateWidgetAsset(*mContext->GetProject()->GetAssets(), mContentDirectory, "Widget", Path, Error) == nullptr) {
+		mContext->AddLog(Error.empty() ? "Cannot create the widget asset" : Error);
+
+		return;
+	}
+
+	mRefreshContent = true;
+	mSelectedContentPath = Path;
+	mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::Widget);
 }
 
 void FContentBrowserWidget::CreateLuaScript() {

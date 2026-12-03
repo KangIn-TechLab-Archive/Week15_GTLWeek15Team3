@@ -1,3 +1,9 @@
+/**
+ * @file
+ * @brief 프리미티브에 연동된 물리 형상과 디버그 표시용 선을 수집하는 함수를 선언합니다.
+ * @ingroup Engine
+ */
+
 #pragma once
 
 struct FTransform;

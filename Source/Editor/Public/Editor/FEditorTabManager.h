@@ -129,6 +129,8 @@ namespace Editor {
          * @param[in] Widget 연결하거나 등록할 콘텐츠 위젯입니다.
          * @param[in] Region 기본 배치에 사용할 도킹 영역입니다.
          * @param[in] Role 등록할 탭의 패널·주 탭·드로어 역할입니다.
+         * @param[in] Closable 사용자가 탭을 닫을 수 있는지 지정합니다.
+         * @param[in] WindowName 탭의 ImGui 창 이름입니다. 비우면 기본 이름을 사용합니다.
          * @return 같은 식별자가 없고 등록에 성공하면 true입니다.
          */
         bool RegisterWidget(Core::FString Id, Core::FString Label, Editor::FEditorWidget& Widget, Editor::EEditorDockRegion Region = Editor::EEditorDockRegion::Bottom, Editor::EEditorTabRole Role = Editor::EEditorTabRole::Panel, bool Closable = true, Core::FString WindowName = {});
@@ -139,6 +141,8 @@ namespace Editor {
          * @param[in] Label 메뉴 또는 컨트롤에 표시할 레이블입니다.
          * @param[in] Widget 연결하거나 등록할 콘텐츠 위젯입니다.
          * @param[in] Region 기본 배치에 사용할 도킹 영역입니다.
+         * @param[in] Closable 사용자가 탭을 닫을 수 있는지 지정합니다.
+         * @param[in] WindowName 탭의 ImGui 창 이름입니다. 비우면 기본 이름을 사용합니다.
          * @return 같은 식별자가 없고 등록에 성공하면 true입니다.
          */
         bool RegisterWidget(Core::FString Id, Core::FString Label, std::unique_ptr<Editor::FEditorWidget> Widget, Editor::EEditorDockRegion Region = Editor::EEditorDockRegion::Bottom, bool Closable = true, Core::FString WindowName = {});
@@ -159,6 +163,8 @@ namespace Editor {
          * @param[in] Label 메뉴 또는 컨트롤에 표시할 레이블입니다.
          * @param[in] Spawner 필요할 때 콘텐츠 위젯의 소유권을 반환하는 생성 콜백입니다.
          * @param[in] Role 등록할 탭의 패널·주 탭·드로어 역할입니다.
+         * @param[in] Closable 사용자가 탭을 닫을 수 있는지 지정합니다.
+         * @param[in] WindowName 탭의 ImGui 창 이름입니다. 비우면 기본 이름을 사용합니다.
          * @return 식별자가 중복되지 않고 생성 콜백이 유효하면 true입니다.
          */
         bool RegisterTabSpawner(Core::FString Id, Core::FString Label, std::function<std::unique_ptr<Editor::FEditorWidget>()> Spawner, Editor::EEditorTabRole Role = Editor::EEditorTabRole::Panel, bool Closable = true, Core::FString WindowName = {});
@@ -232,6 +238,7 @@ namespace Editor {
          * @return 드로어가 아닌 탭이 해당 영역에 있으면 true입니다.
          */
         bool HasRegion(Editor::EEditorDockRegion Region) const;
+        Core::TArray<const Editor::FEditorTab*> GetVisibleTabs(Editor::EEditorDockRegion Region) const;
 
         /**
          * @brief 관리하는 탭 또는 내부 창에 입력 포커스가 있는지 검사합니다.

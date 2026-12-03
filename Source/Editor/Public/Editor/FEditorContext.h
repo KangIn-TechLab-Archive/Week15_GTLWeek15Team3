@@ -17,7 +17,10 @@
 
 #include <filesystem>
 #include <functional>
+#include <span>
 #include <memory>
+
+class dtNavMesh;
 
 namespace PhysicsRuntime {
     class FClothingSimulationNv;
@@ -25,11 +28,16 @@ namespace PhysicsRuntime {
 
 namespace Engine {
     class FPrimitiveDrawInterface;
+    class ALandscape;
+    class FLandscapeBrush;
+    class ULandscapeComponent;
     class ALevelSequenceActor;
     class UEngine;
     class FProject;
+    class FLandscapeSculptTool;
     class UWorld;
     class AActor;
+	class APawn;
     class AStaticMeshActor;
     class ASkeletalMeshActor;
     class ACameraActor;
@@ -54,7 +62,37 @@ namespace RenderCore {
 
 namespace Editor {
 
+    class UEditorActorSubsystem;
+    class USubobjectDataSubsystem;
+	class FWorldPartitionEditorCache;
+
     class FEditorViewport;
+    struct FLandscapeCreateSettings;
+
+	// 에디터에서 사륜 차량 폰을 일괄 생성할 때 사용하는 설정 구조체
+	struct FVehicleCreateSettings {
+		Core::FString mName{"Vehicle"};
+		std::filesystem::path mBodyMeshSource{};
+		std::filesystem::path mWheelLeftMeshSource{};
+		std::filesystem::path mWheelRightMeshSource{};
+		bool mUseSameWheelMesh{false};
+		bool mAutoFitFromMeshes{true};
+		FVector mChassisBoxExtent{2.0f, 1.0f, 0.7f};
+		float mChassisBoxCenterZ{1.5f};
+		float mChassisMassKg{1800.0f};
+		float mWheelRadius{0.5f};
+		float mWheelWidth{0.35f};
+		float mWheelMassKg{45.0f};
+		float mFrontWheelX{1.3f};
+		float mRearWheelX{-1.3f};
+		float mWheelTrackHalfY{1.2f};
+		float mWheelCenterZ{0.5f};
+		float mMaxCompression{0.35f};
+		float mMaxDroop{0.35f};
+		float mSpringStrength{45000.0f};
+		float mDamperRate{5500.0f};
+		bool mAttachDriveScriptAndCamera{true};
+	};
 
     /**
      * @brief 명시적인 편집 월드와 선택을 소유하고 패널, 콘솔과 기즈모의 편집 요청을 처리합니다.
@@ -75,6 +113,8 @@ namespace Editor {
              * @brief 장면을 직렬화한 바이트 배열입니다.
              */
             Core::TArray<Uint8> mBytes{};
+
+            Core::TArray<std::pair<Core::FGuid, std::shared_ptr<const dtNavMesh>>> mBakedNavMeshes{};
 
             /**
              * @brief 복원할 선택 액터 GUID 목록입니다.
@@ -254,6 +294,21 @@ namespace Editor {
          * @return 편집 월드의 비소유 주소이며 만료되면 nullptr입니다.
          */
         Engine::UWorld* GetWorld() const;
+        /**
+         * @brief 이 컨텍스트가 사용하는 엔진을 조회합니다.
+         * @return 엔진의 비소유 주소입니다. 연결되지 않았으면 nullptr입니다.
+         */
+        Engine::UEngine* GetEngine() const;
+        /**
+         * @brief 이 컨텍스트를 사용하는 에디터 엔진의 액터 서비스를 조회합니다.
+         * @return 액터 서브시스템의 비소유 주소입니다. 활성 컨텍스트와 일치하지 않거나 서비스가 없으면 nullptr입니다.
+         */
+        Editor::UEditorActorSubsystem* GetEditorActorSubsystem() const;
+        /**
+         * @brief 연결된 엔진에서 컴포넌트 계층과 편집 서비스를 조회합니다.
+         * @return 컴포넌트 서브시스템의 비소유 주소입니다. 엔진이나 서비스가 없으면 nullptr입니다.
+         */
+        Editor::USubobjectDataSubsystem* GetSubobjectDataSubsystem() const;
 
         /**
          * @brief 편집 월드의 수정 허용 여부를 검사합니다.
@@ -335,6 +390,13 @@ namespace Editor {
         CoreUObject::UObject* ResolveObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
 
         /**
+         * @brief 현재 선택 상태와 액터의 선택 정책으로 객체를 선택할 수 있는지 확인합니다.
+         * @param[in] Handle 현재 편집 월드에 속해야 하는 비소유 객체 참조입니다.
+         * @return 플레이 잠금이나 상태 전환이 없고 객체를 선택할 수 있으면 true입니다.
+         */
+        bool CanSelectObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
+
+        /**
          * @brief 유효한 액터를 선택하고 액터를 편집 대상으로 지정합니다.
          * @param[in] Handle 같은 편집 월드의 액터 핸들입니다.
          * @return 선택을 수락하면 true이며 잘못된 요청은 기존 선택을 유지합니다.
@@ -364,6 +426,13 @@ namespace Editor {
          * @return 대상 객체들의 세대 핸들을 담은 배열입니다.
          */
         Core::TArray<CoreUObject::TObjectRef<Engine::AActor>> GetSelectedActors() const;
+
+        /**
+         * @brief 변환 대상과 편집 가능한 Transform 프로퍼티를 확인한 뒤 소유 액터의 변환 정책을 적용합니다.
+         * @param[in] Handle 액터 또는 씬 컴포넌트의 비소유 참조입니다.
+         * @return 현재 편집 상태에서 해당 변환을 수정할 수 있으면 true입니다.
+         */
+        bool CanTransformObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
 
         /**
          * @brief 선택 컴포넌트 또는 선택 액터들의 루트 변환 대상을 수집합니다.
@@ -424,6 +493,32 @@ namespace Editor {
          * @return 월드가 소유한 새 액터의 비소유 주소이며 실패하면 nullptr입니다.
          */
         Engine::AActor* SpawnActorPreset(const Core::FString& Preset, const FTransform& Placement);
+
+        bool BuildNavigation();
+
+        /**
+         * @brief 지정한 중심과 격자 설정으로 지형과 스트리밍 영역을 실행 취소 가능한 장면 편집으로 생성합니다.
+         * @param[in] Settings 지형의 중심 위치, 격자 크기, 영역 배치와 높이맵 경로입니다.
+         * @param[out] Error 실패 원인을 받습니다. 호출 시 먼저 비웁니다.
+         * @return 루트 지형과 모든 영역을 생성했으면 true입니다.
+         */
+        bool CreateLandscape(const Editor::FLandscapeCreateSettings& Settings, Core::FString& Error);
+        bool SculptLandscape(Engine::ALandscape& Landscape, const Engine::ULandscapeComponent& HitTile, std::span<const FVector2> Centers, const Engine::FLandscapeBrush& Brush, const Engine::FLandscapeSculptTool& Tool, float Seconds, bool Lower);
+        /**
+         * @brief 현재 설정으로 기존 지형의 스트리밍 영역을 다시 빌드하고 장면 변경을 기록합니다.
+         * @param[in] Landscape 편집 월드에서 다시 빌드할 루트 지형 참조입니다.
+         * @return 지형 영역을 다시 생성했으면 true입니다. 빌드 실패 원인은 로그에 기록합니다.
+         */
+        bool BuildLandscape(CoreUObject::TObjectRef<Engine::ALandscape> Landscape);
+
+		// 선택한 차체와 바퀴 메시로 사륜 차량 폰을 실행 취소 가능한 편집으로 생성
+		Engine::APawn* CreateVehicle(const Editor::FVehicleCreateSettings& Settings, Core::FString& Error);
+
+		// 콘텐츠 브라우저나 다른 패널에서 차량 생성 모달 열기를 요청
+		void RequestNewVehicleModal(const std::filesystem::path& PreferredDirectory = {});
+
+		// 대기 중인 차량 생성 모달 열기 요청을 소비
+		bool ConsumeNewVehicleModalRequest(std::filesystem::path& OutPreferredDirectory);
 
         /**
          * @brief 편집 월드에 기본 카메라 액터를 생성합니다.
@@ -493,6 +588,17 @@ namespace Editor {
         bool SetActorsVisible(const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>& Actors, bool Visible);
 
         /**
+         * @brief 현재 유효한 선택 중 변환이 잠긴 액터가 있는지 확인합니다.
+         * @return 선택에 잠긴 액터가 하나라도 있으면 true입니다.
+         */
+        bool HasSelectedTransformLockedActors() const;
+        /**
+         * @brief 잠긴 선택 액터가 하나라도 있으면 모두 잠금 해제하고, 그렇지 않으면 모두 잠급니다.
+         * @return 장면을 편집할 수 있고 대상 액터들의 잠금 변경을 기록했으면 true입니다.
+         */
+        bool ToggleSelectedActorsTransformLock();
+
+        /**
          * @brief 객체 소속과 프로퍼티 편집 권한을 검사합니다.
          * @param[in] Handle 편집할 객체 핸들입니다.
          * @param[in] Property 객체 클래스의 프로퍼티입니다.
@@ -552,12 +658,17 @@ namespace Editor {
          * @return 컨텍스트가 유지하는 경로의 참조입니다.
          */
         const std::filesystem::path& GetScenePath() const;
+		Uint64 GetSceneRevision() const;
+		FWorldPartitionEditorCache& GetWorldPartitionCache();
 
         /**
          * @brief 마지막 저장 이후 변경 여부를 반환합니다.
          * @return 저장하지 않은 변경이 있으면 true입니다.
          */
         bool IsSceneDirty() const;
+
+		// 에디터 카메라 이동을 제외하고 실제 씬 액터나 설정에 미저장 변경이 있는지 확인
+		bool HasUnsavedSceneEdits() const;
 
         /**
          * @brief 프로퍼티 편집을 거치지 않은 장면 변경을 수정 상태로 표시합니다.
@@ -892,6 +1003,32 @@ namespace Editor {
         void AssignSelection(const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>>& Actors, CoreUObject::TObjectRef<CoreUObject::UObject> Object);
 
         /**
+         * @brief 객체에서 선택 처리에 사용할 액터를 얻습니다.
+         * @param[in] Object 선택 후보의 비소유 주소입니다.
+         * @return 컴포넌트의 소유 액터 또는 입력 액터입니다. 해당하는 액터가 없으면 nullptr입니다.
+         */
+        static Engine::AActor* GetSelectionActor(CoreUObject::UObject* Object);
+        /**
+         * @brief 월드에서 참조를 해석하고 객체 또는 소유 액터의 선택 정책을 적용합니다.
+         * @param[in] Handle 선택 후보의 비소유 객체 참조입니다.
+         * @return 유효하고 선택 가능한 객체의 비소유 주소입니다. 조건을 만족하지 않으면 nullptr입니다.
+         */
+        CoreUObject::UObject* ResolveSelectableObject(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
+
+        /**
+         * @brief 액터 또는 씬 컴포넌트의 실제 변환 대상을 구합니다.
+         * @param[in] Handle 편집할 객체의 비소유 참조입니다.
+         * @return 액터의 루트 또는 입력 씬 컴포넌트의 비소유 주소입니다. 대상이 없으면 nullptr입니다.
+         */
+        Engine::USceneComponent* ResolveTransformTarget(CoreUObject::TObjectRef<CoreUObject::UObject> Handle) const;
+        /**
+         * @brief 월드의 편집 상태와 리플렉션 플래그로 프로퍼티 쓰기를 검사합니다.
+         * @param[in] Property 수정할 프로퍼티 메타데이터입니다.
+         * @return 편집할 수 있는 월드에서 값이 Edit이며 ReadOnly가 아니고 편집 콜백이 실행 중이 아니면 true입니다.
+         */
+        bool CanWriteProperty(const CoreUObject::FProperty* Property) const;
+
+        /**
          * @brief 현재 실행·전환 상태에서 에디터 장면을 수정할 수 있는지 확인합니다.
          * @return 장면 수정을 허용하는 상태이면 true입니다.
          */
@@ -1017,6 +1154,7 @@ namespace Editor {
          * @brief 현재 장면 파일 경로입니다.
          */
         std::filesystem::path mScenePath{};
+		std::unique_ptr<FWorldPartitionEditorCache> mWorldPartitionCache{};
 
         /**
          * @brief 실행 취소·다시 실행할 장면 편집 명령 목록입니다.
@@ -1103,6 +1241,9 @@ namespace Editor {
          * @brief 그림자 아틀라스 검사 창의 표시 상태입니다.
          */
         bool mShadowAtlasOpen{};
+
+		bool mNewVehicleModalRequested{};
+		std::filesystem::path mNewVehiclePreferredDirectory{};
 
         /**
          * @brief 마지막 항목을 주 대상으로 사용하는 편집 월드의 액터 선택 집합입니다.

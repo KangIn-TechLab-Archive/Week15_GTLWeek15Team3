@@ -6,7 +6,9 @@ cbuffer DeferredConstants : register(b0) {
     row_major float4x4 InverseViewProjection;
     float2 InverseSize;
     uint ViewMode;
-    uint Padding;
+    uint DirectionalShadowCount;
+    float3 DirectionalShadowDirection;
+    uint DirectionalShadowStart;
 };
 
 Texture2D<float4> SurfaceColor : register(t11);
@@ -17,6 +19,7 @@ Texture2D<float4> SurfaceAmbient : register(t15);
 Texture2D<float4> SurfaceReflection : register(t16);
 Texture2D<float> SceneDepth : register(t17);
 Texture2D<uint2> SceneStencil : register(t18);
+Texture2D<float> DirectionalShadowMask : register(t19);
 
 static const uint ReceivesDecalsStencil = {1};
 static const uint SurfaceStencil = {2};
@@ -70,6 +73,25 @@ float3 VisualizeMaterialBuffer(int3 Texel) {
     }
 }
 
+float DirectionalShadowProjection(float4 Pixel : SV_POSITION) : SV_TARGET {
+    const int3 Texel = {int3(int2(Pixel.xy), 0)};
+    const uint Stencil = {SceneStencil.Load(Texel).g};
+
+    if ((Stencil & SurfaceStencil) == 0 || (Stencil & PrelitStencil) != 0 || SurfaceSpecular.Load(Texel).w <= 0.0f) {
+        return 1.0f;
+    }
+
+    const float4 NormalData = {SurfaceNormal.Load(Texel)};
+    const float3 Normal = {SafeNormal(NormalData.xyz)};
+    if (NormalData.w < 0.0f || dot(Normal, -DirectionalShadowDirection) <= 0.0f) {
+        return 1.0f;
+    }
+
+    const float2 Ndc = {Pixel.xy * InverseSize * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f)};
+    const float3 Position = {ReconstructWorld(Ndc, SceneDepth.Load(Texel))};
+    return DirectionalShadowVisibility(DirectionalShadowStart, DirectionalShadowCount, DirectionalShadowDirection, Position, Normal, Pixel.xy);
+}
+
 float4 PixelMain(float4 Pixel : SV_POSITION) : SV_TARGET {
     const int3 Texel = {int3(int2(Pixel.xy), 0)};
     const uint Stencil = {SceneStencil.Load(Texel).g};
@@ -109,7 +131,8 @@ float4 PixelMain(float4 Pixel : SV_POSITION) : SV_TARGET {
 
     const float4 Emission = {SurfaceEmission.Load(Texel)};
     const float4 Ambient = {SurfaceAmbient.Load(Texel)};
-    if (ViewMode == GouraudView) {
+    const bool UsePixelLighting = {Ambient.w < 0.0f};
+    if (ViewMode == GouraudView && !UsePixelLighting) {
         return float4(Color.rgb * Ambient.rgb + Emission.rgb, Color.a);
     }
 
@@ -120,7 +143,8 @@ float4 PixelMain(float4 Pixel : SV_POSITION) : SV_TARGET {
     const float3 Position = {ReconstructWorld(Ndc, Depth)};
     const bool ReceiveShadows = {Specular.w > 0.0f};
     const float2 SpecularParameters = {float2(ViewMode == LambertView ? 0.0f : 1.0f, NormalData.w)};
-    const FLighting Total = {AccumulatePixelLighting(Pixel.xy, Position, Normal, Ambient.rgb, SpecularParameters, ReceiveShadows)};
+    const float DirectionalShadow = {DirectionalShadowCount > 0 ? DirectionalShadowMask.Load(Texel) : -1.0f};
+    const FLighting Total = {AccumulatePixelLighting(Pixel.xy, Position, Normal, Ambient.rgb, SpecularParameters, ReceiveShadows, DirectionalShadow)};
     const float3 Lit = {Color.rgb * Total.mDiffuse + Total.mSpecular * Specular.rgb + Emission.rgb + Total.mAmbient * Reflection.rgb};
 
     return float4(Lit, Color.a);

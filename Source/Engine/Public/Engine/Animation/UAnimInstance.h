@@ -380,6 +380,12 @@ namespace Engine {
          */
         const FSequenceBoneMapping& GetSequenceBoneMapping(const Asset::UAnimSequence& Sequence);
 
+        friend struct FAnimNode_SequencePlayer;
+        friend class USkeletalMeshComponent;
+
+        void QueueSequenceNotifies(const Asset::UAnimSequence& Sequence, double PreviousTime, double CurrentTime, double DeltaTime, bool Looping, bool PlaybackStarted);
+        Core::TArray<Core::FString> TakeAnimNotifies();
+
     private:
 
         /**
@@ -448,6 +454,7 @@ namespace Engine {
          * @brief 동일 갱신에서 중복 평가하지 않도록 기록하는 포즈 노드 집합입니다.
          */
         Core::TMap<Engine::FAnimNode_Base*, bool> mUpdatedNodes{};
+        Core::TArray<Core::FString> mAnimNotifies{};
     };
 
 }

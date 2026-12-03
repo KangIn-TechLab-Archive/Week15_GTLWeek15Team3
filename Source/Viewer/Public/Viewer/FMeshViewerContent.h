@@ -69,6 +69,7 @@ namespace Viewer {
          */
         bool SetAsset(CoreUObject::UObject* Object, Asset::EAssetType Type, Core::FString& Error);
         bool SetMaterialPreviewPrimitive(Engine::EPrimitiveType Type, Core::FString& Error);
+        bool SetMaterialPreviewMesh(Asset::UStaticMesh& Mesh, Core::FString& Error);
 
         /**
          * @brief 콘텐츠가 렌더링 또는 촬영 준비에 사용할 수 있는 상태인지 확인합니다.
@@ -166,6 +167,9 @@ namespace Viewer {
          * @brief 천 시뮬레이션 결과를 비워 천 섹션을 스키닝 위치로 그리게 합니다.
          */
         void ClearClothSimulationData();
+
+    private:
+        bool ApplyMaterialPreviewMesh(Asset::UStaticMesh& Mesh, const FMatrix& Transform, Core::FString& Error);
 
     private:
 

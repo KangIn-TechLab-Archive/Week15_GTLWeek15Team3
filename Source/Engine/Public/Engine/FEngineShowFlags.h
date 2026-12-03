@@ -80,6 +80,11 @@ namespace Engine {
          */
         bool mCollision{};
 
+        bool mNavigation{};
+        bool mMovementPaths{};
+        bool mLandscapeLodColors{};
+        bool mLandscapeWireframeOnTop{};
+
         /**
          * @brief 월드 그리드 표시 여부입니다.
          */

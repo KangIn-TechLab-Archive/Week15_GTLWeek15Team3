@@ -28,8 +28,11 @@ namespace Engine {
 
 namespace Renderer {
 
+    struct FDirectionalShadowCull;
+
     class FRenderer;
     class FScene;
+    struct FLandscapeViewLods;
     struct FScenePrimitive;
 
     /**
@@ -87,7 +90,7 @@ namespace Renderer {
          * @param[out] Primitives 드로 목록에 포함된 프리미티브 수를 받습니다.
          * @return 패스에 필요한 기본 파이프라인을 준비하면 true입니다.
          */
-        bool BuildCommands(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const FMatrix& ViewProjection, Core::TArray<Renderer::FMeshDrawCommand>& Commands, Uint32& Primitives);
+        bool BuildCommands(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const FMatrix& ViewProjection, const FLandscapeViewLods* LandscapeLods, const FDirectionalShadowCull* DirectionalShadowCull, Core::TArray<Renderer::FMeshDrawCommand>& Commands, Uint32& Primitives);
 
     protected:
         /**

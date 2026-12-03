@@ -46,6 +46,12 @@ namespace Asset {
             return false;
         }
 
+        if (!mNotifies.empty() && mNotifies.back().mTime > DataModel.GetPlayLength()) {
+            Error = "Animation notify is outside the new sequence length";
+
+            return false;
+        }
+
         mDataModel = std::move(DataModel);
 
         return true;
@@ -53,6 +59,29 @@ namespace Asset {
 
     const Asset::FAnimDataModel& UAnimSequence::GetDataModel() const {
         return mDataModel;
+    }
+
+    const Core::TArray<Asset::FAnimNotifyEvent>& UAnimSequence::GetNotifies() const {
+        return mNotifies;
+    }
+
+    bool UAnimSequence::SetNotifies(Core::TArray<Asset::FAnimNotifyEvent> Notifies, Core::FString& Error) {
+        const double Length{ GetPlayLength() };
+
+        for (const Asset::FAnimNotifyEvent& Notify : Notifies) {
+            const Core::FString& Name{ Notify.mName };
+
+            if (Name.find_first_not_of(" \t") == Core::FString::npos || Name.find_first_of("\r\n") != Core::FString::npos || Name.find('\0') != Core::FString::npos || !std::isfinite(Notify.mTime) || Notify.mTime < 0.0 || Notify.mTime > Length) {
+                Error = "Invalid animation notify name or time";
+
+                return false;
+            }
+        }
+
+        std::ranges::stable_sort(Notifies, {}, &Asset::FAnimNotifyEvent::mTime);
+        mNotifies = std::move(Notifies);
+
+        return true;
     }
 
     const Core::FString& UAnimSequence::GetAssetPath() const {

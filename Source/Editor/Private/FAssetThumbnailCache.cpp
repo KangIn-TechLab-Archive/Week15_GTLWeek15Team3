@@ -20,6 +20,16 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/PrimitiveMesh.h"
+#include "Engine/FRenderTarget.h"
+#include "Engine/FSceneInterface.h"
+#include "Engine/FSceneView.h"
+#include "Engine/FSceneViewFamily.h"
+#include "Engine/UI/FWidgetDrawList.h"
+#include "Engine/UI/UProgressBar.h"
+#include "Engine/UI/UTextBlock.h"
+#include "Engine/UI/UUserWidget.h"
+#include "Engine/UI/UWidgetAsset.h"
+#include "Engine/UI/WidgetAssets.h"
 #include "PhysicsRuntime/UPhysicsAsset.h"
 #include "RenderCore/IRendererModule.h"
 
@@ -110,7 +120,7 @@ FAssetThumbnailCache::~FAssetThumbnailCache() {
 }
 
 bool FAssetThumbnailCache::Supports(Asset::EAssetType Type) {
-    return Viewer::FAssetViewer::Supports(Type) || Type == Asset::EAssetType::BlendSpace || Type == Asset::EAssetType::AnimGraph || Type == Asset::EAssetType::PhysicsAsset;
+    return Viewer::FAssetViewer::Supports(Type) || Type == Asset::EAssetType::BlendSpace || Type == Asset::EAssetType::AnimGraph || Type == Asset::EAssetType::PhysicsAsset || Type == Asset::EAssetType::Widget;
 }
 
 void FAssetThumbnailCache::BeginFrame() {
@@ -142,6 +152,7 @@ void FAssetThumbnailCache::FlushSavedThumbnails() {
 
 void FAssetThumbnailCache::Invalidate() {
     ++mGeneration;
+    mTexturePaths.clear();
     mRequests.clear();
     mCaptureViewer.Close(false);
     mCaptureMaterial.reset();
@@ -189,6 +200,24 @@ void* FAssetThumbnailCache::GetThumbnail(const std::filesystem::path& Path, Asse
     return Thumbnail.mCapture != nullptr ? Thumbnail.mCapture->GetNativeTexture() : nullptr;
 }
 
+void* FAssetThumbnailCache::GetTextureThumbnail(const Core::FGuid& Guid) {
+    return GetThumbnail(GetTexturePath(Guid), Asset::EAssetType::Texture);
+}
+
+std::filesystem::path FAssetThumbnailCache::GetTexturePath(const Core::FGuid& Guid) {
+    if (mAssets == nullptr || !Guid.IsValid()) {
+        return {};
+    }
+
+    const auto [Found, Inserted]{mTexturePaths.try_emplace(Guid)};
+    if (Inserted) {
+        Core::FString Error{};
+        Found->second = mAssets->FindAssetPath(Guid, Error);
+    }
+
+    return Found->second;
+}
+
 void FAssetThumbnailCache::ProcessRequests() {
     for (Uint32 Check{}; Check < 8 && !mRequests.empty(); ++Check) {
         const FPendingThumbnail Pending{std::move(mRequests.front())};
@@ -221,7 +250,7 @@ void FAssetThumbnailCache::ProcessRequests() {
             Thumbnail.mFileTime = FileTime;
             Thumbnail.mEmbedded = false;
 
-            if (!Code && Path.extension() == L".masset") {
+            if (!Code && Path.extension() == L".masset" && Pending.mType != Asset::EAssetType::MaterialInstance) {
                 auto Capture{LoadEmbeddedThumbnail(Path, Pending.mType)};
                 if (Capture != nullptr) {
                     ReplaceCapture(Thumbnail, std::move(Capture));
@@ -259,7 +288,7 @@ void FAssetThumbnailCache::ProcessRequests() {
 }
 
 void FAssetThumbnailCache::QueueSavedThumbnail(const std::filesystem::path& Path, Asset::EAssetType Type) {
-    if (!Supports(Type) || Path.extension() != L".masset") {
+    if (!Supports(Type) || Path.extension() != L".masset" || Type == Asset::EAssetType::MaterialInstance) {
         return;
     }
 
@@ -343,13 +372,56 @@ std::unique_ptr<Viewer::FViewerCapture> FAssetThumbnailCache::LoadEmbeddedThumbn
 }
 
 std::unique_ptr<Viewer::FViewerCapture> FAssetThumbnailCache::CaptureThumbnail(const FPendingThumbnail& Pending, CoreUObject::UObject* Object, Core::FString& Error) {
+	if (Pending.mType == Asset::EAssetType::Widget) {
+		const Engine::UWidgetAsset* WidgetAsset{CoreUObject::Cast<Engine::UWidgetAsset>(Object)};
+
+		if (WidgetAsset == nullptr || mRenderer == nullptr) {
+			return nullptr;
+		}
+
+		// 위젯 에셋을 실제 게임 UI 렌더러로 오프스크린 렌더링해 썸네일 생성
+		Engine::FWidgetAssetBindings Bindings{};
+		std::unique_ptr<Engine::UUserWidget> Instance{WidgetAsset->CreateUserWidget(mAssets, &Bindings)};
+
+		if (Instance == nullptr) {
+			return nullptr;
+		}
+
+		if (Bindings.mProgressBar != nullptr) {
+			Bindings.mProgressBar->SetPercentImmediate(0.65f);
+		}
+
+		if (Bindings.mPercentText != nullptr) {
+			Bindings.mPercentText->SetText("65%");
+		}
+
+		Engine::FWidgetDrawList DrawList{};
+		const float SizeFloat{static_cast<float>(ThumbnailSize)};
+		Instance->CollectDrawCommands({0.0f, 0.0f, SizeFloat, SizeFloat}, 1.0f, 0, DrawList);
+		DrawList.SortByZOrder();
+
+		std::unique_ptr<Engine::FRenderTarget> Target{mRenderer->CreateRenderTarget(ThumbnailSize, ThumbnailSize)};
+
+		if (Target == nullptr) {
+			return nullptr;
+		}
+
+		// 빈 씬이나 가짜 카메라 없이 UI 전용 패스로 썸네일을 렌더링
+		mRenderer->ClearViewportRenderTarget(Target.get());
+		mRenderer->RenderViewportUI(Target.get(), DrawList, {SizeFloat, SizeFloat});
+
+		std::unique_ptr<Asset::UTexture2D> Texture{mRenderer->CaptureRenderTarget(*Target, Error)};
+
+		return Texture != nullptr ? std::make_unique<Viewer::FViewerCapture>(std::move(Texture)) : nullptr;
+	}
+
     std::unique_ptr<Viewer::FViewerCapture> Capture{};
 
     if (Object != nullptr && BindCaptureAsset(Pending, Object, Error)) {
         const auto* Sequence{CoreUObject::Cast<Asset::UAnimSequence>(Object)};
         const auto Prepared{Sequence != nullptr ? mCaptureViewer.PrepareCapture(Viewer::FViewerCaptureState{Sequence->GetPlayLength() * 0.25}, Error) : mCaptureViewer.PrepareCapture(Error)};
         if (Prepared == Viewer::EViewerPrepareResult::Ready && mCaptureViewer.Resize(ThumbnailSize, ThumbnailSize) && mCaptureViewer.Fit()) {
-            mCaptureViewer.SetViewMode(Pending.mType == Asset::EAssetType::Material ? Engine::EViewMode::Lit : Engine::EViewMode::Unlit);
+            mCaptureViewer.SetViewMode(Pending.mType == Asset::EAssetType::Material || Pending.mType == Asset::EAssetType::MaterialInstance ? Engine::EViewMode::Lit : Engine::EViewMode::Unlit);
             Capture = mCaptureViewer.Capture(Error, true);
         }
     }
@@ -467,6 +539,25 @@ std::size_t FAssetThumbnailCache::MaterialSignature(const Asset::UMaterial* Mate
         return 0;
     }
 
+    if (Material->GetMaterialGraph()) {
+        const auto& Program{Material->GetMaterialGraphProgram()};
+        std::size_t Hash{std::hash<Core::FString>{}(Program.mCodeKey) ^ static_cast<std::size_t>(Material->IsTwoSided())};
+        for (Index_t Slot{}; Slot < Program.mTextures.size(); ++Slot) {
+            const auto* Texture{Material->GetEffectiveGraphTexture(Slot)};
+            if (Texture != nullptr) {
+                Hash ^= Core::FGuidHash{}(Texture->GetGuid()) + 0x9E3779B9 + (Hash << 6) + (Hash >> 2);
+            }
+        }
+
+        for (const FVector4& Parameter : Material->GetEffectiveGraphParameters()) {
+            for (float Value : Parameter.ToArray()) {
+                Hash ^= std::bit_cast<Uint32>(Value) + 0x9E3779B9 + (Hash << 6) + (Hash >> 2);
+            }
+        }
+
+        return Hash;
+    }
+
     std::size_t Hash{std::hash<Core::FString>{}(Material->GetShader().GetGuid().ToString() + (Material->GetShader() != nullptr ? Material->GetShader()->GetSourcePath() + Material->GetShader()->GetEntryPoint() : Core::FString{}))};
 
     if (Material->GetShader() != nullptr) {
@@ -500,6 +591,7 @@ CoreUObject::UObject* FAssetThumbnailCache::LoadAsset(const std::filesystem::pat
     case Asset::EAssetType::SkeletalMesh:
         return mAssets->LoadSkeletalMesh(Path, Error);
     case Asset::EAssetType::Material:
+    case Asset::EAssetType::MaterialInstance:
         return Path.empty() ? mDefaultMaterial.get() : mAssets->LoadMaterial(Path, Error);
     case Asset::EAssetType::Skeleton:
         return mAssets->LoadSkeleton(Path, Error);
@@ -513,6 +605,8 @@ CoreUObject::UObject* FAssetThumbnailCache::LoadAsset(const std::filesystem::pat
         return mAssets->LoadAnimGraph(Path, Error);
     case Asset::EAssetType::PhysicsAsset:
         return mAssets->LoadPhysicsAsset(Path, Error);
+	case Asset::EAssetType::Widget:
+		return Engine::LoadWidgetAsset(*mAssets, Path, Error);
     default:
         return nullptr;
     }

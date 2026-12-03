@@ -9,6 +9,7 @@
 #include "Editor/FEditorContext.h"
 #include "Editor/FEditorViewport.h"
 #include "Editor/FPlayInEditorSession.h"
+#include "Editor/Subsystem/ULevelEditorSubsystem.h"
 #include "Editor/FGameExporter.h"
 #include "Editor/FProjectDialog.h"
 #include "Core/FAtomicFileWriter.h"
@@ -64,8 +65,9 @@ namespace {
 
 }
 
-FEditorCommands::FEditorCommands(FEditorContext* Context, FPlayInEditorSession* PlaySession, FEditorViewportLayout& ViewportLayout, Platform::FWindowsApplication* Platform, FMessageBox& Messages)
+FEditorCommands::FEditorCommands(FEditorContext* Context, ULevelEditorSubsystem& LevelEditor, FPlayInEditorSession* PlaySession, FEditorViewportLayout& ViewportLayout, Platform::FWindowsApplication* Platform, FMessageBox& Messages)
 	: mContext{Context},
+	  mLevelEditor{LevelEditor},
 	  mPlaySession{PlaySession},
 	  mViewportLayout{ViewportLayout},
 	  mPlatform{Platform},
@@ -128,7 +130,7 @@ void FEditorCommands::SaveLevel(bool SaveAs) {
     const auto Path{SaveAs || mContext->GetScenePath().empty() ? ChooseFile(true) : mContext->GetScenePath()};
 
     if (!Path.empty()) {
-        mContext->SaveScene(Path);
+        mLevelEditor.SaveLevel(Path);
         if (mContentChanged) {
             mContentChanged();
         }
@@ -146,7 +148,7 @@ void FEditorCommands::SetCurrentLevelAsStartup() {
     const bool WasStartup{IsStartupLevel(*Project, Path)};
     Core::FString Error{};
 
-    if (!mContext->SaveScene(Path)) {
+    if (!mLevelEditor.SaveLevel(Path)) {
         return;
     }
 
@@ -171,13 +173,13 @@ void FEditorCommands::OpenLevel() {
 
 void FEditorCommands::OpenLevel(const std::filesystem::path& Path) {
     ConfirmSceneChange([this, Path]() {
-        mContext->LoadScene(Path);
+        mLevelEditor.LoadLevel(Path);
     });
 }
 
 void FEditorCommands::NewLevel() {
     ConfirmSceneChange([this]() {
-        mContext->NewScene();
+        mLevelEditor.NewLevel();
     });
 }
 
@@ -187,7 +189,7 @@ void FEditorCommands::RequestPlay() {
     }
 
     if (mViewportLayout.CanChangeLayout()) {
-        mPlaySession->Start(&mPlatform->GetInput());
+        mLevelEditor.RequestPlay(&mPlatform->GetInput());
     }
 }
 
@@ -235,7 +237,7 @@ void FEditorCommands::ConfirmSceneChange(std::function<void()> Action) {
     if (mContext->IsSceneDirty()) {
         Prompts.push_back({"Scene", "Save changes to the current scene?", [this]() {
             const auto Path{mContext->GetScenePath().empty() ? ChooseFile(true) : mContext->GetScenePath()};
-            const bool Saved{!Path.empty() && mContext->SaveScene(Path)};
+            const bool Saved{!Path.empty() && mLevelEditor.SaveLevel(Path)};
 
             if (Saved && mContentChanged) {
                 mContentChanged();

@@ -14,8 +14,12 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <utility>
 #include <imgui.h>
+#include <imgui_stdlib.h>
+#pragma warning(push, 0)
 #include <imgui_neo_sequencer.h>
+#pragma warning(pop)
 
 using namespace Core::Literals;
 
@@ -200,28 +204,36 @@ FAnimSequenceTimeline::~FAnimSequenceTimeline() = default;
 void FAnimSequenceTimeline::Reset(const Asset::UAnimSequence& Sequence) {
     mEndFrame = std::max(static_cast<Int32>(Sequence.GetDataModel().GetNumberOfFrames()), 1);
     ++mSequenceRevision;
+    SelectNotify(Sequence, -1);
+    mDraggingNotify = false;
 }
 
-void FAnimSequenceTimeline::Draw(Viewer::FAnimationViewerContent& Preview, const Asset::UAnimSequence& Sequence, float Height) {
+bool FAnimSequenceTimeline::Draw(Viewer::FAnimationViewerContent& Preview, Asset::UAnimSequence& Sequence, float Height, bool CanEdit, Core::FString& Error) {
+    bool Changed{};
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(24, 24, 24, 255));
 
     if (ImGui::BeginChild("##AnimationTimeline", {0.0f, Height}, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         const float BarHeight{ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y + ImGui::GetStyle().ItemSpacing.y};
-        DrawTimeArea(Preview, Sequence, std::max(ImGui::GetContentRegionAvail().y - BarHeight, 1.0f));
+        const float TimeAreaHeight{ std::max(ImGui::GetContentRegionAvail().y - BarHeight - ImGui::GetFrameHeightWithSpacing(), 1.0f) };
+        Changed = DrawTimeArea(Preview, Sequence, TimeAreaHeight, CanEdit, Error);
+        Changed |= DrawNotifyControls(Sequence, Preview.GetPosition(), CanEdit, Error);
         DrawTransportBar(Preview, Sequence);
     }
 
     ImGui::EndChild();
     ImGui::PopStyleColor();
+
+    return Changed;
 }
 
-void FAnimSequenceTimeline::DrawTimeArea(Viewer::FAnimationViewerContent& Preview, const Asset::UAnimSequence& Sequence, float Height) {
+bool FAnimSequenceTimeline::DrawTimeArea(Viewer::FAnimationViewerContent& Preview, Asset::UAnimSequence& Sequence, float Height, bool CanEdit, Core::FString& Error) {
     if (!ImGui::BeginChild("##AnimationTimeArea", {0.0f, Height}, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         ImGui::EndChild();
 
-        return;
+        return false;
     }
 
+    bool Changed{};
     const double Rate{Sequence.GetDataModel().GetFrameRate().AsDecimal()};
     const Int32 CurrentFrame{static_cast<Int32>(std::clamp(std::floor(Preview.GetPosition() * Rate + 0.0001), 0.0, static_cast<double>(mEndFrame)))};
     Int32 Frame{CurrentFrame};
@@ -237,6 +249,7 @@ void FAnimSequenceTimeline::DrawTimeArea(Viewer::FAnimationViewerContent& Previe
             ImGui::EndNeoTimeLine();
         }
 
+        Changed = DrawNotifyTrack(Sequence, CanEdit, Error);
         ImGui::EndNeoSequencer();
     }
 
@@ -247,6 +260,195 @@ void FAnimSequenceTimeline::DrawTimeArea(Viewer::FAnimationViewerContent& Previe
     }
 
     ImGui::EndChild();
+
+    return Changed;
+}
+
+bool FAnimSequenceTimeline::DrawNotifyTrack(Asset::UAnimSequence& Sequence, bool CanEdit, Core::FString& Error) {
+    if (!CanEdit) {
+        mDraggingNotify = false;
+    }
+
+    if (!ImGui::BeginNeoTimelineEx("Notifies")) {
+        mDraggingNotify = false;
+
+        return false;
+    }
+
+    const Asset::FFrameRate& Rate{ Sequence.GetDataModel().GetFrameRate() };
+    const auto& Notifies{ Sequence.GetNotifies() };
+    Int32 DragFrame{ mNotifyDragStartFrame };
+
+    if (mDraggingNotify) {
+        const float Offset{ ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x / mNotifyDragFrameWidth };
+        DragFrame = static_cast<Int32>(std::clamp(mNotifyDragStartFrame + std::round(static_cast<double>(Offset)), 0.0, static_cast<double>(mEndFrame)));
+    }
+
+    Int32 HoveredNotify{ -1 };
+    Int32 HoveredFrame{};
+
+    for (Int32 Index{}; Index < static_cast<Int32>(Notifies.size()); ++Index) {
+        const Asset::FAnimNotifyEvent& Notify{ Notifies[Index] };
+        const bool Selected{ Index == mSelectedNotify };
+        Int32 Frame{ Selected && mDraggingNotify ? DragFrame : static_cast<Int32>(std::round(Notify.mTime * Rate.AsDecimal())) };
+        ImGui::PushID(Index);
+
+        if (Selected) {
+            ImGui::PushNeoSequencerStyleColor(ImGuiNeoSequencerCol_Keyframe, IM_COL32(255, 190, 60, 255));
+        }
+
+        ImGui::NeoKeyframe(&Frame);
+
+        if (ImGui::IsNeoKeyframeHovered()) {
+            HoveredNotify = Index;
+            HoveredFrame = Frame;
+        }
+
+        if (Selected) {
+            ImGui::PopNeoSequencerStyleColor();
+        }
+
+        ImGui::PopID();
+    }
+
+    if (HoveredNotify >= 0) {
+        if (mSelectedNotify >= 0) {
+            const Int32 SelectedFrame{ mDraggingNotify ? DragFrame : static_cast<Int32>(std::round(Notifies[mSelectedNotify].mTime * Rate.AsDecimal())) };
+
+            if (SelectedFrame == HoveredFrame) {
+                HoveredNotify = mSelectedNotify;
+            }
+        }
+
+        ImGui::SetTooltip("%s", Notifies[HoveredNotify].mName.c_str());
+
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !mDraggingNotify) {
+            SelectNotify(Sequence, HoveredNotify);
+            mDraggingNotify = CanEdit;
+            mNotifyDragStartFrame = HoveredFrame;
+            mNotifyDragFrameWidth = std::max(ImGui::NeoGetFrameWidth(), 0.001f);
+        }
+    }
+
+    ImGui::EndNeoTimeLine();
+
+    if (mDraggingNotify && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        mDraggingNotify = false;
+
+        if (DragFrame != mNotifyDragStartFrame) {
+            Asset::FAnimNotifyEvent Notify{ Notifies[mSelectedNotify] };
+            Notify.mTime = Rate.AsSeconds(static_cast<double>(DragFrame));
+
+            return CommitNotify(Sequence, std::move(Notify), true, Error);
+        }
+    } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        mDraggingNotify = false;
+    }
+
+    return false;
+}
+
+bool FAnimSequenceTimeline::DrawNotifyControls(Asset::UAnimSequence& Sequence, double Position, bool CanEdit, Core::FString& Error) {
+    const Asset::FFrameRate& Rate{ Sequence.GetDataModel().GetFrameRate() };
+    bool Changed{};
+    ImGui::BeginDisabled(!CanEdit);
+
+    if (ImGui::Button("+ Notify")) {
+        const double Frame{ std::clamp(std::floor(Position * Rate.AsDecimal() + 0.0001), 0.0, static_cast<double>(mEndFrame)) };
+        Changed = CommitNotify(Sequence, { "Notify", Rate.AsSeconds(Frame) }, false, Error);
+    }
+
+    const auto& Notifies{ Sequence.GetNotifies() };
+
+    if (!Notifies.empty()) {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(std::clamp(ImGui::GetContentRegionAvail().x * 0.4f, 65.0f, 180.0f));
+        const char* Current{ mSelectedNotify >= 0 ? Notifies[mSelectedNotify].mName.c_str() : "Select marker" };
+
+        if (ImGui::BeginCombo("##SelectNotify", Current)) {
+            for (Int32 Index{}; Index < static_cast<Int32>(Notifies.size()); ++Index) {
+                const Asset::FAnimNotifyEvent& Notify{ Notifies[Index] };
+                const Core::FString Label{ std::format("{} | Frame {}", Notify.mName, std::round(Notify.mTime * Rate.AsDecimal())) };
+                ImGui::PushID(Index);
+
+                if (ImGui::Selectable(Label.c_str(), Index == mSelectedNotify)) {
+                    SelectNotify(Sequence, Index);
+                }
+
+                ImGui::PopID();
+            }
+
+            ImGui::EndCombo();
+        }
+    }
+
+    if (mSelectedNotify >= 0) {
+        ImGui::SameLine();
+
+        if (ImGui::Button("Delete")) {
+            auto Edited{ Notifies };
+            Edited.erase(Edited.begin() + mSelectedNotify);
+
+            if (Sequence.SetNotifies(std::move(Edited), Error)) {
+                SelectNotify(Sequence, -1);
+                Changed = true;
+            }
+        } else {
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Name");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::PushID(mSelectedNotify);
+
+            const bool NameChanged{ ImGui::InputText("##NotifyName", &mNotifyName) };
+            const bool NameFinished{ ImGui::IsItemDeactivatedAfterEdit() };
+            ImGui::PopID();
+
+            if (NameChanged && mNotifyName.find_first_not_of(" \t") != Core::FString::npos) {
+                Asset::FAnimNotifyEvent Notify{ mNotifyName, Notifies[mSelectedNotify].mTime };
+                Changed |= CommitNotify(Sequence, std::move(Notify), true, Error);
+            }
+
+            if (NameFinished) {
+                SelectNotify(Sequence, mSelectedNotify);
+            }
+        }
+    }
+
+    ImGui::EndDisabled();
+
+    return Changed;
+}
+
+void FAnimSequenceTimeline::SelectNotify(const Asset::UAnimSequence& Sequence, Int32 Index) {
+    mSelectedNotify = Index;
+    mNotifyName = Index >= 0 ? Sequence.GetNotifies()[Index].mName : Core::FString{};
+}
+
+bool FAnimSequenceTimeline::CommitNotify(Asset::UAnimSequence& Sequence, Asset::FAnimNotifyEvent Notify, bool Replace, Core::FString& Error) {
+    auto Notifies{ Sequence.GetNotifies() };
+    Int32 Index{ mSelectedNotify };
+
+    if (Replace && Notifies[Index].mTime == Notify.mTime) {
+        Notifies[Index] = std::move(Notify);
+    } else {
+        if (Replace) {
+            Notifies.erase(Notifies.begin() + Index);
+        }
+
+        const auto Position{ std::ranges::upper_bound(Notifies, Notify.mTime, {}, &Asset::FAnimNotifyEvent::mTime) };
+        Index = static_cast<Int32>(Position - Notifies.begin());
+        Notifies.insert(Position, std::move(Notify));
+    }
+
+    if (!Sequence.SetNotifies(std::move(Notifies), Error)) {
+        return false;
+    }
+
+    SelectNotify(Sequence, Index);
+
+    return true;
 }
 
 void FAnimSequenceTimeline::StepFrame(Viewer::FAnimationViewerContent& Preview, const Asset::UAnimSequence& Sequence, Int32 Direction) {

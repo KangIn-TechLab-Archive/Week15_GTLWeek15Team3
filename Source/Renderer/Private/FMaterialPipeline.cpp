@@ -7,7 +7,9 @@
 #include "FMaterialPipeline.h"
 
 #include "FShaderInstance.h"
+#include "FVertexFactory.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace Renderer {
@@ -15,12 +17,12 @@ namespace Renderer {
     /**
      * @brief 전달된 설정과 기본값으로 FMaterialPipeline 객체를 생성합니다.
      */
-    Renderer::FMaterialPipeline::FMaterialPipeline(Renderer::EMeshPass Pass, std::shared_ptr<Renderer::FShaderInstance> VertexShader, std::shared_ptr<Renderer::FShaderInstance> PixelShader, bool TwoSided, bool Instanced, bool Skinned, bool WritesGBuffer)
+    Renderer::FMaterialPipeline::FMaterialPipeline(Renderer::EMeshPass Pass, std::shared_ptr<Renderer::FShaderInstance> VertexShader, std::shared_ptr<Renderer::FShaderInstance> PixelShader, bool TwoSided, const Renderer::FVertexFactory& VertexFactory, bool WritesGBuffer, D3D11_FILL_MODE FillMode)
 		: mPass{Pass},
-		  mSkinned{Skinned},
+		  mVertexFactory{VertexFactory},
 		  mTwoSided{TwoSided},
-		  mInstanced{Instanced && !Skinned},
 		  mWritesGBuffer{WritesGBuffer},
+		  mFillMode{FillMode},
 		  mVertexShader{std::move(VertexShader)},
 		  mPixelShader{std::move(PixelShader)} {
     }
@@ -48,14 +50,11 @@ namespace Renderer {
      * @brief 메시 인스턴스 데이터를 사용하는 파이프라인인지 반환합니다.
      */
     bool Renderer::FMaterialPipeline::IsInstanced() const {
-        return mInstanced;
+        return mVertexFactory.IsInstanced();
     }
 
-    /**
-     * @brief 객체별 본 행렬을 사용하는지 반환합니다.
-     */
-    bool Renderer::FMaterialPipeline::IsSkinned() const {
-        return mSkinned;
+    const Renderer::FVertexFactory& Renderer::FMaterialPipeline::GetVertexFactory() const {
+        return mVertexFactory;
     }
 
     bool Renderer::FMaterialPipeline::WritesGBuffer() const {
@@ -63,10 +62,10 @@ namespace Renderer {
     }
 
     /**
-     * @brief GPU 파이프라인을 만들 때 사용한 정점 셰이더의 리비전을 반환합니다.
+     * @brief GPU 파이프라인에 적용된 가장 최근 셰이더 리비전을 반환합니다.
      */
-    Uint64 Renderer::FMaterialPipeline::GetVertexRevision() const {
-        return mVertexShader != nullptr ? mVertexShader->GetRevision() : 0;
+    Uint64 Renderer::FMaterialPipeline::GetShaderRevision() const {
+        return std::max(mVertexShader != nullptr ? mVertexShader->GetRevision() : 0, mPixelShader != nullptr ? mPixelShader->GetRevision() : 0);
     }
 
     /**
@@ -90,10 +89,11 @@ namespace Renderer {
         }
 
         D3D11_RASTERIZER_DESC Description{};
-        Description.FillMode = D3D11_FILL_SOLID;
+        Description.FillMode = mFillMode;
         Description.CullMode = mTwoSided ? D3D11_CULL_NONE : D3D11_CULL_BACK;
         Description.DepthClipEnable = true;
         Description.ScissorEnable = mPass == Renderer::EMeshPass::ShadowDepth;
+        Description.AntialiasedLineEnable = mFillMode == D3D11_FILL_WIREFRAME;
 
         if (FAILED(Device->CreateRasterizerState(&Description, mRasterizer.GetAddressOf()))) {
             Error = "Cannot create the material rasterizer";

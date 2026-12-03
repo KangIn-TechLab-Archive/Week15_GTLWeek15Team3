@@ -20,7 +20,10 @@ namespace Asset {
 		  mHeight{Texture.GetSizeY()},
 		  mFormat{static_cast<Uint32>(Texture.GetFormat())},
 		  mSRGB{Texture.IsSRGB()},
-		  mDDS{!Texture.GetDDSData().empty()} {
+		  mDDS{!Texture.GetDDSData().empty()},
+		  mEditorLayerData{Texture.GetEditorLayerData()},
+		  mAddressU{static_cast<Uint32>(Texture.GetAddressU())},
+		  mAddressV{static_cast<Uint32>(Texture.GetAddressV())} {
         const auto& Data{mDDS ? Texture.GetDDSData() : Texture.GetPixels()};
 
         if (!Data.empty()) {
@@ -38,6 +41,15 @@ namespace Asset {
         Archive.Serialize("SRGB", mSRGB);
         Archive.Serialize("DDS", mDDS);
         Archive.Serialize("ImageData", mImageData);
+        const bool HasAddressModes{mAddressU != 0 || mAddressV != 0};
+        if (Archive.IsLoading() ? Archive.GetRemainingBytes() != 0 : !mEditorLayerData.empty() || HasAddressModes) {
+            Archive.Serialize("EditorLayerData", mEditorLayerData);
+        }
+
+        if (Archive.IsLoading() ? Archive.GetRemainingBytes() != 0 : HasAddressModes) {
+            Archive.Serialize("AddressU", mAddressU);
+            Archive.Serialize("AddressV", mAddressV);
+        }
     }
 
     /**
@@ -55,12 +67,13 @@ namespace Asset {
         Core::TArray<Uint8> Bytes{mImageData.begin(), mImageData.end()};
         const bool Loaded{mDDS ? Texture.SetDDSData(Bytes, mSRGB) : Texture.SetPixels(mWidth, mHeight, static_cast<Asset::ETextureFormat>(mFormat), std::move(Bytes)) && Texture.SetSRGB(mSRGB)};
 
-        if (!Loaded || Texture.GetSizeX() != mWidth || Texture.GetSizeY() != mHeight || Texture.GetFormat() != static_cast<Asset::ETextureFormat>(mFormat)) {
+        if (!Loaded || Texture.GetSizeX() != mWidth || Texture.GetSizeY() != mHeight || Texture.GetFormat() != static_cast<Asset::ETextureFormat>(mFormat) || !Texture.SetAddressModes(static_cast<Asset::ETextureAddressMode>(mAddressU), static_cast<Asset::ETextureAddressMode>(mAddressV))) {
             Error = "Invalid texture image data";
 
             return false;
         }
 
+        Texture.SetEditorLayerData(mEditorLayerData);
         return true;
     }
 

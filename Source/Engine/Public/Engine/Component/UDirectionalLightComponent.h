@@ -40,7 +40,7 @@ namespace Engine {
 
         /**
          * @brief 방향광 그림자의 캐스케이드 개수를 검증하고 변경합니다.
-         * @param[in] Count 1 이상 4 이하인 캐스케이드 개수입니다.
+         * @param[in] Count 0 이상 10 이하인 캐스케이드 개수입니다.
          * @return 입력값을 수락하고 상태를 갱신하면 true이며 잘못된 값이면 false입니다.
          */
         bool SetCascadeCount(Uint32 Count);
@@ -53,7 +53,7 @@ namespace Engine {
 
         /**
          * @brief 방향광 그림자의 최대 표시 거리를 검증하고 변경합니다.
-         * @param[in] Distance 1 이상 100000 이하인 유한한 그림자 표시 거리입니다.
+         * @param[in] Distance 0 이상 100000 이하인 유한한 그림자 표시 거리입니다.
          * @return 입력값을 수락하고 상태를 갱신하면 true이며 잘못된 값이면 false입니다.
          */
         bool SetShadowDistance(Core::FLength Distance);
@@ -66,10 +66,31 @@ namespace Engine {
 
         /**
          * @brief 각 캐스케이드 구간에서 전환에 사용하는 비율을 검증하고 변경합니다.
-         * @param[in] Fraction 0 이상 0.5 이하인 유한한 캐스케이드 전환 비율입니다.
+         * @param[in] Fraction 0 이상 0.3 이하인 유한한 캐스케이드 전환 비율입니다.
          * @return 입력값을 수락하고 상태를 갱신하면 true이며 잘못된 값이면 false입니다.
          */
         bool SetCascadeTransitionFraction(float Fraction);
+
+        float GetCascadeDistributionExponent() const;
+        bool SetCascadeDistributionExponent(float Value);
+
+        float GetShadowDistanceFadeoutFraction() const;
+        bool SetShadowDistanceFadeoutFraction(float Value);
+
+        float GetShadowBias() const;
+        bool SetShadowBias(float Value);
+
+        float GetShadowSlopeBias() const;
+        bool SetShadowSlopeBias(float Value);
+
+        float GetShadowCascadeBiasDistribution() const;
+        bool SetShadowCascadeBiasDistribution(float Value);
+
+        Uint32 GetFarShadowCascadeCount() const;
+        bool SetFarShadowCascadeCount(Uint32 Value);
+
+        Core::FLength GetFarShadowDistance() const;
+        bool SetFarShadowDistance(Core::FLength Value);
 
         Core::FAngle GetSourceAngle() const;
         bool SetSourceAngle(Core::FAngle Angle);
@@ -101,20 +122,41 @@ namespace Engine {
         /**
          * @brief 방향광 그림자의 캐스케이드 개수입니다.
          */
-        UPROPERTY(Edit, Serialize, Category = "Light", Getter = GetCascadeCount, Setter = SetCascadeCount)
+        UPROPERTY(Edit, Serialize, Category = "Cascaded Shadow Maps", Getter = GetCascadeCount, Setter = SetCascadeCount)
         Uint32 mCascadeCount{4};
 
         /**
          * @brief 방향광 그림자의 최대 표시 거리입니다.
          */
-        UPROPERTY(Edit, Serialize, Category = "Light", Getter = GetShadowDistance, Setter = SetShadowDistance)
+        UPROPERTY(Edit, Serialize, Category = "Cascaded Shadow Maps", Getter = GetShadowDistance, Setter = SetShadowDistance)
         Core::FLength mShadowDistance{};
 
         /**
          * @brief 각 캐스케이드 구간에서 전환에 사용하는 비율입니다.
          */
-        UPROPERTY(Edit, Serialize, Category = "Light", Getter = GetCascadeTransitionFraction, Setter = SetCascadeTransitionFraction)
-        float mCascadeTransitionFraction{0.25f};
+        UPROPERTY(Edit, Serialize, Category = "Cascaded Shadow Maps", Getter = GetCascadeTransitionFraction, Setter = SetCascadeTransitionFraction)
+        float mCascadeTransitionFraction{0.1f};
+
+        UPROPERTY(Edit, Serialize, Category = "Cascaded Shadow Maps", Getter = GetCascadeDistributionExponent, Setter = SetCascadeDistributionExponent)
+        float mCascadeDistributionExponent{3.0f};
+
+        UPROPERTY(Edit, Serialize, Category = "Cascaded Shadow Maps", Getter = GetShadowDistanceFadeoutFraction, Setter = SetShadowDistanceFadeoutFraction)
+        float mShadowDistanceFadeoutFraction{0.1f};
+
+        UPROPERTY(Edit, Serialize, Category = "Cascaded Shadow Maps", Getter = GetShadowBias, Setter = SetShadowBias)
+        float mShadowBias{0.5f};
+
+        UPROPERTY(Edit, Serialize, Category = "Cascaded Shadow Maps", Getter = GetShadowSlopeBias, Setter = SetShadowSlopeBias)
+        float mShadowSlopeBias{0.5f};
+
+        UPROPERTY(Edit, Serialize, Category = "Cascaded Shadow Maps", Getter = GetShadowCascadeBiasDistribution, Setter = SetShadowCascadeBiasDistribution)
+        float mShadowCascadeBiasDistribution{1.0f};
+
+        UPROPERTY(Edit, Serialize, Category = "Cascaded Shadow Maps", Getter = GetFarShadowCascadeCount, Setter = SetFarShadowCascadeCount)
+        Uint32 mFarShadowCascadeCount{};
+
+        UPROPERTY(Edit, Serialize, Category = "Cascaded Shadow Maps", Getter = GetFarShadowDistance, Setter = SetFarShadowDistance)
+        Core::FLength mFarShadowDistance{};
 
         /**
          * @brief 방향광 광원의 각지름(도)입니다.

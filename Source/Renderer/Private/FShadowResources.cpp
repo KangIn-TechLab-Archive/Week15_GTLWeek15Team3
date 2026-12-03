@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <numeric>
+#include <utility>
 
 using namespace Core::Literals;
 
@@ -27,6 +29,8 @@ namespace Renderer {
      * @brief 그림자 내장 셰이더와 아틀라스 구성에 사용하는 내부 도우미입니다.
      */
     namespace {
+
+        static_assert(sizeof(FGpuShadow) == 128);
 
         /**
          * @brief Direct3D 11에서 지원하는 그림자 아틀라스 한 변의 최대 픽셀 수입니다.
@@ -80,45 +84,210 @@ namespace Renderer {
         Engine::EShadowBiasPreset ValidBiasPreset(Engine::EShadowBiasPreset Preset) {
             return static_cast<Uint32>(Preset) < Engine::ShadowBiasPresetCount ? Preset : Engine::DefaultShadowBiasPreset;
         }
+
+        Engine::EShadowBiasPreset QuantizeBiasPreset(float Bias, float Step) {
+            if (!std::isfinite(Bias)) {
+                return Engine::DefaultShadowBiasPreset;
+            }
+
+            const float MaximumLevel{static_cast<float>(Engine::ShadowBiasPresetCount - 1)};
+            const float Level{std::round(std::clamp(Bias / Step, 0.0f, MaximumLevel))};
+
+            return static_cast<Engine::EShadowBiasPreset>(Level);
+        }
+
+        Engine::EShadowBiasPreset SelectDepthBiasPreset(const Renderer::FGpuShadow& Map, Uint32 Resolution) {
+            constexpr float DepthUnits{static_cast<float>((1u << 24) - 1u)};
+            constexpr float MinimumOffset{(0.25_mm).GetBase()};
+            constexpr float MaximumOffset{(3_mm).GetBase()};
+            constexpr float ReferenceDepthFraction{0.25f};
+            constexpr float TexelFraction{0.25f};
+            const float NearPlane{Map.mSoftness.z};
+            const float FarPlane{Map.mSoftness.w};
+            const float DepthRange{FarPlane - NearPlane};
+            float WorldTexelSize{1.0f / (Map.mSoftness.y * static_cast<float>(Resolution))};
+            float DepthScale{1.0f / DepthRange};
+
+            if (NearPlane > 0.0f) {
+                const float ReferenceDepth{NearPlane + DepthRange * ReferenceDepthFraction};
+                WorldTexelSize *= ReferenceDepth;
+                DepthScale *= (NearPlane / ReferenceDepth) * (FarPlane / ReferenceDepth);
+            }
+
+            const float WorldOffset{std::clamp(WorldTexelSize * TexelFraction, MinimumOffset, MaximumOffset)};
+
+            return QuantizeBiasPreset(WorldOffset * DepthScale * DepthUnits, static_cast<float>(Engine::ShadowDepthBiasStep));
+        }
+
+        Engine::EShadowBiasPreset SelectSlopeBiasPreset(const Renderer::FGpuShadow& Map, const RenderCore::FShadowSettings& Settings) {
+            float FilterRadius{};
+
+            if (Settings.mFilter == RenderCore::EShadowFilter::PCF) {
+                FilterRadius = static_cast<float>(Settings.mPCFSize / 2);
+            } else if (Settings.mFilter == RenderCore::EShadowFilter::PCSS) {
+                const float RepresentativeRadius{Map.mSoftness.x > 0.0f ? 3.0f : 1.0f};
+                FilterRadius = std::min(RepresentativeRadius, Settings.mPCSSMaxFilterTexels);
+            }
+
+            return QuantizeBiasPreset(0.5f + FilterRadius, Engine::ShadowSlopeBiasStep);
+        }
+
+        float GetCascadeSplit(float NearDistance, float FarDistance, float Exponent, Uint32 Split, Uint32 Count) {
+            if (Split == 0) {
+                return NearDistance;
+            }
+
+            if (Split == Count) {
+                return FarDistance;
+            }
+
+            float Weight{1.0f};
+            float Total{};
+            float Accumulated{};
+
+            for (Uint32 Index{}; Index < Count; ++Index) {
+                Total += Weight;
+                if (Index < Split) {
+                    Accumulated += Weight;
+                }
+
+                Weight *= Exponent;
+            }
+
+            return std::lerp(NearDistance, FarDistance, Accumulated / Total);
+        }
+
+        Core::TStaticArray<FVector, 8> GetCascadeCorners(const Engine::FSceneView& View, float NearDistance, float FarDistance) {
+            const FVector Right{View.mView(0, 0), View.mView(1, 0), View.mView(2, 0)};
+            const FVector Up{View.mView(0, 1), View.mView(1, 1), View.mView(2, 1)};
+            const FVector Forward{View.mForward.Normalized()};
+            Core::TStaticArray<FVector, 8> Corners{};
+
+            for (Index_t Index{}; Index < Corners.size(); ++Index) {
+                const float Depth{Index < 4 ? NearDistance : FarDistance};
+                const float Scale{View.mOrthographic ? 1.0f : Depth};
+                const float XOffset{View.mOrthographic ? View.mProjection(3, 0) : View.mProjection(2, 0)};
+                const float YOffset{View.mOrthographic ? View.mProjection(3, 1) : View.mProjection(2, 1)};
+                const float X{((Index & 1 ? 1.0f : -1.0f) - XOffset) * Scale / View.mProjection(0, 0)};
+                const float Y{((Index & 2 ? 1.0f : -1.0f) - YOffset) * Scale / View.mProjection(1, 1)};
+                Corners[Index] = Forward * Depth + Right * X + Up * Y;
+            }
+
+            return Corners;
+        }
+
+        FDirectionalShadowCull MakeDirectionalCasterVolume(const Engine::FSceneView& View, const Core::TStaticArray<FVector, 8>& Corners, const FVector& Direction, float MinimumLightDepth, bool FarCascade) {
+            constexpr Core::TStaticArray<Core::TStaticArray<Index_t, 3>, 6> Faces{{{0, 1, 2}, {4, 5, 6}, {0, 2, 4}, {1, 3, 5}, {0, 1, 4}, {2, 3, 6}}};
+            constexpr Core::TStaticArray<Core::TStaticArray<Index_t, 2>, 12> Edges{{{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7}, {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}}};
+            const FVector InteriorPoint{std::accumulate(Corners.begin(), Corners.end(), FVector{}) / static_cast<float>(Corners.size())};
+            FDirectionalShadowCull Cull{};
+            Cull.mOrigin = View.mLocation;
+            Cull.mFarCascade = FarCascade;
+            const float MinimumScreenRadius{0.01f / std::max(std::abs(View.mProjection(0, 0)), std::abs(View.mProjection(1, 1)))};
+            Cull.mMinimumScreenRadiusSquared = View.mOrthographic ? 0.0f : MinimumScreenRadius * MinimumScreenRadius;
+
+            for (const auto& Face : Faces) {
+                const FVector& A{Corners[Face[0]]};
+                FVector Normal{(Corners[Face[1]] - A).Cross(Corners[Face[2]] - A).Normalized()};
+                if (Normal.Dot(InteriorPoint - A) < 0.0f) {
+                    Normal = -Normal;
+                }
+
+                if (Normal.Dot(Direction) <= 0.0f) {
+                    Cull.mPlanes[Cull.mPlaneCount++] = {Normal, -Normal.Dot(A)};
+                }
+            }
+
+            for (const auto& Edge : Edges) {
+                const FVector& A{Corners[Edge[0]]};
+                FVector Normal{(Corners[Edge[1]] - A).Cross(Direction).Normalized()};
+                if (Normal.LengthSquared() == 0.0f) {
+                    continue;
+                }
+
+                if (Normal.Dot(InteriorPoint - A) < 0.0f) {
+                    Normal = -Normal;
+                }
+
+                const bool Supporting{std::ranges::all_of(Corners, [&](const FVector& Corner) {
+                    return Normal.Dot(Corner - A) >= -(0.001_m).GetBase();
+                })};
+
+                if (Supporting) {
+                    Cull.mPlanes[Cull.mPlaneCount++] = {Normal, -Normal.Dot(A)};
+                }
+            }
+
+            Cull.mPlanes[Cull.mPlaneCount++] = {Direction, -MinimumLightDepth};
+            return Cull;
+        }
+
+        void SetupDirectionalCascade(const Engine::FSceneView& View, const Engine::FLightSceneProxy& Light, const RenderCore::FShadowSettings& Settings, float NearDistance, float FarDistance, Uint32 Resolution, bool FarCascade, FGpuShadow& Map, FDirectionalShadowCull& Cull, Core::TStaticArray<FVector4, 2>& DepthConstants) {
+            const FVector Direction{Light.mDirection.Normalized()};
+            const FVector Forward{View.mForward.Normalized()};
+            const auto Corners{GetCascadeCorners(View, NearDistance, FarDistance)};
+            const float NearWidthSquared{(Corners[0] - Forward * NearDistance).LengthSquared()};
+            const float FarWidthSquared{(Corners[4] - Forward * FarDistance).LengthSquared()};
+            const float CenterDepth{std::clamp((NearDistance + FarDistance) * 0.5f + (FarWidthSquared - NearWidthSquared) / (2.0f * (FarDistance - NearDistance)), NearDistance, FarDistance)};
+            const FVector Center{Forward * CenterDepth};
+            float RadiusSquared{};
+
+            for (const FVector& Corner : Corners) {
+                RadiusSquared = std::max(RadiusSquared, (Corner - Center).LengthSquared());
+            }
+
+            constexpr float RadiusStep{(0.01_m).GetBase()};
+            constexpr float SnapTexels{4.0f};
+            const float Radius{std::max(RadiusStep, std::ceil(std::sqrt(RadiusSquared) / RadiusStep) * RadiusStep)};
+            const float Extent{Radius * static_cast<float>(Resolution) / (static_cast<float>(Resolution) - 2.0f * SnapTexels)};
+            const FMatrix Rotation{FMatrix::LookTo({}, Direction, LightUp(Direction))};
+            const FVector LightCenter{Rotation.TransformPosition(View.mLocation + Center)};
+            const float SnapStep{2.0f * Extent * SnapTexels / static_cast<float>(Resolution)};
+            const float CenterX{LightCenter.x - std::fmod(LightCenter.x, SnapStep)};
+            const float CenterY{LightCenter.y - std::fmod(LightCenter.y, SnapStep)};
+            const float DepthExtent{std::max(Radius, (50_m).GetBase())};
+            const float DepthRange{2.0f * DepthExtent};
+            FMatrix Projection{FMatrix::Orthographic(2.0f * Extent, 2.0f * Extent, LightCenter.z - DepthExtent, LightCenter.z + DepthExtent)};
+            Projection(3, 0) = -CenterX / Extent;
+            Projection(3, 1) = -CenterY / Extent;
+
+            Map.mViewProjection = Rotation * Projection;
+            Map.mSoftness = {Core::Math::Tan(Light.mShadowSourceAngle), 0.5f / Extent, 0.0f, DepthRange};
+
+            const float TexelScale{Radius / static_cast<float>(Resolution)};
+            const float BaseBias{Settings.mCSMDepthBias * (0.01_m).GetBase() / DepthRange * Light.mShadowBias};
+            const float ConstantBias{BaseBias * std::lerp(1.0f, TexelScale / (0.01_m).GetBase(), Light.mShadowCascadeBiasDistribution)};
+            const float SlopeBias{ConstantBias * Settings.mCSMSlopeScaleDepthBias * Light.mShadowSlopeBias};
+            Map.mReceiverTransition = BaseBias * TexelScale / (0.01_m).GetBase();
+            Map.mReceiverBias = Settings.mCSMReceiverBias;
+
+            DepthConstants = {{{Direction, 1.0f}, {ConstantBias, SlopeBias, 1.0f, 0.0f}}};
+            const float MinimumLightDepth{Center.Dot(Direction) - std::max(Radius, (10485.76_m).GetBase())};
+            Cull = MakeDirectionalCasterVolume(View, Corners, Direction, MinimumLightDepth, FarCascade);
+        }
     }
 
-    static_assert(sizeof(Renderer::FGpuShadow) == 128);
+    bool FDirectionalShadowCull::Intersects(const FBox& Bounds, bool CastFarShadow) const {
+        if (mFarCascade && !CastFarShadow) {
+            return false;
+        }
 
-    /**
-     * @brief 캐스케이드 구간과 그림자 생성 물체의 깊이를 포함하는 텍셀 정렬 방향광 행렬을 만듭니다.
-     */
-    FMatrix Renderer::FShadowResources::MakeDirectionalMatrix(const Engine::FSceneView& View, const FVector& Direction, float NearDistance, float FarDistance, Uint32 Resolution, std::span<const FBox> CasterBounds) {
-        const FVector Forward{View.mForward.Normalized()};
-        const FVector Center{View.mLocation + Forward * ((NearDistance + FarDistance) * 0.5f)};
-        const float FarX{(View.mOrthographic ? 1.0f : FarDistance) / View.mProjection(0, 0)};
-        const float FarY{(View.mOrthographic ? 1.0f : FarDistance) / View.mProjection(1, 1)};
-        const float HalfDepth{(FarDistance - NearDistance) * 0.5f};
-        constexpr float RadiusStep{(0.0625_m).GetBase()};
-        const float Radius{std::ceil(std::sqrt(FarX * FarX + FarY * FarY + HalfDepth * HalfDepth) / RadiusStep) * RadiusStep * static_cast<float>(Resolution) / static_cast<float>(Resolution - 2)};
-        const FMatrix Rotation{FMatrix::LookTo({}, Direction, LightUp(Direction))};
-        const FVector4 LightCenter{FVector4{Center, 1.0f} * Rotation};
-        const float Texel{2.0f * Radius / static_cast<float>(Resolution)};
-        const float CenterX{std::round(LightCenter.x / Texel) * Texel};
-        const float CenterY{std::round(LightCenter.y / Texel) * Texel};
-        float MinimumZ{LightCenter.z - Radius};
-        float MaximumZ{LightCenter.z + Radius};
+        const FVector Center{(Bounds.mMinimum + Bounds.mMaximum) * 0.5f - mOrigin};
+        const FVector Extent{(Bounds.mMaximum - Bounds.mMinimum) * 0.5f};
+        if (Extent.LengthSquared() < mMinimumScreenRadiusSquared * Center.LengthSquared()) {
+            return false;
+        }
 
-        for (const FBox& Bounds : CasterBounds) {
-            for (Index_t Corner{}; Corner < 8; ++Corner) {
-                const FVector Point{(Corner & 1) ? Bounds.mMaximum.x : Bounds.mMinimum.x, (Corner & 2) ? Bounds.mMaximum.y : Bounds.mMinimum.y, (Corner & 4) ? Bounds.mMaximum.z : Bounds.mMinimum.z};
-                const FVector4 LightPoint{FVector4{Point, 1.0f} * Rotation};
-
-                MinimumZ = std::min(MinimumZ, LightPoint.z - (0.1_m).GetBase());
-                MaximumZ = std::max(MaximumZ, LightPoint.z + (0.1_m).GetBase());
+        for (Index_t Index{}; Index < mPlaneCount; ++Index) {
+            const FVector4& Plane{mPlanes[Index]};
+            const float Distance{Plane.x * Center.x + Plane.y * Center.y + Plane.z * Center.z + Plane.w};
+            const float Radius{std::abs(Plane.x) * Extent.x + std::abs(Plane.y) * Extent.y + std::abs(Plane.z) * Extent.z};
+            if (Distance + Radius < -(0.001_m).GetBase()) {
+                return false;
             }
         }
 
-        FMatrix Projection{FMatrix::Orthographic(2.0f * Radius, 2.0f * Radius, MinimumZ, MaximumZ)};
-
-        Projection(3, 0) = -CenterX / Radius;
-        Projection(3, 1) = -CenterY / Radius;
-
-        return Rotation * Projection;
+        return true;
     }
 
     /**
@@ -196,7 +365,7 @@ namespace Renderer {
 
         mAtlas = std::move(Atlas);
         mPreview = std::move(Preview);
-        mAtlasRevision = Core::FRevision::Next();
+        mTileCache.Clear();
         mPreviewDirty = true;
 
         return true;
@@ -211,21 +380,24 @@ namespace Renderer {
         mTileDepths.clear();
         mTiles.clear();
         mLightRanges.assign(Scene.GetLights().size(), {});
+        mDirectionalShadowStart = 0;
+        mDirectionalShadowCount = 0;
+        mDirectionalShadowDirection = {};
 
         Core::TArray<FBox> CasterBounds{};
         Core::TArray<FBox> ReceiverBounds{};
 
         for (const Renderer::FScenePrimitive& Primitive : Scene.GetPrimitives()) {
-            if (Primitive.mProxy.mSprite.has_value() || Primitive.mProxy.mText.has_value()) {
+            if (Primitive.mProxy->mSprite.has_value() || Primitive.mProxy->mText.has_value()) {
                 continue;
             }
 
-            if (Primitive.mProxy.mCastShadow) {
-                CasterBounds.push_back(Primitive.mProxy.mBounds);
+            if (Primitive.mProxy->mCastShadow) {
+                CasterBounds.push_back(Primitive.mProxy->mBounds);
             }
 
-            if (Primitive.mProxy.mReceiveShadow && Renderer::FMeshPass::IsVisible(Family.mView.mViewProjection, Primitive.mProxy.mBounds)) {
-                ReceiverBounds.push_back(Primitive.mProxy.mBounds);
+            if (Primitive.mProxy->mReceiveShadow && Renderer::FMeshPass::IsVisible(Family.mView.mViewProjection, Primitive.mProxy->mBounds)) {
+                ReceiverBounds.push_back(Primitive.mProxy->mBounds);
             }
         }
 
@@ -259,8 +431,22 @@ namespace Renderer {
                 continue;
             }
 
-            const Uint32 CascadeCount{mSettings.mCascadeOverride != 0 ? mSettings.mCascadeOverride : Light.mCascadeCount};
-            const Uint32 Count{Light.mType == Engine::ELightType::Point ? 6u : Light.mType == Engine::ELightType::Directional ? std::clamp(CascadeCount, 1u, 4u) : 1u};
+            const bool Directional{Light.mType == Engine::ELightType::Directional};
+            const Engine::FSceneView& View{Family.mView};
+            const float ProjectionDepth{View.mProjection(2, 2)};
+            const float CameraNear{-View.mProjection(3, 2) / ProjectionDepth};
+            const float CameraFar{View.mOrthographic ? (1.0f - View.mProjection(3, 2)) / ProjectionDepth : ProjectionDepth > 1.0f ? -View.mProjection(3, 2) / (ProjectionDepth - 1.0f) : std::numeric_limits<float>::max()};
+            const Uint32 RequestedNearCount{mSettings.mCascadeOverride != 0 ? mSettings.mCascadeOverride : Light.mCascadeCount};
+            const float NearShadowEnd{std::min(CameraFar, Light.mShadowDistance.GetBase())};
+            constexpr float MinimumCascadeSpan{(0.01_m).GetBase()};
+            const Uint32 NearCount{Directional && Light.mShadowDistance > 0_m && NearShadowEnd > CameraNear + MinimumCascadeSpan ? std::min(10u, RequestedNearCount) : 0u};
+            const float FarShadowStart{NearCount > 0 ? NearShadowEnd : std::max(CameraNear, NearShadowEnd)};
+            const float FarShadowEnd{std::min(CameraFar, Light.mFarShadowDistance.GetBase())};
+            const Uint32 FarCount{Directional && FarShadowEnd > FarShadowStart + MinimumCascadeSpan ? std::min(4u, Light.mFarShadowCascadeCount) : 0u};
+            const Uint32 Count{Directional ? NearCount + FarCount : Light.mType == Engine::ELightType::Point ? 6u : 1u};
+            if (Count == 0) {
+                continue;
+            }
             const Uint32 Requested{std::bit_ceil(static_cast<Uint32>(std::clamp(Light.mShadowResolution * Light.mShadowResolutionScale, 64.0f, 8192.0f)))};
             Uint32 Size{Requested};
             Core::TArray<Renderer::FShadowAtlasBlock> Blocks{};
@@ -299,15 +485,17 @@ namespace Renderer {
             HasDirectional = HasDirectional || Light.mType == Engine::ELightType::Directional;
             mLightRanges[LightIndex] = {static_cast<Uint32>(mMaps.size()) + 1, Count};
 
-            const Engine::FSceneView& View{Family.mView};
-            const float ProjectionDepth{View.mProjection(2, 2)};
-            const float CameraNear{std::max((0.001_m).GetBase(), -View.mProjection(3, 2) / ProjectionDepth)};
-            const float CameraFar{View.mOrthographic ? (1.0f - View.mProjection(3, 2)) / ProjectionDepth : ProjectionDepth > 1.0f ? -View.mProjection(3, 2) / (ProjectionDepth - 1.0f) : Light.mShadowDistance.GetBase()};
-            const float FarDistance{std::max(CameraNear + (0.01_m).GetBase(), std::min(CameraFar, Light.mShadowDistance.GetBase()))};
-            float PreviousSplit{CameraNear};
-            float PreviousBlend{CameraNear};
+            if (Directional) {
+                mDirectionalShadowStart = mLightRanges[LightIndex][0] - 1;
+                mDirectionalShadowCount = Count;
+                mDirectionalShadowDirection = Light.mDirection;
+            }
+
+            const float ShadowEnd{FarCount > 0 ? FarShadowEnd : NearShadowEnd};
+            const bool AutomaticBias{!Directional && Light.mShadowBiasMode == Engine::EShadowBiasMode::Auto};
             const Engine::EShadowBiasPreset BiasPreset{ValidBiasPreset(Light.mShadowBiasPreset)};
             const Engine::EShadowBiasPreset SlopeBiasPreset{ValidBiasPreset(Light.mShadowSlopeBiasPreset)};
+            const Index_t FirstMap{mMaps.size()};
 
             for (Index_t Face{}; Face < Count; ++Face) {
                 const Renderer::FShadowAtlasBlock& Block{Blocks[Face]};
@@ -317,24 +505,25 @@ namespace Renderer {
                 Map.mSharpen = Light.mShadowSharpen;
                 Map.mInverseAtlasSize = 1.0f / AtlasSize;
 
-                if (Light.mType == Engine::ELightType::Directional) {
-                    const float Fraction{static_cast<float>(Face + 1) / Count};
-                    const float Linear{CameraNear + (FarDistance - CameraNear) * Fraction};
-                    const float Logarithmic{CameraNear * std::pow(FarDistance / CameraNear, Fraction)};
-                    const float Split{View.mOrthographic ? Linear : Linear * 0.35f + Logarithmic * 0.65f};
-                    const float BlendStart{Split - (Split - PreviousSplit) * std::clamp(Light.mCascadeTransitionFraction, 0.0f, 0.5f)};
+                FTileDepth Tile{Block, BiasPreset, SlopeBiasPreset};
 
-                    Map.mViewProjection = MakeDirectionalMatrix(View, Light.mDirection, PreviousBlend, Split, Resolution, CasterBounds);
-                    Map.mCascade = {PreviousSplit, Split, BlendStart, 0.0f};
+                if (Directional) {
+                    const bool FarCascade{Face >= NearCount};
+                    const Uint32 SplitIndex{FarCascade ? static_cast<Uint32>(Face) - NearCount : static_cast<Uint32>(Face)};
+                    const Uint32 SplitCount{FarCascade ? FarCount : NearCount};
+                    const float Start{FarCascade ? FarShadowStart : CameraNear};
+                    const float End{FarCascade ? FarShadowEnd : NearShadowEnd};
+                    const float SplitNear{GetCascadeSplit(Start, End, Light.mCascadeDistributionExponent, SplitIndex, SplitCount)};
+                    const float SplitFar{GetCascadeSplit(Start, End, Light.mCascadeDistributionExponent, SplitIndex + 1, SplitCount)};
+                    const float Transition{(SplitFar - SplitNear) * Light.mCascadeTransitionFraction};
+                    const bool Last{Face + 1 == Count};
+                    const float ProjectionFar{Last ? SplitFar : std::min(ShadowEnd, SplitFar + Transition)};
+                    const float FadeStart{ShadowEnd - std::abs(ShadowEnd) * Light.mShadowDistanceFadeoutFraction};
 
-                    // 회전 행렬이 정규 직교이므로 행 길이가 곧 직교 투영의 축별 배율입니다.
-                    const FMatrix& Matrix{Map.mViewProjection};
-                    const float WidthScale{std::sqrt(Matrix(0, 0) * Matrix(0, 0) + Matrix(1, 0) * Matrix(1, 0) + Matrix(2, 0) * Matrix(2, 0))};
-                    const float DepthScale{std::sqrt(Matrix(0, 2) * Matrix(0, 2) + Matrix(1, 2) * Matrix(1, 2) + Matrix(2, 2) * Matrix(2, 2))};
-
-                    Map.mSoftness = {Core::Math::Tan(Light.mShadowSourceAngle), WidthScale * 0.5f, 0.0f, 1.0f / DepthScale};
-                    PreviousBlend = BlendStart;
-                    PreviousSplit = Split;
+                    Tile.mBiasPreset = Engine::EShadowBiasPreset::Level0;
+                    Tile.mSlopeBiasPreset = Engine::EShadowBiasPreset::Level0;
+                    SetupDirectionalCascade(View, Light, mSettings, SplitNear, std::max(SplitNear + MinimumCascadeSpan, ProjectionFar), Resolution, FarCascade, Map, Tile.mDirectionalCull.emplace(), Tile.mDepthConstants);
+                    Map.mCascade = {SplitNear, ProjectionFar, SplitFar, FadeStart};
                 } else {
                     const Core::TStaticArray<FVector, 6> Directions{{{1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -1.0f}}};
                     const FVector Direction{Light.mType == Engine::ELightType::Point ? Directions[Face] : Light.mDirection};
@@ -346,10 +535,19 @@ namespace Renderer {
                 }
 
                 mMaps.push_back(Map);
-                mTileDepths.push_back({Block, BiasPreset, SlopeBiasPreset});
+                mTileDepths.push_back(std::move(Tile));
                 mTiles.push_back({Light.mId, {static_cast<float>(Block.mX) / AtlasSize, static_cast<float>(Block.mY) / AtlasSize, static_cast<float>(Block.mSize) / AtlasSize, static_cast<float>(Block.mSize) / AtlasSize}, Face, Resolution});
 
                 Stats.mShadowAllocatedBytes += static_cast<std::size_t>(Block.mSize) * Block.mSize * 4;
+            }
+
+            if (AutomaticBias) {
+                for (Index_t Index{FirstMap}; Index < mMaps.size(); ++Index) {
+                    const Renderer::FGpuShadow& Map{mMaps[Index]};
+                    FTileDepth& Tile{mTileDepths[Index]};
+                    Tile.mBiasPreset = SelectDepthBiasPreset(Map, mTiles[Index].mResolution);
+                    Tile.mSlopeBiasPreset = SelectSlopeBiasPreset(Map, mSettings);
+                }
             }
         }
 
@@ -377,6 +575,11 @@ namespace Renderer {
         Unbind(Context);
 
         mSettings = Settings;
+        mEnabled = false;
+        mMaps.clear();
+        mTileDepths.clear();
+        mTiles.clear();
+        mLightRanges.assign(Scene.GetLights().size(), {});
 
         if (mSampler == nullptr) {
             D3D11_SAMPLER_DESC Sampler{};
@@ -392,11 +595,10 @@ namespace Renderer {
             }
         }
 
-        mEnabled = false;
-        mMaps.clear();
-        mTileDepths.clear();
-        mTiles.clear();
-        mLightRanges.assign(Scene.GetLights().size(), {});
+        Core::FString DepthBufferError{};
+        if (!mDepthBuffer.IsCreated() && !mDepthBuffer.Create(Device, DepthBufferError)) {
+            return false;
+        }
 
         Stats.mDirectionalLights = 0;
         Stats.mPointLights = 0;
@@ -452,20 +654,46 @@ namespace Renderer {
         mTileCache.BeginFrame();
     }
 
+    const FDirectionalShadowCull* FShadowResources::GetDirectionalShadowCull(Index_t Index) const {
+        const auto& Cull{mTileDepths[Index].mDirectionalCull};
+        return Cull.has_value() ? &*Cull : nullptr;
+    }
+
+    void FShadowResources::BindDepth(ID3D11DeviceContext* Context, Index_t Index) const {
+        mDepthBuffer.Update(Context, mTileDepths[Index].mDepthConstants);
+        mDepthBuffer.Bind(Context, RenderCore::EShaderStage::Vertex, 4);
+    }
+
+    void FShadowResources::UnbindDepth(ID3D11DeviceContext* Context) const {
+        mDepthBuffer.Unbind(Context, RenderCore::EShaderStage::Vertex, 4);
+    }
+
+    Uint32 FShadowResources::GetDirectionalShadowStart() const {
+        return mEnabled ? mDirectionalShadowStart : 0;
+    }
+
+    Uint32 FShadowResources::GetDirectionalShadowCount() const {
+        return mEnabled ? mDirectionalShadowCount : 0;
+    }
+
+    const FVector& FShadowResources::GetDirectionalShadowDirection() const {
+        return mDirectionalShadowDirection;
+    }
+
     /**
      * @brief 그림자 맵 하나의 깊이 내용을 결정하는 현재 입력 스탬프를 만듭니다.
      */
-    Renderer::FShadowTileStamp Renderer::FShadowResources::MakeTileStamp(Index_t Index, Uint64 DepthShaderRevision) const {
+    Renderer::FShadowTileStamp Renderer::FShadowResources::MakeTileStamp(Index_t Index, Uint64 DepthShaderRevision, Core::FRevision LandscapeLodRevision) const {
         const FTileDepth& Tile{mTileDepths[Index]};
 
-        return {Tile.mBlock, mMaps[Index].mViewProjection, mCasterRevision, mAtlasRevision, DepthShaderRevision, Tile.mBiasPreset, Tile.mSlopeBiasPreset};
+        return {Tile.mBlock, mMaps[Index].mViewProjection, mCasterRevision, DepthShaderRevision, Tile.mBiasPreset, Tile.mSlopeBiasPreset, LandscapeLodRevision};
     }
 
     /**
      * @brief 아틀라스 타일이 이미 같은 입력으로 그려져 있는지 검사합니다.
      */
     bool Renderer::FShadowResources::IsTileCurrent(Index_t Index, const Renderer::FShadowTileStamp& Stamp) {
-        return mSettings.mCacheWholeSceneShadows && mTileCache.Find(MakeTileKey(Index), Stamp) != nullptr;
+        return mSettings.mCacheWholeSceneShadows && !mTileDepths[Index].mDirectionalCull.has_value() && mTileCache.Find(MakeTileKey(Index), Stamp) != nullptr;
     }
 
     /**
@@ -476,7 +704,10 @@ namespace Renderer {
         mTileCache.InvalidateIf([&Block](const Renderer::FShadowTileKey&, const Renderer::FShadowTileStamp& Cached) {
             return Cached.mBlock.Overlaps(Block);
         });
-        mTileCache.Commit(MakeTileKey(Index), Stamp, {});
+        if (!mTileDepths[Index].mDirectionalCull.has_value()) {
+            mTileCache.Commit(MakeTileKey(Index), Stamp, {});
+        }
+
         mPreviewDirty = true;
     }
 

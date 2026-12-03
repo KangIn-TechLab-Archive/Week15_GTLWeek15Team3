@@ -23,8 +23,21 @@ namespace physx {
 }
 
 namespace PhysicsRuntime {
+    inline constexpr Uint8 HeightFieldTriangle0Hole{1u << 0};
+    inline constexpr Uint8 HeightFieldTriangle1Hole{1u << 1};
+    inline constexpr Uint8 HeightFieldQuadHole{HeightFieldTriangle0Hole | HeightFieldTriangle1Hole};
     class FPhysicsRuntime;
     class UPhysicalMaterial;
+
+    struct FHeightFieldData {
+        Core::TArray<std::uint16_t> mSamples{};
+        Uint32 mSamplesPerSide{};
+        float mQuadSize{};
+        float mMinimumHeight{};
+        float mMaximumHeight{};
+        bool mSetTessFlag{true};
+        Core::TArray<Uint8> mQuadHoleMasks{};
+    };
 }
 
 namespace PhysicsRuntime {
@@ -64,6 +77,12 @@ namespace PhysicsRuntime {
          * @return 이 객체가 보관하는 값의 참조입니다.
          */
         const PhysicsRuntime::FKAggregateGeom& GetAggGeom() const;
+
+        /** @brief 높이 샘플과 쿼드별 삼각형 홀 비트를 지정합니다. 빈 홀 배열은 전체가 막힌 지형입니다. */
+        void SetHeightField(Core::TArray<std::uint16_t> Samples, Uint32 SamplesPerSide, float QuadSize, float MinimumHeight, float MaximumHeight, bool SetTessFlag = true, Core::TArray<Uint8> QuadHoleMasks = {});
+        /** @brief 정적 바디에 붙일 높이 필드가 있으면 true입니다. */
+        bool HasHeightField() const;
+        const PhysicsRuntime::FHeightFieldData* GetHeightField() const;
 
         /**
          * @brief 바디에 지정한 물리 재질을 반환합니다.
@@ -217,6 +236,11 @@ namespace PhysicsRuntime {
         Index_t AddShapesToRigidActor(physx::PxRigidActor& Actor, const FVector& Scale, const PhysicsRuntime::FPhysicsRuntime& Runtime, const physx::PxMaterial* MaterialOverride = nullptr) const;
 
     private:
+        bool AttachHeightField(physx::PxRigidActor& Actor, const FVector& Scale, const PhysicsRuntime::FPhysicsRuntime& Runtime, const physx::PxMaterial& Material) const;
+
+    private:
+        PhysicsRuntime::FHeightFieldData mHeightField{};
+
 
         /**
          * @brief 바디를 이루는 충돌 형상 묶음입니다.

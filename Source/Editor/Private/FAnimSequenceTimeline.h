@@ -9,6 +9,7 @@
 #include "Core/Types.h"
 
 namespace Asset {
+    struct FAnimNotifyEvent;
     class UAnimSequence;
 }
 
@@ -49,7 +50,7 @@ namespace Editor {
          * @param Sequence 시간 범위와 프레임률을 제공하는 시퀀스입니다.
          * @param Height 출력 또는 UI 영역의 높이(픽셀)입니다.
          */
-        void Draw(Viewer::FAnimationViewerContent& Preview, const Asset::UAnimSequence& Sequence, float Height);
+        bool Draw(Viewer::FAnimationViewerContent& Preview, Asset::UAnimSequence& Sequence, float Height, bool CanEdit, Core::FString& Error);
 
         /**
          * @brief 재생을 정지하고 지정 방향으로 시퀀스 한 프레임을 이동합니다.
@@ -67,7 +68,12 @@ namespace Editor {
          * @param Sequence 시간 범위와 프레임률을 제공하는 시퀀스입니다.
          * @param Height 출력 또는 UI 영역의 높이(픽셀)입니다.
          */
-        void DrawTimeArea(Viewer::FAnimationViewerContent& Preview, const Asset::UAnimSequence& Sequence, float Height);
+        bool DrawTimeArea(Viewer::FAnimationViewerContent& Preview, Asset::UAnimSequence& Sequence, float Height, bool CanEdit, Core::FString& Error);
+
+        bool DrawNotifyTrack(Asset::UAnimSequence& Sequence, bool CanEdit, Core::FString& Error);
+        bool DrawNotifyControls(Asset::UAnimSequence& Sequence, double Position, bool CanEdit, Core::FString& Error);
+        void SelectNotify(const Asset::UAnimSequence& Sequence, Int32 Index);
+        bool CommitNotify(Asset::UAnimSequence& Sequence, Asset::FAnimNotifyEvent Notify, bool Replace, Core::FString& Error);
 
         /**
          * @brief 처음·끝·프레임 이동, 순·역재생과 반복 조작 UI를 표시합니다.
@@ -87,6 +93,12 @@ namespace Editor {
          * @brief 타임라인 상태를 초기화할 때 위젯 ID를 갱신하는 세대 번호입니다.
          */
         Uint32 mSequenceRevision{};
+
+        Int32 mSelectedNotify{ -1 };
+        Core::FString mNotifyName{};
+        bool mDraggingNotify{};
+        Int32 mNotifyDragStartFrame{};
+        float mNotifyDragFrameWidth{};
     };
 
 }

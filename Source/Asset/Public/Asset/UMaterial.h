@@ -10,13 +10,17 @@
 #include "RenderCore/Shader/UShader.h"
 
 #include "Core/Types.h"
+#include "Core/FName.h"
 #include "Core/FRevision.h"
 #include "Asset/EBlendMode.h"
+#include "Asset/MaterialGraph/FMaterialGraph.h"
 #include "CoreUObject/UObject.h"
 #include "Core/Math/FVector4.h"
 #include "RenderCore/TConstantBuffer.h"
 
 #include <d3d11.h>
+#include <optional>
+#include <span>
 #include <wrl/client.h>
 #include "UMaterial.generated.h"
 
@@ -25,11 +29,19 @@ namespace Asset {
     class FAssetManager;
     class UTexture2D;
 
+    /** @brief 이름으로 연결하는 지형 레이어의 표면 텍스처와 반복 배율입니다. */
+    struct FLandscapeMaterialLayer {
+        Core::FName mLayerName{};
+        Core::FString mAlbedoTexturePath{};
+        Core::FString mNormalTexturePath{};
+        float mTilesPerMeter{1.0f}; ///< 월드 공간 1미터당 텍스처 반복 횟수입니다.
+    };
+
     /**
      * @brief 셰이더 참조·기본색·텍스처·양면 정책과 GPU 상수를 관리합니다.
      */
     UCLASS()
-    class UMaterial final : public CoreUObject::UObject {
+    class UMaterial : public CoreUObject::UObject {
         GENERATED_BODY()
 
     public:
@@ -44,6 +56,20 @@ namespace Asset {
         ~UMaterial() override;
 
     public:
+        static constexpr Index_t LandscapeLayerCount{4};
+        using FLandscapeLayerTextures = Core::TStaticArray<CoreUObject::TObjectRef<Asset::UTexture2D>, LandscapeLayerCount * 2>;
+
+        const Core::TArray<Asset::FLandscapeMaterialLayer>& GetLandscapeLayers() const;
+        bool SetLandscapeLayers(Core::TArray<Asset::FLandscapeMaterialLayer> Layers);
+        const FLandscapeLayerTextures& GetLandscapeLayerTextures() const;
+
+        const std::optional<Asset::FMaterialGraph>& GetMaterialGraph() const;
+        const Asset::FMaterialGraphProgram& GetMaterialGraphProgram() const;
+        Core::TStaticArray<FVector4, Asset::FMaterialGraph::MaxParameters> GetEffectiveGraphParameters() const;
+        Asset::UTexture2D* GetEffectiveGraphTexture(Index_t Slot) const;
+        bool SetMaterialGraph(const std::optional<Asset::FMaterialGraph>& Graph, Asset::FAssetManager& Assets, Core::FString& Error, Uint32& ErrorExpression);
+        void BindMaterialGraph(ID3D11DeviceContext* Context, ID3D11ShaderResourceView* DefaultTexture, ID3D11SamplerState* DefaultSampler, ID3D11SamplerState* ClampSampler) const;
+
         /**
          * @brief 머티리얼의 셰이더 객체 참조를 반환합니다.
          * @return 이 객체가 보관하는 값의 참조입니다.
@@ -333,6 +359,15 @@ namespace Asset {
         Asset::UTexture2D* GetReflectionTexture() const;
 
     private:
+        virtual const Asset::UMaterial* GetGraphSource() const;
+        virtual Core::FRevision GetGraphOverridesRevision() const;
+        virtual void ApplyGraphParameterOverrides(const Asset::FMaterialGraphProgram& Program, std::span<FVector4> Values) const;
+        virtual Asset::UTexture2D* GetGraphTextureOverride(const Core::FGuid& ParameterId) const;
+
+    private:
+        Core::TArray<Asset::FLandscapeMaterialLayer> mLandscapeLayers{};
+        FLandscapeLayerTextures mLandscapeLayerTextures{}; ///< 머티리얼 순서의 알베도 네 장과 노멀 네 장입니다.
+
         /**
          * @brief 머티리얼이 사용하는 셰이더 객체 참조입니다.
          */
@@ -474,6 +509,13 @@ namespace Asset {
          * @brief GPU 상수 버퍼 갱신 필요 여부입니다.
          */
         bool mConstantsDirty{true};
+        std::optional<Asset::FMaterialGraph> mMaterialGraph{};
+        Asset::FMaterialGraphProgram mMaterialGraphProgram{};
+        Core::TStaticArray<CoreUObject::TObjectRef<Asset::UTexture2D>, Asset::FMaterialGraph::MaxTextures> mGraphTextures{};
+        RenderCore::TConstantBuffer<Core::TStaticArray<float, Asset::FMaterialGraph::MaxParameters * 4>> mGraphParameters{};
+        Core::FRevision mGraphRevision{};
+        Core::FRevision mUploadedGraphRevision{};
+        Core::FRevision mUploadedOverridesRevision{};
     };
 
 }

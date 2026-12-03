@@ -28,7 +28,7 @@ namespace Editor {
     class FImGuiUIScale;
     class FEditorWorkspace;
     class FAssetImportController;
-    class FAssetEditorManager;
+    class UAssetEditorSubsystem;
 }
 
 namespace Editor {
@@ -51,7 +51,7 @@ namespace Editor {
              * @brief 선택 콘텐츠를 삭제하는 작업입니다.
              */
             Delete,
-            Move
+            Move ///< 선택한 항목을 다른 콘텐츠 폴더로 옮기는 동작입니다.
         };
 
         struct FReferenceCacheEntry {
@@ -59,6 +59,18 @@ namespace Editor {
             std::uintmax_t mSize{};
             Asset::EAssetType mType{};
             Core::TArray<Core::FString> mValues{};
+        };
+
+        struct FNewImage {
+            std::filesystem::path mDirectory{};
+            Core::TStaticArray<char, 256> mName{};
+
+            Core::TStaticArray<float, 4> mColor{1.0f, 1.0f, 1.0f, 1.0f};
+            Core::FString mError{};
+
+            int mWidth{512};
+            int mHeight{512};
+            int mBackground{};
         };
 
     public:
@@ -73,7 +85,7 @@ namespace Editor {
          * @param[in] Imports 에셋 가져오기와 파일 드롭 서비스입니다.
          * @param[in] AssetEditors 에셋 편집기 열기와 수명을 관리하는 서비스입니다.
          */
-        FContentBrowserWidget(Editor::FEditorContext* Context, Platform::FWindowsApplication* Platform, Editor::FEditorAssetCatalog& AssetCatalog, Editor::FAssetThumbnailCache& Thumbnails, Editor::FImGuiUIScale& UIScale, Editor::FEditorWorkspace& Workspace, Editor::FAssetImportController& Imports, Editor::FAssetEditorManager& AssetEditors);
+        FContentBrowserWidget(Editor::FEditorContext* Context, Platform::FWindowsApplication* Platform, Editor::FEditorAssetCatalog& AssetCatalog, Editor::FAssetThumbnailCache& Thumbnails, Editor::FImGuiUIScale& UIScale, Editor::FEditorWorkspace& Workspace, Editor::FAssetImportController& Imports, Editor::UAssetEditorSubsystem& AssetEditors);
 
         /**
          * @brief 객체를 소멸하고 소유 멤버와 연결 상태를 정리합니다.
@@ -235,6 +247,11 @@ namespace Editor {
          */
         void CreateMaterial();
         void CreateMaterialIn(const std::filesystem::path& Directory);
+        void CreateMaterialInstance(const std::filesystem::path& ParentPath);
+
+        void BeginNewImage(const std::filesystem::path& Directory);
+        void DrawNewImagePopup();
+        bool CreateImage();
 
         /**
          * @brief 현재 폴더에 새 애니메이션 그래프 에셋을 만듭니다.
@@ -250,6 +267,9 @@ namespace Editor {
          * @brief 현재 폴더에 기본 에미터 하나를 가진 파티클 시스템 에셋을 만듭니다.
          */
         void CreateParticleSystem();
+
+		// 현재 폴더에 기본 로딩 화면 구성을 가진 위젯 UI 에셋 생성
+		void CreateWidgetAsset();
 
         void CreateLuaScript();
 
@@ -292,7 +312,7 @@ namespace Editor {
         /**
          * @brief 열린 에셋 편집기를 관리하는 공유 서비스입니다.
          */
-        Editor::FAssetEditorManager& mAssetEditors;
+        Editor::UAssetEditorSubsystem& mAssetEditors;
 
         /**
          * @brief 콘텐츠 탐색에서 표시할 에셋 경로 목록입니다.
@@ -325,6 +345,9 @@ namespace Editor {
         std::filesystem::path mSelectedContentPath{};
         std::filesystem::path mCutContentPath{};
         std::filesystem::path mContextPasteDirectory{};
+
+        FNewImage mNewImage{};
+        bool mOpenNewImage{};
 
         /**
          * @brief 콘텐츠 브라우저에 표시할 최근 오류입니다.

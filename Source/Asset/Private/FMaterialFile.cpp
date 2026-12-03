@@ -9,9 +9,70 @@
 #include "Asset/FAssetManager.h"
 #include "Asset/UMaterial.h"
 #include "Asset/FAssetFile.h"
+#include "Asset/MaterialGraph/UMaterialInstance.h"
+#include "Core/FilePath.h"
 #include "Serialization/MemoryArchive.h"
 
+#include <algorithm>
+#include <utility>
+
 namespace Asset {
+    void Asset::FMaterialFile::SerializeInstance(Serialization::FMemoryArchive& Archive, Core::FGuid& Parent, Core::TArray<Asset::FMaterialParameterOverride>& Overrides, Core::FGuid& PreviewMesh) {
+        constexpr Uint32 InitialVersion{1};
+        constexpr Uint32 PreviewMeshVersion{2};
+        constexpr Uint32 TextureOverrideVersion{3};
+        Uint32 Version{PreviewMesh.IsValid() ? PreviewMeshVersion : InitialVersion};
+        if (!Archive.IsLoading() && std::ranges::find(Overrides, Asset::EMaterialExpression::TextureObjectParameter, &Asset::FMaterialParameterOverride::mType) != Overrides.end()) {
+            Version = TextureOverrideVersion;
+        }
+
+        Archive.Serialize("Version", Version);
+        if (Archive.HasError() || Version < InitialVersion || Version > TextureOverrideVersion) {
+            Archive.SetError("Unsupported Material Instance asset version.");
+
+            return;
+        }
+
+        Archive.Serialize("Parent", Parent);
+        Uint32 Count{static_cast<Uint32>(Overrides.size())};
+        Archive.Serialize("OverrideCount", Count);
+        if (Archive.HasError() || !Parent.IsValid() || Count > Asset::FMaterialGraph::MaxExpressions) {
+            Archive.SetError("Invalid Material Instance asset data.");
+
+            return;
+        }
+
+        if (Archive.IsLoading()) {
+            Overrides.resize(Count);
+        }
+
+        for (auto& Override : Overrides) {
+            Uint32 Type{static_cast<Uint32>(Override.mType)};
+            Archive.Serialize("Parameter", Override.mId);
+            Archive.Serialize("Type", Type);
+            Override.mType = static_cast<Asset::EMaterialExpression>(Type);
+            if (Override.mType == Asset::EMaterialExpression::TextureObjectParameter) {
+                if (Version < TextureOverrideVersion) {
+                    Archive.SetError("Texture overrides require a newer Material Instance version.");
+
+                    return;
+                }
+
+                Archive.Serialize("TextureOverride", Override.mTexture);
+            } else {
+                Archive.Serialize("Value", Override.mValue);
+            }
+        }
+
+        bool HasPreviewMesh{Version == PreviewMeshVersion || PreviewMesh.IsValid()};
+        if (Version >= TextureOverrideVersion) {
+            Archive.Serialize("HasPreviewMesh", HasPreviewMesh);
+        }
+
+        if (HasPreviewMesh) {
+            Archive.Serialize("PreviewMesh", PreviewMesh);
+        }
+    }
 
     /**
      * @brief 단일 머티리얼 설정과 텍스처 참조를 읽고 검증합니다.
@@ -69,4 +130,65 @@ namespace Asset {
         return Asset::FAssetFile::Save(Path, Asset::EAssetType::Material, Payload, Error, Material.GetGuid());
     }
 
+    bool Asset::FMaterialFile::LoadInstance(const std::filesystem::path& Path, Asset::FAssetManager& Assets, Asset::UMaterialInstance& Instance, Core::FString& Error) {
+        Core::TArray<Uint8> Payload{};
+        if (!Asset::FAssetFile::Load(Path, Asset::EAssetType::MaterialInstance, Payload, Error)) {
+            return false;
+        }
+
+        Serialization::FMemoryArchive Archive{std::as_const(Payload)};
+        Core::FGuid ParentGuid{Core::FGuid::Null()};
+        Core::FGuid PreviewMesh{Core::FGuid::Null()};
+        Core::TArray<Asset::FMaterialParameterOverride> Overrides{};
+        SerializeInstance(Archive, ParentGuid, Overrides, PreviewMesh);
+        if (Archive.HasError() || Archive.GetRemainingBytes() != 0) {
+            Error = Archive.HasError() ? Archive.GetError() : "Unexpected Material Instance asset data.";
+
+            return false;
+        }
+
+        const auto ParentPath{Assets.FindAssetPath(ParentGuid, Error)};
+        Asset::EAssetType Type{};
+        if (ParentPath.empty() || !Asset::FAssetFile::GetType(Assets.ResolvePath(ParentPath, Error), Type, Error) || Type != Asset::EAssetType::Material) {
+            Error = "Cannot resolve the parent Material: " + ParentGuid.ToString();
+
+            return false;
+        }
+
+        Asset::UMaterial* Parent{Assets.LoadMaterial(ParentPath, Error)};
+        if (Parent == nullptr || Parent->GetGuid() != ParentGuid) {
+            Error = "Cannot load the parent Material: " + ParentGuid.ToString();
+
+            return false;
+        }
+
+        Core::FGuid Guid{Core::FGuid::Null()};
+        if (!Asset::FAssetFile::GetIdentity(Path, Type, Guid, Error) || !Instance.RestoreGuid(Guid)) {
+            return false;
+        }
+
+        if (!Instance.SetName(Core::FilePath::ToUtf8(Path.stem())) || !Instance.SetParent(*Parent, Error) || !Instance.SetOverrides(std::move(Overrides), Error, &Assets)) {
+            return false;
+        }
+
+        Instance.SetPreviewMeshGuid(PreviewMesh);
+
+        return true;
+    }
+
+    bool Asset::FMaterialFile::SaveInstance(const std::filesystem::path& Path, const Asset::UMaterialInstance& Instance, const Core::FGuid& Guid, Core::FString& Error) {
+        Core::FGuid ParentGuid{Instance.GetParent()->GetGuid()};
+        Core::FGuid PreviewMesh{Instance.GetPreviewMeshGuid()};
+        auto Overrides{Instance.GetOverrides()};
+        Core::TArray<Uint8> Payload{};
+        Serialization::FMemoryArchive Archive{Payload};
+        SerializeInstance(Archive, ParentGuid, Overrides, PreviewMesh);
+        if (Archive.HasError()) {
+            Error = Archive.GetError();
+
+            return false;
+        }
+
+        return Asset::FAssetFile::Save(Path, Asset::EAssetType::MaterialInstance, Payload, Error, Guid);
+    }
 }

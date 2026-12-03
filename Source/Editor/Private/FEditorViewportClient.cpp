@@ -23,8 +23,12 @@
 #include "Engine/Component/UShapeComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/ULevel.h"
+#include "Engine/UWorldSettings.h"
 #include "Engine/AActor.h"
 #include "Engine/ADecalActor.h"
+#include "Engine/Landscape/ALandscape.h"
+#include "Engine/Landscape/ULandscapeComponent.h"
+#include "Engine/Navigation/UNavigationSystem.h"
 #include "Engine/ALevelSequenceActor.h"
 #include "Engine/AParticleSystemActor.h"
 #include "Engine/APawn.h"
@@ -48,6 +52,7 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "Editor/FEditorContext.h"
 #include "Editor/FViewportCommandInfo.h"
+#include "Editor/Landscape/FLandscapeWidget.h"
 #include "Engine/FProject.h"
 #include "Asset/FAssetManager.h"
 #include "Asset/UStaticMesh.h"
@@ -92,6 +97,16 @@ namespace Editor {
         mContext = Context;
         mFocusActive = false;
         mActorIconTextures = {};
+    }
+
+    void Editor::FEditorViewportClient::SetLandscapeWidget(Editor::FLandscapeWidget* Widget) {
+        mLandscapeWidget = Widget;
+    }
+
+    void Editor::FEditorViewportClient::ReleaseLandscapeInput(const Engine::FSceneViewport* Viewport) {
+        if (mLandscapeWidget != nullptr) {
+            mLandscapeWidget->ReleaseViewport(Viewport);
+        }
     }
 
     /**
@@ -236,12 +251,47 @@ namespace Editor {
         UpdateCameraFocus(DeltaTime);
 
         if (mViewMode == Engine::EViewMode::PhysicsBodies) {
+            ReleaseLandscapeInput(Viewport);
+
             if (!PreviewingCamera) {
                 NavigateCamera(Input, Size, DeltaTime);
             }
 
             return;
         }
+
+        if (!PreviewingCamera && mLandscapeWidget != nullptr && mLandscapeWidget->IsSculptActive(*mContext)) {
+            const Engine::FSceneView View{CalcSceneView(Size)};
+            Engine::FHitProxy Hit{};
+            FVector HitPoint{};
+            FRay Ray{};
+            float Distance{std::numeric_limits<float>::max()};
+
+            if (Input.mHovered && !Input.mRightDown && !Input.mMiddleDown && !Input.mAlt && !Input.mControl && View.Deproject(Input.mMouse, Ray)) {
+                for (const auto* Level : mContext->GetWorld()->GetActiveLevels()) {
+                    if (Level != nullptr) {
+                        const auto LevelHit{FindObjectHitProxy(*Level, View, Ray, Distance)};
+                        if (LevelHit.mType == Engine::EHitProxyType::Object) {
+                            Hit = LevelHit;
+                        }
+                    }
+                }
+
+                if (Hit.mType == Engine::EHitProxyType::Object) {
+                    HitPoint = Ray.mOrigin + Ray.mDirection * Distance;
+                }
+            }
+
+            mLandscapeWidget->InputSculpt(*Viewport, Input, Hit, HitPoint, DeltaTime);
+            if (mGizmo.IsDragging()) {
+                mGizmo.Cancel();
+            }
+            NavigateCamera(Input, Size, DeltaTime);
+
+            return;
+        }
+
+        ReleaseLandscapeInput(Viewport);
 
         if (!mGizmo.IsDragging() && Input.mFocused && !Input.mRightDown && !Input.mAlt && !Input.mControl) {
             bool ModeRequested{};
@@ -282,21 +332,40 @@ namespace Editor {
 
         if (Input.mLeftPressed && Input.mHovered && !Input.mAlt && mContext->GetWorld() != nullptr) {
             if (Hit.mType == Engine::EHitProxyType::Object) {
-                CoreUObject::UObject* Object{mContext->ResolveObject(Hit.mObject)};
-                const auto* Component{CoreUObject::Cast<Engine::UActorComponent>(Object)};
-                Engine::AActor* Actor{Component != nullptr ? Component->GetOwner() : CoreUObject::Cast<Engine::AActor>(Object)};
+                const auto Actor{ResolveActorHit(Hit)};
 
-                if (Actor != nullptr) {
+                if (Actor.Get() != nullptr) {
                     if (Input.mControl) {
-                        mContext->ToggleActorSelection(CoreUObject::MakeObjectRef(Actor));
+                        mContext->ToggleActorSelection(Actor);
                     } else {
-                        mContext->SelectActor(CoreUObject::MakeObjectRef(Actor));
+                        mContext->SelectActor(Actor);
                     }
                 }
             } else if (Hit.mType == Engine::EHitProxyType::None && !Input.mControl) {
                 mContext->ClearSelection();
             }
         }
+    }
+
+    bool Editor::FEditorViewportClient::SelectActorForContextMenu(const Engine::FSceneViewport* Viewport, const FVector2& Position) {
+        if (mContext == nullptr) {
+            return false;
+        }
+
+        const auto Actor{ResolveActorHit(GetHitProxy(Viewport, Position))};
+
+        if (!mContext->CanSelectObject(Actor)) {
+            return false;
+        }
+
+        const auto Selection{mContext->GetSelectedActors()};
+        return std::ranges::find(Selection, Actor) != Selection.end() || mContext->SelectActor(Actor);
+    }
+
+    CoreUObject::TObjectRef<Engine::AActor> Editor::FEditorViewportClient::ResolveActorHit(const Engine::FHitProxy& Hit) const {
+        auto* Object{mContext->ResolveObject(Hit.mObject)};
+        const auto* Component{CoreUObject::Cast<Engine::UActorComponent>(Object)};
+        return CoreUObject::MakeObjectRef(Component != nullptr ? Component->GetOwner() : CoreUObject::Cast<Engine::AActor>(Object));
     }
 
     /**
@@ -519,6 +588,12 @@ namespace Editor {
 
         mDrawInterface.Clear();
 
+        if (mShowFlags.mMovementPaths) {
+            if (const auto* NavigationSystem{World->GetSubsystem<Engine::UNavigationSystem>()}; NavigationSystem != nullptr) {
+                NavigationSystem->DrawMovementPaths(mDrawInterface, mLineThickness);
+            }
+        }
+
         if (mViewMode == Engine::EViewMode::PhysicsBodies) {
             Engine::PhysicsBodyDrawing::DrawWorldBodies(mDrawInterface, *World, mLineThickness);
             const Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, &mDrawInterface, mViewMode};
@@ -554,6 +629,7 @@ namespace Editor {
         if (World->GetPersistentLevel() != nullptr) {
             const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>> SelectedActors{mContext->GetSelectedActors()};
             const auto* SelectedComponent{CoreUObject::Cast<Engine::UActorComponent>(mContext->GetSelectedObject())};
+            const auto* SelectedPrimitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(SelectedComponent)};
 
             for (const auto& Actor : World->GetPersistentLevel()->GetActors()) {
                 if (!Actor->IsVisible()) {
@@ -567,10 +643,14 @@ namespace Editor {
                 }
 
                 const bool Highlight{std::find(SelectedActors.begin(), SelectedActors.end(), CoreUObject::MakeObjectRef(Actor)) != SelectedActors.end()};
+                const auto* ActorSelectedComponent{SelectedComponent != nullptr && SelectedComponent->GetOwner() == Actor.get() ? SelectedComponent : nullptr};
+                const bool MergeTileBounds{Highlight && ActorSelectedComponent == nullptr && Actor->IsA<Engine::ALandscapeStreamingProxy>()};
+                const auto* Root{Actor->GetRootComponent()};
 
-                if (Highlight && Actor->GetRootComponent() != nullptr) {
-                    const auto* SelectedSceneComponent{SelectedComponent != nullptr && SelectedComponent->GetOwner() == Actor.get() ? CoreUObject::Cast<Engine::USceneComponent>(SelectedComponent) : nullptr};
-                    FVector Minimum{SelectedSceneComponent != nullptr ? SelectedSceneComponent->GetTransform().mLocation : Actor->GetRootComponent()->GetTransform().mLocation};
+                if (Highlight && (Root != nullptr || MergeTileBounds)) {
+                    const auto* SelectedSceneComponent{CoreUObject::Cast<Engine::USceneComponent>(ActorSelectedComponent)};
+                    const auto* LabelComponent{SelectedSceneComponent != nullptr ? SelectedSceneComponent : Root};
+                    FVector Minimum{LabelComponent != nullptr ? LabelComponent->GetTransform().mLocation : FVector{}};
                     FVector Maximum{Minimum};
                     bool HasBounds{};
 
@@ -581,6 +661,10 @@ namespace Editor {
                             continue;
                         }
 
+                        if (MergeTileBounds && (!Primitive->IsA<Engine::ULandscapeComponent>() || !Primitive->ShouldCreateRenderState())) {
+                            continue;
+                        }
+
                         const FBox Bounds{CalcComponentBounds(Primitive, View)};
 
                         if (!HasBounds) {
@@ -588,9 +672,13 @@ namespace Editor {
                             Maximum = Bounds.mMaximum;
                             HasBounds = true;
                         } else {
-                            Minimum = {std::min(Minimum.x, Bounds.mMinimum.x), std::min(Minimum.y, Bounds.mMinimum.y), std::min(Minimum.z, Bounds.mMinimum.z)};
-                            Maximum = {std::max(Maximum.x, Bounds.mMaximum.x), std::max(Maximum.y, Bounds.mMaximum.y), std::max(Maximum.z, Bounds.mMaximum.z)};
+                            Minimum = Minimum.Min(Bounds.mMinimum);
+                            Maximum = Maximum.Max(Bounds.mMaximum);
                         }
+                    }
+
+                    if (MergeTileBounds && HasBounds) {
+                        mDrawInterface.DrawBox(FBox{Minimum, Maximum}, {1.0f, 0.65f, 0.15f}, false, mLineThickness);
                     }
 
                     const FVector ScreenUp{View.mView(0, 1), View.mView(1, 1), View.mView(2, 1)};
@@ -599,18 +687,19 @@ namespace Editor {
                     const FVector Center{(Minimum + Maximum) * 0.5f};
                     const FVector4 Clip{FVector4{Center, 1.0f} * View.mViewProjection};
                     const float Margin{Clip.w > 0.0f ? 32.0f * Clip.w / (std::max(View.mSize.y, 1.0f) * View.mProjection(1, 1)) : 0.0f};
-                    const Core::FString& Name{SelectedComponent != nullptr && SelectedComponent->GetOwner() == Actor.get() ? SelectedComponent->GetName() : Actor->GetName()};
+                    const Core::FString& Name{ActorSelectedComponent != nullptr ? ActorSelectedComponent->GetName() : Actor->GetName()};
 
                     mDrawInterface.DrawString({Center + ScreenUp * (Height + Margin), Name, {1.0f, 0.9f, 0.55f, 1.0f}, 18.0f, {1.0f, 1.0f}, true, false});
                 }
 
                 for (const auto& Component : Actor->GetComponents()) {
                     auto* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())};
+                    const bool HighlightBounds{Highlight && (SelectedPrimitive == nullptr || SelectedPrimitive->GetOwner() != Actor.get() || Primitive == SelectedPrimitive)};
 
-                    if (Primitive != nullptr && Primitive->ShouldCreateRenderState() && (mShowFlags.mBounds || Highlight)) {
-                        const bool DepthTest{!Highlight || CoreUObject::Cast<Engine::UBillboardComponent>(Primitive) != nullptr || CoreUObject::Cast<Engine::UBillboardTextComponent>(Primitive) != nullptr};
+                    if (!MergeTileBounds && Primitive != nullptr && Primitive->ShouldCreateRenderState() && (mShowFlags.mBounds || HighlightBounds)) {
+                        const bool DepthTest{!HighlightBounds || CoreUObject::Cast<Engine::UBillboardComponent>(Primitive) != nullptr || CoreUObject::Cast<Engine::UBillboardTextComponent>(Primitive) != nullptr};
 
-                        mDrawInterface.DrawBox(CalcComponentBounds(Primitive, View), Highlight ? FVector{1.0f, 0.65f, 0.15f} : FVector{0.25f, 0.8f, 0.95f}, DepthTest, mLineThickness);
+                        mDrawInterface.DrawBox(CalcComponentBounds(Primitive, View), HighlightBounds ? FVector{1.0f, 0.65f, 0.15f} : FVector{0.25f, 0.8f, 0.95f}, DepthTest, mLineThickness);
                     }
 
                     const auto* Shape{CoreUObject::Cast<Engine::UShapeComponent>(Component.get())};
@@ -660,9 +749,23 @@ namespace Editor {
             }
         }
 
-        mGizmo.Draw(View, mDrawInterface);
+        if (mShowFlags.mNavigation) {
+            if (const auto* NavigationSystem{World->GetSubsystem<Engine::UNavigationSystem>()}; NavigationSystem != nullptr) {
+                NavigationSystem->DrawNavigation(mDrawInterface);
+            }
+        }
 
-        const Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, &mDrawInterface, mViewMode, mShowFlags, mShowFlags.mGrid ? mGridSpacing : 0.0f};
+        Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, &mDrawInterface, mViewMode, mShowFlags, mShowFlags.mGrid ? mGridSpacing : 0.0f};
+        if (GetPreviewCamera() == nullptr && mLandscapeWidget != nullptr && mLandscapeWidget->IsSculptActive(*mContext)) {
+            Family.mLandscapeBrush = mLandscapeWidget->GetBrushPreview(*Viewport);
+        } else {
+            mGizmo.Draw(View, mDrawInterface);
+        }
+
+		if (const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()}) {
+			Family.mWorldPartitionGridOrigin = WorldSettings->GetWorldPartitionGridOrigin();
+			Family.mWorldPartitionCellSize = WorldSettings->GetWorldPartitionCellSize();
+		}
 
         mContext->GetRenderer()->BeginRenderingViewFamily(Family);
     }
@@ -688,6 +791,8 @@ namespace Editor {
             Icon = EActorIcon::SkyAtmosphere;
         } else if (Actor.IsA<Engine::AWindSourceActor>()) {
             Icon = EActorIcon::Wind;
+        } else if (Actor.IsA<Engine::ALandscape>()) {
+            Icon = EActorIcon::EmptyActor;
         } else if (Actor.GetClass() == Engine::AActor::StaticClass() && Root->GetClass() == Engine::USceneComponent::StaticClass()) {
             for (const auto& Component : Actor.GetComponents()) {
                 if (Component->IsA<Engine::UPrimitiveComponent>()) {
@@ -1149,17 +1254,23 @@ namespace Editor {
             return {};
         }
 
-        Engine::FHitProxy Result{};
         float Closest{std::numeric_limits<float>::max()};
 
-        if (World->GetPersistentLevel() == nullptr || mContext->GetRenderer() == nullptr) {
+        const auto* Level{World->GetPersistentLevel()};
+
+        return Level != nullptr ? FindObjectHitProxy(*Level, View, Ray, Closest) : Engine::FHitProxy{};
+    }
+
+    Engine::FHitProxy Editor::FEditorViewportClient::FindObjectHitProxy(const Engine::ULevel& Level, const Engine::FSceneView& View, const FRay& Ray, float& Closest) const {
+        Engine::FHitProxy Result{};
+        if (mContext->GetRenderer() == nullptr) {
             return Result;
         }
 
         const FVector Right{View.mView(0, 0), View.mView(1, 0), View.mView(2, 0)};
         const FVector Up{View.mView(0, 1), View.mView(1, 1), View.mView(2, 1)};
 
-        for (const auto& Actor : World->GetPersistentLevel()->GetActors()) {
+        for (const auto& Actor : Level.GetActors()) {
             if (!Actor->IsVisible()) {
                 continue;
             }
@@ -1196,9 +1307,9 @@ namespace Editor {
                 }
 
                 if (Sprite != nullptr) {
-                    const Engine::FPrimitiveSceneProxy Proxy{Sprite->CreateSceneProxy()};
+                    const auto Proxy{Sprite->CreateSceneProxy()};
 
-                    if (mShowFlags.mSprites && Engine::RaycastMesh(&Engine::GetPrimitiveMesh(Engine::EPrimitiveType::Plane), Engine::MakeSpriteWorld(Proxy.mWorld, *Proxy.mSprite, View), Ray, Closest)) {
+                    if (mShowFlags.mSprites && Engine::RaycastMesh(&Engine::GetPrimitiveMesh(Engine::EPrimitiveType::Plane), Engine::MakeSpriteWorld(Proxy->mWorld, *Proxy->mSprite, View), Ray, Closest)) {
                         Result = {Engine::EHitProxyType::Object, CoreUObject::MakeObjectRef(Sprite)};
                     }
 
@@ -1206,7 +1317,10 @@ namespace Editor {
                 }
 
                 if (Text == nullptr) {
-                    if (Engine::RaycastMesh(&Primitive->GetMeshData(), Primitive->GetWorldMatrix(), Ray, Closest)) {
+                    const auto* Landscape{CoreUObject::Cast<Engine::ULandscapeComponent>(Primitive)};
+                    const bool Hit{Landscape != nullptr ? Landscape->Raycast(Ray, Closest) : Engine::RaycastMesh(&Primitive->GetMeshData(), Primitive->GetWorldMatrix(), Ray, Closest)};
+
+                    if (Hit) {
                         Result = {Engine::EHitProxyType::Object, CoreUObject::MakeObjectRef(Primitive)};
                     }
 
@@ -1248,9 +1362,9 @@ namespace Editor {
      */
     FBox Editor::FEditorViewportClient::CalcComponentBounds(const Engine::UPrimitiveComponent* Component, const Engine::FSceneView& View) const {
         if (auto* Sprite{CoreUObject::Cast<Engine::UBillboardComponent>(Component)}) {
-            const Engine::FPrimitiveSceneProxy Proxy{Sprite->CreateSceneProxy()};
+            const auto Proxy{Sprite->CreateSceneProxy()};
 
-            return FBox{{-(0.5_m).GetBase(), -(0.5_m).GetBase(), -(0.001_m).GetBase()}, {(0.5_m).GetBase(), (0.5_m).GetBase(), (0.001_m).GetBase()}}.Transformed(Engine::MakeSpriteWorld(Proxy.mWorld, *Proxy.mSprite, View));
+            return FBox{{-(0.5_m).GetBase(), -(0.5_m).GetBase(), -(0.001_m).GetBase()}, {(0.5_m).GetBase(), (0.5_m).GetBase(), (0.001_m).GetBase()}}.Transformed(Engine::MakeSpriteWorld(Proxy->mWorld, *Proxy->mSprite, View));
         }
 
         auto* Text{CoreUObject::Cast<Engine::UBillboardTextComponent>(Component)};

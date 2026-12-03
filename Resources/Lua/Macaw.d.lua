@@ -129,6 +129,17 @@ RaycastHit = {}
 ---@field Owner MacawActor
 Component = {}
 
+PathFollowingStatus = {
+    Idle = 0,
+    Moving = 1,
+    Arrived = 2,
+    Blocked = 3,
+}
+
+function Component:RequestPathMove(Goal) end
+function Component:AdvancePathMove(DeltaTime) end
+function Component:CancelPathMove() end
+
 ---@alias MacawSkeletalMeshComponent MacawComponent
 SkeletalMeshComponent = Component
 
@@ -288,6 +299,12 @@ function Component:SetVehicleDrivable(Drivable) end
 ---@return boolean
 function Component:SetPhysicsVelocity(Linear, Angular) end
 
+function Component:GetPhysicsVelocity() end
+
+function Component:GetWorldBounds() end
+
+function Component:SetStaticMeshCollisionEnabled(Enabled) end
+
 function Component:AddForce(Force) end
 
 ---@class MacawActor
@@ -374,6 +391,12 @@ World = {}
 ---@param Name string
 ---@return MacawActor?
 function World.FindActor(Name) end
+
+function World.SpawnStaticMesh(Name, MeshPath, Transform, CollisionEnabled) end
+
+function World.DestroyActor(Value) end
+
+function World.FindReachableNavigationPoint(Start, Goal) end
 
 ---@param Origin MacawVector
 ---@param Direction MacawVector

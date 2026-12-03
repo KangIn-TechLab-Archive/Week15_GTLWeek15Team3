@@ -46,6 +46,14 @@ namespace Asset {
         return mDDSData;
     }
 
+    const Core::FString& Asset::UTexture2D::GetEditorLayerData() const {
+        return mEditorLayerData;
+    }
+
+    void Asset::UTexture2D::SetEditorLayerData(Core::FString Data) {
+        mEditorLayerData = std::move(Data);
+    }
+
     /**
      * @brief 이미지 파일을 디코딩하여 텍스처 크기·형식·픽셀 데이터를 설정합니다.
      */
@@ -97,7 +105,11 @@ namespace Asset {
             }
         }
 
-        return SUCCEEDED(Result) && SetImageData(SourceImage, SRGB);
+        if (FAILED(Result) || !SetImageData(SourceImage, SRGB)) {
+            return false;
+        }
+        mEditorLayerData.clear();
+        return true;
     }
 
     /**
@@ -122,6 +134,7 @@ namespace Asset {
         mSRGB = SRGB;
         mPixels = Core::TArray<Uint8>{};
         mDDSData = Core::TArray<Uint8>{};
+        mEditorLayerData.clear();
         mExternalResource = false;
 
         return true;
@@ -150,12 +163,31 @@ namespace Asset {
         mFormat = Format;
         mPixels = std::move(Pixels);
         mDDSData = Core::TArray<Uint8>{};
+        mEditorLayerData.clear();
         mSRGB = SRGB;
         mExternalResource = false;
 
         ReleaseResources();
 
         return true;
+    }
+
+    void Asset::UTexture2D::SwapImageData(Asset::UTexture2D& Other) {
+        std::swap(mSizeX, Other.mSizeX);
+        std::swap(mSizeY, Other.mSizeY);
+        std::swap(mMipLevels, Other.mMipLevels);
+        std::swap(mFormat, Other.mFormat);
+        mPixels.swap(Other.mPixels);
+        mDDSData.swap(Other.mDDSData);
+        mEditorLayerData.swap(Other.mEditorLayerData);
+        std::swap(mSRGB, Other.mSRGB);
+        std::swap(mUsage, Other.mUsage);
+        mTexture.Swap(Other.mTexture);
+        mShaderResourceView.Swap(Other.mShaderResourceView);
+        mRenderTargetView.Swap(Other.mRenderTargetView);
+        mDepthStencilView.Swap(Other.mDepthStencilView);
+        std::swap(mExternalResource, Other.mExternalResource);
+        std::swap(mResourceBytes, Other.mResourceBytes);
     }
 
     /**
@@ -198,6 +230,55 @@ namespace Asset {
      */
     bool Asset::UTexture2D::IsSRGB() const {
         return mSRGB;
+    }
+
+    Asset::ETextureAddressMode Asset::UTexture2D::GetAddressU() const {
+        return mAddressU;
+    }
+
+    Asset::ETextureAddressMode Asset::UTexture2D::GetAddressV() const {
+        return mAddressV;
+    }
+
+    bool Asset::UTexture2D::SetAddressModes(Asset::ETextureAddressMode U, Asset::ETextureAddressMode V) {
+        if (U > ETextureAddressMode::Mirror || V > ETextureAddressMode::Mirror) {
+            return false;
+        }
+
+        if (mAddressU != U || mAddressV != V) {
+            mAddressU = U;
+            mAddressV = V;
+            mMaterialSampler.Reset();
+        }
+
+        return true;
+    }
+
+    bool Asset::UTexture2D::CreateMaterialSampler(ID3D11Device* Device) {
+        if (mAddressU == ETextureAddressMode::Wrap && mAddressV == ETextureAddressMode::Wrap) {
+            return true;
+        }
+
+        if (mMaterialSampler) {
+            Microsoft::WRL::ComPtr<ID3D11Device> SamplerDevice{};
+            mMaterialSampler->GetDevice(SamplerDevice.GetAddressOf());
+            if (SamplerDevice.Get() == Device) {
+                return true;
+            }
+        }
+
+        constexpr Core::TStaticArray<D3D11_TEXTURE_ADDRESS_MODE, 3> Modes{D3D11_TEXTURE_ADDRESS_WRAP, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE_ADDRESS_MIRROR};
+        D3D11_SAMPLER_DESC Description{};
+        Description.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        Description.AddressU = Modes[static_cast<Uint32>(mAddressU)];
+        Description.AddressV = Modes[static_cast<Uint32>(mAddressV)];
+        Description.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        Description.MaxLOD = D3D11_FLOAT32_MAX;
+        return SUCCEEDED(Device->CreateSamplerState(&Description, mMaterialSampler.ReleaseAndGetAddressOf()));
+    }
+
+    ID3D11SamplerState* Asset::UTexture2D::GetMaterialSampler() const {
+        return mMaterialSampler.Get();
     }
 
     /**
@@ -428,6 +509,7 @@ namespace Asset {
         mSRGB = SRGB;
         mPixels = Core::TArray<Uint8>{};
         mDDSData = Core::TArray<Uint8>{};
+        mEditorLayerData.clear();
         mExternalResource = true;
         mResourceBytes = static_cast<std::size_t>(mSizeX) * mSizeY * GetBytesPerPixel(mFormat);
 
@@ -438,6 +520,7 @@ namespace Asset {
      * @brief 소유한 GPU 리소스와 뷰를 해제하고 메모리 집계를 초기화합니다.
      */
     void Asset::UTexture2D::ReleaseResources() {
+        mMaterialSampler.Reset();
         mDepthStencilView.Reset();
         mRenderTargetView.Reset();
         mShaderResourceView.Reset();

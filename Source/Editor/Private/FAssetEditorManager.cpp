@@ -6,10 +6,12 @@
 
 #include "FAssetEditorManager.h"
 #include "FAssetEditorToolkit.h"
-#include "FMaterialEditorToolkit.h"
+#include "MaterialGraph/FMaterialEditorToolkit.h"
+#include "MaterialGraph/FMaterialInstanceEditorToolkit.h"
 #include "FTextureEditorToolkit.h"
 #include "FPhysicsAssetEditorToolkit.h"
 #include "FParticleEditorToolkit.h"
+#include "FWidgetEditorToolkit.h"
 #include "FPhysicsAssetEditing.h"
 #include "PhysicsRuntime/UPhysicsAsset.h"
 #include "Asset/FAssetFile.h"
@@ -27,6 +29,7 @@
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/UWorld.h"
 #include "Engine/Particles/ParticleAssets.h"
+#include "Engine/UI/WidgetAssets.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Asset/UMaterial.h"
 #include "Asset/UTexture2D.h"
@@ -644,9 +647,13 @@ void FAssetEditorManager::OpenContentAsset(const std::filesystem::path& Path, As
         if (auto* Material{Assets->LoadMaterial(Path, Error)}) {
             Toolkit = std::make_unique<FMaterialEditorToolkit>(mContext, Path, Material, mCatalog, mThumbnails, mMessages);
         }
+    } else if (Type == Asset::EAssetType::MaterialInstance) {
+        if (auto* Instance{CoreUObject::Cast<Asset::UMaterialInstance>(Assets->LoadMaterial(Path, Error))}) {
+            Toolkit = std::make_unique<FMaterialInstanceEditorToolkit>(*mContext, Path, *Instance, mCatalog, mThumbnails, mMessages);
+        }
     } else if (Type == Asset::EAssetType::Texture) {
         if (Asset::UTexture2D* Texture{Assets->LoadTexture(Path, Error)}; Texture != nullptr && Texture->CreateResources(static_cast<ID3D11Device*>(mContext->GetRenderer()->GetNativeDevice()))) {
-            Toolkit = std::make_unique<FTextureEditorToolkit>(mContext, Path, Texture);
+            Toolkit = std::make_unique<FTextureEditorToolkit>(mContext, Path, Texture, mMessages);
         }
     } else if (Type == Asset::EAssetType::Mesh || Type == Asset::EAssetType::SkeletalMesh) {
         auto Content{std::make_unique<FMeshViewer>(mContext->GetRenderer(), Assets)};
@@ -669,6 +676,14 @@ void FAssetEditorManager::OpenContentAsset(const std::filesystem::path& Path, As
                 Toolkit = std::move(ParticleEditor);
             }
         }
+	} else if (Type == Asset::EAssetType::Widget) {
+		if (Engine::UWidgetAsset* WidgetAsset{Engine::LoadWidgetAsset(*Assets, Path, Error)}) {
+			std::unique_ptr<FWidgetEditorToolkit> WidgetEditor{std::make_unique<FWidgetEditorToolkit>(*mContext, Path, mCatalog, mMessages)};
+
+			if (WidgetEditor->Open(*WidgetAsset, Error)) {
+				Toolkit = std::move(WidgetEditor);
+			}
+		}
     } else if (Type == Asset::EAssetType::PhysicsAsset) {
         // 경로가 실제 물리 에셋 파일이면 그 파일을 편집하고, 스켈레탈 메시면 메시가 쓰는 물리 에셋을 편집합니다.
         Asset::EAssetType FileType{};

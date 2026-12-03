@@ -8,11 +8,28 @@
 
 #include "Core/ReflectionMacros.h"
 #include "Core/Math/FMatrix.h"
+#include "Core/Math/FVector4.h"
+#include "Core/Types.h"
 #include "FPassTarget.h"
 
 #include <span>
 
 namespace Renderer {
+
+    struct FLandscapeViewLods;
+    struct FMeshDrawCommand;
+
+    struct FDirectionalShadowCull {
+    public:
+        bool Intersects(const FBox& Bounds, bool CastFarShadow) const;
+
+    public:
+        Core::TStaticArray<FVector4, 19> mPlanes{};
+        Index_t mPlaneCount{};
+        FVector mOrigin{};
+        float mMinimumScreenRadiusSquared{};
+        bool mFarCascade{};
+    };
 
     /**
      * @brief 메시 패스를 한 번 그릴 때마다 달라지는 출력 타깃과 뷰 투영 묶음입니다.
@@ -39,6 +56,14 @@ namespace Renderer {
          * @brief 패스에 사용하는 래스터라이저 상태입니다.
          */
         ID3D11RasterizerState* mRasterizer{};
+
+        const FDirectionalShadowCull* mDirectionalShadowCull{};
+
+        // BeginRenderingViewFamily()가 소유하는 테이블을 패스들이 공유합니다.
+        const FLandscapeViewLods* mLandscapeLods{};
+
+        // 디버그 표시가 켜진 뷰의 불투명 지형 드로를 수집합니다.
+        Core::TArray<FMeshDrawCommand>* mLandscapeDebugCommands{};
     };
 
 }

@@ -24,6 +24,13 @@ namespace DirectX {
 }
 
 namespace Asset {
+    class FAssetManager;
+
+    enum class ETextureAddressMode : Uint32 {
+        Wrap,
+        Clamp,
+        Mirror
+    };
 
     /**
      * @brief 2차원 텍스처의 CPU 픽셀과 Direct3D 리소스 관리를 담당합니다.
@@ -81,6 +88,8 @@ namespace Asset {
          * @return 객체가 보유한 데이터의 참조이며 소유 객체의 수명 동안 유효합니다.
          */
         const Core::TArray<Uint8>& GetDDSData() const;
+        const Core::FString& GetEditorLayerData() const;
+        void SetEditorLayerData(Core::FString Data);
 
         /**
          * @brief 크기·형식·용도·색 공간을 검증하여 텍스처 생성 구성을 설정합니다.
@@ -145,6 +154,12 @@ namespace Asset {
          * @return 요청한 처리를 완료하면 true, 실패하면 false입니다.
          */
         bool SetSRGB(bool SRGB);
+
+        Asset::ETextureAddressMode GetAddressU() const;
+        Asset::ETextureAddressMode GetAddressV() const;
+        bool SetAddressModes(Asset::ETextureAddressMode U, Asset::ETextureAddressMode V);
+        bool CreateMaterialSampler(ID3D11Device* Device);
+        ID3D11SamplerState* GetMaterialSampler() const;
 
         /**
          * @brief 텍스처에 설정된 GPU 사용 용도 플래그를 반환합니다.
@@ -222,6 +237,10 @@ namespace Asset {
         std::size_t GetResourceBytes() const;
 
     private:
+        friend class Asset::FAssetManager;
+
+        void SwapImageData(Asset::UTexture2D& Other);
+
         /**
          * @brief DirectX 이미지에서 지원 형식의 픽셀과 DDS 데이터를 구성합니다.
          * @param[in,out] SourceImage 변환하거나 복사할 원본 DirectX 이미지입니다.
@@ -335,12 +354,16 @@ namespace Asset {
          * @brief 밉 레벨과 형식을 유지하기 위해 보존한 DDS 이미지 바이트입니다.
          */
         Core::TArray<Uint8> mDDSData{};
+        Core::FString mEditorLayerData{};
 
         /**
          * @brief 픽셀을 sRGB 색 공간으로 해석하는지 나타냅니다.
          */
         UPROPERTY(Edit, Serialize, Category = "Settings", Getter = IsSRGB, Setter = SetSRGB)
         bool mSRGB{true};
+        Asset::ETextureAddressMode mAddressU{};
+        Asset::ETextureAddressMode mAddressV{};
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> mMaterialSampler{};
 
         /**
          * @brief 셰이더 읽기·렌더 타깃·깊이 출력의 사용 용도 비트입니다.

@@ -1,3 +1,9 @@
+/**
+ * @file
+ * @brief 파티클 편집기 작업 사본, 미리보기와 모듈 편집 명령을 선언합니다.
+ * @ingroup Editor
+ */
+
 #pragma once
 
 #include "FAssetEditorToolkit.h"
@@ -35,13 +41,14 @@ namespace Editor {
 
     class FParticleEditorToolkit final : public Editor::FAssetEditorToolkit {
     private:
+        /** @brief 파티클 편집기에서 디테일 패널에 표시할 대상의 종류입니다. */
         enum class ESelection {
-            System,
-            Emitter,
-            Required,
-            Spawn,
-            TypeData,
-            Module
+            System, ///< 파티클 시스템 전체 설정을 선택했습니다.
+            Emitter, ///< 에미터 설정을 선택했습니다.
+            Required, ///< 현재 LOD의 필수 모듈을 선택했습니다.
+            Spawn, ///< 현재 LOD의 파티클 생성 모듈을 선택했습니다.
+            TypeData, ///< 현재 LOD의 렌더 유형 모듈을 선택했습니다.
+            Module ///< LOD의 일반 모듈 목록에서 하나를 선택했습니다.
         };
 
     public:

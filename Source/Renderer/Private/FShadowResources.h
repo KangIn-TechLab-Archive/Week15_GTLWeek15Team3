@@ -10,6 +10,7 @@
 #include "Core/ReflectionMacros.h"
 
 #include "FPassTarget.h"
+#include "FMeshPassParameters.h"
 #include "FShadowTileCache.h"
 #include "FShadowAtlasAllocator.h"
 #include "Engine/FLightSceneProxy.h"
@@ -22,6 +23,7 @@
 #include "RenderCore/TConstantBuffer.h"
 #include "RenderCore/TStructuredBuffer.h"
 
+#include <optional>
 #include <span>
 
 namespace Renderer {
@@ -56,12 +58,13 @@ namespace Renderer {
         float mInverseAtlasSize{};
 
         /**
-         * @brief CPU와 셰이더 상수 배치의 정렬을 맞추는 패딩입니다.
+         * @brief 수신면 PCF 깊이 비교의 전이 폭입니다.
          */
-        float mPadding[2]{};
+        float mReceiverTransition{};
+        float mReceiverBias{};
 
         /**
-         * @brief 캐스케이드의 시작·끝 거리와 혼합 시작 거리, 예약값을 저장합니다.
+         * @brief 캐스케이드의 시작 거리, 겹치는 투영 끝, 혼합 시작과 최외곽 페이드 시작 거리를 저장합니다.
          */
         FVector4 mCascade{};
 
@@ -101,6 +104,9 @@ namespace Renderer {
              * @brief 타일을 그릴 때 사용할 경사 바이어스 단계입니다.
              */
             Engine::EShadowBiasPreset mSlopeBiasPreset{Engine::DefaultShadowBiasPreset};
+
+            std::optional<FDirectionalShadowCull> mDirectionalCull{};
+            Core::TStaticArray<FVector4, 2> mDepthConstants{};
         };
 
     public:
@@ -155,9 +161,9 @@ namespace Renderer {
          * @brief 그림자 맵 하나의 깊이 내용을 결정하는 현재 입력 스탬프를 만듭니다.
          * @param[in] Index GetMaps 기준 그림자 맵 인덱스입니다.
          * @param[in] DepthShaderRevision 깊이를 그릴 깊이 전용 정점 셰이더의 리비전입니다.
-         * @return 블록·광원 행렬·캐스터·아틀라스·셰이더 리비전과 바이어스 프리셋을 묶은 스탬프입니다.
+         * @return 블록, 광원 행렬, 캐스터와 셰이더의 리비전, 바이어스 프리셋을 묶은 스탬프입니다.
          */
-        Renderer::FShadowTileStamp MakeTileStamp(Index_t Index, Uint64 DepthShaderRevision) const;
+        Renderer::FShadowTileStamp MakeTileStamp(Index_t Index, Uint64 DepthShaderRevision, Core::FRevision LandscapeLodRevision) const;
 
         /**
          * @brief 아틀라스 타일이 이미 같은 입력으로 그려져 있는지 검사합니다.
@@ -204,17 +210,12 @@ namespace Renderer {
          */
         void UpdatePreview(ID3D11DeviceContext* Context);
 
-        /**
-         * @brief 캐스케이드 구간과 그림자 생성 물체의 깊이를 포함하는 텍셀 정렬 방향광 행렬을 만듭니다.
-         * @param[in] View 카메라 행렬·위치와 출력 크기를 가진 뷰입니다.
-         * @param[in] Direction 광원이 비추는 월드 공간 방향입니다.
-         * @param[in] NearDistance 캐스케이드가 포함할 카메라 기준 시작 거리입니다.
-         * @param[in] FarDistance 캐스케이드가 포함할 카메라 기준 끝 거리입니다.
-         * @param[in] Resolution 보호 여백을 제외한 유효 해상도이며 2보다 커야 합니다.
-         * @param[in] CasterBounds 깊이 범위에 포함할 그림자 생성 물체의 월드 경계 상자 목록입니다.
-         * @return 월드 공간을 해당 방향광 캐스케이드의 클립 공간으로 변환하는 행렬입니다.
-         */
-        static FMatrix MakeDirectionalMatrix(const Engine::FSceneView& View, const FVector& Direction, float NearDistance, float FarDistance, Uint32 Resolution, std::span<const FBox> CasterBounds);
+        const FDirectionalShadowCull* GetDirectionalShadowCull(Index_t Index) const;
+        void BindDepth(ID3D11DeviceContext* Context, Index_t Index) const;
+        void UnbindDepth(ID3D11DeviceContext* Context) const;
+        Uint32 GetDirectionalShadowStart() const;
+        Uint32 GetDirectionalShadowCount() const;
+        const FVector& GetDirectionalShadowDirection() const;
 
     private:
 
@@ -301,11 +302,6 @@ namespace Renderer {
         Core::FRevision mCasterRevision{};
 
         /**
-         * @brief 아틀라스 텍스처를 만들 때마다 새로 받는 리비전입니다.
-         */
-        Core::FRevision mAtlasRevision{};
-
-        /**
          * @brief 아틀라스 타일마다 마지막으로 그린 입력을 기억해 같은 입력이면 다시 그리지 않게 하는 캐시입니다.
          */
         Renderer::FShadowTileCache mTileCache{"Shadow tile", Core::FFrameAgeEviction{600}};
@@ -339,6 +335,11 @@ namespace Renderer {
          * @brief 그림자 캐스케이드 선택에 필요한 카메라와 필터 옵션의 상수 버퍼입니다.
          */
         RenderCore::TConstantBuffer<Core::TStaticArray<FVector4, 3>> mViewBuffer{};
+
+        RenderCore::TConstantBuffer<Core::TStaticArray<FVector4, 2>> mDepthBuffer{};
+        Uint32 mDirectionalShadowStart{};
+        Uint32 mDirectionalShadowCount{};
+        FVector mDirectionalShadowDirection{};
 
         /**
          * @brief 현재 뷰에 적용 중인 그림자 렌더링 옵션입니다.
