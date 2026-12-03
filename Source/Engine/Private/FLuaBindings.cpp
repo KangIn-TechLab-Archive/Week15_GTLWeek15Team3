@@ -576,6 +576,7 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     Lua["CameraComponent"] = Lua.get<sol::table>("Component");
 
     auto Actor{Lua.new_usertype<FActorRef>("Actor", sol::no_constructor)};
+    RegisterGASBindings(Lua, Actor);
     Actor["IsValid"] = [](const FActorRef& Ref) {
         const auto* Target{Ref.mActor.Get()};
         return Target != nullptr && !Target->IsPendingDestroy();

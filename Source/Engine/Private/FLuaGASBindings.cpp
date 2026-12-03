@@ -1,0 +1,105 @@
+#include "FLuaRuntime.h"
+
+#include "CoreUObject/Reflection/FReflectionRegistry.h"
+#include "CoreUObject/Reflection/UClass.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/UGameplayAbility.h"
+#include <cmath>
+
+namespace Engine {
+namespace {
+    using Name = std::string;
+
+    FGameplayTag Tag(const Name& name) {
+        auto tag = FGameplayTag::Find(name);
+        if (!tag.IsValid()) throw sol::error("Unknown gameplay tag: " + name);
+        return tag;
+    }
+
+    template<class T>
+    const CoreUObject::UClass* Class(const Name& name) {
+        auto* cls = CoreUObject::FReflectionRegistry::FindClass(name);
+        if (!cls || cls == T::StaticClass() || !cls->IsChildOf(T::StaticClass()))
+            throw sol::error("Invalid GAS class: " + name);
+        return cls;
+    }
+
+    struct FASCRef {
+        CoreUObject::TObjectRef<UAbilitySystemComponent> Component;
+
+        UAbilitySystemComponent& Get() const {
+            auto* asc = Component.Get();
+            if (!asc || !asc->GetOwner() || asc->GetOwner()->IsPendingDestroy() || !asc->IsPlaying())
+                throw sol::error("AbilitySystem is unavailable or not playing");
+            return *asc;
+        }
+
+        FGameplayAttribute Attribute(const Name& path) const {
+            const auto dot = path.find('.');
+            if (dot == Name::npos) throw sol::error("Expected AttributeSet.Attribute: " + path);
+            auto attr = FGameplayAttribute::Find(Class<UAttributeSet>(path.substr(0, dot)), path.substr(dot + 1));
+            if (!attr.IsValid() || !Get().FindAttributeSetFor(attr))
+                throw sol::error("Missing GAS attribute: " + path);
+            return attr;
+        }
+    };
+
+    using Values = sol::optional<sol::table>;
+    auto Apply(const FASCRef& source, const FASCRef& target, const Name& name, const Values& values) {
+        auto spec = source.Get().MakeOutgoingSpec(Class<UGameplayEffect>(name));
+        if (values) {
+            for (const auto& [key, value] : *values) {
+                if (key.get_type() != sol::type::string || value.get_type() != sol::type::number ||
+                    !std::isfinite(value.as<float>()))
+                    throw sol::error("SetByCaller expects tag names and finite numbers");
+                spec.SetSetByCallerMagnitude(Tag(key.as<Name>()), value.as<float>());
+            }
+        }
+        bool applied = false;
+        auto handle = source.Get().ApplyGameplayEffectSpecToTarget(spec, &target.Get(), &applied);
+        sol::optional<FActiveGameplayEffectHandle> active;
+        if (handle.IsValid()) active = handle;
+        return std::make_tuple(applied, active);
+    }
+}
+
+void FLuaRuntime::RegisterGASBindings(sol::state_view Lua, sol::usertype<FActorRef>& Actor) {
+    auto get = [](const FActorRef& actor) {
+        auto* asc = UAbilitySystemComponent::Find(&actor.Resolve());
+        if (!asc) throw sol::error("Actor has no AbilitySystem");
+        return FASCRef{CoreUObject::MakeObjectRef(asc)};
+    };
+    Actor["GetAbilitySystem"] = get;
+    Lua.new_usertype<FGameplayAbilitySpecHandle>("AbilityHandle", sol::no_constructor);
+    Lua.new_usertype<FActiveGameplayEffectHandle>("EffectHandle", sol::no_constructor);
+    auto asc = Lua.new_usertype<FASCRef>("AbilitySystem", sol::no_constructor);
+    asc["HasTag"] = [](const FASCRef& a, const Name& n) { return a.Get().HasMatchingGameplayTag(Tag(n)); };
+    asc["GetTagCount"] = [](const FASCRef& a, const Name& n) { return a.Get().GetTagCount(Tag(n)); };
+    asc["AddLooseTag"] = [](const FASCRef& a, const Name& n) { a.Get().AddLooseGameplayTag(Tag(n)); };
+    asc["RemoveLooseTag"] = [](const FASCRef& a, const Name& n) { a.Get().RemoveLooseGameplayTag(Tag(n)); };
+    asc["GetBase"] = [](const FASCRef& a, const Name& n) { return a.Get().GetNumericAttributeBase(a.Attribute(n)); };
+    asc["GetCurrent"] = [](const FASCRef& a, const Name& n) { return a.Get().GetNumericAttribute(a.Attribute(n)); };
+    asc["GiveAbility"] = [](const FASCRef& a, const Name& n) {
+        auto handle = a.Get().GiveAbility(Class<UGameplayAbility>(n));
+        if (!handle.IsValid()) throw sol::error("Could not grant ability: " + n);
+        return handle;
+    };
+    asc["RemoveAbility"] = [](const FASCRef& a, FGameplayAbilitySpecHandle h) { return a.Get().ClearAbility(h); };
+    asc["TryActivateAbilityByTag"] = [](const FASCRef& a, const Name& n) {
+        return Name(ToString(a.Get().TryActivateAbilityByTag(Tag(n))));
+    };
+    asc["CancelAbilitiesWithTag"] = [](const FASCRef& a, const Name& n) {
+        FGameplayTagContainer tags;
+        tags.AddTag(Tag(n));
+        a.Get().CancelAbilities(&tags);
+    };
+    asc["IsAbilityActive"] = [](const FASCRef& a, const Name& n) { return a.Get().IsAbilityActive(Tag(n)); };
+    asc["ApplyEffectToSelf"] = [](const FASCRef& a, const Name& n, Values v) { return Apply(a, a, n, v); };
+    asc["ApplyEffectToTarget"] = [get](const FASCRef& a, const FActorRef& target, const Name& n, Values v) {
+        return Apply(a, get(target), n, v);
+    };
+    asc["RemoveEffect"] = [](const FASCRef& a, FActiveGameplayEffectHandle h) {
+        return a.Get().RemoveActiveGameplayEffect(h);
+    };
+}
+}

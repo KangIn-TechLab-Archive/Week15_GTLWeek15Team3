@@ -78,6 +78,7 @@ namespace Engine {
             const FGameplayEventData* TriggerEventData = nullptr);
         EAbilityActivationResult TryActivateAbilityByTag(const FGameplayTag& Tag);
         void CancelAbilities(const FGameplayTagContainer* WithTags = nullptr, UGameplayAbility* Ignore = nullptr);
+        bool IsAbilityActive(const FGameplayTag& Tag) const;
         bool AreAbilityTagsBlocked(const FGameplayTagContainer& AbilityTags) const;
         CoreUObject::TDelegate<FGameplayAbilitySpecHandle, bool> mOnAbilityEnded;
         FOnGameplayEvent& GetGameplayEventDelegate(const FGameplayTag& Tag);

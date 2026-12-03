@@ -229,6 +229,7 @@ namespace Engine {
          * @brief 수학 타입, 충돌 결과, Actor, Component, World, Input 등 엔진 API를 Lua에 등록합니다.
          */
         void RegisterBindings(sol::state_view Lua);
+        void RegisterGASBindings(sol::state_view Lua, sol::usertype<FActorRef>& Actor);
 
         /**
          * @brief 스크립트 파일을 읽어 UTF-8 BOM을 제거하고 텍스트 청크로 컴파일합니다.
