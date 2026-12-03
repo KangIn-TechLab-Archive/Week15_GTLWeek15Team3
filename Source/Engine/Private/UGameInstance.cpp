@@ -86,6 +86,14 @@ namespace Engine {
 		return true;
 	}
 
+	const Core::FString& UGameInstance::GetLastLevelTransitionError() const {
+		return mLastLevelTransitionError;
+	}
+
+	void UGameInstance::SetLastLevelTransitionError(const Core::FString& Error) {
+		mLastLevelTransitionError = Error;
+	}
+
 	bool UGameInstance::SetSessionValue(const Core::FString& Key, const Core::FString& Value) {
 		if (Key.empty() || Key.find('\0') != Core::FString::npos || Value.find('\0') != Core::FString::npos) {
 			return false;
