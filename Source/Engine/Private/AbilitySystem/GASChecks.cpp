@@ -146,6 +146,31 @@ namespace Engine {
         return true;
     }
 
+    static bool CheckDamageWithHealthModifier() {
+        UGameplayEffect Bonus;
+        Bonus.DurationPolicy = EGameplayEffectDurationType::Infinite;
+        const auto Health = UDemoAttributeSet::GetHealthAttribute();
+        Bonus.Modifiers.push_back({Health, EGameplayModOp::AddBase, FGameplayEffectMagnitude::Constant(10.f)});
+        FWorldContext Context{EWorldType::PIE};
+        auto* World = Context.GetWorld();
+        auto* ASC = SpawnCombatant(World);
+        GAS_CHECK(ASC && World->BeginPlay());
+        ASC->SetNumericAttributeBase(Health, 60.f);
+        auto Spec = ASC->MakeOutgoingSpec(GE_Demo_PowerUp::StaticClass());
+        Spec.Def = &Bonus;
+        const auto Handle = ASC->ApplyGameplayEffectSpecToSelf(Spec);
+        GAS_CHECK(Handle.IsValid() && ASC->GetNumericAttribute(Health) == 70.f);
+        auto Damage = ASC->MakeOutgoingSpec(GE_Demo_Damage::StaticClass());
+        Damage.SetSetByCallerMagnitude(TAG_Demo_Data_Damage, 20.f);
+        ASC->ApplyGameplayEffectSpecToSelf(Damage);
+        GAS_CHECK(ASC->GetNumericAttributeBase(Health) == 40.f && ASC->GetNumericAttribute(Health) == 50.f);
+        ASC->RemoveActiveGameplayEffect(Handle);
+        GAS_CHECK(ASC->GetNumericAttribute(Health) == 40.f);
+        World->EndPlay();
+        std::puts("[GAS] Health bonus PASS Base 60->40 Current 70->50->40");
+        return true;
+    }
+
     static bool CheckAggregation() {
         FWorldContext Context{EWorldType::PIE};
         auto* World = Context.GetWorld();
@@ -353,7 +378,7 @@ namespace Engine {
 
     bool RunGASSelfTests() {
         return RunGameplayTagSelfTest() && CheckAttributeChanges() && CheckInstant() && CheckInstant() &&
-               CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
+               CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
                CheckAbility(60) && CheckAbility(64) && CheckDeath() && RunGASGraphChecks() &&
                RunGASLifetimeChecks() && RunGASCueChecks() && RunGASAudioChecks();
     }

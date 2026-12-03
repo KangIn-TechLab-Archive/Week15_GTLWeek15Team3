@@ -46,7 +46,7 @@ namespace Engine {
         const float Damage = GetDamage();
         InitDamage(0.f);
         const float Before = GetHealth();
-        SetHealth(Before - Damage);
+        SetHealth(Data.Target.GetNumericAttributeBase(GetHealthAttribute()) - Damage);
         // A Health change delegate may itself have delivered lethal damage.
         if (Before > 0 && GetHealth() <= 0 && Data.Target.IsPlaying() &&
             !Data.Target.HasMatchingGameplayTag(TAG_Demo_State_Dead)) {

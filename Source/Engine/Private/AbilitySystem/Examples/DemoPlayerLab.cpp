@@ -2,6 +2,11 @@
 #include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/Examples/GE_Demo.h"
+#include "Engine/ATestCharacter.h"
+#include "Engine/ULevel.h"
+#include "Engine/UWorld.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Core/Input.h"
 #include "Core/Log/Log.h"
 #include <algorithm>
@@ -14,6 +19,15 @@ namespace Engine {
             GE.DurationPolicy = EGameplayEffectDurationType::Infinite;
             GE.Modifiers.push_back({UDemoAttributeSet::GetAttackPowerAttribute(), Op,
                                     FGameplayEffectMagnitude::Constant(Magnitude)});
+        }
+
+        bool CanInspectPower(const UAbilitySystemComponent& ASC, char Key) {
+            const auto Power = UDemoAttributeSet::GetAttackPowerAttribute();
+            if (ASC.HasActiveModifierFor(Power) || ASC.GetNumericAttributeBase(Power) != 20.f) {
+                MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][{}] Requires Base 20 and no active AttackPower GE. Wait or restart PIE.", Key);
+                return false;
+            }
+            return true;
         }
 
         void InspectChanges(UAbilitySystemComponent& ASC) {
@@ -142,8 +156,33 @@ namespace Engine {
         else CancelAbility();
     }
 
+    void LogDemoPlayerLabStats(UAbilitySystemComponent* ASC, const char* Phase) {
+        if (!ASC || !ASC->IsPlaying()) return;
+        auto* Caster = CoreUObject::Cast<ATestCharacter>(ASC->GetOwner());
+        if (!Caster || !Caster->mEnableGASPlayerLab) return;
+        auto* Stats = ASC->GetAttributeSet<UDemoAttributeSet>();
+        if (!Stats || !Caster || !Caster->GetWorld()) return;
+        MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][{}] {} HP={} Mana={}",
+            Phase, Caster->GetName(), Stats->GetHealth(), Stats->GetMana());
+        for (const auto* Level : Caster->GetWorld()->GetActiveLevels()) {
+            if (!Level) continue;
+            for (const auto& Actor : Level->GetActors()) {
+                if (!Actor || Actor.get() == Caster) continue;
+                auto* Target = UAbilitySystemComponent::Find(Actor.get());
+                auto* Set = Target ? Target->GetAttributeSet<UDemoAttributeSet>() : nullptr;
+                if (Set) {
+                    MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][{}] {} HP={}",
+                        Phase, Actor->GetName(), Set->GetHealth());
+                }
+            }
+        }
+    }
+
     void SetupDemoPlayerLab(UAbilitySystemComponent& ASC) {
         ASC.GiveAbility(GA_Demo_Recover::StaticClass());
+        ASC.GetGameplayEventDelegate(TAG_Demo_Event_Attack_Resolved).Add([&ASC](const FGameplayEventData&) {
+            LogDemoPlayerLabStats(&ASC, "Hit");
+        });
         ASC.mOnAbilityEnded.Add([](FGameplayAbilitySpecHandle Handle, bool Cancelled) {
             MACAW_LOG(LogPlayerLab, Log, "[PlayerLab] Ability {} {}", Handle.mId, Cancelled ? "Cancelled" : "Ended");
         });
@@ -160,15 +199,24 @@ namespace Engine {
                 MACAW_LOG(LogPlayerLab, Log, "[PlayerLab] Sealed count={}", Count);
             });
         MACAW_LOG(LogPlayerLab, Log, "[PlayerLab] F Attack | 1 Power | 2 Stun | 3 Compare | 4 Focus | 5 Recover");
-        MACAW_LOG(LogPlayerLab, Log, "[PlayerLab] 6 Dispel | 7 Toggle Recover Ability | 8 Cue only | 9 Seal | 0 Inspect");
+        MACAW_LOG(LogPlayerLab, Log, "[PlayerLab] 6 Stop Recovery | 7 Toggle Recover Ability | 8 Cue only | 9 Seal | 0 Inspect");
     }
 
     void InputDemoPlayerLab(UAbilitySystemComponent& ASC, const Core::FInput& Input) {
         auto Pressed = [&](char Key) {
             return Input.WasPressed(static_cast<Core::EKey>(Key), Core::EInputRoute::Game);
         };
-        if (Pressed('0')) InspectChanges(ASC);
-        if (Pressed('3')) CompareModifiers(ASC);
+        if (Pressed('1')) {
+            const auto Buff = ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_Demo_PowerUp::StaticClass()));
+            MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][1] PowerUp={} AttackPower={}",
+                Buff.IsValid() ? "Applied" : "Failed", ASC.GetNumericAttribute(UDemoAttributeSet::GetAttackPowerAttribute()));
+        }
+        if (Pressed('2')) {
+            const auto Stun = ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_Demo_Stun::StaticClass()));
+            MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][2] Stun={}", Stun.IsValid() ? "Applied" : "Failed");
+        }
+        if (Pressed('0') && CanInspectPower(ASC, '0')) InspectChanges(ASC);
+        if (Pressed('3') && CanInspectPower(ASC, '3')) CompareModifiers(ASC);
         if (Pressed('4')) {
             const auto Handle = ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_Demo_Focus::StaticClass()));
             MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][4] Focus={} Count={} Power={}",
@@ -181,7 +229,6 @@ namespace Engine {
         }
         if (Pressed('6')) {
             FGameplayTagContainer Tags;
-            Tags.AddTag(TAG_Demo_State_Focus);
             Tags.AddTag(TAG_Demo_State_Recovering);
             const auto Removed = ASC.RemoveActiveEffectsWithGrantedTags(Tags);
             MACAW_LOG(LogPlayerLab, Log, "[PlayerLab][6] Removed={} Power={}", Removed,

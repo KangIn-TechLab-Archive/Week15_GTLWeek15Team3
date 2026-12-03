@@ -8,6 +8,7 @@
 namespace Core { class FInput; }
 
 namespace Engine {
+    void LogDemoPlayerLabStats(UAbilitySystemComponent* ASC, const char* Phase);
     void SetupDemoPlayerLab(UAbilitySystemComponent& ASC);
     void InputDemoPlayerLab(UAbilitySystemComponent& ASC, const Core::FInput& Input);
 

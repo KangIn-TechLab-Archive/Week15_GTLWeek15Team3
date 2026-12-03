@@ -83,6 +83,16 @@ namespace Engine {
         return Set ? Attribute.GetGameplayAttributeData(*Set)->GetCurrentValue() : 0;
     }
 
+    bool UAbilitySystemComponent::HasActiveModifierFor(const FGameplayAttribute& Attribute) const {
+        for (const auto& Effect : mActiveEffects) {
+            if (Effect.bPendingRemove || !Effect.Spec.Def) continue;
+            for (const auto& Mod : Effect.Spec.Def->Modifiers) {
+                if (Mod.Attribute == Attribute) return true;
+            }
+        }
+        return false;
+    }
+
     float UAbilitySystemComponent::GetNumericAttributeBase(const FGameplayAttribute& Attribute) const {
         auto* Set = FindAttributeSetFor(Attribute);
         return Set ? Attribute.GetGameplayAttributeData(*Set)->GetBaseValue() : 0;

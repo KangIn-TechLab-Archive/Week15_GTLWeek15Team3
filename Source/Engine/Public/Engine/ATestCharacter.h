@@ -13,6 +13,9 @@ namespace Engine {
 		GENERATED_BODY()
 
 	public:
+		UPROPERTY(Edit, Serialize, Category = "GAS")
+		bool mEnableGASPlayerLab{false};
+
 		ATestCharacter();
 		~ATestCharacter() override;
 

@@ -44,6 +44,7 @@ namespace Engine {
 
         UAttributeSet* FindAttributeSetFor(const FGameplayAttribute& Attribute) const;
         float GetNumericAttribute(const FGameplayAttribute& Attribute) const;
+        bool HasActiveModifierFor(const FGameplayAttribute& Attribute) const;
         float GetNumericAttributeBase(const FGameplayAttribute& Attribute) const;
         void SetNumericAttributeBase(const FGameplayAttribute& Attribute, float Value);
         FOnAttributeChanged& GetGameplayAttributeValueChangeDelegate(const FGameplayAttribute& Attribute);

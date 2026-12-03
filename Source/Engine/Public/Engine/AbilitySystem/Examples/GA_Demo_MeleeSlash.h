@@ -9,8 +9,10 @@ namespace Engine {
         GENERATED_BODY()
     public:
         GA_Demo_MeleeSlash();
-        static void LogPlayerLabStats(UAbilitySystemComponent* ASC, const char* Phase);
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
+
+    protected:
+        float mDamageMultiplier{1.f};
 
     private:
         void OnEndAbility(bool bWasCancelled) override;

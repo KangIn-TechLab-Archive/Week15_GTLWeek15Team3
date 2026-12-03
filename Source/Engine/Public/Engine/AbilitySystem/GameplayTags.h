@@ -13,6 +13,7 @@ namespace Engine {
     DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_Start);
     DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_Hit);
     DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_End);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_Resolved);
     DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Hit_Received);
     DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Death);
     DECLARE_GAMEPLAY_TAG(TAG_Demo_Data_Damage);

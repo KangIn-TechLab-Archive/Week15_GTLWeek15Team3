@@ -53,11 +53,12 @@ namespace Engine {
                 return Component ? Component->GetAttributeSet<UDemoAttributeSet>() : nullptr;
             }
 
-            bool Start(bool Lab = false) {
+            bool Start(bool Lab = false, bool EnableKeys = true) {
                 GRAPH_CHECK(World);
                 RegisterParticleAssetTypes(Assets);
                 World->SetAssets(&Assets);
                 auto* Player = Spawn({0.f, 0.f, 0.f});
+                if (Player) Player->mEnableGASPlayerLab = EnableKeys;
                 if (Lab && Player) {
                     Player->SetAutoPossessPlayer(true);
                     GRAPH_CHECK(Player->SetDefaultAnimGraphPath("GASDemo/AG_Combat.masset"));
@@ -144,6 +145,39 @@ namespace Engine {
             return true;
         }
 
+        bool CheckPlayerLabInputs() {
+            for (bool Enabled : {false, true}) {
+                FGraphFixture T;
+                // Disabled on the Lab graph, enabled on the regular graph.
+                GRAPH_CHECK(T.Start(!Enabled, Enabled));
+                auto Key = [&](char K) { return T.Press(static_cast<Core::EKey>(K)); };
+                int Changes = 0;
+                auto& Changed = T.ASC->GetGameplayAttributeValueChangeDelegate(UDemoAttributeSet::GetAttackPowerAttribute());
+                const auto Observer = Changed.Add([&](const FGameplayAttribute&, float, float) { ++Changes; });
+                if (!Enabled) {
+                    for (char K = '0'; K <= '9'; ++K) GRAPH_CHECK(Key(K));
+                    GRAPH_CHECK(!T.ASC->FindAbilitySpecByTag(TAG_Demo_Ability_Recover));
+                    GRAPH_CHECK(!T.ASC->HasMatchingGameplayTag(TAG_Demo_State_Stunned) &&
+                                !T.ASC->HasMatchingGameplayTag(TAG_Demo_State_Sealed) && Changes == 0);
+                } else {
+                    GRAPH_CHECK(Key('1') && T.Stats->GetAttackPower() == 30);
+                    Changes = 0;
+                    GRAPH_CHECK(Key('0') && Key('3') && Changes == 0);
+                    GRAPH_CHECK(T.Tick(330) && T.Stats->GetAttackPower() == 20);
+                    GRAPH_CHECK(Key('4') && T.Stats->GetAttackPower() == 25);
+                    Changes = 0;
+                    GRAPH_CHECK(Key('0') && Key('3') && Changes == 0);
+                    T.Stats->SetMana(10);
+                    GRAPH_CHECK(Key('5') && T.Tick(66) && T.Stats->GetMana() == 15);
+                    GRAPH_CHECK(Key('6') && T.Tick(150) && T.Stats->GetMana() == 15);
+                    GRAPH_CHECK(T.Stats->GetAttackPower() == 25 && T.ASC->GetTagCount(TAG_Demo_State_Focus) == 1);
+                }
+                Changed.Remove(Observer);
+            }
+            std::puts("[GAS] Lab inputs PASS opt-in, graph independence, PowerUp/Focus guards, Recovery-only removal");
+            return true;
+        }
+
         bool CheckPlayerLab() {
             FGraphFixture T;
             GRAPH_CHECK(T.Start(true));
@@ -163,7 +197,7 @@ namespace Engine {
             GRAPH_CHECK(T.Tick(67) && T.Stats->GetMana() == 25 && T.EnemyStats->GetHealth() == 100);
             GRAPH_CHECK(T.Tick(145) && T.Stats->GetMana() == 30 && !T.ASC->HasMatchingGameplayTag(TAG_Demo_State_Recovering));
             GRAPH_CHECK(Key('5') && T.ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee) == EAbilityActivationResult::TagsBlocked);
-            GRAPH_CHECK(Key('6') && T.Stats->GetAttackPower() == 20 && !T.ASC->HasMatchingGameplayTag(TAG_Demo_State_Recovering));
+            GRAPH_CHECK(Key('6') && T.Stats->GetAttackPower() == 35 && !T.ASC->HasMatchingGameplayTag(TAG_Demo_State_Recovering));
             GRAPH_CHECK(Key('8') && T.EnemyStats->GetHealth() == 100 && T.Stats->GetMana() == 30);
             std::puts("[GAS] Player Lab PASS keys 3-9, stack cap, requirements, cancel, periodic execution, dispel");
             return true;
@@ -252,7 +286,7 @@ namespace Engine {
     }
 
     bool RunGASGraphChecks() {
-        return CheckPlayerLab() && CheckSlashAndStun() && CheckLateNotifies() && CheckAttackWindow();
+        return CheckPlayerLabInputs() && CheckPlayerLab() && CheckSlashAndStun() && CheckLateNotifies() && CheckAttackWindow();
     }
 }
 #endif

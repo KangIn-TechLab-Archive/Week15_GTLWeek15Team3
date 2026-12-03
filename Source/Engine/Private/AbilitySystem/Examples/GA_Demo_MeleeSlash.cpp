@@ -75,12 +75,14 @@ namespace Engine {
             auto* TargetASC = UAbilitySystemComponent::Find(Target);
             if (!TargetASC || !TargetASC->IsPlaying()) continue;
             auto Spec = MakeOutgoingGameplayEffectSpec(GE_Demo_Damage::StaticClass());
-            Spec.SetSetByCallerMagnitude(TAG_Demo_Data_Damage, Power);
+            Spec.SetSetByCallerMagnitude(TAG_Demo_Data_Damage, Power * mDamageMultiplier);
             Spec.HitLocation = Target->GetActorLocation();
             Spec.bHasHitLocation = true;
             ASC->ApplyGameplayEffectSpecToTarget(Spec, TargetASC);
         }
-        LogPlayerLabStats(ASC, "Hit");
+        if (IsActive() && GetActivationSerial() == Serial && ASC->IsPlaying()) {
+            SendGameplayEvent(TAG_Demo_Event_Attack_Resolved, {});
+        }
     }
 
     void GA_Demo_MeleeSlash::OnAttackEnd(const FGameplayEventData&) {
@@ -124,26 +126,5 @@ namespace Engine {
             }
         }
         return Targets;
-    }
-
-    void GA_Demo_MeleeSlash::LogPlayerLabStats(UAbilitySystemComponent* ASC, const char* Phase) {
-        if (!ASC || !ASC->IsPlaying()) return;
-        auto* Caster = ASC->GetOwner();
-        auto* Stats = ASC->GetAttributeSet<UDemoAttributeSet>();
-        if (!Stats || !Caster || !Caster->GetWorld()) return;
-        MACAW_LOG(LogSlash, Log, "[PlayerLab][{}] {} HP={} Mana={}",
-            Phase, Caster->GetName(), Stats->GetHealth(), Stats->GetMana());
-        for (const auto* Level : Caster->GetWorld()->GetActiveLevels()) {
-            if (!Level) continue;
-            for (const auto& Actor : Level->GetActors()) {
-                if (!Actor || Actor.get() == Caster) continue;
-                auto* Target = UAbilitySystemComponent::Find(Actor.get());
-                auto* Set = Target ? Target->GetAttributeSet<UDemoAttributeSet>() : nullptr;
-                if (Set) {
-                    MACAW_LOG(LogSlash, Log, "[PlayerLab][{}] {} HP={}",
-                        Phase, Actor->GetName(), Set->GetHealth());
-                }
-            }
-        }
     }
 }

@@ -12,7 +12,6 @@
 #include "Engine/AbilitySystem/Examples/DemoPlayerLab.h"
 #include "Engine/AbilitySystem/Examples/GA_Demo_Death.h"
 #include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"
-#include "Engine/AbilitySystem/Examples/GE_Demo.h"
 #include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
@@ -117,7 +116,7 @@ namespace Engine {
 		if (ASC && ASC->InitAttributeSet<UDemoAttributeSet>()) {
 			ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
 			ASC->GiveAbility(GA_Demo_Death::StaticClass());
-			if (ShouldAutoPossessPlayer() && mDefaultAnimGraphPath == "GASDemo/AG_Combat.masset") SetupDemoPlayerLab(*ASC);
+			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
 		}
 
 		UpdateAnimationParameters();
@@ -142,7 +141,7 @@ namespace Engine {
 		Engine::APawn::Input(Input, DeltaTime);
 
 		if (auto* ASC = UAbilitySystemComponent::Find(this)) {
-			if (ShouldAutoPossessPlayer() && mDefaultAnimGraphPath == "GASDemo/AG_Combat.masset") InputDemoPlayerLab(*ASC, Input);
+			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
 			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
 				const auto Result = ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee);
 				if (Result == EAbilityActivationResult::CannotAffordCost) {
@@ -150,16 +149,7 @@ namespace Engine {
 				} else {
 					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: {}", ToString(Result));
 				}
-				GA_Demo_MeleeSlash::LogPlayerLabStats(ASC, "F");
-			}
-			if (Input.WasPressed(static_cast<Core::EKey>('1'), Core::EInputRoute::Game)) {
-				const auto Buff = ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_Demo_PowerUp::StaticClass()));
-				MACAW_LOG(LogCharacterAbilities, Log, "[PlayerLab][1] PowerUp={} AttackPower={}",
-					Buff.IsValid() ? "Applied" : "Failed", ASC->GetNumericAttribute(UDemoAttributeSet::GetAttackPowerAttribute()));
-			}
-			if (Input.WasPressed(static_cast<Core::EKey>('2'), Core::EInputRoute::Game)) {
-				const auto Stun = ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_Demo_Stun::StaticClass()));
-				MACAW_LOG(LogCharacterAbilities, Log, "[PlayerLab][2] Stun={}", Stun.IsValid() ? "Applied" : "Failed");
+				if (mEnableGASPlayerLab) LogDemoPlayerLabStats(ASC, "F");
 			}
 		}
 
