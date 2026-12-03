@@ -2,6 +2,8 @@
 
 **처음 읽는다면 체험 → F 실행 흐름 → [강공격 만들기](#heavy) 순서로 읽자.** 구현 1~6단계는 필요한 코드를 찾을 때 펼친다.
 
+**[실제 게임 개발은 여기서 시작 · 04 팀 협업 규칙](#team)**　공통 기반을 연결한 뒤 파트별 전투를 설계한다.
+
 **먼저 F로 검 공격을 해 보자.** 정면 표적을 맞히면 마나와 표적 체력이 줄고 타격음이 난다. 다음으로 Focus와 Recovery를 사용해 공격력과 마나가 바뀌는 과정을 살펴본다. 표적 세 명은 반격하지 않는다.
 
 ## 씬 열기
@@ -1930,68 +1932,178 @@ ThirdPerson의 캐릭터와 `Animation/BS_AllClips.masset`도 필요하다. 기�
 
 ---
 
+<a id="team"></a>
+
 # 플레이어·보스·잡몹 전투를 함께 개발하기
 
 GAS는 캐릭터의 ASC에서 Ability를 실행하고 Effect로 Attribute나 Tag를 바꾸며 Cue로 소리와 시각 효과를 재생하는 시스템이다.
 
-- **공통**　플레이어·보스·잡몹은 부모 AttributeSet, 공통 피해 Effect, 공통 Tag를 공유한다.
-- **파트별**　각 담당자가 Ability, Cue, 파생 AttributeSet과 전용 Effect를 만든다.
-- **읽는 순서**　구현 방법은 01 체험과 F 흐름 → 02 구현 6단계 → 03 강공격 만들기의 데모 코드를 참고한다. 실제 게임에 연결할 때는 아래 약속을 따른다.
+- **공통 기반은 구현되어 있다.** 각 파트는 CharacterBase AttributeSet을 상속하고 공통 GE와 Tag를 사용한다. player combat 담당이 다른 두 파트에 사용법을 공유한다.
+- **파트별**　player combat, boss combat, monsters combat은 각자 Ability, Cue, 파생 AttributeSet과 전용 GE를 만든다.
+- **읽는 순서**　구현 방법은 01 체험과 F 흐름 → 02 구현 6단계 → 03 강공격 만들기의 데모 코드를 참고한다. 실제 게임의 설계는 이 절의 기준을 따른다.
 
-**공통 기반은 아직 저장소에 없다.** 아래 클래스명과 폴더는 제안안이다. 게임용 Tag는 아래 표의 이름을 쓰고, 실습용 `Demo.*`와 구분한다.
+## 구현된 공통 기반
 
-## 공통과 파트별
+Player Lab은 계속 `Demo.*`를 사용한다. 게임용 캐릭터에는 아래 기반을 직접 연결한다. Tag는 `Engine/AbilitySystem/GameplayTags.h`에 선언되어 있다. C++ 이름은 `TAG_Data_Damage`, `TAG_Character_Boss`처럼 점을 밑줄로 바꾸고 `TAG_`를 붙인다.
 
-| 구분 | 공통 (한 번 만들고 셋이 공유) | 파트별 (각자 만듦) |
+| 항목 | 이름 | 내용 |
 | --- | --- | --- |
-| Attribute | 부모에 Health, MaxHealth, Damage(피해 전달용 메타 Attribute) | 파생에 보스 Groggy, 플레이어 Stamina 등 |
-| Mana·AttackPower · 팀 결정 필요 | 셋이 같은 의미로 쓰는 수치만 부모에 둔다. | 몬스터가 자원을 쓰지 않으면 Mana는 플레이어 파생에 둔다. AttackPower도 필요한 파트에만 둘 수 있다. |
-| Effect | 공통 피해 GE가 SetByCaller로 `Data.Damage`를 읽어 Damage에 더한다. | 버프·디버프·Cost·Cooldown 등 전용 GE |
-| Tag | 아래 여섯 Tag | `Ability.Attack.Player.*`, `Ability.Attack.Boss.*`, `Ability.Attack.Monster.*` 등 |
-| Ability·Cue | 없음 | 공격·회복·패턴 Ability와 타격·상태 Cue 전부 |
+| Tag | `Data.Damage` | 공격 Ability가 Spec에 양수 피해량을 넣고 피해 GE가 같은 키로 읽는다. |
+| Tag | `State.Dead` | 사망한 대상에 남겨 중복 사망 판정과 추가 피격을 막는다. |
+| Gameplay Event Tag | `Event.Death` | 사망을 판정한 순간 대상의 사망 처리 로직에 한 번 보낸다. |
+| Tag | `Character.Player`, `Character.Boss`, `Character.Monster` | 캐릭터 ASC에 종류를 나타내는 Tag 하나를 부여한다. |
+| 부모 AttributeSet | `UCharacterBaseAttributeSet` | Health, MaxHealth, Damage를 정의한다. Damage는 피해량을 잠시 담는 메타 Attribute다. |
+| 피해 GE | `GE_CharacterBase_DecreaseHealth` | Instant. SetByCaller로 `Data.Damage`를 읽어 Damage에 AddBase로 더한다. |
+| 초기화 GE | `GE_CharacterBase_Init` | Instant Override. MaxHealth부터 Health 순으로 Base Value를 100으로 설정한다. |
 
-## 공통 기반 약속
+`State.Stunned`는 필요하면 추가한다. 현재 공통 피해 GE에는 Cue Tag가 없다. 적중 연출은 각 파트가 맡는다.
 
-| 약속 | 내용 | 이유 |
+### 피해와 사망은 어디서 처리할까?
+
+Health를 직접 깎는 대신 Damage를 거치면 Health 제한, 사망 판정, 향후 방어력 계산을 공통 피해 경로 한 곳에서 처리할 수 있다.
+
+1. 대상의 부모 AttributeSet이 `PostGameplayEffectExecute`에서 Damage를 읽고 0으로 비운다.
+2. Health의 Base Value에서 피해량을 빼고 0부터 MaxHealth까지로 제한한다. ASC가 활성 Modifier를 반영해 Current Value를 다시 계산한다.
+3. Health의 Current Value가 양수에서 0으로 바뀌고 `State.Dead`가 없으면 사망을 한 번 판정한다. 대상에 `State.Dead`를 붙이고 `Event.Death`를 보낸다. 이후 재시작·클리어·제거는 각 파트가 처리한다.
+
+Base 차감과 Current 기준 사망 판정은 [구현 1단계의 UDemoAttributeSet 코드](#step-1)와 같은 규칙이다. 회복이 필요하면 `GE_CharacterBase_IncreaseHealth`를 같은 Instant·SetByCaller 방식으로 추가하고, 회복량을 Health의 Base Value에 더해 MaxHealth로 제한한다.
+
+`Source/Engine/Private/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.cpp` · 소스 원문
+
+```cpp
+#include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
+
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AActor.h"
+#include <algorithm>
+
+namespace Engine {
+    void UCharacterBaseAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) {
+        PreAttributeBaseChange(Attribute, NewValue);
+    }
+
+    void UCharacterBaseAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const {
+        if (Attribute == GetHealthAttribute()) {
+            NewValue = std::clamp(NewValue, 0.f, std::max(0.f, GetMaxHealth()));
+        } else if (Attribute == GetMaxHealthAttribute()) {
+            NewValue = std::max(0.f, NewValue);
+        }
+    }
+
+    void UCharacterBaseAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) {
+        if (Data.EvaluatedAttribute != GetDamageAttribute()) {
+            return;
+        }
+        const float Damage = GetDamage();
+        InitDamage(0.f);
+        if (Damage <= 0.f) return;
+        // Apply future defense mitigation here or in the GE execution, never both.
+        const float Before = GetHealth();
+        SetHealth(Data.Target.GetNumericAttributeBase(GetHealthAttribute()) - Damage);
+        // A Health change delegate may itself have delivered lethal damage.
+        if (Before > 0 && GetHealth() <= 0 && Data.Target.IsPlaying() &&
+            !Data.Target.HasMatchingGameplayTag(TAG_State_Dead)) {
+            FGameplayEventData Event;
+            Event.Instigator = Data.EffectSpec.Instigator;
+            Event.Target = CoreUObject::MakeObjectRef(GetOwningActor());
+            Event.EventMagnitude = Damage;
+            Data.Target.AddLooseGameplayTag(TAG_State_Dead);
+            Data.Target.HandleGameplayEvent(TAG_Event_Death, Event);
+        }
+    }
+}
+```
+
+### 초기화 GE에 Instant를 쓰는 이유
+
+MaxHealth를 먼저 100으로 설정하고 Health의 Base Value가 0에서 시작한다고 하자. 다른 Modifier는 없고, 아래 Infinite GE는 주기 실행 없이 계속 활성인 경우다.
+
+| 초기화 방법 | 초기 Base / Current | 피해 20을 받은 뒤 |
 | --- | --- | --- |
-| 부모 AttributeSet | `UCombatAttributeSet`에 Health, MaxHealth, Damage를 정의한다. 제안 위치는 헤더 `Source/Engine/Public/Engine/AbilitySystem/Combat/`, 구현 `Source/Engine/Private/AbilitySystem/Combat/`이다. | 공통 GE가 캐릭터 종류와 무관하게 같은 Attribute를 가리킨다. |
-| 피해 전달 | 공격 Ability가 양수 피해량을 Spec의 `Data.Damage`에 넣는다. 공통 Instant GE는 부모의 Damage에 AddBase로 더한다. | 공격마다 다른 피해량을 하나의 GE로 전달한다. |
-| 피해 후처리 | 부모의 `PostGameplayEffectExecute`에서 Damage를 읽고 0으로 비운다. Health의 Base Value에서 피해량을 빼고 0부터 MaxHealth까지로 제한한다. | 이전 피해가 누적되거나 일시적인 Health Modifier가 Base Value에 섞이는 것을 막는다. |
-| 사망 | 재계산된 Health의 Current Value가 양수에서 0으로 바뀌고 `State.Dead`가 없을 때만 사망을 한 번 판정한다. 대상에 `State.Dead`를 남기고 `Event.Death`로 알린다. | 재시작·클리어·제거는 각 파트에서 한 번만 처리한다. |
-| 대상 필터 | 공격 Ability가 적중 시점에 같은 팀과 `State.Dead` 대상을 제외한 뒤 피해 GE를 적용한다. | 범위 공격에서도 아군과 사망한 대상에 피해를 주지 않는다. |
-| 담당과 시점 | player combat 담당이 첫 통합 전에 부모 AttributeSet과 공통 피해 GE를 만든다. 다른 파트는 그때까지 데모 클래스를 임시로 써도 된다. 이름이 확정되면 게임용 클래스와 Tag로 교체한다. | 세 파트가 병렬로 개발하고 통합 시 같은 피해 경로를 쓴다. |
+| Infinite · AddBase +100 | 0 / 100 | Base에서 20을 빼도 하한 0에 걸린다. 활성 Modifier가 계속 100을 더해 Current는 100이다. |
+| Infinite · Override 100 | 0 / 100 | 활성 Override가 Current를 100으로 고정해 피해가 표시되지 않는다. |
+| Instant · 초기값 100 | 100 / 100 | Base와 Current가 모두 80이 된다. 이후 회복도 Base에 반영된다. |
 
-Base Value 차감과 Current Value 사망 판정은 [구현 1단계의 UDemoAttributeSet 코드](#step-1)와 같은 규칙이다. 팀·사망 대상 필터는 실제 게임의 공격 Ability에 추가한다.
+초기값은 별도 Tag나 호출 인자 없이 쓸 수 있도록 Constant 100을 택했다. Health는 현재 MaxHealth로 제한되므로 MaxHealth부터 설정한다. 다시 적용하면 체력이 초기화되므로 스폰 시 한 번만 적용한다. 사망 Tag를 지우는 부활 기능은 없다.
 
-### 공통 Tag
+`Source/Engine/Private/AbilitySystem/CharacterBase/GE_CharacterBase.cpp` · 소스 원문
 
-| Tag | 쓰임 |
-| --- | --- |
-| `Data.Damage` | Spec에서 양수 피해량을 쓰고 읽는 SetByCaller 키다. |
-| `State.Dead` | 사망한 캐릭터를 표시해 중복 사망 처리와 추가 피격을 막는다. |
-| `State.Stunned` | 기절 중 새 공격을 막고 진행 중인 공격을 취소하는 기준이다. |
-| `Event.Death` | 사망이 판정된 순간 대상의 사망 처리 로직에 보내는 Gameplay Event다. |
-| `Team.Player` | 플레이어 편 캐릭터의 ASC에 부여한다. |
-| `Team.Enemy` | 적 편인 보스·잡몹의 ASC에 부여한다. |
+```cpp
+#include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
+#include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
 
-팀을 비교할 때는 양쪽이 **같은 구체적인 Team Tag**를 갖는지 확인한다. 부모 `Team`만 검사하면 양쪽 모두 일치한다.
+namespace Engine {
+    GE_CharacterBase_DecreaseHealth::GE_CharacterBase_DecreaseHealth() {
+        DurationPolicy = EGameplayEffectDurationType::Instant;
+        Modifiers.push_back({UCharacterBaseAttributeSet::GetDamageAttribute(), EGameplayModOp::AddBase,
+                             FGameplayEffectMagnitude::SetByCaller(TAG_Data_Damage)});
+    }
 
-### 부모의 Damage를 파생 AttributeSet에서도 찾는 이유
+    GE_CharacterBase_Init::GE_CharacterBase_Init() {
+        DurationPolicy = EGameplayEffectDurationType::Instant;
+        const auto InitialHealth = FGameplayEffectMagnitude::Constant(100.f);
+        // Health is clamped against the current MaxHealth.
+        Modifiers.push_back({UCharacterBaseAttributeSet::GetMaxHealthAttribute(), EGameplayModOp::Override, InitialHealth});
+        Modifiers.push_back({UCharacterBaseAttributeSet::GetHealthAttribute(), EGameplayModOp::Override, InitialHealth});
+    }
+}
+```
 
-`UAbilitySystemComponent::FindAttributeSetFor`는 등록된 Set 중 `Set->IsA(Attribute.GetAttributeSetClass())`가 참인 첫 Set을 반환한다. 따라서 부모의 `GetDamageAttribute()`를 지정한 GE는 보스나 플레이어의 파생 Set에서도 상속한 Damage를 찾는다.
+**검사 근거**　`Source/Engine/Private/AbilitySystem/GASChecks.cpp`의 `CheckCharacterBase`에서 위 세 경우를 확인했다. Instant Override는 기존 Health 35를 100으로 덮어썼고 피해 20을 받은 뒤 Base·Current 모두 80이 됐다. Infinite 보너스 +10을 따로 적용한 경우 Base는 60 → 40, Current는 70 → 50 → 보너스 제거 후 40이었다. 반복 피해에도 Dead Count와 Death Event 횟수는 각각 1이었다.
 
-캐릭터 ASC에는 해당 파트의 파생 Set 하나만 초기화한다. 부모까지 따로 등록하면 먼저 찾은 Set을 쓴다. 파생에서 피해 후처리를 확장할 때는 부모의 공통 처리가 한 번 실행되도록 한다.
+## 공통과 파트별을 나누는 기준
 
-### 보스 공격 예시 · 독자가 추가할 코드
+| 구분 | 공통 | 파트별 |
+| --- | --- | --- |
+| Attribute | Health, MaxHealth, Damage | 파생 Set의 고유 스탯 |
+| Effect | 초기화·피해 GE | Cost·Cooldown·버프·디버프 GE |
+| Tag | 피해량·사망·캐릭터 종류 | Ability 식별자와 전용 상태 |
+| Ability | 없음 | 입력·AI가 요청하는 공격과 패턴 |
+| Cue | 없음 | 적중·상태·패턴의 소리와 시각 효과 |
 
-아래 이름과 흐름은 설명용이며 저장소에 구현되어 있지 않다.
+**다른 파트의 계산식이 읽는 스탯은 UCharacterBaseAttributeSet에, 자기 파트만 읽는 스탯은 파생 AttributeSet에 둔다.** 플레이어의 공격 계산이 보스 Defense를 읽는다면 Defense는 부모에 둔다. 보스만 쓰는 Groggy와 플레이어만 쓰는 Stamina는 각자의 파생에 둔다.
 
-| 순서 | 추가할 내용 |
-| --- | --- |
-| 1 · 보스 준비 | `UBossAttributeSet : public UCombatAttributeSet`에 Groggy를 추가한다. 보스 ASC에서 `InitAttributeSet<UBossAttributeSet>()`을 호출하고 보스 전용 `GA_Boss_Slam`을 부여한다. |
-| 2 · 공격 | 보스 AI가 Ability를 요청한다. Hit Notify를 받으면 Ability가 범위 안에서 같은 팀과 사망 대상을 제외한다. |
-| 3 · 피해와 Cue | Ability가 공통 `GE_CombatDamage`의 Spec에 `Data.Damage`를 넣어 플레이어 ASC에 적용한다. 적중 Cue는 보스 파트가 재생한다. |
-| 4 · 반대 방향 | 플레이어가 보스를 공격해도 같은 GE를 쓴다. 보스의 파생 Set에서 상속한 Damage와 Health가 처리된다. Groggy 변화는 보스 전용 Effect로 분리한다. |
+### 공통 GE가 파생 AttributeSet에도 적용되는 이유
+
+`Source/Engine/Private/AbilitySystem/UAbilitySystemComponent.cpp:73–76`의 `FindAttributeSetFor`는 `Set->IsA(Attribute.GetAttributeSetClass())`가 참인 첫 Set을 반환한다. 부모의 `GetDamageAttribute()`를 지정한 GE가 보스의 파생 Set에서도 상속한 Damage를 찾는 이유다.
+
+캐릭터 ASC에는 해당 파트의 파생 Set만 등록한다. 부모를 따로 등록하면 먼저 찾은 Set이 선택된다. 파생에서 후처리를 확장할 때는 부모의 피해 처리를 한 번 호출한다.
+
+아래 검사용 파생 Set은 Groggy 하나를 추가한다. 게임용 Set을 만들 때는 클래스명·파일명·generated 헤더명과 매크로의 클래스명을 함께 바꾼다. 부모의 Health·MaxHealth·Damage는 다시 선언하지 않는다.
+
+`Source/Engine/Public/Engine/AbilitySystem/CharacterBase/UCheckCharacterAttributeSet.h` · 소스 원문
+
+```cpp
+#pragma once
+
+#include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
+#include "UCheckCharacterAttributeSet.generated.h"
+
+namespace Engine {
+    // Reflection fixture for GASChecks; not a gameplay loadout.
+    UCLASS()
+    class UCheckCharacterAttributeSet : public Engine::UCharacterBaseAttributeSet {
+        GENERATED_BODY()
+
+    public:
+        ATTRIBUTE_ACCESSORS(UCheckCharacterAttributeSet, Groggy)
+
+    private:
+        UPROPERTY(Transient)
+        FGameplayAttributeData mGroggy{0.f};
+    };
+}
+```
+
+### 계산식과 대상 필터는 어디에 둘까?
+
+`FGameplayEffectMagnitude`는 Constant와 SetByCaller만 지원한다. UE의 AttributeBased나 MMC처럼 다른 스탯을 읽어 Magnitude를 계산하는 옵션은 없다. 계산식은 데모 `UDemoManaExecution`처럼 Execution에 두거나 AttributeSet에서 처리한다.
+
+공용 피해 공식이 필요해지면 `GE_CharacterBase_DecreaseHealth`에 Execution을 붙인다. Execution의 출력은 기존 Modifier에 추가되므로 기존 Damage Modifier를 제거하고 계산한 피해량만 한 번 출력한다.
+
+**Player는 Boss·Monster만, Boss·Monster는 Player만 공격한다. State.Dead 대상은 제외한다.** 공통 필터 함수는 만들지 않는다. 각 공격 Ability가 적중 시점에 대상 ASC의 구체적인 Character Tag와 사망 여부를 검사한다.
 
 ## 역할별로 어디까지 구현할까?
 
@@ -2007,20 +2119,20 @@ Base Value 차감과 Current Value 사망 판정은 [구현 1단계의 UDemoAttr
 
 **예를 들어 보스의 회복 패턴** 에 Recovery를 응용하면, GA는 GE를 적용하고 곧바로 끝난다. 다음 패턴을 회복이 끝난 뒤 시작하려면 AI가 Recovering Tag의 Count가 0이 되는 시점을 기다린다. 플레이어 UI도 같은 Tag를 구독해 상태 아이콘을 숨길 수 있다.
 
-## 팀 결정 필요
-
-| 항목 | 통합 전에 정할 선택지 |
-| --- | --- |
-| 방어력 | 공격 Ability에서 최종 피해량을 계산할지, 공통 피해 GE의 Execution에서 대상 방어력을 반영할지 정한다. 한 곳에서만 계산한다. |
-| 다단히트 | 같은 대상을 공격당 한 번만 맞힐지, Hit Notify마다 다시 맞힐지 정한다. |
-| Lua | 입력·AI의 Ability 요청을 C++로만 처리할지, Lua에서도 호출할지 정한다. |
-| Mana·AttackPower 위치 | 두 Attribute를 각각 판단한다. 셋이 공유하면 부모에, 일부만 쓰면 그 파트의 파생 Set에 둔다. |
-
 ## 이렇게 나누면 어떤 이점이 있을까?
 
 - **병렬 개발**　피해를 주고받는 규칙이 같으면 플레이어 담당자는 표적으로 강공격을 완성하고, 보스 담당자는 별도로 페이즈와 피격 반응을 개발할 수 있다.
 - **변경 범위가 작아진다.** 강공격 배율은 해당 GA에서, 공통 체력 제한은 AttributeSet에서, 베기 소리는 Cue에서 바꾼다. 다른 캐릭터의 공격 코드를 일일이 고칠 필요가 없다.
 - **같은 기준으로 문제를 찾는다.** 공격이 시작되지 않으면 활성화 결과와 상태 Tag를, 동작만 나오면 Notify와 대상 판정을, 체력만 줄면 Cue 등록과 에셋을 확인한다.
+
+## 보스·잡몹 담당자가 시작할 때
+
+1. **고유 스탯**　부모를 상속한 파생 Set을 만들고 ASC에서 `InitAttributeSet<T>()`로 등록한다. 고유 스탯이 없다면 부모 Set만 쓴다.
+2. **캐릭터 초기화**　권장 위치는 캐릭터의 부모 BeginPlay 호출 후 ASC가 플레이 중이고 Set 등록이 끝난 시점이다. `AddLooseGameplayTag`로 종류 하나를 붙이고 `ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass()))`를 한 번 호출한다. 캐릭터에 자동 적용되지는 않는다.
+3. **첫 공격**　[구현 4단계의 MeleeSlash](#step-4)와 [강공격 만들기](#heavy)를 참고해 전용 Ability를 만들고 `GiveAbility`로 부여한다. 데모의 Set·Tag·GE 참조는 게임용으로 교체한다.
+4. **피해 전달**　Hit Notify에서 대상을 거른다. 공격자 ASC의 `MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass())`으로 Spec을 만들고 `Spec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage)`로 양수 피해량을 넣는다.
+5. **적중 연출**　`bool Applied = false;`를 준비하고 `ASC->ApplyGameplayEffectSpecToTarget(Spec, TargetASC, &Applied)`를 호출한다. Instant는 활성 Handle이 남지 않으므로 Applied로 성공을 확인한 뒤 파트 전용 Cue를 재생한다.
+6. **사망 후처리**　전투 시작 전에 대상 ASC의 `GetGameplayEventDelegate(TAG_Event_Death)`에 콜백을 등록한다. 이때 이미 State.Dead가 붙어 있으므로 보스는 클리어, 잡몹은 제거를 처리한다. 공격 취소와 늦은 Notify 무시도 각 파트가 연결한다.
 
 ## 첫 통합에서 함께 확인할 것
 
@@ -2030,3 +2142,12 @@ Base Value 차감과 Current Value 사망 판정은 [구현 1단계의 UDemoAttr
 4. 세 캐릭터의 체력을 각각 0으로 만든다. 사망 처리는 한 번만 실행되고 각자의 재시작·클리어·제거로 이어지는지 확인한다.
 5. 강화 두 개 중 하나를 제거한다. 남은 강화와 상태 아이콘이 유지되고, 마지막 GE가 끝나면 Current Value가 복원되는지 확인한다.
 6. 주기 GE를 적용한 직후 Ability를 끝내거나 회수한다. 주기 실행은 이어지고, GE를 직접 해제하면 추가 실행과 Looping Cue가 함께 멈추는지 확인한다.
+
+## 팀 결정 필요
+
+| 항목 | 통합 전에 정할 선택지 |
+| --- | --- |
+| 방어력 | 공통 피해 GE의 Execution과 부모 AttributeSet 중 어디에서 방어력을 반영할지 정한다. 한 곳에서만 계산한다. |
+| 다단히트 | 같은 대상을 공격당 한 번만 맞힐지, Hit Notify마다 다시 맞힐지 정한다. 각 Ability의 적중 기록만 바뀐다. |
+| Lua | 입력·AI의 Ability 요청을 C++로만 처리할지, Lua에서도 호출할지 정한다. Lua를 쓰면 ASC 호출 바인딩을 추가하고 공통 GE는 유지한다. |
+| Mana·AttackPower 위치 | 두 Attribute를 각각 판단한다. 다른 파트의 계산식이 읽으면 부모에, 자기 파트만 읽으면 파생 Set에 둔다. |
