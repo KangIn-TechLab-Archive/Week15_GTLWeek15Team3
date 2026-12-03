@@ -2,6 +2,30 @@
 
 > **목표**  ThirdPerson 예제에서 검 공격을 실행해 보고, 같은 구조로 새 스킬을 만든다. 아래 C++ 블록은 `KangIn/GAS`에서 빌드한 소스 일부다. 파일 경로는 저장소 루트 기준이다.
 
+## 검 공격 한 번의 전체 흐름
+입력은 시전자의 ASC(Ability System Component)로 들어간다. 타격이 확정되면 대상의 ASC가 피해와 연출을 처리한다. 마지막 End는 시전자의 스킬을 종료한다.
+
+| 순서 | 실행되는 일 | 담당 파일 |
+|---|---|---|
+| 1 | F 입력 → `TryActivateAbilityByTag` → 사용 조건 검사 | `ATestCharacter.cpp`, `UAbilitySystemComponent_Abilities.cpp` |
+| 2 | `ActivateAbility` → `CommitAbility` → 쿨다운 GE와 비용 GE를 시전자에게 적용 | `GA_MeleeSlash.cpp`, `UGameplayAbility.cpp`, `GE_Combat.cpp` |
+| 3 | 공격 제한 시간 설정 → `WantsAttack` 켜기 → Attack 상태로 전이 | `GA_MeleeSlash.cpp`, `AG_ThirdPerson.masset` |
+| 4 | 시퀀스의 Start·Hit·End Notify가 각 시점에 Gameplay Event로 전달됨 | `UAL1_Standard_Anim_Armature_Sword_Attack.masset`, `UAbilitySystemComponent_Events.cpp` |
+| 5 | Start에서 `WantsAttack` 끄기 → Hit에서 `OnAttackHit` → 대상마다 `GE_Damage` 적용 | `GA_MeleeSlash.cpp`, `UAbilitySystemComponent_Effects.cpp` |
+| 6 | `UCombatAttributeSet`이 Damage를 읽어 0으로 되돌린 뒤 그만큼 Health를 줄임 | `GE_Combat.cpp`, `UCombatAttributeSet.cpp` |
+| 7 | `GameplayCue.Hit.Slash` → 적중 위치에 파티클·소리 재생 | `UAbilitySystemComponent_Cues.cpp`, `GameplayCueRegistry.cpp`, `GC_Combat.cpp` |
+| 8 | End → 제한 시간 GE 제거 → `EndAbility` → 구독·실행 태그 정리 | `GA_MeleeSlash.cpp`, `UGameplayAbility.cpp` |
+
+### 스킬 하나 만들기 순서
+1. [태그 등록 · 3절](#태그-등록) — 스킬·상태·이벤트에 쓸 이름을 선언하고 정의한다.
+2. [Attribute 정의 · 3절](#attribute-정의와-재사용) — 기존 수치를 쓰거나 새 집합에 속성과 변경 규칙을 둔다.
+3. [Effect 정의 · 4절](#4--효과-정의) — 비용·쿨다운·피해에 필요한 GE를 만든다.
+4. [Ability 정의 · 5절](#실행-규칙과-구독) — 실행 조건과 Commit, 명중·종료 콜백을 작성한다.
+5. [Cue 정의와 등록 · 8절](#8--cue-연결) — GE의 Cue 태그를 파티클·소리에 연결한다.
+6. [캐릭터에 스킬 부여 · 6절](#스킬-부여) — ASC에 속성 집합을 초기화하고 스킬 클래스를 부여한다.
+7. [키 바인딩 · 6절](#키-바인딩) — 게임 입력으로 구체적인 스킬 태그의 활성화를 요청한다.
+8. [그래프와 Notify 연결 · 5절](#attack-상태와-notify) — 상태 전이와 시퀀스에 시작·타격·종료 시점을 지정한다.
+
 ## 1 · 먼저 검 공격을 실행해 보기
 1. Debug x64로 Macaw를 빌드하고 갱신된 **ThirdPerson 템플릿**에서 프로젝트를 만든다. 에디터에서 테스트용 씬을 열어 `ATestCharacter` 두 명을 마주 보게 배치한다. 입력을 받는 캐릭터의 정면 약 1.2 월드 단위에 다른 캐릭터를 둔다.
 2. PIE를 시작하고 게임 뷰에 포커스를 준 뒤 **F**를 누른다. 마나가 30에서 20으로 줄고 약 0.38초에 상대 체력이 100에서 80으로 줄어든다. 적중 위치에서 파티클과 소리가 한 번 재생된다.
@@ -45,20 +69,64 @@
 
 `Ability.Attack`으로 조회하면 `Ability.Attack.Melee`도 일치한다. `TryActivateAbilityByTag`는 처음 일치한 스킬을 택하므로 입력에는 구체적인 태그를 권한다. 스킬 분류용 `AbilityTags`와 실행 중 액터에게 붙는 `ActivationOwnedTags`를 구분한다. 이벤트를 보냈다고 태그를 보유하게 되지는 않는다.
 
-### 기존 속성 재사용
-예제에는 Health·MaxHealth·Mana·MaxMana·AttackPower·Damage가 있다. 새로운 수치가 필요할 때만 `UCombatAttributeSet`에 멤버와 접근자를 추가한다. 반사 멤버에 별도 Getter·Setter를 지정하지 않는다.
+### Attribute 정의와 재사용
+예제에는 Health·MaxHealth·Mana·MaxMana·AttackPower·Damage가 있다. 이 수치로 충분하면 `UCombatAttributeSet`을 그대로 사용한다.
+
+**속성 하나를 더할 때**는 다음 세 규칙을 지킨다.
+- 멤버 이름은 `m`과 매크로에 넘긴 이름을 붙인다. `mHealth`에 대응하는 선언은 `ATTRIBUTE_ACCESSORS(UCombatAttributeSet, Health)`다.
+- 멤버는 `FGameplayAttributeData` 타입이어야 하고 `UPROPERTY`를 붙여 반사 이름으로 찾을 수 있어야 한다.
+- `UPROPERTY`에 Getter·Setter를 지정하지 않는다. GAS는 `FProperty::ReadValue`로 실제 멤버의 주소를 받아 값을 쓴다.
+
+반사 이름이 다르거나 속성이 없거나 타입이 다르면 `GetXAttribute()`가 무효 식별자를 반환하고 `Invalid gameplay attribute` 오류를 기록한다. 매크로와 멤버 이름이 아예 맞지 않으면 컴파일부터 실패할 수 있다. Getter가 임시 값의 주소를 반환하는 문제는 이 오류 검사로 잡히지 않는다.
+
+**별도 집합을 만들 때**는 `UAttributeSet`을 상속한 `UCLASS()`에 `GENERATED_BODY()`를 넣는다. 액터의 BeginPlay에서 `ASC->InitAttributeSet<T>()`로 그 클래스를 생성한 다음 스킬을 부여한다.
 
 `Source/Engine/Public/Engine/AbilitySystem/Examples/UCombatAttributeSet.h`
 
 ```cpp
+#pragma once
+
+#include "Engine/AbilitySystem/UAttributeSet.h"
+#include "UCombatAttributeSet.generated.h"
+
+namespace Engine {
+    UCLASS()
+    class UCombatAttributeSet : public Engine::UAttributeSet {
+        GENERATED_BODY()
+
+    public:
         ATTRIBUTE_ACCESSORS(UCombatAttributeSet, Health)
-```
+        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, MaxHealth)
+        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, Mana)
+        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, MaxMana)
+        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, AttackPower)
+        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, Damage)
 
-`Source/Engine/Public/Engine/AbilitySystem/Examples/UCombatAttributeSet.h`
+        void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
+        void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
+        void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 
-```cpp
+#ifdef _DEBUG
+        bool DebugCheckHealthAddress() const {
+            return GetHealthAttribute().GetGameplayAttributeData(*this) == &mHealth;
+        }
+#endif
+
+    private:
         UPROPERTY(Edit, Serialize)
         FGameplayAttributeData mHealth{100.f};
+        UPROPERTY(Edit, Serialize)
+        FGameplayAttributeData mMaxHealth{100.f};
+        UPROPERTY(Edit, Serialize)
+        FGameplayAttributeData mMana{30.f};
+        UPROPERTY(Edit, Serialize)
+        FGameplayAttributeData mMaxMana{30.f};
+        UPROPERTY(Edit, Serialize)
+        FGameplayAttributeData mAttackPower{20.f};
+        UPROPERTY(Transient)
+        FGameplayAttributeData mDamage{0.f};
+    };
+}
 ```
 
 | 생성되는 API | 용도 |
@@ -67,6 +135,56 @@
 | `GetHealth()` | 지속 보정까지 반영한 현재값 읽기 |
 | `SetHealth(Value)` | ASC로 기본값을 바꾸고 현재값·알림 갱신 |
 | `InitHealth(Value)` | 기본값과 현재값을 직접 초기화. 플레이 중 일반 변경에는 사용하지 않음 |
+
+**값을 바꿀 수 있는 시점**  ASC에 연결된 집합의 `SetX`는 ASC가 플레이 중일 때만 반영된다. BeginPlay 전·EndPlay 후에는 ASC의 값 변경 요청이 무시된다. EndPlay에서 집합 자체가 파괴되므로 저장해 둔 포인터로 `SetX`를 호출하면 안 된다. 다음 플레이에서는 집합을 다시 초기화한다. ASC에 연결되지 않은 집합의 `SetX`는 `InitX`처럼 동작한다.
+
+`PreAttributeBaseChange`는 기본값 변경 전에, `PreAttributeChange`는 현재값을 기록하기 전에 허용 범위를 적용한다. 예제는 두 경로에서 같은 규칙을 사용한다.
+
+`Source/Engine/Private/AbilitySystem/Examples/UCombatAttributeSet.cpp`
+
+```cpp
+#include "Engine/AbilitySystem/Examples/UCombatAttributeSet.h"
+
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AActor.h"
+#include <algorithm>
+
+namespace Engine {
+    void UCombatAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) {
+        PreAttributeBaseChange(Attribute, NewValue);
+    }
+
+    void UCombatAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const {
+        if (Attribute == GetHealthAttribute()) {
+            NewValue = std::clamp(NewValue, 0.f, std::max(0.f, GetMaxHealth()));
+        } else if (Attribute == GetManaAttribute()) {
+            NewValue = std::clamp(NewValue, 0.f, std::max(0.f, GetMaxMana()));
+        } else if (Attribute == GetAttackPowerAttribute()) {
+            NewValue = std::max(0.f, NewValue);
+        }
+    }
+
+    void UCombatAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) {
+        if (Data.EvaluatedAttribute != GetDamageAttribute()) {
+            return;
+        }
+        const float Damage = GetDamage();
+        InitDamage(0.f);
+        const float Before = GetHealth();
+        SetHealth(Before - Damage);
+        // A Health change delegate may itself have delivered lethal damage.
+        if (Before > 0 && GetHealth() <= 0 && Data.Target.IsPlaying() &&
+            !Data.Target.HasMatchingGameplayTag(TAG_State_Dead)) {
+            FGameplayEventData Event;
+            Event.Instigator = Data.EffectSpec.Instigator;
+            Event.Target = CoreUObject::MakeObjectRef(GetOwningActor());
+            Event.EventMagnitude = Damage;
+            Data.Target.HandleGameplayEvent(TAG_Event_Death, Event);
+        }
+    }
+}
+```
 
 `Damage`는 피해를 전달하는 임시 속성이다. `PostGameplayEffectExecute`가 읽고 0으로 되돌린 뒤 체력을 줄인다. 사망 이벤트는 이 경로에서 발생한다. 체력을 직접 0으로 설정하는 것만으로는 예제의 사망 스킬이 시작되지 않는다.
 
@@ -142,6 +260,9 @@ namespace Engine {
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
 
     private:
+        void OnEndAbility(bool bWasCancelled) override;
+        void OnAttackWindowChanged(const FGameplayTag&, Int32 Count);
+        void RemoveAttackWindow();
         void OnAttackStart(const FGameplayEventData&);
         void OnAttackHit(const FGameplayEventData&);
         void OnAttackEnd(const FGameplayEventData&);
@@ -149,6 +270,7 @@ namespace Engine {
 
         float mRange{1.5f};
         float mHalfAngleDegrees{60.f};
+        FActiveGameplayEffectHandle mAttackWindow;
         bool mStarted{};
         bool mHitDone{};
     };
@@ -176,6 +298,19 @@ namespace Engine {
             if (GetActivationSerial() == Serial) EndAbility();
             return;
         }
+        const auto Window = ApplyGameplayEffectToOwner(GE_AttackWindow::StaticClass());
+        // An effect callback may already have cancelled or restarted this skill.
+        if (!IsActive() || GetActivationSerial() != Serial) {
+            GetAbilitySystemComponent()->RemoveActiveGameplayEffect(Window);
+            return;
+        }
+        if (!Window.IsValid() || !GetAbilitySystemComponent()->HasMatchingGameplayTag(TAG_State_AttackWindow)) {
+            CancelAbility();
+            return;
+        }
+        mAttackWindow = Window;
+        ListenForGameplayTagChanged(TAG_State_AttackWindow, EGameplayTagEventType::NewOrRemoved,
+                                    &GA_MeleeSlash::OnAttackWindowChanged);
         ListenForGameplayEvent(TAG_Event_Attack_Start, &GA_MeleeSlash::OnAttackStart);
         ListenForGameplayEvent(TAG_Event_Attack_Hit, &GA_MeleeSlash::OnAttackHit);
         ListenForGameplayEvent(TAG_Event_Attack_End, &GA_MeleeSlash::OnAttackEnd);
@@ -228,15 +363,53 @@ namespace Engine {
     }
 
     void GA_MeleeSlash::OnAttackEnd(const FGameplayEventData&) {
-        if (mStarted) EndAbility();
+        if (!mStarted) return;
+        const Uint64 Serial = GetActivationSerial();
+        RemoveAttackWindow();
+        if (IsActive() && GetActivationSerial() == Serial) EndAbility();
+    }
+
+    void GA_MeleeSlash::OnAttackWindowChanged(const FGameplayTag&, Int32 Count) {
+        if (Count == 0 && IsActive() && mAttackWindow.IsValid()) CancelAbility();
+    }
+
+    void GA_MeleeSlash::RemoveAttackWindow() {
+        // Removing the GE can broadcast Count == 0 synchronously. Disarm first.
+        const auto Window = std::exchange(mAttackWindow, {});
+        if (Window.IsValid()) GetAbilitySystemComponent()->RemoveActiveGameplayEffect(Window);
+    }
+
+    void GA_MeleeSlash::OnEndAbility(bool) {
+        RemoveAttackWindow();
     }
 ```
 
 `FindMeleeTargets`는 액터 정면 반각 60°와 거리 1.5 안의 ASC 보유 액터를 모두 찾는다. 장애물·팀 구분은 없다. `GetActivationSerial()`과 약한 참조로 피해 콜백에서 공격이 취소·재시작되거나 대상이 사라진 경우를 거른다.
 
-종료·취소 시 ASC가 구독을 해제하고 실행 태그·차단 태그·자기가 켠 Bool을 회수한다. 일반 스킬은 반드시 종료 경로를 둔다. 현재 예제에는 시간 초과 종료가 없어서 Start 또는 End가 누락되면 공격 중 상태가 남을 수 있다. Notify 자체에는 재생 ID가 없으므로 다른 클립의 이벤트가 새 Start 이후에 섞이지 않도록 그래프를 구성한다.
+스킬의 `EndAbility`와 `CancelAbility`는 `UGameplayAbility::EndInternal`에서 구독을 해제하고 실행 태그·차단 태그·자기가 켠 Bool을 회수한다. 일반 스킬은 반드시 종료 경로를 둔다.
+
+### Start나 End가 오지 않을 때
+검 공격은 Commit 직후 `GE_AttackWindow`를 자신에게 적용한다. 약 1.53초짜리 클립의 전이 시간을 포함해 **게임 시간 2.5초**를 허용한다. `State.AttackWindow`는 이 스킬의 제한 시간 전용 태그다. 다른 효과가 같은 태그를 유지하면 개수가 0이 되지 않으므로 공유하지 않는다.
+
+`Source/Engine/Private/AbilitySystem/Examples/GE_Combat.cpp`
+
+```cpp
+    GE_AttackWindow::GE_AttackWindow() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        // Allow time for graph transitions around the 1.53 s attack clip.
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(2.5f);
+        GrantedTags.AddTag(TAG_State_AttackWindow);
+    }
+```
+
+- **정상 End**는 먼저 핸들을 비우고 GE를 제거한 뒤 `EndAbility()`를 호출한다. 제거 즉시 태그 개수 0을 통지하더라도 정상 종료를 취소로 처리하지 않는다.
+- **진입 실패 또는 Notify 누락**으로 시간이 만료되면 `NewOrRemoved` 구독이 태그 개수 0을 받아 아직 활성인 공격을 취소한다. 기절 등으로 먼저 끝났을 때도 남은 GE는 정리한다.
+- **재시도**는 비용·쿨다운 조건을 다시 만족해야 한다. 이미 준 피해와 지불한 마나는 유지된다. 그래프를 복구한 뒤 최초 Commit에서 3초가 지나면 F로 다시 공격할 수 있다.
+
+다른 클립을 쓰면 제한 시간을 전이와 재생 길이에 맞춘다. Notify 자체에는 재생 ID가 없으므로 다른 클립의 이벤트가 새 Start 이후에 섞이지 않도록 그래프를 구성한다.
 
 ## 6 · 부여와 입력
+### 스킬 부여
 캐릭터의 `BeginPlay`에서 ASC를 찾거나 추가한다. AttributeSet을 준비한 후 스킬을 부여한다. 같은 클래스를 다시 부여하면 기존 핸들을 돌려준다.
 
 `Source/Engine/Private/ATestCharacter.cpp`
@@ -252,6 +425,7 @@ namespace Engine {
 		}
 ```
 
+### 키 바인딩
 `Input`의 ASC 확인 분기 안에서 실행을 요청한다. AI도 같은 API를 쓸 수 있다.
 
 `Source/Engine/Private/ATestCharacter.cpp`
@@ -292,7 +466,44 @@ namespace Engine {
 `GA_Death`는 의도적으로 종료하지 않는다. 활성 상태로 `State.Dead`를 유지하며 공격을 취소한다. `ATestCharacter::UpdateAnimationParameters`가 태그를 읽어 `IsDead`를 갱신한다. `WantsAttack`은 스킬에서만 바꾼다.
 
 ## 8 · Cue 연결
-GE의 `GameplayCues`에 태그를 넣고, 같은 태그를 가진 처리 클래스를 월드 매니저에 등록한다. 파일 경로는 프로젝트 `Content` 기준이다.
+### Burst와 Looping 중 무엇을 쓸까?
+| 형식 | 선택 기준 | 반응하는 이벤트 | 설정 필드 |
+|---|---|---|---|
+| `UGameplayCueNotify_Burst` | 타격음·섬광처럼 한 번 재생 | `Executed` 또는 `OnActive`마다 재생 | `BurstEffects` |
+| `AGameplayCueNotify_Looping` | 기절 표시처럼 효과가 유지되는 동안 재생 | `OnActive` 또는 최초 `WhileActive`에서 시작, `Removed`에서 중지 | `ApplicationEffects`, `LoopingEffects`, `RemovalEffects` |
+
+`WhileActive`는 매 프레임 호출되지 않는다. 주기 GE를 적용 즉시 실행하도록 설정하면 Burst는 `Executed`와 `OnActive`로 처음에 두 번 재생될 수 있다.
+
+### 연결하는 세 단계
+1. **GE에 태그 추가.** 4절의 `GE_Damage`처럼 `GameplayCues`에 `TAG_GameplayCue_Hit_Slash`를 넣는다. 상태를 부여하는 `GrantedTags`와 구분한다.
+2. **같은 태그로 GC 정의.** 아래처럼 처리 클래스를 상속하고 생성자에서 `GameplayCueTag`와 파티클·소리 경로를 지정한다. 경로는 프로젝트 `Content` 기준이다.
+3. **핸들러 등록.** `RegisterNativeGameplayCues`에서 해당 클래스를 `RegisterBurst` 또는 `RegisterLooping`으로 등록한다. 월드 매니저가 초기화할 때 이 함수를 호출한다.
+
+`Source/Engine/Public/Engine/AbilitySystem/Examples/GC_Combat.h`
+
+```cpp
+#pragma once
+
+#include "Engine/AbilitySystem/AGameplayCueNotify_Looping.h"
+#include "Engine/AbilitySystem/UGameplayCueNotify_Burst.h"
+#include "GC_Combat.generated.h"
+
+namespace Engine {
+    UCLASS()
+    class GC_Hit_Slash : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_Hit_Slash();
+    };
+
+    UCLASS()
+    class GC_Status_Stun : public AGameplayCueNotify_Looping {
+        GENERATED_BODY()
+    public:
+        GC_Status_Stun();
+    };
+}
+```
 
 `Source/Engine/Private/AbilitySystem/Examples/GC_Combat.cpp`
 
@@ -346,3 +557,5 @@ namespace Engine {
 | 피해는 들어가는데 연출이 없음 | GE의 Cue 태그, 등록 함수, 프로젝트 Content의 실제 파일, MCI 오류 로그 |
 
 **리뷰 전 확인**  액터마다 스킬을 부여했는지, 취소 후 늦은 이벤트를 무시하는지, 이미 적용한 효과는 자기 수명대로 끝나는지, PIE 재시작 후 초기 상태인지 확인한다. 네트워크, 몽타주, Ability Task, Lua 전투 API는 이 구현 범위에 포함하지 않는다.
+
+[단계별 커밋과 검증 기록](https://app.notion.com/p/42b4b0d64c34810f88e3e62555867643)
