@@ -4,6 +4,7 @@
 
 namespace Engine {
     DECLARE_GAMEPLAY_TAG(TAG_Data_Damage);
+    DECLARE_GAMEPLAY_TAG(TAG_Data_MaxHealth);
     DECLARE_GAMEPLAY_TAG(TAG_State_Dead);
     DECLARE_GAMEPLAY_TAG(TAG_Event_Death);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Player);

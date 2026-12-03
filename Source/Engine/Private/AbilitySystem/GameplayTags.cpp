@@ -2,6 +2,7 @@
 
 namespace Engine {
     DEFINE_GAMEPLAY_TAG(TAG_Data_Damage, "Data.Damage");
+    DEFINE_GAMEPLAY_TAG(TAG_Data_MaxHealth, "Data.MaxHealth");
     DEFINE_GAMEPLAY_TAG(TAG_State_Dead, "State.Dead");
     DEFINE_GAMEPLAY_TAG(TAG_Event_Death, "Event.Death");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Player, "Character.Player");

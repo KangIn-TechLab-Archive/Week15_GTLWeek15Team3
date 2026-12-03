@@ -166,7 +166,13 @@ namespace Engine {
         Stats->SetGroggy(7.f);
         Stats->SetMaxHealth(50.f);
         Stats->SetHealth(35.f);
-        ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass()));
+        auto Init = ASC->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass());
+        bool Applied = true;
+        ASC->ApplyGameplayEffectSpecToSelf(Init, &Applied);
+        GAS_CHECK(!Applied && Stats->GetHealth() == 35.f && Stats->GetMaxHealth() == 50.f);
+        Init.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 100.f);
+        ASC->ApplyGameplayEffectSpecToSelf(Init, &Applied);
+        GAS_CHECK(Applied);
         GAS_CHECK(Stats->GetMaxHealth() == 100.f && ASC->GetNumericAttributeBase(Stats->GetMaxHealthAttribute()) == 100.f);
         GAS_CHECK(Stats->GetHealth() == 100.f && ASC->GetNumericAttributeBase(Health) == 100.f);
         auto Damage = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
@@ -209,8 +215,17 @@ namespace Engine {
         GAS_CHECK(Stats->GetHealth() == 0.f && Deaths == 1 && DeadAtEvent);
         ASC->ApplyGameplayEffectSpecToSelf(Damage);
         GAS_CHECK(Deaths == 1 && ASC->GetTagCount(TAG_State_Dead) == 1 && Stats->GetDamage() == 0.f);
+        ASC->RemoveLooseGameplayTag(TAG_State_Dead);
+        Init.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 1000.f);
+        ASC->ApplyGameplayEffectSpecToSelf(Init, &Applied);
+        GAS_CHECK(Applied && Stats->GetHealth() == 1000.f && Stats->GetMaxHealth() == 1000.f);
+        GAS_CHECK(ASC->GetNumericAttributeBase(Health) == 1000.f && !ASC->HasMatchingGameplayTag(TAG_State_Dead));
+        Damage.SetSetByCallerMagnitude(TAG_Data_Damage, 1000.f);
+        ASC->ApplyGameplayEffectSpecToSelf(Damage);
+        ASC->ApplyGameplayEffectSpecToSelf(Damage);
+        GAS_CHECK(Deaths == 2 && ASC->GetTagCount(TAG_State_Dead) == 1);
         World->EndPlay();
-        std::puts("[GAS] CharacterBase Death PASS Dead=1 Death=1 after repeated damage");
+        std::puts("[GAS] CharacterBase Death PASS missing Init rejected, revive HP=1000 Death=2");
         return true;
     }
 

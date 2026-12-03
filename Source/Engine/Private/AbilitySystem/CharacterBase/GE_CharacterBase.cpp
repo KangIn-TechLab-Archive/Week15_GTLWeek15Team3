@@ -11,7 +11,7 @@ namespace Engine {
 
     GE_CharacterBase_Init::GE_CharacterBase_Init() {
         DurationPolicy = EGameplayEffectDurationType::Instant;
-        const auto InitialHealth = FGameplayEffectMagnitude::Constant(100.f);
+        const auto InitialHealth = FGameplayEffectMagnitude::SetByCaller(TAG_Data_MaxHealth);
         // Health is clamped against the current MaxHealth.
         Modifiers.push_back({UCharacterBaseAttributeSet::GetMaxHealthAttribute(), EGameplayModOp::Override, InitialHealth});
         Modifiers.push_back({UCharacterBaseAttributeSet::GetHealthAttribute(), EGameplayModOp::Override, InitialHealth});
