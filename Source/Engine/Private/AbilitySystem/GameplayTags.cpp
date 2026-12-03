@@ -1,6 +1,13 @@
 #include "Engine/AbilitySystem/GameplayTags.h"
 
 namespace Engine {
+    DEFINE_GAMEPLAY_TAG(TAG_Data_Damage, "Data.Damage");
+    DEFINE_GAMEPLAY_TAG(TAG_State_Dead, "State.Dead");
+    DEFINE_GAMEPLAY_TAG(TAG_Event_Death, "Event.Death");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Player, "Character.Player");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Boss, "Character.Boss");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Monster, "Character.Monster");
+
     DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Attack_Melee, "Demo.Ability.Attack.Melee");
     DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Death, "Demo.Ability.Death");
     DEFINE_GAMEPLAY_TAG(TAG_Demo_State_Attacking, "Demo.State.Attacking");
