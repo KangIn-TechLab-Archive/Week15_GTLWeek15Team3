@@ -3,6 +3,8 @@
 #include "Engine/AbilitySystem/FGameplayTagCountContainer.h"
 #include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
+#include "Engine/AbilitySystem/CharacterBase/UCheckCharacterAttributeSet.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/UGameplayAbility.h"
 #include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
@@ -143,6 +145,72 @@ namespace Engine {
         GAS_CHECK(Stats->GetDamage() == 0 && Stats->GetHealth() == 80 && ASC->GetNumericAttributeBase(Health) == 80);
         World->EndPlay();
         std::puts("[GAS] PIE PASS Health address=member, attributes=6, missing value rejected, Base/Current=100->80");
+        return true;
+    }
+
+    static bool CheckCharacterBase() {
+        UGameplayEffect Bonus;
+        Bonus.DurationPolicy = EGameplayEffectDurationType::Infinite;
+        const auto Health = UCharacterBaseAttributeSet::GetHealthAttribute();
+        int Deaths = 0;
+        bool DeadAtEvent = false;
+        FWorldContext Context{EWorldType::PIE};
+        auto* World = Context.GetWorld();
+        auto* Actor = World->SpawnActor(AActor::StaticClass());
+        GAS_CHECK(Actor && Actor->AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>()));
+        auto* ASC = UAbilitySystemComponent::Find(Actor);
+        GAS_CHECK(ASC && World->BeginPlay());
+        auto* Stats = ASC->InitAttributeSet<UCheckCharacterAttributeSet>();
+        GAS_CHECK(Stats);
+        ASC->AddLooseGameplayTag(TAG_Character_Boss);
+        Stats->SetGroggy(7.f);
+        Stats->SetMaxHealth(50.f);
+        Stats->SetHealth(35.f);
+        ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass()));
+        GAS_CHECK(Stats->GetMaxHealth() == 100.f && ASC->GetNumericAttributeBase(Stats->GetMaxHealthAttribute()) == 100.f);
+        GAS_CHECK(Stats->GetHealth() == 100.f && ASC->GetNumericAttributeBase(Health) == 100.f);
+        auto Damage = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+        Damage.SetSetByCallerMagnitude(TAG_Data_Damage, 20.f);
+        ASC->ApplyGameplayEffectSpecToSelf(Damage);
+        GAS_CHECK(Stats->GetHealth() == 80.f && ASC->GetNumericAttributeBase(Health) == 80.f);
+        GAS_CHECK(Stats->GetGroggy() == 7.f && Stats->GetDamage() == 0.f);
+        std::puts("[GAS] CharacterBase Init/Derived PASS Override 35->100->80 Groggy=7");
+
+        auto Spec = ASC->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass());
+        Spec.Def = &Bonus;
+        for (auto Op : {EGameplayModOp::AddBase, EGameplayModOp::Override}) {
+            Stats->SetHealth(0.f);
+            Bonus.Modifiers.clear();
+            Bonus.Modifiers.push_back({Health, Op, FGameplayEffectMagnitude::Constant(100.f)});
+            const auto Handle = ASC->ApplyGameplayEffectSpecToSelf(Spec);
+            GAS_CHECK(Handle.IsValid() && Stats->GetHealth() == 100.f);
+            ASC->ApplyGameplayEffectSpecToSelf(Damage);
+            GAS_CHECK(ASC->GetNumericAttributeBase(Health) == 0.f && Stats->GetHealth() == 100.f);
+            ASC->RemoveActiveGameplayEffect(Handle);
+            GAS_CHECK(Stats->GetHealth() == 0.f);
+        }
+        Stats->SetHealth(60.f);
+        Bonus.Modifiers.clear();
+        Bonus.Modifiers.push_back({Health, EGameplayModOp::AddBase, FGameplayEffectMagnitude::Constant(10.f)});
+        const auto Handle = ASC->ApplyGameplayEffectSpecToSelf(Spec);
+        GAS_CHECK(Handle.IsValid() && Stats->GetHealth() == 70.f);
+        ASC->ApplyGameplayEffectSpecToSelf(Damage);
+        GAS_CHECK(ASC->GetNumericAttributeBase(Health) == 40.f && Stats->GetHealth() == 50.f);
+        ASC->RemoveActiveGameplayEffect(Handle);
+        GAS_CHECK(Stats->GetHealth() == 40.f);
+        std::puts("[GAS] CharacterBase Infinite PASS Add/Override 0/100; bonus Current 70->50->40");
+
+        ASC->GetGameplayEventDelegate(TAG_Event_Death).Add([&, ASC](const FGameplayEventData& Event) {
+            ++Deaths;
+            DeadAtEvent = ASC->GetTagCount(TAG_State_Dead) == 1 && Event.EventMagnitude == 60.f;
+        });
+        Damage.SetSetByCallerMagnitude(TAG_Data_Damage, 60.f);
+        ASC->ApplyGameplayEffectSpecToSelf(Damage);
+        GAS_CHECK(Stats->GetHealth() == 0.f && Deaths == 1 && DeadAtEvent);
+        ASC->ApplyGameplayEffectSpecToSelf(Damage);
+        GAS_CHECK(Deaths == 1 && ASC->GetTagCount(TAG_State_Dead) == 1 && Stats->GetDamage() == 0.f);
+        World->EndPlay();
+        std::puts("[GAS] CharacterBase Death PASS Dead=1 Death=1 after repeated damage");
         return true;
     }
 
@@ -378,7 +446,7 @@ namespace Engine {
 
     bool RunGASSelfTests() {
         return RunGameplayTagSelfTest() && CheckAttributeChanges() && CheckInstant() && CheckInstant() &&
-               CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
+               CheckCharacterBase() && CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
                CheckAbility(60) && CheckAbility(64) && CheckDeath() && RunGASGraphChecks() &&
                RunGASLifetimeChecks() && RunGASCueChecks() && RunGASAudioChecks();
     }
