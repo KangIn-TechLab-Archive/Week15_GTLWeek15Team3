@@ -24,6 +24,7 @@ namespace Core {
 namespace Engine {
 
     class FWorldContext;
+    class ULevel;
 
     /**
      * @brief 리플렉션 프로퍼티를 사용하여 월드와 액터·컴포넌트를 JSON으로 저장하고 복원합니다.
@@ -52,6 +53,8 @@ namespace Engine {
 
         static bool SplitPayload(std::span<const Uint8> Payload, std::span<const Uint8>& Json, std::span<const Uint8>& Navigation, Core::FString& Error);
         static bool BuildPayload(std::span<const Uint8> Json, std::span<const Uint8> Navigation, Core::TArray<Uint8>& Payload, Core::FString& Error);
+        /** @brief 등록된 레벨 액터의 GUID에 대응하는 베이크 내비게이션 복원 */
+        static bool RestoreNavigation(const Engine::ULevel& Level, std::span<const Uint8> Navigation, Core::FString& Error);
 
         /**
          * @brief 아카이브 모드에 따라 값을 읽거나 저장합니다.

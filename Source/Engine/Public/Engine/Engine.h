@@ -256,6 +256,9 @@ namespace Engine {
 		// 컨텍스트 내부 월드를 지정한 장면으로 교체하고 이전 월드를 완전히 정리
 		bool TransitionContextToScene(Engine::FWorldContext& Context, const Core::FString& ScenePath, const Core::FString& PlayerStartTag, bool RequireActiveCamera, bool RestorePaused, Core::FString& Error);
 
+		// 전환 중 현재 월드가 분리된 구간에도 해당 세션에 로더 오류 기록
+		void RecordLevelTransitionError(const Engine::FWorldContext& Context, const Core::FString& Error);
+
 		// 점진적 로딩이 완료된 월드를 컨텍스트에 장착하고 실행 시작
 		bool CompleteLoadedSceneContext(Engine::FWorldContext& Context, std::unique_ptr<Engine::FWorldContext> LoadedContext, const Core::FString& ScenePath, const Core::FString& PlayerStartTag, bool RequireActiveCamera, bool RestorePaused, Core::FString& Error);
 

@@ -11,6 +11,7 @@
 #include "Engine/ACharacter.h"
 #include "Engine/AGameMode.h"
 #include "Engine/AHUD.h"
+#include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/UGameInstance.h"
@@ -27,6 +28,7 @@
 #include "Engine/FWorldHit.h"
 #include "Engine/Navigation/UNavigationSystem.h"
 #include "Engine/UWorld.h"
+#include "PhysicsRuntime/CollisionTypes.h"
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 #include "PhysicsRuntime/FVehicleManager.h"
 
@@ -178,6 +180,15 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         {"Blocked", Engine::EPathFollowingStatus::Blocked}
     });
 
+    // 쿼리와 시뮬레이션 참여 여부를 Lua에서도 각각 보존하기 위해 네이티브 충돌 모드를 그대로 노출
+    using PhysicsRuntime::ECollisionEnabled;
+    Lua.new_enum<ECollisionEnabled>("CollisionEnabled", {
+        {"NoCollision", ECollisionEnabled::NoCollision},
+        {"QueryOnly", ECollisionEnabled::QueryOnly},
+        {"PhysicsOnly", ECollisionEnabled::PhysicsOnly},
+        {"QueryAndPhysics", ECollisionEnabled::QueryAndPhysics}
+    });
+
     auto DepthOfField{Lua.new_usertype<Engine::FDepthOfFieldSettings>("DepthOfFieldSettings", sol::constructors<Engine::FDepthOfFieldSettings()>())};
     DepthOfField["Enabled"] = &Engine::FDepthOfFieldSettings::mEnabled;
     DepthOfField["FocalDistance"] = sol::property([](const Engine::FDepthOfFieldSettings& Settings) {
@@ -239,6 +250,30 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     // 변경은 다음 프레임 배치부터 적용됩니다.
     Component["SetTickGroup"] = [](const FLuaComponentRef& Ref, Engine::ETickingGroup Group) {
         return Ref.Resolve().SetTickGroup(Group);
+    };
+    // 충돌을 잠시 끈 뒤 원래 모드로 복구할 수 있도록 프리미티브의 현재 바디 설정을 조회
+    Component["GetCollisionEnabled"] = [](const FLuaComponentRef& Ref) -> sol::optional<ECollisionEnabled> {
+        if (const auto* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(&Ref.Resolve())}) {
+            return Primitive->GetCollisionEnabled();
+        }
+        return sol::nullopt;
+    };
+    Component["SetCollisionEnabled"] = [](const FLuaComponentRef& Ref, sol::stack_object Mode) {
+        auto* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(&Ref.Resolve())};
+        // LuaJIT이 숫자 형태의 문자열도 숫자로 변환하므로 실제 숫자로 전달된 모드만 허용
+        if (Primitive == nullptr || Mode.get_type() != sol::type::number) {
+            return false;
+        }
+        const double Value{Mode.as<double>()};
+        // 8비트 열거형으로 좁히기 전에 소수와 범위 밖 값이 다른 모드로 변환되는 것을 방지
+        if (Value < static_cast<double>(ECollisionEnabled::NoCollision) ||
+            Value > static_cast<double>(ECollisionEnabled::QueryAndPhysics) || Value != std::trunc(Value)) {
+            return false;
+        }
+
+        // 기존 차단·겹침 응답을 유지하면서 실제 물리 형상에 모드를 반영하는 작업은 바디에 위임
+        Primitive->SetCollisionEnabled(static_cast<ECollisionEnabled>(Value));
+        return true;
     };
     Component["RequestPathMove"] = [](const FLuaComponentRef& Ref, const FVector& Goal) {
         Engine::UPathFollowingComponent* PathFollowing{CoreUObject::Cast<Engine::UPathFollowingComponent>(&Ref.Resolve())};
@@ -698,6 +733,14 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 	World["RequestLevelTransition"] = [this](const Core::FString& TargetScenePath, sol::optional<Core::FString> TargetTag) {
 		return mWorld.RequestLevelTransition(TargetScenePath, TargetTag.value_or(Core::FString{}));
 	};
+	// 현재 월드와 세션을 공유하는 게임 인스턴스에서 마지막 로더 오류를 반복 조회
+	World["GetLastLevelTransitionError"] = [this]() -> sol::optional<Core::FString> {
+		const Engine::UGameInstance* GameInstance{mWorld.GetGameInstance()};
+		if (GameInstance == nullptr || GameInstance->GetLastLevelTransitionError().empty()) {
+			return sol::nullopt;
+		}
+		return GameInstance->GetLastLevelTransitionError();
+	};
 	World["RequestLevelTransitionWithLoadingScreen"] = [this](const Core::FString& TargetScenePath, sol::optional<Core::FString> TargetTag, sol::optional<Core::FString> WidgetAssetPath) {
 		Engine::FLevelTransitionRequest Request{};
 		Request.mMode = Engine::ELevelTransitionMode::LoadingScreen;
@@ -719,6 +762,19 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 			return FActorRef{CoreUObject::MakeObjectRef(Controller)};
 		}
 
+		return sol::nullopt;
+	};
+	World["GetPlayerPawn"] = [this]() -> sol::optional<FActorRef> {
+		// 맵 전환이나 재빙의 이후에도 현재 조종 대상을 얻기 위해 호출 시점의 월드에서 컨트롤러 조회
+		const Engine::APlayerController* Controller{mWorld.GetFirstPlayerController()};
+		if (Controller == nullptr) {
+			return sol::nullopt;
+		}
+
+		// 미빙의 및 파괴 대기 상태의 판정은 GetPawn()에 위임하고, 유효한 Pawn만 Lua 액터 참조로 전달
+		if (Engine::APawn* Pawn{Controller->GetPawn()}) {
+			return FActorRef{CoreUObject::MakeObjectRef(Pawn)};
+		}
 		return sol::nullopt;
 	};
 	World["GetHUD"] = [this]() -> sol::optional<FActorRef> {

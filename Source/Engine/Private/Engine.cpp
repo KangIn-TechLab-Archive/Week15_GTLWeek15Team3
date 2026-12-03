@@ -575,11 +575,18 @@ namespace Engine {
         return true;
     }
 
+	void Engine::UEngine::RecordLevelTransitionError(const Engine::FWorldContext& Context, const Core::FString& Error) {
+		if (Engine::UGameInstance* GameInstance{Context.GetGameInstance()}) {
+			GameInstance->SetLastLevelTransitionError(Error);
+		}
+	}
+
 	bool Engine::UEngine::TransitionContextToScene(Engine::FWorldContext& Context, const Core::FString& ScenePath, const Core::FString& PlayerStartTag, bool RequireActiveCamera, bool RestorePaused, Core::FString& Error) {
 		Engine::UWorld* SourceWorld{Context.GetWorld()};
 
 		if (SourceWorld == nullptr) {
 			Error = "Scene transition requires a valid source world";
+			RecordLevelTransitionError(Context, Error);
 
 			return false;
 		}
@@ -592,6 +599,7 @@ namespace Engine {
 				Error = "Scene transition requires project assets";
 			}
 
+			RecordLevelTransitionError(Context, Error);
 			return false;
 		}
 
@@ -603,6 +611,7 @@ namespace Engine {
 				Error = "The transition target is not a valid scene asset";
 			}
 
+			RecordLevelTransitionError(Context, Error);
 			return false;
 		}
 
@@ -691,6 +700,9 @@ namespace Engine {
 				Error = "Scene transition was cancelled by shutdown";
 			}
 
+			// 복구 월드의 BeginPlay에서도 원인을 읽을 수 있도록 복구 시작 전에 기록
+			RecordLevelTransitionError(Context, Error);
+
 			// 새 씬 로드에 실패하면 직전 씬으로 안전하게 복구 시도
 			const bool RolledBack{TryRestorePreviousScene(Context, WorldType, PreviousScenePath)};
 
@@ -726,6 +738,7 @@ namespace Engine {
 			}
 
 			Error = "Could not attach the destination scene";
+			RecordLevelTransitionError(Context, Error);
 
 			return true;
 		}
@@ -747,6 +760,7 @@ namespace Engine {
 
 		if (!Started) {
 			Error = (RequireActiveCamera && NextWorld->GetActiveCamera() == nullptr) ? "Scene transition requires an active camera in the destination scene" : "The destination scene could not start";
+			RecordLevelTransitionError(Context, Error);
 		} else if (RestorePaused) {
 			NextWorld->SetPaused(true);
 		}
@@ -1003,6 +1017,7 @@ namespace Engine {
 					Error = "The transition target is not a valid scene asset";
 				}
 
+				RecordLevelTransitionError(*Context, Error);
 				if (LoadingScreen != nullptr) {
 					LoadingScreen->HideLoadingImmediate();
 				}
@@ -1053,6 +1068,7 @@ namespace Engine {
 
 			if (!Job->Start(ResolvedPath, mProject, Assets, &mPhysicsRuntime, &mClothingSystem, TargetWorldType)) {
 				Error = Job->GetError();
+				RecordLevelTransitionError(*Context, Error);
 
 				if (LoadingScreen != nullptr) {
 					LoadingScreen->HideLoadingImmediate();
@@ -1101,6 +1117,7 @@ namespace Engine {
 
 			if (Job->HasFailed()) {
 				Error = Job->GetError();
+				RecordLevelTransitionError(*Context, Error);
 				const Engine::EWorldType TargetWorldType{Context->GetWorldType()};
 				const Core::FString PreviousScenePath{State.mCurrentScenePath};
 
@@ -1130,6 +1147,7 @@ namespace Engine {
 			Context->ResetTransitionState();
 
 			if (!CompleteLoadedSceneContext(*Context, std::move(LoadedContext), TargetPath, TargetTag, RequireActiveCamera, RestorePaused, Error)) {
+				RecordLevelTransitionError(*Context, Error);
 				if (LoadingScreen != nullptr) {
 					LoadingScreen->HideLoadingImmediate();
 				}

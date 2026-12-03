@@ -53,6 +53,10 @@ namespace Engine {
 		const Core::FString& GetPlayerStartTagOverride() const;
 		bool SetPlayerStartTagOverride(const Core::FString& Tag);
 
+		// 현재 세션의 레벨 전환 로더가 마지막으로 보고한 실패 사유 조회 및 기록
+		const Core::FString& GetLastLevelTransitionError() const;
+		void SetLastLevelTransitionError(const Core::FString& Error);
+
 		// 레벨 간 유지할 범용 세션 키 값 저장 및 조회
 		bool SetSessionValue(const Core::FString& Key, const Core::FString& Value);
 		bool TryGetSessionValue(const Core::FString& Key, Core::FString& OutValue) const;
@@ -69,6 +73,7 @@ namespace Engine {
 		Engine::UWorld* mCurrentWorld{};
 		Core::FString mSelectedPlayerPawnClassName{};
 		Core::FString mPlayerStartTagOverride{};
+		Core::FString mLastLevelTransitionError{};		// 월드 교체와 복구 후에도 조회할 수 있도록 실패 사유 보존
 		Core::TMap<Core::FString, Core::FString> mSessionValues{};
 		bool mInitialized{};
 	};
