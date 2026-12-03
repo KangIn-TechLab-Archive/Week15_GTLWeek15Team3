@@ -4,6 +4,7 @@ namespace Engine {
     DEFINE_GAMEPLAY_TAG(TAG_Ability_Attack_Melee, "Ability.Attack.Melee");
     DEFINE_GAMEPLAY_TAG(TAG_Ability_Death, "Ability.Death");
     DEFINE_GAMEPLAY_TAG(TAG_State_Attacking, "State.Attacking");
+    DEFINE_GAMEPLAY_TAG(TAG_State_AttackWindow, "State.AttackWindow");
     DEFINE_GAMEPLAY_TAG(TAG_State_Stunned, "State.Stunned");
     DEFINE_GAMEPLAY_TAG(TAG_State_Dead, "State.Dead");
     DEFINE_GAMEPLAY_TAG(TAG_Cooldown_Attack_Slash, "Cooldown.Attack.Slash");

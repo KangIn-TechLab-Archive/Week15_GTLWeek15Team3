@@ -12,6 +12,9 @@ namespace Engine {
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
 
     private:
+        void OnEndAbility(bool bWasCancelled) override;
+        void OnAttackWindowChanged(const FGameplayTag&, Int32 Count);
+        void RemoveAttackWindow();
         void OnAttackStart(const FGameplayEventData&);
         void OnAttackHit(const FGameplayEventData&);
         void OnAttackEnd(const FGameplayEventData&);
@@ -19,6 +22,7 @@ namespace Engine {
 
         float mRange{1.5f};
         float mHalfAngleDegrees{60.f};
+        FActiveGameplayEffectHandle mAttackWindow;
         bool mStarted{};
         bool mHitDone{};
     };

@@ -10,6 +10,7 @@
 #include "Core/Log/Log.h"
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace Engine {
     namespace {
@@ -34,6 +35,19 @@ namespace Engine {
             if (GetActivationSerial() == Serial) EndAbility();
             return;
         }
+        const auto Window = ApplyGameplayEffectToOwner(GE_AttackWindow::StaticClass());
+        // An effect callback may already have cancelled or restarted this skill.
+        if (!IsActive() || GetActivationSerial() != Serial) {
+            GetAbilitySystemComponent()->RemoveActiveGameplayEffect(Window);
+            return;
+        }
+        if (!Window.IsValid() || !GetAbilitySystemComponent()->HasMatchingGameplayTag(TAG_State_AttackWindow)) {
+            CancelAbility();
+            return;
+        }
+        mAttackWindow = Window;
+        ListenForGameplayTagChanged(TAG_State_AttackWindow, EGameplayTagEventType::NewOrRemoved,
+                                    &GA_MeleeSlash::OnAttackWindowChanged);
         ListenForGameplayEvent(TAG_Event_Attack_Start, &GA_MeleeSlash::OnAttackStart);
         ListenForGameplayEvent(TAG_Event_Attack_Hit, &GA_MeleeSlash::OnAttackHit);
         ListenForGameplayEvent(TAG_Event_Attack_End, &GA_MeleeSlash::OnAttackEnd);
@@ -69,7 +83,24 @@ namespace Engine {
     }
 
     void GA_MeleeSlash::OnAttackEnd(const FGameplayEventData&) {
-        if (mStarted) EndAbility();
+        if (!mStarted) return;
+        const Uint64 Serial = GetActivationSerial();
+        RemoveAttackWindow();
+        if (IsActive() && GetActivationSerial() == Serial) EndAbility();
+    }
+
+    void GA_MeleeSlash::OnAttackWindowChanged(const FGameplayTag&, Int32 Count) {
+        if (Count == 0 && IsActive() && mAttackWindow.IsValid()) CancelAbility();
+    }
+
+    void GA_MeleeSlash::RemoveAttackWindow() {
+        // Removing the GE can broadcast Count == 0 synchronously. Disarm first.
+        const auto Window = std::exchange(mAttackWindow, {});
+        if (Window.IsValid()) GetAbilitySystemComponent()->RemoveActiveGameplayEffect(Window);
+    }
+
+    void GA_MeleeSlash::OnEndAbility(bool) {
+        RemoveAttackWindow();
     }
 
     Core::TArray<CoreUObject::TObjectRef<AActor>> GA_MeleeSlash::FindMeleeTargets(

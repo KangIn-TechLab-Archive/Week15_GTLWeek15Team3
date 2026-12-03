@@ -26,6 +26,13 @@ namespace Engine {
     };
 
     UCLASS()
+    class GE_AttackWindow : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_AttackWindow();
+    };
+
+    UCLASS()
     class GE_Stun : public UGameplayEffect {
         GENERATED_BODY()
     public:

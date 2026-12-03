@@ -20,6 +20,13 @@ namespace Engine {
         GrantedTags.AddTag(TAG_Cooldown_Attack_Slash);
     }
 
+    GE_AttackWindow::GE_AttackWindow() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        // Allow time for graph transitions around the 1.53 s attack clip.
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(2.5f);
+        GrantedTags.AddTag(TAG_State_AttackWindow);
+    }
+
     GE_Stun::GE_Stun() {
         DurationPolicy = EGameplayEffectDurationType::HasDuration;
         DurationMagnitude = FGameplayEffectMagnitude::Constant(1.0f);
