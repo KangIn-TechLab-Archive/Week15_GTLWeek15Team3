@@ -2,8 +2,8 @@
 
 #include "Asset/FAssetManager.h"
 #include "Engine/ATestCharacter.h"
-#include "Engine/AbilitySystem/Examples/GE_Combat.h"
-#include "Engine/AbilitySystem/Examples/UCombatAttributeSet.h"
+#include "Engine/AbilitySystem/Examples/GE_Demo.h"
+#include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
@@ -45,33 +45,33 @@ namespace Engine {
             auto* Cues = World->GetSubsystem<UGameplayCueManager>();
             auto* Audio = World->GetSubsystem<UAudioSubsystem>();
             REQUIRE(ASC && Cues && Audio && Cues->GetActiveLoopCount() == 0);
-            REQUIRE(ASC->GetAttributeSet<UCombatAttributeSet>()->GetHealth() == 100);
-            REQUIRE(!ASC->HasMatchingGameplayTag(TAG_State_Stunned));
+            REQUIRE(ASC->GetAttributeSet<UDemoAttributeSet>()->GetHealth() == 100);
+            REQUIRE(!ASC->HasMatchingGameplayTag(TAG_Demo_State_Stunned));
             REQUIRE(!ASC->RemoveActiveGameplayEffect(PreviousEffect));
             REQUIRE(ASC->TryActivateAbility(PreviousAbility) == EAbilityActivationResult::NotGranted);
-            const auto* Slash = ASC->FindAbilitySpecByTag(TAG_Ability_Attack_Melee);
+            const auto* Slash = ASC->FindAbilitySpecByTag(TAG_Demo_Ability_Attack_Melee);
             REQUIRE(Slash);
             PreviousAbility = Slash->Handle;
             auto* Victim = World->SpawnActor(ATestCharacter::StaticClass());
             auto VictimRef = CoreUObject::MakeObjectRef(Victim);
             auto* Target = UAbilitySystemComponent::Find(Victim);
             REQUIRE(Target);
-            const auto Stun = ASC->MakeOutgoingSpec(GE_Stun::StaticClass());
+            const auto Stun = ASC->MakeOutgoingSpec(GE_Demo_Stun::StaticClass());
             REQUIRE(ASC->ApplyGameplayEffectSpecToTarget(Stun, Target).IsValid());
             REQUIRE(Cues->GetActiveLoopCount() == 1);
             bool Cleared{}, Rejected{};
             // Revoke the live skill during event broadcast, before its own listener runs.
-            ASC->GetGameplayEventDelegate(TAG_Event_Attack_Hit).Add([&](const FGameplayEventData&) {
+            ASC->GetGameplayEventDelegate(TAG_Demo_Event_Attack_Hit).Add([&](const FGameplayEventData&) {
                 ++Events;
                 Cleared = ASC->ClearAbility(PreviousAbility);
                 World->DestroyActor(Victim);
                 Rejected = !ASC->ApplyGameplayEffectSpecToTarget(Stun, Target).IsValid();
             });
             REQUIRE(ASC->TryActivateAbility(PreviousAbility) == EAbilityActivationResult::Success);
-            ASC->HandleAnimNotify("Event.Attack.Start");
-            ASC->HandleAnimNotify("Event.Attack.Hit");
+            ASC->HandleAnimNotify("Demo.Event.Attack.Start");
+            ASC->HandleAnimNotify("Demo.Event.Attack.Hit");
             REQUIRE(Events == Pass + 1 && Cleared && Rejected && !VictimRef.Get());
-            REQUIRE(!ASC->HasMatchingGameplayTag(TAG_State_Attacking) && Cues->GetActiveLoopCount() == 0);
+            REQUIRE(!ASC->HasMatchingGameplayTag(TAG_Demo_State_Attacking) && Cues->GetActiveLoopCount() == 0);
             REQUIRE(!ASC->FindAbilitySpecFromHandle(PreviousAbility));
             PreviousEffect = ASC->ApplyGameplayEffectSpecToSelf(Stun);
             REQUIRE(PreviousEffect.IsValid() && Cues->GetActiveLoopCount() == 1);

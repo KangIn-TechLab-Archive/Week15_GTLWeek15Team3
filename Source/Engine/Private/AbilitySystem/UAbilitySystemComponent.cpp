@@ -94,8 +94,11 @@ namespace Engine {
         UWorld::FDispatchScope Scope{GetWorld()};
         Set->PreAttributeBaseChange(Attribute, Value);
         if (!IsPlaying() || !std::isfinite(Value)) return;
-        Attribute.GetGameplayAttributeData(*Set)->SetBaseValue(Value);
-        RecalculateAttribute(Attribute);
+        auto* Data = Attribute.GetGameplayAttributeData(*Set);
+        const float Old = Data->GetBaseValue();
+        Data->SetBaseValue(Value);
+        if (Old != Value) Set->PostAttributeBaseChange(Attribute, Old, Value);
+        if (IsPlaying()) RecalculateAttribute(Attribute);
     }
 
     void UAbilitySystemComponent::SetCurrentValueAndNotify(const FGameplayAttribute& Attribute, float Value) {

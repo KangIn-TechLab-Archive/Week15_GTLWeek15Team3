@@ -25,6 +25,8 @@ namespace Engine {
         virtual void PreAttributeChange(const FGameplayAttribute&, float&) {}
         virtual void PreAttributeBaseChange(const FGameplayAttribute&, float&) const {}
         virtual void PostAttributeChange(const FGameplayAttribute&, float, float) {}
+        // Called after storing a changed base, before recalculating the current value.
+        virtual void PostAttributeBaseChange(const FGameplayAttribute&, float, float) const {}
         virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData&) {}
         UAbilitySystemComponent* GetOwningAbilitySystemComponent() const { return mOwner; }
         AActor* GetOwningActor() const;

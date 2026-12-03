@@ -1,20 +1,27 @@
 #include "Engine/AbilitySystem/GameplayTags.h"
 
 namespace Engine {
-    DEFINE_GAMEPLAY_TAG(TAG_Ability_Attack_Melee, "Ability.Attack.Melee");
-    DEFINE_GAMEPLAY_TAG(TAG_Ability_Death, "Ability.Death");
-    DEFINE_GAMEPLAY_TAG(TAG_State_Attacking, "State.Attacking");
-    DEFINE_GAMEPLAY_TAG(TAG_State_AttackWindow, "State.AttackWindow");
-    DEFINE_GAMEPLAY_TAG(TAG_State_Stunned, "State.Stunned");
-    DEFINE_GAMEPLAY_TAG(TAG_State_Dead, "State.Dead");
-    DEFINE_GAMEPLAY_TAG(TAG_Cooldown_Attack_Slash, "Cooldown.Attack.Slash");
-    DEFINE_GAMEPLAY_TAG(TAG_Event_Attack_Start, "Event.Attack.Start");
-    DEFINE_GAMEPLAY_TAG(TAG_Event_Attack_Hit, "Event.Attack.Hit");
-    DEFINE_GAMEPLAY_TAG(TAG_Event_Attack_End, "Event.Attack.End");
-    DEFINE_GAMEPLAY_TAG(TAG_Event_Hit_Received, "Event.Hit.Received");
-    DEFINE_GAMEPLAY_TAG(TAG_Event_Death, "Event.Death");
-    DEFINE_GAMEPLAY_TAG(TAG_Data_Damage, "Data.Damage");
-    DEFINE_GAMEPLAY_TAG(TAG_GameplayCue_Hit_Slash, "GameplayCue.Hit.Slash");
-    DEFINE_GAMEPLAY_TAG(TAG_GameplayCue_Status_Stun, "GameplayCue.Status.Stun");
-    DEFINE_GAMEPLAY_TAG(TAG_Ability_Attack, "Ability.Attack");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Attack_Melee, "Demo.Ability.Attack.Melee");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Death, "Demo.Ability.Death");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_State_Attacking, "Demo.State.Attacking");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_State_AttackWindow, "Demo.State.AttackWindow");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_State_Stunned, "Demo.State.Stunned");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_State_Dead, "Demo.State.Dead");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Cooldown_Attack_Slash, "Demo.Cooldown.Attack.Slash");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_Start, "Demo.Event.Attack.Start");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_Hit, "Demo.Event.Attack.Hit");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_End, "Demo.Event.Attack.End");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Event_Hit_Received, "Demo.Event.Hit.Received");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Event_Death, "Demo.Event.Death");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Data_Damage, "Demo.Data.Damage");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_GameplayCue_Hit_Slash, "Demo.GameplayCue.Hit.Slash");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_GameplayCue_Status_Stun, "Demo.GameplayCue.Status.Stun");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Attack, "Demo.Ability.Attack");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_State_Focus, "Demo.State.Focus");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_State_Recovering, "Demo.State.Recovering");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_State_Sealed, "Demo.State.Sealed");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_State_Inspecting, "Demo.State.Inspecting");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Recover, "Demo.Ability.Recover");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_Effect_Recovery, "Demo.Effect.Recovery");
+    DEFINE_GAMEPLAY_TAG(TAG_Demo_GameplayCue_Recovery, "Demo.GameplayCue.Recovery");
 }

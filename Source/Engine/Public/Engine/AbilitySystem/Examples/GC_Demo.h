@@ -2,20 +2,20 @@
 
 #include "Engine/AbilitySystem/AGameplayCueNotify_Looping.h"
 #include "Engine/AbilitySystem/UGameplayCueNotify_Burst.h"
-#include "GC_Combat.generated.h"
+#include "GC_Demo.generated.h"
 
 namespace Engine {
     UCLASS()
-    class GC_Hit_Slash : public UGameplayCueNotify_Burst {
+    class GC_Demo_Hit_Slash : public UGameplayCueNotify_Burst {
         GENERATED_BODY()
     public:
-        GC_Hit_Slash();
+        GC_Demo_Hit_Slash();
     };
 
     UCLASS()
-    class GC_Status_Stun : public AGameplayCueNotify_Looping {
+    class GC_Demo_Status_Stun : public AGameplayCueNotify_Looping {
         GENERATED_BODY()
     public:
-        GC_Status_Stun();
+        GC_Demo_Status_Stun();
     };
 }

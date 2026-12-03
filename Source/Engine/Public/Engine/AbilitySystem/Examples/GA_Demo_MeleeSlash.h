@@ -1,14 +1,15 @@
 #pragma once
 
 #include "Engine/AbilitySystem/UGameplayAbility.h"
-#include "GA_MeleeSlash.generated.h"
+#include "GA_Demo_MeleeSlash.generated.h"
 
 namespace Engine {
     UCLASS()
-    class GA_MeleeSlash : public UGameplayAbility {
+    class GA_Demo_MeleeSlash : public UGameplayAbility {
         GENERATED_BODY()
     public:
-        GA_MeleeSlash();
+        GA_Demo_MeleeSlash();
+        static void LogPlayerLabStats(UAbilitySystemComponent* ASC, const char* Phase);
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
 
     private:
