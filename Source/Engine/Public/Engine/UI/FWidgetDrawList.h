@@ -53,6 +53,8 @@ namespace Engine {
 		FVector4 mColor{1.0f, 1.0f, 1.0f, 1.0f};
 		FVector4 mUVRect{0.0f, 0.0f, 1.0f, 1.0f};
 		Asset::UTexture2D* mTexture{};
+		// 픽셀 효과 (x: 0 없음, 1 액체 채움 / y: 채움 비율 / z: 물결 진폭(UV) / w: 경과 시간)
+		FVector4 mEffect{};
 		Core::FString mText{};
 		float mFontSize{24.0f};
 		Engine::EWidgetHorizontalAlignment mHorizontalAlignment{Engine::EWidgetHorizontalAlignment::Left};
@@ -86,6 +88,16 @@ namespace Engine {
 			Command.mRect = Rect;
 			Command.mColor = Color;
 			mCommands.push_back(std::move(Command));
+		}
+
+		// 텍스처 전체를 그리되 셰이더 효과(mEffect)로 채움 영역을 정하는 사각형
+		void AddEffectRect(const Engine::FWidgetRect& Rect, Asset::UTexture2D* Texture, const FVector4& Color, const FVector4& Effect, Int32 ZOrder) {
+			const std::size_t Count{mCommands.size()};
+			AddTexturedRect(Rect, Texture, FVector4{0.0f, 0.0f, 1.0f, 1.0f}, Color, ZOrder);
+
+			if (mCommands.size() > Count) {
+				mCommands.back().mEffect = Effect;
+			}
 		}
 
 		void AddTexturedRect(const Engine::FWidgetRect& Rect, Asset::UTexture2D* Texture, const FVector4& UVRect, const FVector4& Color, Int32 ZOrder) {

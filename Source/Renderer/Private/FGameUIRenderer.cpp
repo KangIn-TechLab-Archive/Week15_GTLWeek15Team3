@@ -140,6 +140,7 @@ namespace Renderer {
 			Constants.mUVRect = Command.mUVRect;
 			Constants.mColor = Command.mColor;
 			Constants.mOptions = {UseTexture ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+			Constants.mEffect = Command.mEffect;
 
 			mConstants.Update(Context, Constants);
 			mConstants.Bind(Context, RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 0u);

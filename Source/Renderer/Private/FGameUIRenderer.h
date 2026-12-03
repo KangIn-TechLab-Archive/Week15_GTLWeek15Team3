@@ -25,6 +25,7 @@ namespace Renderer {
 			FVector4 mUVRect{};
 			FVector4 mColor{};
 			FVector4 mOptions{};
+			FVector4 mEffect{};
 		};
 
 	public:

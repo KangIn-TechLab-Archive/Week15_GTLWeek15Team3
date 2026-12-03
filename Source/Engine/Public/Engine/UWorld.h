@@ -266,6 +266,9 @@ namespace Engine {
 		Engine::APlayerController* GetFirstPlayerController() const;
 		Engine::AHUD* GetHUD() const;
 
+		// HUD가 없으면 월드 설정의 HUD 클래스(기본 AGameHUD)로 생성해 등록 (게임 모드 없는 씬의 스크립트 UI용)
+		Engine::AHUD* EnsureHUD();
+
 		// 현재 월드의 설정 객체와 유효 중력 가속도 조회
 		Engine::UWorldSettings* GetWorldSettings() const;
 		float GetGravityZ() const;

@@ -226,6 +226,7 @@ namespace Renderer {
         mEditorMeshes = {};
         mLineVertices = Core::TArray<Renderer::FLineVertex>{};
         mTextRenderer.reset();
+        mGameUITextRenderer.reset();
 		mGameUIRenderer.reset();
         mSpriteRenderer.reset();
         mParticleRenderer.reset();
@@ -701,11 +702,11 @@ namespace Renderer {
 		mContext->PSSetShaderResources(0u, 8u, NullSRVs);
 		mContext->OMSetRenderTargets(1u, &RenderTarget, nullptr);
 
-		const Uint32 UIDrawCalls{mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), DrawList, ViewportSize, mTextRenderer.get(), mOverlayBlend.Get(), mDepthDisabled.Get())};
+		const Uint32 UIDrawCalls{mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), DrawList, ViewportSize, mGameUITextRenderer != nullptr ? mGameUITextRenderer.get() : mTextRenderer.get(), mOverlayBlend.Get(), mDepthDisabled.Get())};
 		mStats.mDrawCalls += UIDrawCalls;
 
 		if (mStats.mGpuBytes == 0) {
-			mStats.mGpuBytes = Native->GetResourceBytes() + (mTextRenderer != nullptr ? mTextRenderer->GetResourceBytes() : 0) + mGameUIRenderer->GetResourceBytes();
+			mStats.mGpuBytes = Native->GetResourceBytes() + (mTextRenderer != nullptr ? mTextRenderer->GetResourceBytes() : 0) + mGameUIRenderer->GetResourceBytes() + (mGameUITextRenderer != nullptr ? mGameUITextRenderer->GetResourceBytes() : 0);
 		}
 
 		mContext->PSSetShaderResources(0u, 8u, NullSRVs);
@@ -996,7 +997,7 @@ namespace Renderer {
             return false;
         }
 
-        if (!Compile("Text.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("Text.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mTextRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
+        if (!Compile("Text.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("Text.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mTextRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode()) || (mGameUITextRenderer != nullptr && !mGameUITextRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode()))) {
             return false;
         }
 
@@ -1138,6 +1139,7 @@ namespace Renderer {
         mOpaqueMeshPass = std::make_unique<Renderer::FOpaqueMeshPass>(*this, mDevice.Get(), mContext.Get(), mMeshes);
         mTranslucencyMeshPass = std::make_unique<Renderer::FTranslucencyMeshPass>(*this, mDevice.Get(), mContext.Get(), mMeshes);
         mTextRenderer = std::make_unique<Renderer::FTextRenderer>();
+        mGameUITextRenderer = std::make_unique<Renderer::FTextRenderer>();
 		mGameUIRenderer = std::make_unique<Renderer::FGameUIRenderer>();
         mSpriteRenderer = std::make_unique<Renderer::FSpriteRenderer>();
         mParticleRenderer = std::make_unique<Renderer::FParticleRenderer>();
@@ -1192,6 +1194,11 @@ namespace Renderer {
 
         if (!mTextRenderer->Initialize(mDevice.Get(), EngineContent / "Fonts/Default.json") || !mGameUIRenderer->Initialize(mDevice.Get())) {
             return false;
+        }
+
+        // 게임 UI 전용 폰트 (없거나 실패하면 기본 폰트 사용)
+        if (!mGameUITextRenderer->Initialize(mDevice.Get(), EngineContent / "Fonts/GameUI.json")) {
+            mGameUITextRenderer.reset();
         }
 
         if (!CreateShaders()) {

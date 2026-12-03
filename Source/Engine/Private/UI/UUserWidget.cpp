@@ -1,6 +1,8 @@
 #include "Engine/UI/UUserWidget.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/AHUD.h"
+#include "Engine/UI/UButton.h"
+#include "Engine/UI/UPanelWidget.h"
 #include "Engine/UWorld.h"
 
 #include <utility>
@@ -45,6 +47,44 @@ namespace Engine {
 
 	Engine::UWidget* UUserWidget::GetRootWidget() const {
 		return mRootWidget.get();
+	}
+
+	namespace {
+		Engine::UWidget* FindWidgetRecursive(Engine::UWidget* Widget, const Core::FString& Name) {
+			if (Widget == nullptr) {
+				return nullptr;
+			}
+
+			if (Widget->GetName() == Name) {
+				return Widget;
+			}
+
+			if (const Engine::UPanelWidget* Panel{CoreUObject::Cast<Engine::UPanelWidget>(Widget)}) {
+				for (const auto& Child : Panel->GetChildren()) {
+					if (Engine::UWidget* Found{FindWidgetRecursive(Child.get(), Name)}) {
+						return Found;
+					}
+				}
+			} else if (const Engine::UButton* Button{CoreUObject::Cast<Engine::UButton>(Widget)}) {
+				return FindWidgetRecursive(Button->GetContent(), Name);
+			} else if (const Engine::UUserWidget* Nested{CoreUObject::Cast<Engine::UUserWidget>(Widget)}) {
+				return FindWidgetRecursive(Nested->GetRootWidget(), Name);
+			}
+
+			return nullptr;
+		}
+	}
+
+	Engine::UWidget* UUserWidget::FindWidgetByName(const Core::FString& Name) const {
+		return Name.empty() ? nullptr : FindWidgetRecursive(mRootWidget.get(), Name);
+	}
+
+	const Core::FString& UUserWidget::GetSourceAssetPath() const {
+		return mSourceAssetPath;
+	}
+
+	void UUserWidget::SetSourceAssetPath(const Core::FString& AssetPath) {
+		mSourceAssetPath = AssetPath;
 	}
 
 	bool UUserWidget::AddWidgetToWorldHUD(Engine::UWorld* World, std::unique_ptr<Engine::UUserWidget> Widget, Int32 ZOrder) {

@@ -154,6 +154,18 @@ namespace Engine {
 			if (!Archive.IsLoading() || Archive.HasField("TexturePath")) {
 				Archive.Serialize("TexturePath", Node.mTexturePath);
 			}
+
+			if (!Archive.IsLoading() || Archive.HasField("FillTexturePath")) {
+				Archive.Serialize("FillTexturePath", Node.mFillTexturePath);
+			}
+
+			if (!Archive.IsLoading() || Archive.HasField("LiquidWave")) {
+				Archive.Serialize("LiquidWave", Node.mLiquidWave);
+			}
+
+			if (!Archive.IsLoading() || Archive.HasField("WaveAmplitude")) {
+				Archive.Serialize("WaveAmplitude", Node.mWaveAmplitude);
+			}
 		}
 	}
 
@@ -354,7 +366,21 @@ namespace Engine {
 				Bar->SetBorderThickness(Node.mBorderThickness);
 				Bar->SetFillType(Node.mFillType);
 				Bar->SetPercentImmediate(Node.mPercent);
+				Bar->SetLiquidWave(Node.mLiquidWave);
+				Bar->SetWaveAmplitude(Node.mWaveAmplitude);
 				Bar->SetSmoothInterpSpeed(10.0f);
+
+				if (Assets != nullptr) {
+					Core::FString TextureError{};
+
+					if (!Node.mTexturePath.empty()) {
+						Bar->SetBackgroundTexture(Assets->LoadTexture(Core::FilePath::FromUtf8(Node.mTexturePath), TextureError));
+					}
+
+					if (!Node.mFillTexturePath.empty()) {
+						Bar->SetFillTexture(Assets->LoadTexture(Core::FilePath::FromUtf8(Node.mFillTexturePath), TextureError));
+					}
+				}
 
 				if (FallbackBar == nullptr) {
 					FallbackBar = Bar.get();

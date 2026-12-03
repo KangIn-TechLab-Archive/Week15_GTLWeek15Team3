@@ -14,6 +14,11 @@
 #include "Engine/APlayerController.h"
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/UGameInstance.h"
+#include "Engine/UI/UButton.h"
+#include "Engine/UI/UImage.h"
+#include "Engine/UI/UProgressBar.h"
+#include "Engine/UI/UTextBlock.h"
+#include "Engine/UI/UUserWidget.h"
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/UBillboardTextComponent.h"
 #include "Engine/Component/UCameraComponent.h"
@@ -728,6 +733,123 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 
 		return sol::nullopt;
 	};
+	// 인게임 HUD 위젯 에셋 제어. 경로는 Content 기준 위젯 에셋, 이름은 위젯 에디터의 노드 이름입니다.
+	// 예: UI.Show("UI/QuarterViewHUD.masset", 10); UI.SetPercent("UI/QuarterViewHUD.masset", "HPBar", 0.8)
+	auto UI{Lua.create_named_table("UI")};
+	UI["Show"] = [this](const Core::FString& AssetPath, sol::optional<Int32> ZOrder) {
+		Engine::AHUD* Hud{mWorld.EnsureHUD()};
+
+		if (Hud == nullptr) {
+			std::clog << "[Lua] UI.Show: cannot create a HUD actor\n";
+
+			return false;
+		}
+
+		if (Hud->ShowWidgetAsset(AssetPath, ZOrder.value_or(0)) == nullptr) {
+			std::clog << "[Lua] UI.Show: cannot load widget asset " << AssetPath << '\n';
+
+			return false;
+		}
+
+		return true;
+	};
+	// HUD 기준 해상도 높이 (0이면 픽셀 그대로). 900이면 1600x900 기준 레이아웃을 창 높이에 맞춰 확대/축소
+	UI["SetDesignHeight"] = [this](float Height) {
+		Engine::AHUD* Hud{mWorld.EnsureHUD()};
+
+		return Hud != nullptr && Hud->SetDesignHeight(Height);
+	};
+	UI["Hide"] = [this](const Core::FString& AssetPath) {
+		Engine::AHUD* Hud{mWorld.GetHUD()};
+
+		return Hud != nullptr && Hud->HideWidgetAsset(AssetPath);
+	};
+	UI["Remove"] = [this](const Core::FString& AssetPath) {
+		Engine::AHUD* Hud{mWorld.GetHUD()};
+
+		return Hud != nullptr && Hud->RemoveWidgetAsset(AssetPath);
+	};
+	UI["IsShown"] = [this](const Core::FString& AssetPath) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		const Engine::UUserWidget* Widget{Hud != nullptr ? Hud->FindWidgetByAsset(AssetPath) : nullptr};
+
+		return Widget != nullptr && Widget->IsRendered();
+	};
+	UI["SetText"] = [this](const Core::FString& AssetPath, const Core::FString& Name, const Core::FString& Text) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+
+		// 버튼 노드는 자동 생성된 라벨 텍스트를 대신 갱신
+		if (const Engine::UButton* Button{CoreUObject::Cast<Engine::UButton>(Widget)}) {
+			Widget = Button->GetContent();
+		}
+
+		Engine::UTextBlock* TextBlock{CoreUObject::Cast<Engine::UTextBlock>(Widget)};
+
+		return TextBlock != nullptr && TextBlock->SetText(Text);
+	};
+	UI["SetPercent"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float Percent, sol::optional<bool> Immediate) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UProgressBar* Bar{CoreUObject::Cast<Engine::UProgressBar>(Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr)};
+
+		if (Bar == nullptr) {
+			return false;
+		}
+
+		return Immediate.value_or(false) ? Bar->SetPercentImmediate(Percent) : Bar->SetTargetPercent(Percent);
+	};
+	UI["SetVisible"] = [this](const Core::FString& AssetPath, const Core::FString& Name, bool Visible) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+
+		return Widget != nullptr && Widget->SetVisibility(Visible ? Engine::ESlateVisibility::Visible : Engine::ESlateVisibility::Collapsed);
+	};
+	UI["SetOpacity"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float Opacity) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+
+		return Widget != nullptr && Widget->SetRenderOpacity(Opacity);
+	};
+	// 앵커 기준 왼쪽/위 오프셋만 옮깁니다. 크기는 유지 (미니맵 마커 등)
+	UI["SetPosition"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float Left, float Top) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+
+		if (Widget == nullptr) {
+			return false;
+		}
+
+		const Engine::FWidgetAnchorData& Anchor{Widget->GetAnchorData()};
+		Widget->SetOffsets(Left, Top, Anchor.mOffsetRight, Anchor.mOffsetBottom);
+
+		return true;
+	};
+	// Image/TextBlock은 색, ProgressBar는 채움 색, Button은 기본 색을 바꿉니다.
+	UI["SetColor"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float R, float G, float B, sol::optional<float> A) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+		const FVector4 Color{R, G, B, A.value_or(1.0f)};
+
+		if (Engine::UImage* Image{CoreUObject::Cast<Engine::UImage>(Widget)}) {
+			return Image->SetColorAndOpacity(Color);
+		}
+
+		if (Engine::UTextBlock* Text{CoreUObject::Cast<Engine::UTextBlock>(Widget)}) {
+			return Text->SetColorAndOpacity(Color);
+		}
+
+		if (Engine::UProgressBar* Bar{CoreUObject::Cast<Engine::UProgressBar>(Widget)}) {
+			return Bar->SetFillColor(Color);
+		}
+
+		if (Engine::UButton* Button{CoreUObject::Cast<Engine::UButton>(Widget)}) {
+			Button->SetNormalColor(Color);
+
+			return true;
+		}
+
+		return false;
+	};
 	World["GetSelectedPlayerPawnClass"] = [this]() -> Core::FString {
 		const Engine::UGameInstance* GameInstance{mWorld.GetGameInstance()};
 
@@ -754,7 +876,7 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		return GameInstance != nullptr && GameInstance->SetSessionValue(Key, Value);
 	};
 
-    Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight}});
+    Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Tab", Core::EKey::Tab}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight}});
 
     // 배경 음악 하나를 틀고 끕니다. 경로는 스크립트처럼 Content 기준입니다. 예: Audio.PlayMusic("Audio/BGM.mp3", 0.8, true, 5) — 5초 지점부터
     auto Audio{Lua.create_named_table("Audio")};

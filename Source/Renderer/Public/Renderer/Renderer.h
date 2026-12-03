@@ -540,6 +540,9 @@ namespace Renderer {
          */
         std::unique_ptr<Renderer::FTextRenderer> mTextRenderer{};
 
+        // 게임 UI(HUD) 전용 폰트 텍스트 렌더러 (Fonts/GameUI.json, 없으면 null)
+        std::unique_ptr<Renderer::FTextRenderer> mGameUITextRenderer{};
+
 		// 스크린 공간 게임 UI 위젯 렌더러
 		std::unique_ptr<Renderer::FGameUIRenderer> mGameUIRenderer{};
 

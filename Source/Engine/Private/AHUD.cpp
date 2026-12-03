@@ -9,6 +9,7 @@
 #include "Engine/UWorld.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace Engine {
@@ -103,8 +104,75 @@ namespace Engine {
 		}
 
 		Engine::UUserWidget* RawInstance{Instance.get()};
+		RawInstance->SetSourceAssetPath(AssetPath);
 
 		return AddWidget(std::move(Instance), ZOrder) ? RawInstance : nullptr;
+	}
+
+	namespace {
+		Core::FString NormalizeWidgetAssetPath(const Core::FString& AssetPath) {
+			return Core::FilePath::ToGenericUtf8(Core::FilePath::ToLower(Core::FilePath::FromUtf8(AssetPath)));
+		}
+	}
+
+	Engine::UUserWidget* AHUD::FindWidgetByAsset(const Core::FString& AssetPath) const {
+		if (AssetPath.empty()) {
+			return nullptr;
+		}
+
+		const Core::FString Key{NormalizeWidgetAssetPath(AssetPath)};
+
+		for (const auto& Widget : mWidgets) {
+			if (Widget != nullptr && !Widget->GetSourceAssetPath().empty() && NormalizeWidgetAssetPath(Widget->GetSourceAssetPath()) == Key) {
+				return Widget.get();
+			}
+		}
+
+		return nullptr;
+	}
+
+	Engine::UUserWidget* AHUD::ShowWidgetAsset(const Core::FString& AssetPath, Int32 ZOrder) {
+		if (Engine::UUserWidget* Existing{FindWidgetByAsset(AssetPath)}) {
+			Existing->SetVisibility(Engine::ESlateVisibility::Visible);
+
+			return Existing;
+		}
+
+		Engine::UUserWidget* Created{AddWidgetFromAsset(AssetPath, ZOrder)};
+
+		if (Created != nullptr) {
+			Created->SetVisibility(Engine::ESlateVisibility::Visible);
+		}
+
+		return Created;
+	}
+
+	bool AHUD::HideWidgetAsset(const Core::FString& AssetPath) {
+		Engine::UUserWidget* Existing{FindWidgetByAsset(AssetPath)};
+
+		return Existing != nullptr && Existing->SetVisibility(Engine::ESlateVisibility::Collapsed);
+	}
+
+	bool AHUD::RemoveWidgetAsset(const Core::FString& AssetPath) {
+		return RemoveWidget(FindWidgetByAsset(AssetPath));
+	}
+
+	Engine::UWidget* AHUD::FindWidget(const Core::FString& AssetPath, const Core::FString& WidgetName) const {
+		if (!AssetPath.empty()) {
+			const Engine::UUserWidget* Owner{FindWidgetByAsset(AssetPath)};
+
+			return Owner != nullptr ? Owner->FindWidgetByName(WidgetName) : nullptr;
+		}
+
+		for (const auto& Widget : mWidgets) {
+			if (Widget != nullptr) {
+				if (Engine::UWidget* Found{Widget->FindWidgetByName(WidgetName)}) {
+					return Found;
+				}
+			}
+		}
+
+		return nullptr;
 	}
 
 	bool AHUD::RemoveWidget(Engine::UUserWidget* Widget) {
@@ -140,16 +208,68 @@ namespace Engine {
 		return mWidgets;
 	}
 
+	float AHUD::GetDesignHeight() const {
+		return mDesignHeight;
+	}
+
+	bool AHUD::SetDesignHeight(float Height) {
+		if (!std::isfinite(Height) || Height < 0.0f) {
+			return false;
+		}
+
+		mDesignHeight = Height;
+
+		return true;
+	}
+
+	namespace {
+		// 기준 해상도 배율 (기준 높이가 없으면 1)
+		float ComputeHUDScale(float DesignHeight, const FVector2& ViewportSize) {
+			return DesignHeight > 1.0f ? ViewportSize.y / DesignHeight : 1.0f;
+		}
+	}
+
 	void AHUD::CollectHUDDrawCommands(Engine::FWidgetDrawList& OutDrawList, const FVector2& ViewportSize) const {
 		if (!mShowHUD || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
 			return;
 		}
 
-		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y};
+		const float Scale{ComputeHUDScale(mDesignHeight, ViewportSize)};
+
+		if (std::fabs(Scale - 1.0f) <= 0.0001f) {
+			const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y};
+
+			for (const auto& Widget : mWidgets) {
+				if (Widget != nullptr && Widget->IsRendered()) {
+					Widget->CollectDrawCommands(FullViewport, 1.0f, 0, OutDrawList);
+				}
+			}
+
+			return;
+		}
+
+		// 기준 해상도 공간에서 배치한 뒤 화면 픽셀로 확대/축소해 옮김
+		const Engine::FWidgetRect DesignViewport{0.0f, 0.0f, ViewportSize.x / Scale, ViewportSize.y / Scale};
+		Engine::FWidgetDrawList DesignList{};
 
 		for (const auto& Widget : mWidgets) {
 			if (Widget != nullptr && Widget->IsRendered()) {
-				Widget->CollectDrawCommands(FullViewport, 1.0f, 0, OutDrawList);
+				Widget->CollectDrawCommands(DesignViewport, 1.0f, 0, DesignList);
+			}
+		}
+
+		for (const Engine::FWidgetDrawCommand& Command : DesignList.GetCommands()) {
+			const Engine::FWidgetRect Rect{Command.mRect.mX * Scale, Command.mRect.mY * Scale, Command.mRect.mWidth * Scale, Command.mRect.mHeight * Scale};
+
+			if (Command.mType == Engine::EWidgetDrawCommandType::Text) {
+				OutDrawList.AddText(Rect, Command.mText, Command.mFontSize * Scale, Command.mColor, Command.mHorizontalAlignment, Command.mVerticalAlignment, Command.mZOrder);
+			} else if (Command.mEffect.x > 0.0f) {
+				// 셰이더 효과(액체 채움 등)는 효과 값까지 그대로 옮김
+				OutDrawList.AddEffectRect(Rect, Command.mTexture, Command.mColor, Command.mEffect, Command.mZOrder);
+			} else if (Command.mType == Engine::EWidgetDrawCommandType::TexturedRect) {
+				OutDrawList.AddTexturedRect(Rect, Command.mTexture, Command.mUVRect, Command.mColor, Command.mZOrder);
+			} else {
+				OutDrawList.AddSolidRect(Rect, Command.mColor, Command.mZOrder);
 			}
 		}
 	}
@@ -159,13 +279,15 @@ namespace Engine {
 			return false;
 		}
 
-		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y};
+		const float Scale{ComputeHUDScale(mDesignHeight, ViewportSize)};
+		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x / Scale, ViewportSize.y / Scale};
+		const FVector2 Pointer{PointerPosition.x / Scale, PointerPosition.y / Scale};
 		bool Handled{};
 
 		for (Index_t Index{mWidgets.size()}; Index > 0; --Index) {
 			Engine::UUserWidget* Widget{mWidgets[Index - 1].get()};
 
-			if (Widget != nullptr && Widget->IsRendered() && Widget->HandlePointerMove(FullViewport, PointerPosition)) {
+			if (Widget != nullptr && Widget->IsRendered() && Widget->HandlePointerMove(FullViewport, Pointer)) {
 				Handled = true;
 			}
 		}
@@ -178,12 +300,14 @@ namespace Engine {
 			return false;
 		}
 
-		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y};
+		const float Scale{ComputeHUDScale(mDesignHeight, ViewportSize)};
+		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x / Scale, ViewportSize.y / Scale};
+		const FVector2 Pointer{PointerPosition.x / Scale, PointerPosition.y / Scale};
 
 		for (Index_t Index{mWidgets.size()}; Index > 0; --Index) {
 			Engine::UUserWidget* Widget{mWidgets[Index - 1].get()};
 
-			if (Widget != nullptr && Widget->IsHitTestable() && Widget->HandlePointerDown(FullViewport, PointerPosition)) {
+			if (Widget != nullptr && Widget->IsHitTestable() && Widget->HandlePointerDown(FullViewport, Pointer)) {
 				return true;
 			}
 		}
@@ -196,13 +320,15 @@ namespace Engine {
 			return false;
 		}
 
-		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y};
+		const float Scale{ComputeHUDScale(mDesignHeight, ViewportSize)};
+		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x / Scale, ViewportSize.y / Scale};
+		const FVector2 Pointer{PointerPosition.x / Scale, PointerPosition.y / Scale};
 		bool Handled{};
 
 		for (Index_t Index{mWidgets.size()}; Index > 0; --Index) {
 			Engine::UUserWidget* Widget{mWidgets[Index - 1].get()};
 
-			if (Widget != nullptr && Widget->IsRendered() && Widget->HandlePointerUp(FullViewport, PointerPosition)) {
+			if (Widget != nullptr && Widget->IsRendered() && Widget->HandlePointerUp(FullViewport, Pointer)) {
 				Handled = true;
 			}
 		}

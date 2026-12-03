@@ -403,6 +403,18 @@ void FWidgetEditorToolkit::DrawHierarchy() {
 		MarkDirty();
 	}
 
+	ImGui::SameLine();
+
+	// 선택 노드를 바로 아래에 복제 (HUD 슬롯처럼 같은 모양을 반복 배치할 때 사용)
+	if (FEditorButtonWidget::Press("Duplicate") && mSelectedIndex >= 0 && static_cast<Index_t>(mSelectedIndex) < Nodes.size()) {
+		Engine::FWidgetNodeData Copy{Nodes[static_cast<Index_t>(mSelectedIndex)]};
+		Copy.mName += "_Copy";
+		const Index_t Added{mWorkingCopy->AddNode(Copy)};
+		mWorkingCopy->MoveNode(Added, static_cast<Index_t>(mSelectedIndex + 1));
+		++mSelectedIndex;
+		MarkDirty();
+	}
+
 	ImGui::Separator();
 
 	for (Index_t Index{}; Index < Nodes.size(); ++Index) {
@@ -500,21 +512,28 @@ void FWidgetEditorToolkit::DrawCanvasPreview() {
 			HitSelection = static_cast<Int32>(NodeIndex);
 		}
 
-		if (Node.mType == Engine::EWidgetNodeType::Image) {
-			ID3D11ShaderResourceView* SRV{};
-
-			if (!Node.mTexturePath.empty()) {
-				Core::FString TextureError{};
-				Asset::UTexture2D* Texture{mAssets.LoadTexture(Core::FilePath::FromUtf8(Node.mTexturePath), TextureError)};
-
-				if (Texture != nullptr) {
-					if (Texture->GetShaderResourceView() == nullptr && mContext.GetRenderer() != nullptr) {
-						Texture->CreateResources(static_cast<ID3D11Device*>(mContext.GetRenderer()->GetNativeDevice()));
-					}
-
-					SRV = Texture->GetShaderResourceView();
-				}
+		// 텍스처 경로를 프리뷰용 SRV로 변환 (로드 실패 시 nullptr)
+		auto ResolveSRV = [this](const Core::FString& Path) -> ID3D11ShaderResourceView* {
+			if (Path.empty()) {
+				return nullptr;
 			}
+
+			Core::FString TextureError{};
+			Asset::UTexture2D* Texture{mAssets.LoadTexture(Core::FilePath::FromUtf8(Path), TextureError)};
+
+			if (Texture == nullptr) {
+				return nullptr;
+			}
+
+			if (Texture->GetShaderResourceView() == nullptr && mContext.GetRenderer() != nullptr) {
+				Texture->CreateResources(static_cast<ID3D11Device*>(mContext.GetRenderer()->GetNativeDevice()));
+			}
+
+			return Texture->GetShaderResourceView();
+		};
+
+		if (Node.mType == Engine::EWidgetNodeType::Image) {
+			ID3D11ShaderResourceView* SRV{ResolveSRV(Node.mTexturePath)};
 
 			if (SRV != nullptr) {
 				DrawList->AddImage(reinterpret_cast<ImTextureID>(SRV), MinPt, MaxPt, ImVec2{0.0f, 0.0f}, ImVec2{1.0f, 1.0f}, ToImColor(Node.mColor));
@@ -530,7 +549,11 @@ void FWidgetEditorToolkit::DrawCanvasPreview() {
 
 			const ImVec2 InnerMin{MinPt.x + Border, MinPt.y + Border};
 			const ImVec2 InnerMax{MaxPt.x - Border, MaxPt.y - Border};
-			DrawList->AddRectFilled(InnerMin, InnerMax, ToImColor(Node.mBackgroundColor));
+			if (ID3D11ShaderResourceView* BackgroundSRV{ResolveSRV(Node.mTexturePath)}) {
+				DrawList->AddImage(reinterpret_cast<ImTextureID>(BackgroundSRV), InnerMin, InnerMax, ImVec2{0.0f, 0.0f}, ImVec2{1.0f, 1.0f}, ToImColor(Node.mBackgroundColor));
+			} else {
+				DrawList->AddRectFilled(InnerMin, InnerMax, ToImColor(Node.mBackgroundColor));
+			}
 
 			const float Percent{(mUsePreviewProgress && Node.mBindingRole == Engine::EWidgetBindingRole::LoadingProgress) ? mPreviewProgress : Node.mPercent};
 			const float Clamped{std::clamp(Percent, 0.0f, 1.0f)};
@@ -540,16 +563,25 @@ void FWidgetEditorToolkit::DrawCanvasPreview() {
 			if (Clamped > 0.0001f) {
 				ImVec2 FillMin{InnerMin};
 				ImVec2 FillMax{InnerMax};
+				ImVec2 UVMin{0.0f, 0.0f};
+				ImVec2 UVMax{1.0f, 1.0f};
 
 				if (Node.mFillType == Engine::EProgressBarFillType::LeftToRight) {
 					FillMax.x = InnerMin.x + InnerW * Clamped;
+					UVMax.x = Clamped;
 				} else if (Node.mFillType == Engine::EProgressBarFillType::RightToLeft) {
 					FillMin.x = InnerMax.x - InnerW * Clamped;
+					UVMin.x = 1.0f - Clamped;
 				} else {
 					FillMin.y = InnerMax.y - InnerH * Clamped;
+					UVMin.y = 1.0f - Clamped;
 				}
 
-				DrawList->AddRectFilled(FillMin, FillMax, ToImColor(Node.mFillColor));
+				if (ID3D11ShaderResourceView* FillSRV{ResolveSRV(Node.mFillTexturePath)}) {
+					DrawList->AddImage(reinterpret_cast<ImTextureID>(FillSRV), FillMin, FillMax, UVMin, UVMax, ToImColor(Node.mFillColor));
+				} else {
+					DrawList->AddRectFilled(FillMin, FillMax, ToImColor(Node.mFillColor));
+				}
 			}
 		} else if (Node.mType == Engine::EWidgetNodeType::Button) {
 			DrawList->AddRectFilled(MinPt, MaxPt, ToImColor(Node.mColor), 3.0f);
@@ -754,28 +786,38 @@ void FWidgetEditorToolkit::DrawDetails() {
 			}
 		}
 
-		if (Node->mType == Engine::EWidgetNodeType::Image) {
-			const char* TexturePreview{Node->mTexturePath.empty() ? "None (Solid Color)" : Node->mTexturePath.c_str()};
+		// 텍스처 에셋 선택 콤보 (Image 텍스처, ProgressBar 배경/채움 텍스처 공용)
+		auto EditTexturePath = [&](const char* Label, const char* Id, Core::FString& TexturePath) {
+			const char* TexturePreview{TexturePath.empty() ? "None (Solid Color)" : TexturePath.c_str()};
 
-			BeginWidgetProperty("Texture");
-			FEditorComboWidget::DrawPopup("##Texture", TexturePreview, [&]() {
-				if (FEditorButtonWidget::Press("None (Solid Color)", EEditorButtonStyle::Selectable, Node->mTexturePath.empty())) {
-					Node->mTexturePath.clear();
+			BeginWidgetProperty(Label);
+			FEditorComboWidget::DrawPopup(Id, TexturePreview, [&]() {
+				if (FEditorButtonWidget::Press("None (Solid Color)", EEditorButtonStyle::Selectable, TexturePath.empty())) {
+					TexturePath.clear();
 					MarkDirty();
 				}
 
 				for (const Editor::FEditorAssetEntry& Entry : mCatalog.GetEntries()) {
 					if (Entry.GetType().has_value() && Entry.GetType().value() == Asset::EAssetType::Texture) {
 						const Core::FString PathStr{Core::FilePath::ToGenericUtf8(Entry.GetPath())};
-						const bool Selected{Node->mTexturePath == PathStr};
+						const bool Selected{TexturePath == PathStr};
 
 						if (FEditorButtonWidget::Press(PathStr.c_str(), EEditorButtonStyle::Selectable, Selected)) {
-							Node->mTexturePath = PathStr;
+							TexturePath = PathStr;
 							MarkDirty();
 						}
 					}
 				}
 			});
+		};
+
+		if (Node->mType == Engine::EWidgetNodeType::Image) {
+			EditTexturePath("Texture", "##Texture", Node->mTexturePath);
+		}
+
+		if (Node->mType == Engine::EWidgetNodeType::ProgressBar) {
+			EditTexturePath("Background Texture", "##BackgroundTexture", Node->mTexturePath);
+			EditTexturePath("Fill Texture", "##FillTexture", Node->mFillTexturePath);
 		}
 
 		if (Node->mType == Engine::EWidgetNodeType::TextBlock || Node->mType == Engine::EWidgetNodeType::Button) {
@@ -849,6 +891,19 @@ void FWidgetEditorToolkit::DrawDetails() {
 			if (FEditorComboWidget::EditIndex("##FillType", FillType, FillTypeNames)) {
 				Node->mFillType = static_cast<Engine::EProgressBarFillType>(FillType);
 				MarkDirty();
+			}
+
+			// 액체 채움 효과 (Bottom To Top일 때만 적용, 게임 화면에서 셰이더로 출렁임)
+			BeginWidgetProperty("Liquid Wave");
+			if (FEditorCheckBoxWidget::EditValue("##LiquidWave", Node->mLiquidWave)) {
+				MarkDirty();
+			}
+
+			if (Node->mLiquidWave) {
+				BeginWidgetProperty("Wave Amplitude");
+				if (FEditorSliderWidget::EditValue("##WaveAmplitude", Node->mWaveAmplitude, 0.0f, 0.1f, "%.3f", 0.001f)) {
+					MarkDirty();
+				}
 			}
 		}
 

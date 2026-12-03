@@ -71,6 +71,11 @@ namespace Engine {
 		Engine::EWidgetVerticalAlignment mVerticalAlignment{Engine::EWidgetVerticalAlignment::Center};
 
 		Core::FString mTexturePath{};
+		// ProgressBar 전용: TexturePath는 배경, FillTexturePath는 채움 이미지
+		Core::FString mFillTexturePath{};
+		// ProgressBar 전용: 아래에서 위로 채울 때 액체처럼 출렁이는 셰이더 효과
+		bool mLiquidWave{false};
+		float mWaveAmplitude{0.015f};
 	};
 
 	// 위젯 에셋 인스턴스화 시 바인딩 역할별로 추출되는 런타임 위젯 참조 모음

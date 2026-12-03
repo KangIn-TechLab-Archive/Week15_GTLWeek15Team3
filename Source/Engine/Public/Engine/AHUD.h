@@ -14,6 +14,7 @@ namespace Engine {
 
 	class APlayerController;
 	class UUserWidget;
+	class UWidget;
 	struct FWidgetDrawList;
 
 	// 월드 단위 인게임 HUD 위젯을 소유하고 그리기 커맨드를 수집하는 액터
@@ -36,6 +37,10 @@ namespace Engine {
 		bool IsHUDVisible() const;
 		bool SetHUDVisible(bool Visible);
 
+		// 기준 해상도 높이 (0이면 픽셀 그대로). 예: 900이면 900px 기준으로 배치한 위젯을 화면 높이에 맞춰 확대/축소
+		float GetDesignHeight() const;
+		bool SetDesignHeight(float Height);
+
 		// 위젯 소유권을 등록하고 뷰포트 표시 계층에 추가
 		bool AddWidget(std::unique_ptr<Engine::UUserWidget> Widget, Int32 ZOrder = 0);
 		Engine::UUserWidget* AddWidgetFromAsset(const Core::FString& AssetPath, Int32 ZOrder = 0);
@@ -43,6 +48,19 @@ namespace Engine {
 		void ClearWidgets();
 
 		const Core::TArray<std::unique_ptr<Engine::UUserWidget>>& GetWidgets() const;
+
+		// 에셋 경로로 만든 위젯 인스턴스를 찾음 (경로는 대소문자와 구분자를 무시하고 비교)
+		Engine::UUserWidget* FindWidgetByAsset(const Core::FString& AssetPath) const;
+
+		// 에셋 위젯이 이미 있으면 다시 표시하고, 없으면 로드해 추가
+		Engine::UUserWidget* ShowWidgetAsset(const Core::FString& AssetPath, Int32 ZOrder = 0);
+
+		// 에셋 위젯을 파괴하지 않고 숨김 (상태 유지)
+		bool HideWidgetAsset(const Core::FString& AssetPath);
+		bool RemoveWidgetAsset(const Core::FString& AssetPath);
+
+		// 에셋 위젯 안에서 노드 이름으로 위젯 검색 (AssetPath가 비어 있으면 모든 HUD 위젯 검색)
+		Engine::UWidget* FindWidget(const Core::FString& AssetPath, const Core::FString& WidgetName) const;
 
 		// 현재 HUD에 등록된 가시 위젯을 드로우 리스트에 수집
 		virtual void CollectHUDDrawCommands(Engine::FWidgetDrawList& OutDrawList, const FVector2& ViewportSize) const;
@@ -55,6 +73,9 @@ namespace Engine {
 	private:
 		UPROPERTY(Edit, Serialize, Category = "HUD", Getter = IsHUDVisible, Setter = SetHUDVisible)
 		bool mShowHUD{true};
+
+		UPROPERTY(Edit, Serialize, Category = "HUD", Getter = GetDesignHeight, Setter = SetDesignHeight)
+		float mDesignHeight{};
 
 		CoreUObject::TObjectRef<Engine::APlayerController> mPlayerOwner{};
 		Core::TArray<std::unique_ptr<Engine::UUserWidget>> mWidgets{};

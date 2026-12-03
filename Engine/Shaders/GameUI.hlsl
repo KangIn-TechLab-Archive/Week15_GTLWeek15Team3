@@ -5,6 +5,7 @@ cbuffer GameUIConstants : register(b0) {
 	float4 UVRect;
 	float4 Color;
 	float4 Options;
+	float4 Effect;	// x: 1 = 액체 채움, y: 채움 비율, z: 물결 진폭(UV), w: 시간
 };
 
 struct FPixelInput {
@@ -32,8 +33,36 @@ FPixelInput VertexMain(uint VertexId : SV_VertexID) {
 	return Output;
 }
 
+// 아래에서 차오르는 액체: 수면이 두 개의 사인파로 출렁이고, 내부 무늬가 천천히 흐르며, 수면 바로 아래가 밝게 빛남
+float4 LiquidFill(float2 UV) {
+	const float Time = Effect.w;
+	const float Wave = sin(UV.x * 9.0f + Time * 2.6f) * 0.6f + sin(UV.x * 17.0f - Time * 3.7f) * 0.4f;
+	const float Surface = (1.0f - Effect.y) + Wave * Effect.z;
+	const float Pixel = max(fwidth(UV.y), 1e-4f);
+	const float Mask = saturate((UV.y - Surface) / Pixel + 0.5f);
+
+	float4 Sampled = float4(1.0f, 1.0f, 1.0f, 1.0f);
+
+	if (Options.x > 0.5f) {
+		// 색은 흐르는 좌표에서, 외곽선(알파)은 원래 좌표에서 읽어 테두리 모양 유지
+		const float2 Flow = float2(sin(UV.y * 7.0f + Time * 1.3f), sin(UV.x * 6.0f - Time * 1.1f)) * 0.012f;
+		Sampled.rgb = UITexture.Sample(UISampler, UV + Flow).rgb;
+		Sampled.a = UITexture.Sample(UISampler, UV).a;
+	}
+
+	const float Foam = saturate(1.0f - (UV.y - Surface) / 0.035f);
+	Sampled.rgb += Foam * 0.35f;
+	Sampled.a *= Mask;
+
+	return Sampled;
+}
+
 float4 PixelMain(FPixelInput Input) : SV_TARGET {
 	float4 Sampled = float4(1.0f, 1.0f, 1.0f, 1.0f);
+
+	if (Effect.x > 0.5f) {
+		return LiquidFill(Input.UV) * Color;
+	}
 
 	if (Options.x > 0.5f) {
 		Sampled = UITexture.Sample(UISampler, Input.UV);
