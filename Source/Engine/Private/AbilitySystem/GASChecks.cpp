@@ -1,10 +1,13 @@
 #ifdef _DEBUG
 
 #include "Engine/AbilitySystem/FGameplayTagCountContainer.h"
+#include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/UGameplayAbility.h"
 #include "Engine/AbilitySystem/Examples/UCombatAttributeSet.h"
 #include "Engine/AbilitySystem/Examples/GE_Combat.h"
+#include "CoreUObject/Reflection/UClass.h"
 #include "Engine/AActor.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UWorld.h"
@@ -168,9 +171,86 @@ namespace Engine {
         return true;
     }
 
+    // Debug-only factory: exercises GiveAbility without registering a test
+    // skill in production reflection or requiring any animation assets.
+    class GA_CheckInstantSlash final : public UGameplayAbility {
+    public:
+        static CoreUObject::UClass* StaticClass() {
+            static CoreUObject::UClass Class{"GA_CheckInstantSlash", sizeof(GA_CheckInstantSlash),
+                UGameplayAbility::StaticClass(), []() -> std::unique_ptr<CoreUObject::UObject> {
+                    return std::make_unique<GA_CheckInstantSlash>();
+                }};
+            return &Class;
+        }
+        CoreUObject::UClass* GetClass() const override { return StaticClass(); }
+
+        GA_CheckInstantSlash() {
+            AbilityTags.AddTag(TAG_Ability_Attack_Melee);
+            ActivationBlockedTags.AddTag(TAG_State_Stunned);
+            ActivationOwnedTags.AddTag(TAG_State_Attacking);
+            BlockAbilitiesWithTag.AddTag(TAG_Ability_Attack);
+            CostGameplayEffectClass = GE_SlashCost::StaticClass();
+            CooldownGameplayEffectClass = GE_SlashCooldown::StaticClass();
+        }
+
+        CoreUObject::TObjectRef<UAbilitySystemComponent> Target;
+        void ActivateAbility(const FGameplayEventData*) override {
+            if (CommitAbility()) {
+                auto* ASC = GetAbilitySystemComponent();
+                auto Spec = MakeOutgoingGameplayEffectSpec(GE_Damage::StaticClass());
+                Spec.SetSetByCallerMagnitude(TAG_Data_Damage, ASC->GetAttributeSet<UCombatAttributeSet>()->GetAttackPower());
+                ASC->ApplyGameplayEffectSpecToTarget(Spec, Target.Get());
+            }
+            EndAbility();
+        }
+    };
+
+    static bool CheckAbility(int Hz) {
+        using Result = EAbilityActivationResult;
+        FWorldContext Context{EWorldType::PIE};
+        auto* World = Context.GetWorld();
+        auto* ASC = SpawnCombatant(World);
+        auto* Target = SpawnCombatant(World);
+        GAS_CHECK(ASC && Target && World->BeginPlay());
+        auto* Stats = ASC->GetAttributeSet<UCombatAttributeSet>();
+        auto* Enemy = Target->GetAttributeSet<UCombatAttributeSet>();
+        const auto Handle = ASC->GiveAbility(GA_CheckInstantSlash::StaticClass());
+        GAS_CHECK(Handle.IsValid() && ASC->GiveAbility(GA_CheckInstantSlash::StaticClass()).mId == Handle.mId);
+        auto* Spec = ASC->FindAbilitySpecFromHandle(Handle);
+        GAS_CHECK(Spec && Spec->Instance);
+        auto* Skill = static_cast<GA_CheckInstantSlash*>(Spec->Instance.get());
+        Skill->Target = Target;
+
+        ASC->AddLooseGameplayTag(TAG_State_Stunned);
+        GAS_CHECK(ASC->TryActivateAbility(Handle) == Result::TagsBlocked);
+        ASC->RemoveLooseGameplayTag(TAG_State_Stunned);
+        Stats->SetMana(9.f);
+        GAS_CHECK(ASC->TryActivateAbility(Handle) == Result::CannotAffordCost);
+        GAS_CHECK(Stats->GetMana() == 9 && Enemy->GetHealth() == 100 && Skill->GetCooldownTimeRemaining() == 0);
+        Stats->SetMana(30.f);
+
+        GAS_CHECK(ASC->TryActivateAbilityByTag(TAG_Ability_Attack) == Result::Success);
+        GAS_CHECK(!Skill->IsActive() && !ASC->HasMatchingGameplayTag(TAG_State_Attacking));
+        GAS_CHECK(Stats->GetMana() == 20 && Enemy->GetHealth() == 80);
+        GAS_CHECK(ASC->TryActivateAbility(Handle) == Result::OnCooldown);
+        GAS_CHECK(Stats->GetMana() == 20 && Enemy->GetHealth() == 80 && Skill->GetCooldownTimeRemaining() == 3);
+        const auto Dt = Core::FTime::FromBase(1.f / static_cast<float>(Hz));
+        for (int Frame = 0; Frame < 3 * Hz - 1; ++Frame) World->Tick(Dt);
+        GAS_CHECK(ASC->TryActivateAbility(Handle) == Result::OnCooldown);
+        World->Tick(Dt);
+        GAS_CHECK(ASC->TryActivateAbility(Handle) == Result::Success);
+        GAS_CHECK(Stats->GetMana() == 10 && Enemy->GetHealth() == 60);
+        ASC->ClearAbility(Handle);
+        GAS_CHECK(ASC->TryActivateAbility(Handle) == Result::NotGranted);
+        World->EndPlay();
+        std::printf("[GAS] T1/T2 PASS dt=1/%d Mana=20 HP=80 retry=3s TagsBlocked CannotAffordCost OnCooldown\n", Hz);
+        return true;
+    }
+
     bool RunGASSelfTests() {
         return RunGameplayTagSelfTest() && CheckInstant() && CheckInstant() &&
-               CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies();
+               CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
+               CheckAbility(60) && CheckAbility(64);
     }
 }
 

@@ -67,6 +67,7 @@ namespace Engine {
         RecalculateModifiedAttributes(Def);
         mTags.BroadcastPendingEvents();
         mBlockedAbilityTags.BroadcastPendingEvents();
+        if (IsPlaying() && FindActiveEffect(Handle)) CancelAbilities(&Def.CancelAbilityTags);
         if (IsPlaying() && FindActiveEffect(Handle) && Def.Period > 0 && Def.bExecutePeriodicEffectOnApplication) {
             ExecuteSpec(Spec);
         }
@@ -116,6 +117,7 @@ namespace Engine {
 
     UAbilitySystemComponent::FScopedEffectLock::~FScopedEffectLock() {
         if (--Owner.mScopeLockCount != 0) return;
+        std::erase_if(Owner.mAbilitySpecs, [](const auto& Spec) { return Spec.bPendingRemove; });
         std::erase_if(Owner.mActiveEffects, [](const auto& Effect) { return Effect.bPendingRemove; });
     }
 

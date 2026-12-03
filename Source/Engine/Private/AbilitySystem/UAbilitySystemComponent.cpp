@@ -32,12 +32,17 @@ namespace Engine {
     void UAbilitySystemComponent::EndPlay() {
         if (mState != EState::Playing) return;
         mState = EState::EndingPlay;
+        CancelAbilities();
         {
             FScopedEffectLock Lock{*this};
             for (size_t I = 0; I < mActiveEffects.size(); ++I) {
                 RemoveActiveGameplayEffect(mActiveEffects[I].Handle);
             }
         }
+        mAbilitySpecs.clear();
+        mAnimatingAbility.clear();
+        mGameplayEventDelegates.clear();
+        mOnAbilityEnded.Clear();
         OnActiveEffectAdded.Clear();
         OnActiveEffectRemoved.Clear();
         mTags.Reset();

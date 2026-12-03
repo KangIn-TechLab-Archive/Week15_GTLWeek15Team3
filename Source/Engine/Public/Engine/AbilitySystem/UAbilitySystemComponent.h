@@ -4,6 +4,9 @@
 #include "Engine/AbilitySystem/FActiveGameplayEffect.h"
 #include "Engine/AbilitySystem/FGameplayTagCountContainer.h"
 #include "Engine/AbilitySystem/UAttributeSet.h"
+#include "Engine/AbilitySystem/UGameplayAbility.h"
+#include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
+#include "Engine/AbilitySystem/FGameplayEventData.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "UAbilitySystemComponent.generated.h"
 
@@ -64,7 +67,24 @@ namespace Engine {
 
         CoreUObject::TDelegate<FActiveGameplayEffectHandle> OnActiveEffectAdded, OnActiveEffectRemoved;
 
+        FGameplayAbilitySpecHandle GiveAbility(const CoreUObject::UClass* Class, float Level = 1);
+        bool ClearAbility(FGameplayAbilitySpecHandle Handle);
+        // Borrowed views. Store the handle across callbacks.
+        FGameplayAbilitySpec* FindAbilitySpecFromHandle(FGameplayAbilitySpecHandle Handle);
+        FGameplayAbilitySpec* FindAbilitySpecByTag(const FGameplayTag& Tag);
+        EAbilityActivationResult TryActivateAbility(FGameplayAbilitySpecHandle Handle,
+            const FGameplayEventData* TriggerEventData = nullptr);
+        EAbilityActivationResult TryActivateAbilityByTag(const FGameplayTag& Tag);
+        void CancelAbilities(const FGameplayTagContainer* WithTags = nullptr, UGameplayAbility* Ignore = nullptr);
+        bool AreAbilityTagsBlocked(const FGameplayTagContainer& AbilityTags) const;
+        CoreUObject::TDelegate<FGameplayAbilitySpecHandle, bool> mOnAbilityEnded;
+        FOnGameplayEvent& GetGameplayEventDelegate(const FGameplayTag& Tag);
+
     private:
+        friend class UGameplayAbility;
+        Core::TArray<FGameplayAbilitySpec> mAbilitySpecs;
+        std::unordered_map<Core::FString, FGameplayAbilitySpecHandle> mAnimatingAbility;
+        std::unordered_map<FGameplayTag, std::unique_ptr<FOnGameplayEvent>> mGameplayEventDelegates;
         // Reentrant calls may append to arrays. Keep handles, never array references across callbacks.
         struct FScopedEffectLock {
             UAbilitySystemComponent& Owner;
