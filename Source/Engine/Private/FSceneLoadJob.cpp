@@ -3,6 +3,7 @@
 #include "Asset/FAssetManager.h"
 #include "Core/FilePath.h"
 #include "Engine/FWorldContext.h"
+#include "Engine/SceneSerializer.h"
 #include "Engine/UWorld.h"
 #include "Engine/WorldPartition/FWorldPartitionManifest.h"
 #include "Engine/WorldPartition/UWorldPartitionSubsystem.h"
@@ -32,7 +33,6 @@ namespace Engine {
 
 		mResolvedPath = ResolvedPath;
 		mPartitionManifestPath.clear();
-		mUsePersistentJson = false;
 
 		// 대상 씬에 활성화된 월드 파티션 빌드가 있으면 전체 씬 대신 영속 씬만 비동기 로드
 		const std::filesystem::path CandidateManifest{Engine::FWorldPartitionManifest::GetManifestPath(ResolvedPath)};
@@ -48,7 +48,6 @@ namespace Engine {
 				if (std::filesystem::is_regular_file(PersistentPath, Code)) {
 					mResolvedPath = PersistentPath;
 					mPartitionManifestPath = CandidateManifest;
-					mUsePersistentJson = true;
 				}
 			}
 		}
@@ -72,12 +71,12 @@ namespace Engine {
 		// 디스크 읽기와 JSON 파싱은 공유 엔진 상태가 없으므로 워커 스레드에서 비동기 수행
 		Serialization::FJsonArchive* ArchivePtr{mArchive.get()};
 		const std::filesystem::path PathCopy{mResolvedPath};
-		const bool UseRawJson{mUsePersistentJson};
+		const bool UsePersistentScene{!mPartitionManifestPath.empty()};
 
-		mParseThread = std::jthread([this, ArchivePtr, PathCopy, UseRawJson]() {
-			Core::FString JsonText{};
+		mParseThread = std::jthread([this, ArchivePtr, PathCopy, UsePersistentScene]() {
+			Core::TArray<Uint8> Payload{};
 
-			if (UseRawJson) {
+			if (UsePersistentScene) {
 				std::ifstream File{PathCopy, std::ios::binary};
 
 				if (!File.is_open()) {
@@ -88,9 +87,8 @@ namespace Engine {
 					return;
 				}
 
-				JsonText.assign(std::istreambuf_iterator<char>{File}, std::istreambuf_iterator<char>{});
+				Payload.assign(std::istreambuf_iterator<char>{File}, std::istreambuf_iterator<char>{});
 			} else {
-				Core::TArray<Uint8> Payload{};
 				Core::FString LocalError{};
 
 				if (!Asset::FAssetFile::Load(PathCopy, Asset::EAssetType::Scene, Payload, LocalError)) {
@@ -100,11 +98,15 @@ namespace Engine {
 
 					return;
 				}
-
-				JsonText.assign(reinterpret_cast<const char*>(Payload.data()), Payload.size());
 			}
 
-			if (!ArchivePtr->Parse(JsonText)) {
+			std::span<const Uint8> Json{}, Navigation{};
+			if (!Engine::FSceneSerializer::SplitPayload(Payload, Json, Navigation, mParseError)) {
+				mParseFinished.store(true, std::memory_order_release);
+				return;
+			}
+
+			if (!ArchivePtr->Parse(Core::FString{reinterpret_cast<const char*>(Json.data()), Json.size()})) {
 				mParseError = ArchivePtr->GetError().empty() ? "Could not parse scene JSON" : ArchivePtr->GetError();
 				mParseSucceeded = false;
 				mParseFinished.store(true, std::memory_order_release);
@@ -112,6 +114,8 @@ namespace Engine {
 				return;
 			}
 
+			// 워커의 파일 버퍼가 해제된 뒤 메인 스레드에서 등록된 액터에 적용할 베이크 데이터 보존
+			mNavigation.assign(Navigation.begin(), Navigation.end());
 			mParseSucceeded = true;
 			mParseFinished.store(true, std::memory_order_release);
 		});
@@ -244,6 +248,13 @@ namespace Engine {
 				mArchive->EndObject();
 			}
 
+			Core::FString NavigationError{};
+			if (!Engine::FSceneSerializer::RestoreNavigation(*mLoadedContext->GetWorld()->GetPersistentLevel(), mNavigation, NavigationError)) {
+				Fail(NavigationError);
+				return;
+			}
+			mNavigation.clear();
+
 			if (!mPartitionManifestPath.empty() && mLoadedContext != nullptr && mLoadedContext->GetWorld() != nullptr) {
 				Core::FString PartitionError{};
 				Engine::UWorldPartitionSubsystem* Partition{mLoadedContext->GetWorld()->GetSubsystem<Engine::UWorldPartitionSubsystem>()};
@@ -265,6 +276,7 @@ namespace Engine {
 
 	void FSceneLoadJob::Cancel() {
 		JoinWorker();
+		mNavigation.clear();
 		mLoadedContext.reset();
 		mArchive.reset();
 		mLoadState = {};
@@ -317,6 +329,7 @@ namespace Engine {
 
 	void FSceneLoadJob::Fail(const Core::FString& Message) {
 		JoinWorker();
+		mNavigation.clear();
 		mLoadedContext.reset();
 		mArchive.reset();
 		mLoadState = {};

@@ -77,7 +77,6 @@ namespace Engine {
 	private:
 		std::filesystem::path mResolvedPath{};
 		std::filesystem::path mPartitionManifestPath{};
-		bool mUsePersistentJson{};
 		Engine::FProject* mProject{};
 		Asset::FAssetManager* mAssets{};
 		PhysicsRuntime::FPhysicsRuntime* mPhysicsRuntime{};
@@ -85,6 +84,7 @@ namespace Engine {
 		Engine::EWorldType mWorldType{Engine::EWorldType::Game};
 
 		std::unique_ptr<Serialization::FJsonArchive> mArchive{};
+		Core::TArray<Uint8> mNavigation{};
 		std::unique_ptr<Engine::FWorldContext> mLoadedContext{};
 		Engine::FWorldIncrementalLoadState mLoadState{};
 
