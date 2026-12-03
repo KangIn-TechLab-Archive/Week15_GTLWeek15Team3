@@ -4,6 +4,7 @@
 #include "CoreUObject/Reflection/UClass.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/UGameplayAbility.h"
+#include "Engine/UWorld.h"
 #include <cmath>
 
 namespace Engine {
@@ -63,6 +64,92 @@ namespace {
     }
 }
 
+// The ASC delegate owns the connection; neither the Lua token nor the script
+// registry extends its lifetime. EndPlay clearing the delegate releases Lua.
+struct FLuaGASSubscription {
+    FLuaScriptInstance* Instance{};
+    CoreUObject::TObjectRef<UAbilitySystemComponent> Source;
+    sol::main_protected_function Callback;
+    std::function<void(UAbilitySystemComponent&)> Remove;
+
+    void Disconnect() {
+        if (!Instance) return;
+        Instance = nullptr;
+        Callback = sol::nil;
+        if (auto* asc = Source.Get(); asc && asc->IsPlaying()) Remove(*asc);
+    }
+
+    inline static thread_local unsigned Depth{};
+
+    template<class... Args>
+    void Invoke(Args&&... args) {
+        auto* instance = Instance;
+        auto* asc = Source.Get();
+        if (!instance || !instance->mRunning || !asc || !asc->IsPlaying() ||
+            !asc->GetOwner() || asc->GetOwner()->IsPendingDestroy()) return;
+        auto* owner = instance->mOwner.Get();
+        if (!owner || owner->IsPendingDestroy()) return;
+        UWorld::FDispatchScope dispatch{owner->GetWorld()};
+        FLuaInstanceScope scope(instance);
+        // Keep the function alive even if it disconnects itself.
+        if (Depth >= 32) {
+            FLuaRuntime::Report(instance->mPath, owner, "GAS", "Recursive GAS callback limit exceeded");
+            instance->ContinueRunning(false);
+            return;
+        }
+        struct FDepthScope {
+            FDepthScope() { ++Depth; }
+            ~FDepthScope() { --Depth; }
+        } depth;
+        auto fn = Callback;
+        auto result = fn(std::forward<Args>(args)...);
+        if (!result.valid()) {
+            const sol::error error = result;
+            FLuaRuntime::Report(instance->mPath, owner, "GAS", error.what());
+            instance->ContinueRunning(false);
+        }
+    }
+
+    template<class Lookup, class Forward>
+    static auto Connect(const FASCRef& ref, sol::protected_function callback, Lookup lookup, Forward forward) {
+        auto* instance = FLuaInstanceScope::Current;
+        if (!instance || !instance->mRunning || !callback.valid())
+            throw sol::error("GAS subscription requires a running script and a function");
+        auto& delegate = lookup(ref.Get());
+        auto connection = std::make_shared<FLuaGASSubscription>();
+        connection->Instance = instance;
+        connection->Source = ref.Component;
+        connection->Callback = callback;
+        auto handle = delegate.Add([connection, forward](auto&&... args) {
+            if (connection->Instance) forward(*connection, args...);
+        });
+        connection->Remove = [lookup, handle](UAbilitySystemComponent& asc) { lookup(asc).Remove(handle); };
+        std::erase_if(instance->mGAS, [](const auto& weak) { return weak.expired(); });
+        instance->mGAS.emplace_back(connection);
+        return std::weak_ptr<FLuaGASSubscription>(connection);
+    }
+};
+
+void FLuaScriptInstance::DisconnectGAS() {
+    for (const auto& weak : mGAS)
+        if (auto connection = weak.lock()) connection->Disconnect();
+    mGAS.clear();
+}
+
+bool FLuaScriptInstance::ContinueRunning(bool success) {
+    // A nested callback may already have stopped this instance.
+    mRunning = mRunning && success;
+    if (!mRunning) DisconnectGAS();
+    return mRunning;
+}
+
+struct FLuaGASToken {
+    std::weak_ptr<FLuaGASSubscription> Connection;
+    void Disconnect() const {
+        if (auto connection = Connection.lock()) connection->Disconnect();
+    }
+};
+
 void FLuaRuntime::RegisterGASBindings(sol::state_view Lua, sol::usertype<FActorRef>& Actor) {
     auto get = [](const FActorRef& actor) {
         auto* asc = UAbilitySystemComponent::Find(&actor.Resolve());
@@ -73,6 +160,32 @@ void FLuaRuntime::RegisterGASBindings(sol::state_view Lua, sol::usertype<FActorR
     Lua.new_usertype<FGameplayAbilitySpecHandle>("AbilityHandle", sol::no_constructor);
     Lua.new_usertype<FActiveGameplayEffectHandle>("EffectHandle", sol::no_constructor);
     auto asc = Lua.new_usertype<FASCRef>("AbilitySystem", sol::no_constructor);
+    Lua.new_usertype<FLuaGASToken>("GASSubscription", sol::no_constructor,
+        "Disconnect", &FLuaGASToken::Disconnect);
+    asc["OnTagChanged"] = [](const FASCRef& a, const Name& n, sol::protected_function fn) {
+        return FLuaGASToken{FLuaGASSubscription::Connect(a, fn,
+            [tag = Tag(n)](auto& source) -> auto& {
+                return source.RegisterGameplayTagEvent(tag, EGameplayTagEventType::AnyCountChange);
+            }, [](auto& c, const FGameplayTag&, Int32 count) { c.Invoke(count); })};
+    };
+    asc["OnAttributeChanged"] = [](const FASCRef& a, const Name& n, sol::protected_function fn) {
+        return FLuaGASToken{FLuaGASSubscription::Connect(a, fn,
+            [attr = a.Attribute(n)](auto& source) -> auto& {
+                return source.GetGameplayAttributeValueChangeDelegate(attr);
+            }, [](auto& c, const FGameplayAttribute&, float old, float value) { c.Invoke(old, value); })};
+    };
+    asc["OnGameplayEvent"] = [](const FASCRef& a, const Name& n, sol::protected_function fn) {
+        return FLuaGASToken{FLuaGASSubscription::Connect(a, fn,
+            [tag = Tag(n)](auto& source) -> auto& { return source.GetGameplayEventDelegate(tag); },
+            [](auto& c, const FGameplayEventData& event) {
+                sol::state_view lua(c.Callback.lua_state());
+                auto payload = lua.create_table();
+                payload["Instigator"] = FActorRef{event.Instigator};
+                payload["Target"] = FActorRef{event.Target};
+                payload["EventMagnitude"] = event.EventMagnitude;
+                c.Invoke(payload);
+            })};
+    };
     asc["HasTag"] = [](const FASCRef& a, const Name& n) { return a.Get().HasMatchingGameplayTag(Tag(n)); };
     asc["GetTagCount"] = [](const FASCRef& a, const Name& n) { return a.Get().GetTagCount(Tag(n)); };
     asc["AddLooseTag"] = [](const FASCRef& a, const Name& n) { a.Get().AddLooseGameplayTag(Tag(n)); };
