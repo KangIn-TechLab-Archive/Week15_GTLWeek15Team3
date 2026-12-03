@@ -8,14 +8,15 @@
 
 ThirdPerson 템플릿으로 만든 프로젝트에서 `Content/Maps/GAS_PlayerLab.masset`을 열고 PIE를 시작한다. 게임 뷰를 클릭하면 WASD로 이동하고 마우스로 시점을 돌릴 수 있다. 숫자는 **키보드 윗줄** 을 사용한다.
 
-**체력·마나·공격력은 에디터 하단 Output Log에서 확인한다.** 씬에는 네 개의 실습 안내판이 있다. 가까이 다가가면 키 순서와 예상 결과를 읽을 수 있다.
+**체력·마나·공격력은 에디터 하단 Output Log에서 확인한다.** 씬의 안내판 다섯 개에는 조작과 기능만 적혀 있다. 실습 조건과 예상 수치는 아래 실습 표와 ‘선택 실습’에서 확인한다.
 
-| 안내판 | 키 | 실습 |
-|---|---|---|
-| 01 · 검 공격 | F · 1 · 2 | 단일·복수 적중, 강화, 기절 취소 |
-| 02 · Focus와 마나 회복 | 4 · F · 5 | 공격력 중첩과 주기적 마나 회복 |
-| 03 · 연산과 값 변화 | 3 · 0 | Modifier 6종 비교, Base Value와 Current Value 변경 추적 |
-| 04 · 해제와 차단 | 6 · 7 · 8 · 9 | Recovery 제거, Ability 회수·재부여, Cue 단독 실행, Focus 적용 차단 |
+| 안내판 | 조작과 기능 |
+| --- | --- |
+| PLAYER LAB | WASD 이동 / 마우스 시점 / 숫자는 윗줄 / 결과는 Output Log |
+| 01 검 공격 | [F] 검 공격 / [1] 공격력 강화 / [2] 나를 기절시켜 공격 끊기 |
+| 02 강화와 회복 | [4] Focus 쌓기 / [5] 마나 회복 |
+| 03 수치 관찰 | [3] Modifier 연산 비교 / [0] Base·Current 변화 보기 |
+| 04 해제와 차단 | [6] 회복 중지 / [7] 회복 Ability 회수·재부여 / [8] 타격 Cue만 재생 / [9] Focus 차단 단계 전환 |
 
 예상 수치는 새 PIE에서 Focus·PowerUp 없이 체력 100인 표적을 처음 맞히는 기준이다. 각 실습을 처음부터 재현하려면 PIE를 다시 시작한다.
 
@@ -23,17 +24,17 @@ ThirdPerson 템플릿으로 만든 프로젝트에서 `Content/Maps/GAS_PlayerLa
 
 시작 위치에서 **F** 를 누른다. 마나가 30 → 20으로 줄고, 공격 동작이 시작된 지 약 0.38초 뒤 표적 체력이 100 → 80이 된다. 맞은 위치에서 파티클과 소리가 한 번 나온다. `[Hit]`는 이때 자동으로 뜨는 로그다.
 
-각 행은 초기 상태에서 표에 적힌 키만 사용한다.
+Hit Notify 시점에 플레이어로부터 거리 1.5 이내, 정면 기준 좌우 60° 이내의 표적을 판정한다. 각 행은 초기 상태에서 표에 적힌 키만 사용한다.
 
 | 조작 | 확인할 결과 |
 | --- | --- |
-| Single Target 앞에서 F | 정면 표적 하나가 피해 20을 받는다. |
-| Multi Target 두 표적 사이를 향해 약 1.2 거리에서 F | 두 표적이 각각 피해 20을 받는다. 마나는 10만 쓴다. |
+| Single Target 앞에서 F | 표적 하나의 체력이 100 → 80이 된다. |
+| Multi Target 두 표적 사이를 향해 약 1.2 거리에서 F | 두 표적의 체력이 각각 100 → 80이 된다. 마나는 10만 쓴다. |
 | 표적을 등지고 F | 마나는 줄지만 표적 체력은 그대로이고 타격 Cue도 없다. |
 | 1 → 바로 F | 5초 동안 공격력 +10. 첫 명중 후 표적 체력은 70이다. |
-| F → 즉시 2 | 타격 전에 기절하면 공격이 끊긴다. 피격 동작과 파티클이 나오고 표적 체력은 그대로다. |
+| F → 즉시 2 | 플레이어가 1초간 기절한다. 타격 전에 공격이 끊겨도 사용한 마나 10은 돌아오지 않는다. 피격 동작과 파티클이 나오고 표적 체력은 그대로다. |
 
-F의 Cooldown은 3초다. Cooldown이 끝나도 마나가 Cost 10 미만이면 F를 누를 때 `CannotAffordCost`가 뜬다. 다음 실습의 Recovery로 마나를 회복할 수 있다.
+F로 공격을 시작하면 CommitAbility에서 Cost 10을 지불하고 3초 Cooldown이 시작된다. Cooldown이 끝나도 마나가 Cost 10 미만이면 F를 누를 때 `CannotAffordCost`가 뜬다. 다음 실습의 Recovery로 마나를 회복할 수 있다.
 
 ## 두 번째 실습 · 강화하고 마나 회복하기
 
@@ -66,7 +67,7 @@ F의 Cooldown은 3초다. Cooldown이 끝나도 마나가 Cost 10 미만이면 F
 | 4 → 5 → F | 회복 중 공격 요청 | TagsBlocked가 뜬다. |
 | 4 → 7 → 5 → 7 → 5 | Ability 회수·재부여 | NotGranted를 확인한 뒤 다시 부여하면 Success가 뜬다. |
 | 8 | 타격 Cue만 실행 | 플레이어 위치에 파티클과 소리가 나온다. 체력과 마나는 그대로다. |
-| 9 → 4 → 9 → 4 → 9 → 4 | Loose Tag로 Focus 적용 차단 | Sealed Count가 1 또는 2면 적용할 수 없다. 0으로 돌아오면 다시 적용된다. |
+| 9 → 4 → 9 → 4 → 9 → 4 | Loose Tag로 Focus 적용 차단 | 9를 누를 때마다 Sealed Count가 0 → 1 → 2 → 0으로 바뀐다. 1과 2에서는 새 Focus만 차단하고 기존 Focus는 유지한다. |
 
 </details>
 
@@ -1835,7 +1836,7 @@ Heavy와 Melee는 같은 Parent인 `Demo.Ability.Attack`에 속한다.
 
 ### ③ Player에게만 부여하고 H로 요청
 
-`Source/Engine/Private/ATestCharacter.cpp`에 `#include "Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h"`를 추가한다. H는 기존 캐릭터 조작과 Player Lab에서 사용하지 않는 키다.
+`Source/Engine/Private/ATestCharacter.cpp`에 `#include "Engine/AbilitySystem/Examples/GA_Demo_HeavySlash.h"`를 추가한다. H는 기본 ATestCharacter와 Player Lab에서 사용하지 않는다. ThirdPersonController.lua는 H를 사용하므로 이 스크립트를 함께 쓴다면 다른 키를 고른다.
 
 | 위치 | 추가할 코드 |
 |---|---|
@@ -1856,7 +1857,7 @@ Player Lab에서는 Player만 자동 빙의된다. `EnableGASPlayerLab`도 켜 �
 1. 저장소 루트에서 `.\.tools\premake-5.0.0-beta8\premake5.exe vs2026`을 실행한다. 새 파일 두 개가 `Engine.vcxproj`와 `Engine.vcxproj.filters`에 들어갔는지 확인한다.
 2. 다른 빌드가 끝났는지 확인하고 Macaw 에디터를 다시 빌드한다. `.\Scripts\RunGASChecks.ps1`로 기존 기능을 검사한다.
 3. 새 PIE에서 Focus·PowerUp 없이 시작 위치에서 H를 누른다. Output Log의 `[PlayerLab][Hit] Target_01 HP=60`과 Player 마나 20을 확인한다. 적중 파티클이 한 번 나오는지 화면에서 확인하고 타격음도 한 번 들리는지 확인한다. 체력 로그만으로 Cue 횟수를 판단할 수는 없다.
-4. 공격 동작이 끝나고 H를 누른 시점부터 3초가 지나기 전에 F를 누르면 공유 Cooldown으로 막힌다. 3초 뒤 F로 같은 표적을 맞히면 체력은 40이다.
+4. H로 강공격을 시작하면 CommitAbility에서 3초 공유 Cooldown이 시작된다. 공격 동작이 끝나도 이 시간이 남아 있으면 F는 막힌다. Cooldown이 끝난 뒤 F로 같은 표적을 맞히면 체력은 40이다.
 
 ## 설정과 문제 해결
 
