@@ -1,0 +1,227 @@
+#ifdef _DEBUG
+
+#include "Asset/Animation/UAnimGraph.h"
+#include "Asset/Animation/UAnimSequence.h"
+#include "Asset/FAssetManager.h"
+#include "Core/Input.h"
+#include "CoreUObject/Reflection/Cast.h"
+#include "Engine/APlayerController.h"
+#include "Engine/ATestCharacter.h"
+#include "Engine/AbilitySystem/Examples/GE_Combat.h"
+#include "Engine/AbilitySystem/Examples/UCombatAttributeSet.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/UGameplayCueManager.h"
+#include "Engine/Audio/UAudioSubsystem.h"
+#include "Engine/Animation/FAnimNode_StateMachine.h"
+#include "Engine/Animation/UAnimGraphInstance.h"
+#include "Engine/Component/UCharacterMovementComponent.h"
+#include "Engine/Component/USkeletalMeshComponent.h"
+#include "Engine/Particles/ParticleAssets.h"
+#include "Engine/FWorldContext.h"
+#include "Engine/UWorld.h"
+#include <cstdio>
+
+#define GRAPH_CHECK(Expr) do { if (!(Expr)) { std::printf("[GAS] graph FAIL %d: %s\n", __LINE__, #Expr); return false; } } while (false)
+
+namespace Engine {
+    namespace {
+        // The private cache and event trace outlive the PIE world. Never save assets or scenes.
+        struct FGraphFixture {
+            Asset::FAssetManager Assets{"Templates/ThirdPerson/Content"};
+            Core::FString Events;
+            Core::FString EndReasons; // N = normal, C = cancelled
+            FWorldContext Context{EWorldType::PIE};
+            UWorld* World = Context.GetWorld();
+            UAbilitySystemComponent* ASC{};
+            UCombatAttributeSet* Stats{};
+            UCombatAttributeSet* EnemyStats{};
+            UAnimGraphInstance* Graph{};
+            FAnimNode_StateMachine* Machine{};
+            static constexpr float Dt = 1.f / 64.f;
+
+            ATestCharacter* Spawn(const FVector& At) {
+                auto* Actor = CoreUObject::Cast<ATestCharacter>(World->SpawnActor(ATestCharacter::StaticClass()));
+                if (!Actor || !Actor->GetCharacterMovement()) return nullptr;
+                Actor->SetActorLocation(At);
+                Actor->GetCharacterMovement()->SetGravityScale(0.f);
+                return Actor;
+            }
+
+            static UCombatAttributeSet* Attributes(ATestCharacter* Actor) {
+                auto* Component = UAbilitySystemComponent::Find(Actor);
+                return Component ? Component->GetAttributeSet<UCombatAttributeSet>() : nullptr;
+            }
+
+            bool Start() {
+                GRAPH_CHECK(World);
+                RegisterParticleAssetTypes(Assets);
+                World->SetAssets(&Assets);
+                auto* Player = Spawn({0.f, 0.f, 0.f});
+                auto* Enemy = Spawn({1.2f, 0.f, 0.f});
+                auto* Controller = CoreUObject::Cast<APlayerController>(World->SpawnActor(APlayerController::StaticClass()));
+                GRAPH_CHECK(Player && Enemy && Controller && World->BeginPlay());
+                GRAPH_CHECK(World->GetFirstPlayerController() == Controller && Controller->Possess(Player));
+                ASC = UAbilitySystemComponent::Find(Player);
+                Stats = Attributes(Player);
+                EnemyStats = Attributes(Enemy);
+                GRAPH_CHECK(ASC && Stats && EnemyStats && Player->GetMesh()->GetSkeletalMesh());
+                Graph = CoreUObject::Cast<UAnimGraphInstance>(Player->GetMesh()->GetAnimInstance());
+                GRAPH_CHECK(Graph && Graph->GetRootNode() && Graph->GetRootNode()->GetNodeType() == "State Machine");
+                Machine = static_cast<FAnimNode_StateMachine*>(Graph->GetRootNode());
+                const auto* Slash = ASC->FindAbilitySpecByTag(TAG_Ability_Attack_Melee);
+                GRAPH_CHECK(Slash);
+                ASC->mOnAbilityEnded.Add([this, Handle = Slash->Handle](FGameplayAbilitySpecHandle Ended, bool Cancelled) {
+                    if (Ended == Handle) EndReasons += Cancelled ? 'C' : 'N';
+                });
+                for (FGameplayTag Tag : {FGameplayTag(TAG_Event_Attack_Start), FGameplayTag(TAG_Event_Attack_Hit),
+                                         FGameplayTag(TAG_Event_Attack_End)}) {
+                    ASC->GetGameplayEventDelegate(Tag).Add([this](const FGameplayEventData& Data) {
+                        if (Data.EventTag == TAG_Event_Attack_Start) Events += 'S';
+                        if (Data.EventTag == TAG_Event_Attack_Hit) Events += 'H';
+                        if (Data.EventTag == TAG_Event_Attack_End) Events += 'E';
+                    });
+                }
+                return true;
+            }
+
+            bool Press(Core::EKey Key) {
+                Core::FInput Input;
+                Input.SetFocused(true);
+                Input.SetGameInputEnabled(true);
+                Input.BeginFrame();
+                Input.SetKey(Key, true);
+                return World->Input(Input, Dt);
+            }
+
+            bool Tick(int Frames) {
+                while (Frames-- > 0) {
+                    if (!World->Tick(Core::FTime::FromBase(Dt))) return false;
+                }
+                return true;
+            }
+
+            bool IsMoving() const { return Machine->GetCurrentState() == 0 && Machine->GetTargetState() == -1; }
+            bool IsSlashClosed() const {
+                return !ASC->HasMatchingGameplayTag(TAG_State_Attacking) &&
+                       !ASC->HasMatchingGameplayTag(TAG_State_AttackWindow) && !Graph->GetBoolVariable("WantsAttack");
+            }
+        };
+
+        bool CheckSlashAndStun() {
+            FGraphFixture Test;
+            GRAPH_CHECK(Test.Start());
+            auto* Distant = Test.Attributes(Test.Spawn({2.5f, 0.f, 0.f}));
+            auto* Behind = Test.Attributes(Test.Spawn({-1.2f, 0.f, 0.f}));
+            GRAPH_CHECK(Distant && Behind && Test.Press(Core::EKey::F));
+            GRAPH_CHECK(Test.Graph->GetBoolVariable("WantsAttack") && Test.Stats->GetMana() == 20);
+            GRAPH_CHECK(Test.Tick(32) && Test.Events == "SH" && Test.EnemyStats->GetHealth() == 80);
+            GRAPH_CHECK(!Test.Graph->GetBoolVariable("WantsAttack"));
+            auto* Cues = Test.World->GetSubsystem<UGameplayCueManager>();
+            auto* Audio = Test.World->GetSubsystem<UAudioSubsystem>();
+            GRAPH_CHECK(Cues && Audio && Cues->GetBurstParticleCount() == 1 && Audio->GetActiveSoundCount() == 1);
+            Test.ASC->HandleAnimNotify("Event.Attack.Hit"); // Deliberate duplicate between Start and End.
+            GRAPH_CHECK(Test.Tick(96) && Test.IsMoving() && Test.Events == "SHHE");
+            GRAPH_CHECK(Test.IsSlashClosed() && Test.EndReasons == "N");
+            GRAPH_CHECK(Test.EnemyStats->GetHealth() == 80 && Distant->GetHealth() == 100 && Behind->GetHealth() == 100);
+            GRAPH_CHECK(Test.ASC->TryActivateAbilityByTag(TAG_Ability_Attack_Melee) == EAbilityActivationResult::OnCooldown);
+            std::puts("[GAS] T5 PASS F -> Event.Attack.Start -> Hit -> [injected Hit] -> End, HP front=80 far=100 behind=100, Mana=20 OnCooldown");
+
+            Test.Events.clear();
+            GRAPH_CHECK(Test.Tick(64) && Test.Press(Core::EKey::F));
+            GRAPH_CHECK(Test.Tick(8) && Test.Events == "S" && Test.Press(Core::EKey::T));
+            GRAPH_CHECK(Test.ASC->HasMatchingGameplayTag(TAG_State_Stunned) && Test.IsSlashClosed() && Test.EndReasons == "NC");
+            GRAPH_CHECK(Test.Tick(120) && Test.Events == "SHE" && Test.IsMoving());
+            GRAPH_CHECK(Test.Stats->GetMana() == 10 && Test.EnemyStats->GetHealth() == 80);
+            GRAPH_CHECK(Test.ASC->HasMatchingGameplayTag(TAG_Cooldown_Attack_Slash));
+            std::puts("[GAS] T3 PASS Event.Attack.Start -> T (cancel) -> Hit -> End, damage=0 cost=10 cooldown retained, Movement after clip");
+            return true;
+        }
+
+        bool CheckLateNotifies() {
+            FGraphFixture Test;
+            // Move Hit past stun expiry and keep the old clip blending across both Hit and End.
+            Core::FString Error;
+            auto* Graph = Test.Assets.LoadAnimGraph("Animation/AG_ThirdPerson.masset", Error);
+            auto* Sequence = Test.Assets.LoadAnimSequence(
+                "Characters/UAL1_Standard/Animations/UAL1_Standard_Anim_Armature_Sword_Attack.masset", Error);
+            GRAPH_CHECK(Graph && Sequence && Graph->FindStateMachine(0));
+            auto* Entry = Graph->FindStateMachine(0)->FindTransition(18);
+            GRAPH_CHECK(Entry && Entry->mFromState == 0 && Entry->mToState == 5);
+            Entry->mDuration = Core::FTime::FromBase(1.6f);
+            auto Notifies = Sequence->GetNotifies();
+            GRAPH_CHECK(Notifies.size() == 3 && Notifies[1].mName == "Event.Attack.Hit");
+            Notifies[1].mTime = 1.25;
+            GRAPH_CHECK(Sequence->SetNotifies(std::move(Notifies), Error));
+            GRAPH_CHECK(Test.Start() && Test.Press(Core::EKey::F) && Test.Tick(8));
+            GRAPH_CHECK(Test.Events == "S" && Test.Press(Core::EKey::T) && Test.Tick(64));
+            GRAPH_CHECK(!Test.ASC->HasMatchingGameplayTag(TAG_State_Stunned));
+            // Production cooldown lasts 3s. Dispel it explicitly to stress an early restart.
+            FGameplayTagContainer Cooldown;
+            Cooldown.AddTag(TAG_Cooldown_Attack_Slash);
+            GRAPH_CHECK(Test.ASC->RemoveActiveEffectsWithGrantedTags(Cooldown) == 1);
+            GRAPH_CHECK(Test.Press(Core::EKey::F) && Test.Tick(27));
+            GRAPH_CHECK(Test.Events == "SHE" && Test.Machine->GetTargetState() == 5);
+            GRAPH_CHECK(Test.ASC->HasMatchingGameplayTag(TAG_State_Attacking) && Test.EnemyStats->GetHealth() == 100);
+            GRAPH_CHECK(Test.Tick(160) && Test.Events == "SHESHE" && Test.IsMoving());
+            GRAPH_CHECK(Test.IsSlashClosed() && Test.EndReasons == "CN");
+            GRAPH_CHECK(Test.EnemyStats->GetHealth() == 80 && Test.Stats->GetMana() == 10);
+            std::puts("[GAS] T4 PASS blended A.Hit/A.End while B waits: HP=100; B.Start -> Hit -> End: HP=80");
+            return true;
+        }
+
+        bool CheckAttackWindow() {
+            FGraphFixture Test;
+            GRAPH_CHECK(Test.Start());
+            const auto Window = Test.ASC->MakeOutgoingSpec(GE_AttackWindow::StaticClass());
+            GRAPH_CHECK(Window.IsValid() && Window.Def->GrantedTags.HasTagExact(TAG_State_AttackWindow));
+
+            // Keep WantsAttack writable, but misbind the transition in this fixture's private graph.
+            Core::FString Error;
+            auto* Asset = Test.Assets.LoadAnimGraph("Animation/AG_ThirdPerson.masset", Error);
+            GRAPH_CHECK(Asset && Asset->FindStateMachine(0));
+            auto* Machine = Asset->FindStateMachine(0);
+            auto* Entry = Machine->FindTransition(18);
+            GRAPH_CHECK(Entry && Entry->mFromState == 0 && Entry->mToState == 5);
+            auto* Rule = Entry->mRule.FindNode(0);
+            GRAPH_CHECK(Rule && Rule->mName == "WantsAttack");
+            Rule->mName = "WantsAction";
+            Test.Machine->Configure(*Machine);
+            GRAPH_CHECK(Test.Press(Core::EKey::F) && Test.Tick(159)); // 1 frame before 2.5s
+            GRAPH_CHECK(Test.IsMoving() && Test.Events.empty() && Test.EndReasons.empty());
+            GRAPH_CHECK(Test.ASC->HasMatchingGameplayTag(TAG_State_AttackWindow) && Test.Graph->GetBoolVariable("WantsAttack"));
+            GRAPH_CHECK(Test.Tick(1) && Test.IsSlashClosed() && Test.EndReasons == "C");
+            GRAPH_CHECK(Test.Stats->GetMana() == 20 && Test.EnemyStats->GetHealth() == 100);
+            GRAPH_CHECK(Test.ASC->HasMatchingGameplayTag(TAG_Cooldown_Attack_Slash));
+
+            GRAPH_CHECK(Test.Tick(32) && !Test.ASC->HasMatchingGameplayTag(TAG_Cooldown_Attack_Slash));
+            Rule->mName = "WantsAttack";
+            Test.Machine->Configure(*Machine);
+            GRAPH_CHECK(Test.Press(Core::EKey::F) && Test.Tick(192));
+            GRAPH_CHECK(Test.Events == "SHE" && Test.EndReasons == "CN" && Test.IsSlashClosed());
+            GRAPH_CHECK(Test.Stats->GetMana() == 10 && Test.EnemyStats->GetHealth() == 80);
+
+            // Missing End after a real Hit must cancel exactly once without undoing damage.
+            auto* Sequence = Test.Assets.LoadAnimSequence(
+                "Characters/UAL1_Standard/Animations/UAL1_Standard_Anim_Armature_Sword_Attack.masset", Error);
+            GRAPH_CHECK(Sequence);
+            auto Notifies = Sequence->GetNotifies();
+            GRAPH_CHECK(Notifies.size() == 3 && Notifies.back().mName == "Event.Attack.End");
+            Notifies.pop_back();
+            GRAPH_CHECK(Sequence->SetNotifies(std::move(Notifies), Error));
+            Test.Events.clear();
+            GRAPH_CHECK(Test.Press(Core::EKey::F) && Test.Tick(159));
+            GRAPH_CHECK(Test.Events == "SH" && Test.EndReasons == "CN" && Test.IsMoving());
+            GRAPH_CHECK(Test.ASC->HasMatchingGameplayTag(TAG_State_Attacking) && Test.EnemyStats->GetHealth() == 60);
+            GRAPH_CHECK(Test.Tick(2) && Test.IsSlashClosed() && Test.EndReasons == "CNC");
+            GRAPH_CHECK(Test.EnemyStats->GetHealth() == 60 && Test.Stats->GetMana() == 0);
+            std::puts("[GAS] AttackWindow PASS blocked entry: cancel at 2.5s; graph repaired at 3s: F -> SHE normal; missing End: SH -> cancel, HP=60");
+            return true;
+        }
+    }
+
+    bool RunGASGraphChecks() {
+        return CheckSlashAndStun() && CheckLateNotifies() && CheckAttackWindow();
+    }
+}
+#endif
