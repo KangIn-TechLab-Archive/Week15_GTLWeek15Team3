@@ -16,6 +16,7 @@
 #include "Engine/Particles/ParticleAssets.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UWorld.h"
+#include "../FLuaRuntime.h"
 #include <cmath>
 #include <cstdio>
 
@@ -461,7 +462,7 @@ namespace Engine {
 
     bool RunGASSelfTests() {
         return RunGameplayTagSelfTest() && CheckAttributeChanges() && CheckInstant() && CheckInstant() &&
-               CheckCharacterBase() && CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
+               CheckCharacterBase() && FLuaRuntime::CheckGASBindings() && CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
                CheckAbility(60) && CheckAbility(64) && CheckDeath() && RunGASGraphChecks() &&
                RunGASLifetimeChecks() && RunGASCueChecks() && RunGASAudioChecks();
     }

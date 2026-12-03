@@ -197,6 +197,9 @@ namespace Engine {
          * @note EndPlay 콜백은 호출하지 않습니다.
          */
         ~FLuaRuntime();
+#ifdef _DEBUG
+        static bool CheckGASBindings();
+#endif
 
     public:
         /**
