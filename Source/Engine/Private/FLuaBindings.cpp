@@ -28,6 +28,7 @@
 #include "Engine/FWorldHit.h"
 #include "Engine/Navigation/UNavigationSystem.h"
 #include "Engine/UWorld.h"
+#include "PhysicsRuntime/CollisionTypes.h"
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 #include "PhysicsRuntime/FVehicleManager.h"
 
@@ -179,6 +180,15 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         {"Blocked", Engine::EPathFollowingStatus::Blocked}
     });
 
+    // 쿼리와 시뮬레이션 참여 여부를 Lua에서도 각각 보존하기 위해 네이티브 충돌 모드를 그대로 노출
+    using PhysicsRuntime::ECollisionEnabled;
+    Lua.new_enum<ECollisionEnabled>("CollisionEnabled", {
+        {"NoCollision", ECollisionEnabled::NoCollision},
+        {"QueryOnly", ECollisionEnabled::QueryOnly},
+        {"PhysicsOnly", ECollisionEnabled::PhysicsOnly},
+        {"QueryAndPhysics", ECollisionEnabled::QueryAndPhysics}
+    });
+
     auto DepthOfField{Lua.new_usertype<Engine::FDepthOfFieldSettings>("DepthOfFieldSettings", sol::constructors<Engine::FDepthOfFieldSettings()>())};
     DepthOfField["Enabled"] = &Engine::FDepthOfFieldSettings::mEnabled;
     DepthOfField["FocalDistance"] = sol::property([](const Engine::FDepthOfFieldSettings& Settings) {
@@ -240,6 +250,30 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     // 변경은 다음 프레임 배치부터 적용됩니다.
     Component["SetTickGroup"] = [](const FLuaComponentRef& Ref, Engine::ETickingGroup Group) {
         return Ref.Resolve().SetTickGroup(Group);
+    };
+    // 충돌을 잠시 끈 뒤 원래 모드로 복구할 수 있도록 프리미티브의 현재 바디 설정을 조회
+    Component["GetCollisionEnabled"] = [](const FLuaComponentRef& Ref) -> sol::optional<ECollisionEnabled> {
+        if (const auto* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(&Ref.Resolve())}) {
+            return Primitive->GetCollisionEnabled();
+        }
+        return sol::nullopt;
+    };
+    Component["SetCollisionEnabled"] = [](const FLuaComponentRef& Ref, sol::stack_object Mode) {
+        auto* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(&Ref.Resolve())};
+        // LuaJIT이 숫자 형태의 문자열도 숫자로 변환하므로 실제 숫자로 전달된 모드만 허용
+        if (Primitive == nullptr || Mode.get_type() != sol::type::number) {
+            return false;
+        }
+        const double Value{Mode.as<double>()};
+        // 8비트 열거형으로 좁히기 전에 소수와 범위 밖 값이 다른 모드로 변환되는 것을 방지
+        if (Value < static_cast<double>(ECollisionEnabled::NoCollision) ||
+            Value > static_cast<double>(ECollisionEnabled::QueryAndPhysics) || Value != std::trunc(Value)) {
+            return false;
+        }
+
+        // 기존 차단·겹침 응답을 유지하면서 실제 물리 형상에 모드를 반영하는 작업은 바디에 위임
+        Primitive->SetCollisionEnabled(static_cast<ECollisionEnabled>(Value));
+        return true;
     };
     Component["RequestPathMove"] = [](const FLuaComponentRef& Ref, const FVector& Goal) {
         Engine::UPathFollowingComponent* PathFollowing{CoreUObject::Cast<Engine::UPathFollowingComponent>(&Ref.Resolve())};

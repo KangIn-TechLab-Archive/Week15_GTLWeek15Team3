@@ -93,6 +93,15 @@ TickGroup = {
     PostUpdateWork = 5,
 }
 
+--- 프리미티브 충돌 형상이 장면 쿼리와 물리 시뮬레이션에 참여하는 방식
+---@enum MacawCollisionEnabled
+CollisionEnabled = {
+    NoCollision = 0,
+    QueryOnly = 1,
+    PhysicsOnly = 2,
+    QueryAndPhysics = 3,
+}
+
 ---@class MacawDepthOfFieldSettings
 ---@field Enabled boolean
 ---@field FocalDistance number 초점 평면까지의 거리, 미터
@@ -157,6 +166,15 @@ function Component:GetTickGroup() end
 ---@param Group MacawTickGroup
 ---@return boolean
 function Component:SetTickGroup(Group) end
+
+--- 현재 바디의 충돌 모드를 반환하며, 프리미티브가 아닌 컴포넌트에서는 nil 반환
+---@return MacawCollisionEnabled?
+function Component:GetCollisionEnabled() end
+
+--- 현재 차단·겹침 응답을 유지하며 충돌 모드를 변경. 다시 활성화할 때는 끄기 전에 조회한 모드를 전달
+---@param Mode MacawCollisionEnabled
+---@return boolean 프리미티브에 유효한 모드를 적용하면 true
+function Component:SetCollisionEnabled(Mode) end
 
 ---@param Name string
 ---@param Value number
