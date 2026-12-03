@@ -1971,7 +1971,7 @@ ThirdPerson의 캐릭터와 `Animation/BS_AllClips.masset`도 필요하다. 기�
 
 파티클과 음원은 활성 개수로 검사했다. 렌더 화면과 실제 스피커 소리는 직접 확인하지 않았다.
 
-자동 검사 파일은 `Source/Engine/Private/AbilitySystem/` 아래의 `GASChecks.cpp`, `GASGraphChecks.cpp`, `GASLifetimeChecks.cpp`, `GASCueChecks.cpp`, `GASAudioChecks.cpp`다. 네트워크, Montage, Ability Task, Lua 전투 API는 구현 범위 밖이다.
+자동 검사 파일은 `Source/Engine/Private/AbilitySystem/` 아래의 `GASChecks.cpp`, `GASGraphChecks.cpp`, `GASLifetimeChecks.cpp`, `GASCueChecks.cpp`, `GASAudioChecks.cpp`다. Lua 호출·패턴은 05에서 다룬다. 네트워크, Montage, Ability Task는 구현 범위 밖이다.
 
 [초기 구현 검증 기록 · 이전 이름 포함](https://app.notion.com/p/42b4b0d64c34810f88e3e62555867643)
 
@@ -1995,13 +1995,14 @@ Player Lab은 계속 `Demo.*`를 사용한다. 게임용 캐릭터에는 아래 
 
 | 항목 | 이름 | 내용 |
 | --- | --- | --- |
+| Tag | `Data.MaxHealth` | 초기화 Spec에 넣는 캐릭터별 최대 체력이다. |
 | Tag | `Data.Damage` | 공격 Ability가 Spec에 양수 피해량을 넣고 피해 GE가 같은 키로 읽는다. |
 | Tag | `State.Dead` | 사망한 대상에 남겨 중복 사망 판정과 추가 피격을 막는다. |
 | Gameplay Event Tag | `Event.Death` | 사망을 판정한 순간 대상의 사망 처리 로직에 한 번 보낸다. |
 | Tag | `Character.Player`, `Character.Boss`, `Character.Monster` | 캐릭터 ASC에 종류를 나타내는 Tag 하나를 부여한다. |
 | 부모 AttributeSet | `UCharacterBaseAttributeSet` | Health, MaxHealth, Damage를 정의한다. Damage는 피해량을 잠시 담는 메타 Attribute다. |
 | 피해 GE | `GE_CharacterBase_DecreaseHealth` | Instant. SetByCaller로 `Data.Damage`를 읽어 Damage에 AddBase로 더한다. |
-| 초기화 GE | `GE_CharacterBase_Init` | Instant Override. MaxHealth부터 Health 순으로 Base Value를 100으로 설정한다. |
+| 초기화 GE | `GE_CharacterBase_Init` | Instant Override. MaxHealth부터 Health 순으로 Base Value를 `Data.MaxHealth` 값으로 설정한다. |
 
 `State.Stunned`는 필요하면 추가한다. 현재 공통 피해 GE에는 Cue Tag가 없다. 적중 연출은 각 파트가 맡는다.
 
@@ -2072,7 +2073,11 @@ MaxHealth를 먼저 100으로 설정하고 Health의 Base Value가 0에서 시�
 | Infinite · Override 100 | 0 / 100 | 활성 Override가 Current를 100으로 고정해 피해가 표시되지 않는다. |
 | Instant · 초기값 100 | 100 / 100 | Base와 Current가 모두 80이 된다. 이후 회복도 Base에 반영된다. |
 
-초기값은 별도 Tag나 호출 인자 없이 쓸 수 있도록 Constant 100을 택했다. Health는 현재 MaxHealth로 제한되므로 MaxHealth부터 설정한다. 다시 적용하면 체력이 초기화되므로 스폰 시 한 번만 적용한다. 사망 Tag를 지우는 부활 기능은 없다.
+초기화 Spec에 양수 `Data.MaxHealth`를 넣는다. 누락하면 GE는 두 값을 바꾸지 않고 적용을 거부한다. Health는 현재 MaxHealth로 제한되므로 MaxHealth부터 설정한다.
+
+**부활 절차**　먼저 `ASC->RemoveLooseGameplayTag(TAG_State_Dead)`로 사망 표시를 제거한다. 그다음 `Data.MaxHealth`를 채운 초기화 GE를 다시 적용하고 성공 여부를 확인한다. 초기화 GE 자체는 Dead Tag를 제거하지 않는다.
+
+**알려진 경계 사례**　Health 보너스로 Current가 양수인 동안 Base가 0이 되면, 나중에 보너스 제거로 Current가 0이 되어도 피해 후처리가 실행되지 않아 사망 판정이 나지 않는다.
 
 `Source/Engine/Private/AbilitySystem/CharacterBase/GE_CharacterBase.cpp` · 소스 원문
 
@@ -2090,7 +2095,7 @@ namespace Engine {
 
     GE_CharacterBase_Init::GE_CharacterBase_Init() {
         DurationPolicy = EGameplayEffectDurationType::Instant;
-        const auto InitialHealth = FGameplayEffectMagnitude::Constant(100.f);
+        const auto InitialHealth = FGameplayEffectMagnitude::SetByCaller(TAG_Data_MaxHealth);
         // Health is clamped against the current MaxHealth.
         Modifiers.push_back({UCharacterBaseAttributeSet::GetMaxHealthAttribute(), EGameplayModOp::Override, InitialHealth});
         Modifiers.push_back({UCharacterBaseAttributeSet::GetHealthAttribute(), EGameplayModOp::Override, InitialHealth});
@@ -2098,7 +2103,7 @@ namespace Engine {
 }
 ```
 
-**검사 근거**　`Source/Engine/Private/AbilitySystem/GASChecks.cpp`의 `CheckCharacterBase`에서 위 세 경우를 확인했다. Instant Override는 기존 Health 35를 100으로 덮어썼고 피해 20을 받은 뒤 Base·Current 모두 80이 됐다. Infinite 보너스 +10을 따로 적용한 경우 Base는 60 → 40, Current는 70 → 50 → 보너스 제거 후 40이었다. 반복 피해에도 Dead Count와 Death Event 횟수는 각각 1이었다.
+**검사 근거**　`Source/Engine/Private/AbilitySystem/GASChecks.cpp`의 `CheckCharacterBase`에서 위 세 경우를 확인했다. Instant Override는 기존 Health 35를 100으로 덮어썼고 피해 20을 받은 뒤 Base·Current 모두 80이 됐다. Infinite 보너스 +10을 따로 적용한 경우 Base는 60 → 40, Current는 70 → 50 → 보너스 제거 후 40이었다. 반복 피해에도 Dead Count와 Death Event 횟수는 각각 1이었다. 필수 값 누락은 거부됐고, 체력 1000으로 부활한 뒤 다시 사망하면 Death Event가 한 번 더 발생했다.
 
 ## 공통과 파트별을 나누는 기준
 
@@ -2175,11 +2180,13 @@ namespace Engine {
 ## 보스·잡몹 담당자가 시작할 때
 
 1. **고유 스탯**　부모를 상속한 파생 Set을 만들고 ASC에서 `InitAttributeSet<T>()`로 등록한다. 고유 스탯이 없다면 부모 Set만 쓴다.
-2. **캐릭터 초기화**　권장 위치는 캐릭터의 부모 BeginPlay 호출 후 ASC가 플레이 중이고 Set 등록이 끝난 시점이다. `AddLooseGameplayTag`로 종류 하나를 붙이고 `ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass()))`를 한 번 호출한다. 캐릭터에 자동 적용되지는 않는다.
+2. **캐릭터 초기화**　권장 위치는 캐릭터의 부모 BeginPlay 호출 후 ASC가 플레이 중이고 Set 등록이 끝난 시점이다. `AddLooseGameplayTag`로 종류 하나를 붙이고 `auto Init = ASC->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass());`로 Spec을 만든다. `Init.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 1000.f);`로 체력을 지정한 뒤 `bool Applied = false;`와 `ASC->ApplyGameplayEffectSpecToSelf(Init, &Applied);`로 적용하고 성공 여부를 확인한다. 캐릭터에 자동 적용되지는 않는다.
 3. **첫 공격**　[구현 4단계의 MeleeSlash](#step-4)와 [강공격 만들기](#heavy)를 참고해 전용 Ability를 만들고 `GiveAbility`로 부여한다. 데모의 Set·Tag·GE 참조는 게임용으로 교체한다.
 4. **피해 전달**　Hit Notify에서 대상을 거른다. 공격자 ASC의 `MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass())`으로 Spec을 만들고 `Spec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage)`로 양수 피해량을 넣는다.
 5. **적중 연출**　`bool Applied = false;`를 준비하고 `ASC->ApplyGameplayEffectSpecToTarget(Spec, TargetASC, &Applied)`를 호출한다. Instant는 활성 Handle이 남지 않으므로 Applied로 성공을 확인한 뒤 파트 전용 Cue를 재생한다.
 6. **사망 후처리**　전투 시작 전에 대상 ASC의 `GetGameplayEventDelegate(TAG_Event_Death)`에 콜백을 등록한다. 이때 이미 State.Dead가 붙어 있으므로 보스는 클리어, 잡몹은 제거를 처리한다. 공격 취소와 늦은 Notify 무시도 각 파트가 연결한다.
+
+7. **판단과 패턴**　Ability는 C++로 만들고 보스·몬스터의 요청 시점과 패턴은 Lua로 작성한다. [05 · Lua에서 GAS 사용하기](#lua-gas)를 참고한다.
 
 ## 첫 통합에서 함께 확인할 것
 
@@ -2190,11 +2197,123 @@ namespace Engine {
 5. 강화 두 개 중 하나를 제거한다. 남은 강화와 상태 아이콘이 유지되고, 마지막 GE가 끝나면 Current Value가 복원되는지 확인한다.
 6. 주기 GE를 적용한 직후 Ability를 끝내거나 회수한다. 주기 실행은 이어지고, GE를 직접 해제하면 추가 실행과 Looping Cue가 함께 멈추는지 확인한다.
 
-## 팀 결정 필요
+## 팀 결정 사항
 
-| 항목 | 통합 전에 정할 선택지 |
+| 항목 | 결정 내용 또는 남은 선택지 |
 | --- | --- |
-| 방어력 | 공통 피해 GE의 Execution과 부모 AttributeSet 중 어디에서 방어력을 반영할지 정한다. 한 곳에서만 계산한다. |
-| 다단히트 | 같은 대상을 공격당 한 번만 맞힐지, Hit Notify마다 다시 맞힐지 정한다. 각 Ability의 적중 기록만 바뀐다. |
-| Lua | 입력·AI의 Ability 요청을 C++로만 처리할지, Lua에서도 호출할지 정한다. Lua를 쓰면 ASC 호출 바인딩을 추가하고 공통 GE는 유지한다. |
-| Mana·AttackPower 위치 | 두 Attribute를 각각 판단한다. 다른 파트의 계산식이 읽으면 부모에, 자기 파트만 읽으면 파생 Set에 둔다. |
+| 방어력 · 결정 필요 | 공통 피해 GE의 Execution과 부모 AttributeSet 중 어디에서 방어력을 반영할지 정한다. 한 곳에서만 계산한다. |
+| 다단히트 · 결정 필요 | 같은 대상을 공격당 한 번만 맞힐지, Hit Notify마다 다시 맞힐지 정한다. 각 Ability의 적중 기록만 바뀐다. |
+| Lua · 확정 | C++ Ability, Lua에서 호출·패턴. 공통 GE를 그대로 사용한다. |
+| Mana·AttackPower 위치 · 결정 필요 | 두 Attribute를 각각 판단한다. 다른 파트의 계산식이 읽으면 부모에, 자기 파트만 읽으면 파생 Set에 둔다. |
+
+---
+
+<a id="lua-gas"></a>
+
+# Lua에서 GAS 사용하기
+
+**Ability는 C++로 만든다. Lua는 언제 어떤 Ability를 요청할지 결정한다.** 보스의 페이즈 전환이나 몬스터의 거리 판단은 Lua에, Cost·Cooldown·Notify·적중 판정·피해 GE·Cue는 각 파트의 C++ Ability에 둔다. Lua로 Ability 자체를 정의하는 브리지는 없다.
+
+## 시작 전에 준비할 것
+
+1. [팀 협업 규칙](#team)을 따라 캐릭터에 ASC를 붙이고 부모 또는 파생 AttributeSet 하나를 초기화한다. 예제에서는 플레이어에도 ASC와 `Character.Player`가 필요하다.
+2. 몬스터 담당자가 C++ 공격 Ability와 `Ability.Attack.Monster.Melee` Tag를 만들고, 그 Tag를 AbilityTags에 넣은 뒤 몬스터 ASC에 Ability를 부여한다. **이 공격과 Tag는 저장소에 없다.** 기존 공격을 쓰려면 예제의 `attack`을 실제 등록한 이름으로 바꾼다.
+3. 몬스터에 Lua Script Component를 붙이고 `Scripts/MonsterCombat.lua`를 지정한다. 예제는 컴포넌트의 BeginPlay 순서에 의존하지 않도록 첫 Tick에서 초기화한다.
+
+## Lua API
+
+`local asc = Actor:GetAbilitySystem()`으로 시작한다. Actor와 ASC는 약한 참조다. 유효하지 않은 Actor, ASC가 없는 Actor, 플레이가 끝난 ASC를 사용하면 Lua 오류가 난다. `?`는 생략 가능하거나 nil일 수 있다는 뜻이다.
+
+| 호출 | 반환 | 용도 |
+| --- | --- | --- |
+| `actor:GetAbilitySystem()` | AbilitySystem | 해당 Actor의 ASC 핸들 |
+| `asc:HasTag(tag)` | boolean | 하위 Tag도 포함해 검사 |
+| `asc:GetTagCount(tag)` | integer | 현재 Count |
+| `asc:AddLooseTag(tag)` | 없음 | Loose Count 추가 |
+| `asc:RemoveLooseTag(tag)` | 없음 | Loose Count 하나 제거 |
+| `asc:GetBase(attribute)` | number | Base Value |
+| `asc:GetCurrent(attribute)` | number | Current Value |
+| `asc:GiveAbility(className)` | AbilityHandle | C++ Ability 부여 |
+| `asc:RemoveAbility(handle)` | boolean | 부여한 ASC에서 회수 |
+| `asc:TryActivateAbilityByTag(tag)` | string | Success, OnCooldown, TagsBlocked, NotGranted 등 |
+| `asc:CancelAbilitiesWithTag(tag)` | 없음 | 일치하는 활성 Ability 취소 |
+| `asc:IsAbilityActive(tag)` | boolean | 일치하는 Ability 중 하나라도 활성인지 검사 |
+| `asc:ApplyEffectToSelf(className, values?)` | boolean, EffectHandle? | 자신에게 적용 |
+| `asc:ApplyEffectToTarget(target, className, values?)` | boolean, EffectHandle? | 대상 Actor에 적용 |
+| `asc:RemoveEffect(handle)` | boolean | 대상 ASC에서 지속 GE 제거 |
+| `asc:OnTagChanged(tag, callback)` | GASSubscription | Count가 바뀔 때마다 호출 |
+| `asc:OnAttributeChanged(attribute, callback)` | GASSubscription | Current 변경 전후 값 |
+| `asc:OnGameplayEvent(tag, callback)` | GASSubscription | Gameplay Event 수신 |
+| `subscription:Disconnect()` | 없음 | 구독 해제. 이미 해제된 경우에도 호출 가능 |
+
+### 이름과 결과 읽기
+
+- Tag는 등록된 문자열을 쓴다. Attribute는 `UCharacterBaseAttributeSet.Health`처럼 클래스명과 Attribute 이름을 점으로 연결한다. 파생 Set의 고유 Attribute도 같은 형식이다. **체력은 GE로만 변경한다.** 직접 설정하는 Lua API는 없다.
+- 클래스 이름은 등록된 C++ 파생 클래스명이다. 잘못된 Tag·클래스·Attribute, 대상에 없는 Attribute 조회는 Lua 오류다. Ability 활성화 실패는 결과 문자열로 구분한다. `Success`는 요청이 받아들여졌다는 뜻이다.
+- SetByCaller는 `{ ["Data.MaxHealth"] = 1000 }`처럼 등록된 Tag와 유한한 숫자로 전달한다. 필수 값 누락 등 GE 적용 거부 시 `false, nil`, Instant 성공 시 `true, nil`, 지속 GE 성공 시 `true, handle`을 받는다. 지속 GE는 적용받은 ASC에서 제거한다.
+
+### 구독 수명과 콜백
+
+- BeginPlay나 Tick 등 실행 중인 인스턴스에서 구독한다. Tag 콜백은 `function(count)`, Attribute 콜백은 `function(old, new)`, Event 콜백은 `function(payload)`다.
+- `payload.Instigator`와 `payload.Target`은 약한 Actor 핸들이다. 사용 전에 `:IsValid()`로 확인한다. `payload.EventMagnitude`는 숫자다.
+- 구독은 등록한 스크립트에 속한다. 필요가 끝나면 반환받은 토큰의 `:Disconnect()`를 호출한다. 토큰 변수를 버리는 것만으로는 해제되지 않는다. 인스턴스 종료·핫 리로드 교체·액터 파괴·PIE 종료 때 자동으로 정리된다.
+- 콜백은 동기적으로 실행되며 GAS를 다시 호출할 수 있다. 같은 이벤트를 무한히 재발생시키지 않는다. 콜백 오류나 중첩 한도 초과 시 해당 인스턴스가 멈추고 구독이 해제된다.
+
+## 몬스터 패턴 예제
+
+첫 Tick에서 종류를 표시하고 MaxHealth가 0일 때만 체력을 1000으로 초기화한다. 핫 리로드 후에도 남은 체력이 유지된다. 0.2초마다 살아 있는 플레이어가 거리 1.5 안에 있는지 확인한다. 실제 적중 여부는 C++ Ability가 타격 시점에 다시 판정한다.
+
+`Templates/ThirdPerson/Content/Scripts/MonsterCombat.lua` · 소스 원문
+
+```lua
+-- C++: attach an ASC, initialize a CharacterBase set and grant an attack
+-- with the registered Tag below. The C++ Ability owns hit tests and damage.
+local attack = "Ability.Attack.Monster.Melee"
+local asc, death
+local stopped = false
+local delay = 0
+
+function Tick(dt)
+    if stopped then return end
+    -- Wait until all components have completed BeginPlay.
+    if not asc then
+        asc = Actor:GetAbilitySystem()
+        if asc:HasTag("State.Dead") then
+            stopped = true
+            return
+        end
+        death = asc:OnGameplayEvent("Event.Death", function(payload)
+            stopped = true
+        end)
+        if not asc:HasTag("Character.Monster") then
+            asc:AddLooseTag("Character.Monster")
+        end
+        -- Hot reload must not refill a living monster's health.
+        if asc:GetBase("UCharacterBaseAttributeSet.MaxHealth") == 0 then
+            local ok = asc:ApplyEffectToSelf("GE_CharacterBase_Init", { ["Data.MaxHealth"] = 1000 })
+            assert(ok, "Monster initialization failed")
+        end
+    end
+    delay = delay - dt
+    if stopped or delay > 0 then return end
+    delay = 0.2
+    local player = World.GetPlayerPawn()
+    if not player or not player:IsValid() then return end
+    local offset = player:GetActorLocation() - Actor:GetActorLocation()
+    if offset:Length() > 1.5 then return end
+    local target = player:GetAbilitySystem()
+    if not target:HasTag("Character.Player") or target:HasTag("State.Dead") then return end
+    if not asc:IsAbilityActive(attack) then
+        local result = asc:TryActivateAbilityByTag(attack)
+        assert(result ~= "NotGranted", "Grant the monster attack in C++ first")
+    end
+end
+
+function EndPlay()
+    if death then death:Disconnect() end
+end
+```
+
+`Event.Death`를 받으면 패턴을 멈춘다. 이 예제는 부활 후 자동으로 재개하지 않는다. 부활을 쓰는 파트는 초기화 성공 후 패턴 상태도 다시 시작한다.
+
+타입 정의는 `Resources/Lua/Macaw.d.lua`, 바인딩은 `Source/Engine/Private/FLuaGASBindings.cpp`, 자체 검사는 같은 폴더의 `FLuaGASChecks.cpp`에 있다.
