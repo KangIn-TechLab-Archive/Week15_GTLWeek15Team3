@@ -59,6 +59,7 @@ namespace Engine {
         void SendGameplayEvent(const FGameplayTag& Tag, FGameplayEventData Data);
         UAbilitySystemComponent* GetAbilitySystemComponent() const { return mOwner; }
         AActor* GetAvatarActor() const;
+        Uint64 GetActivationSerial() const { return mActivationSerial; }
         const FGameplayAbilitySpecHandle& GetSpecHandle() const { return mHandle; }
 
     private:

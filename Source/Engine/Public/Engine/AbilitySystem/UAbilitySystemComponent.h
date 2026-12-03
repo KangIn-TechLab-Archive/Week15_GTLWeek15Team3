@@ -79,10 +79,13 @@ namespace Engine {
         bool AreAbilityTagsBlocked(const FGameplayTagContainer& AbilityTags) const;
         CoreUObject::TDelegate<FGameplayAbilitySpecHandle, bool> mOnAbilityEnded;
         FOnGameplayEvent& GetGameplayEventDelegate(const FGameplayTag& Tag);
+        Int32 HandleGameplayEvent(const FGameplayTag& Tag, const FGameplayEventData& Payload);
+        void HandleAnimNotify(const Core::FString& NotifyName);
 
     private:
         friend class UGameplayAbility;
         Core::TArray<FGameplayAbilitySpec> mAbilitySpecs;
+        std::unordered_map<FGameplayTag, Core::TArray<FGameplayAbilitySpecHandle>> mEventTriggeredAbilities;
         std::unordered_map<Core::FString, FGameplayAbilitySpecHandle> mAnimatingAbility;
         std::unordered_map<FGameplayTag, std::unique_ptr<FOnGameplayEvent>> mGameplayEventDelegates;
         // Reentrant calls may append to arrays. Keep handles, never array references across callbacks.

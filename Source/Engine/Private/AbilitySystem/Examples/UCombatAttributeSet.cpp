@@ -1,5 +1,8 @@
 #include "Engine/AbilitySystem/Examples/UCombatAttributeSet.h"
 
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AActor.h"
 #include <algorithm>
 
 namespace Engine {
@@ -23,6 +26,16 @@ namespace Engine {
         }
         const float Damage = GetDamage();
         InitDamage(0.f);
-        SetHealth(GetHealth() - Damage);
+        const float Before = GetHealth();
+        SetHealth(Before - Damage);
+        // A Health change delegate may itself have delivered lethal damage.
+        if (Before > 0 && GetHealth() <= 0 && Data.Target.IsPlaying() &&
+            !Data.Target.HasMatchingGameplayTag(TAG_State_Dead)) {
+            FGameplayEventData Event;
+            Event.Instigator = Data.EffectSpec.Instigator;
+            Event.Target = CoreUObject::MakeObjectRef(GetOwningActor());
+            Event.EventMagnitude = Damage;
+            Data.Target.HandleGameplayEvent(TAG_Event_Death, Event);
+        }
     }
 }

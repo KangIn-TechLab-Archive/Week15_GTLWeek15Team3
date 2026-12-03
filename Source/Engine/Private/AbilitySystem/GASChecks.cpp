@@ -8,6 +8,8 @@
 #include "Engine/AbilitySystem/Examples/UCombatAttributeSet.h"
 #include "Engine/AbilitySystem/Examples/GE_Combat.h"
 #include "CoreUObject/Reflection/UClass.h"
+#include "Asset/FAssetManager.h"
+#include "Engine/ATestCharacter.h"
 #include "Engine/AActor.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UWorld.h"
@@ -247,10 +249,42 @@ namespace Engine {
         return true;
     }
 
+    static bool CheckDeath() {
+        Asset::FAssetManager Assets{"Templates/ThirdPerson/Content"};
+        FWorldContext Context{EWorldType::PIE};
+        auto* World = Context.GetWorld();
+        World->SetAssets(&Assets);
+        auto* Actor = World->SpawnActor(ATestCharacter::StaticClass());
+        GAS_CHECK(Actor && World->BeginPlay());
+        auto* ASC = UAbilitySystemComponent::Find(Actor);
+        GAS_CHECK(ASC && ASC->GetAttributeSet<UCombatAttributeSet>()->GetHealth() == 100);
+        int DeathEvents{}, ParentEvents{};
+        ASC->GetGameplayEventDelegate(TAG_Event_Death).Add([&](const FGameplayEventData& Event) {
+            if (Event.Target == Actor && ASC->HasMatchingGameplayTag(TAG_State_Dead)) ++DeathEvents;
+        });
+        ASC->GetGameplayEventDelegate(FGameplayTag::Find("Event")).Add([&](const auto&) { ++ParentEvents; });
+        GAS_CHECK(ASC->TryActivateAbilityByTag(TAG_Ability_Attack) == EAbilityActivationResult::Success);
+        GAS_CHECK(ASC->HasMatchingGameplayTag(TAG_State_Attacking));
+        auto Spec = ASC->MakeOutgoingSpec(GE_Damage::StaticClass());
+        Spec.SetSetByCallerMagnitude(TAG_Data_Damage, 200);
+        ASC->ApplyGameplayEffectSpecToSelf(Spec);
+        ASC->ApplyGameplayEffectSpecToSelf(Spec);
+        GAS_CHECK(DeathEvents == 1 && ParentEvents == 0);
+        GAS_CHECK(ASC->GetAttributeSet<UCombatAttributeSet>()->GetHealth() == 0);
+        GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_State_Attacking));
+        GAS_CHECK(ASC->FindAbilitySpecByTag(TAG_Ability_Death)->Instance->IsActive());
+        GAS_CHECK(ASC->TryActivateAbilityByTag(TAG_Ability_Attack) == EAbilityActivationResult::TagsBlocked);
+        World->EndPlay();
+        std::puts("[GAS] T10 PASS HP=0 Death=1 GA_Death active, attack cancelled/blocked");
+        return true;
+    }
+
+    bool RunGASGraphChecks();
+
     bool RunGASSelfTests() {
         return RunGameplayTagSelfTest() && CheckInstant() && CheckInstant() &&
                CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
-               CheckAbility(60) && CheckAbility(64);
+               CheckAbility(60) && CheckAbility(64) && CheckDeath() && RunGASGraphChecks();
     }
 }
 

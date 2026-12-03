@@ -26,6 +26,7 @@ namespace Engine {
     void UAbilitySystemComponent::BeginPlay() {
         if (mState == EState::Playing) return;
         mState = EState::Playing;
+        GetOwner()->GetOnAnimNotify().AddDynamic(this, &UAbilitySystemComponent::HandleAnimNotify);
         for (auto& Set : mAttributeSets) InitializeSet(*Set);
     }
 
@@ -39,6 +40,8 @@ namespace Engine {
                 RemoveActiveGameplayEffect(mActiveEffects[I].Handle);
             }
         }
+        GetOwner()->GetOnAnimNotify().RemoveAll(this);
+        mEventTriggeredAbilities.clear();
         mAbilitySpecs.clear();
         mAnimatingAbility.clear();
         mGameplayEventDelegates.clear();

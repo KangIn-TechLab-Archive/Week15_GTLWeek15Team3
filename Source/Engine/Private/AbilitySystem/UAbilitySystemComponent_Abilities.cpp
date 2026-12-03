@@ -21,6 +21,11 @@ namespace Engine {
         Spec.Handle = Handle;
         Spec.Instance->mHandle = Handle;
         Spec.Instance->mOwner = this;
+        for (const auto& Trigger : Spec.Instance->AbilityTriggers) {
+            if (!Trigger.IsValid()) continue;
+            auto& Handles = mEventTriggeredAbilities[Trigger];
+            if (Handles.empty() || Handles.back() != Handle) Handles.push_back(Handle);
+        }
         mAbilitySpecs.push_back(std::move(Spec));
         return Handle;
     }
@@ -45,6 +50,7 @@ namespace Engine {
         UWorld::FDispatchScope Scope{GetWorld()};
         FScopedEffectLock Lock{*this};
         Spec->bPendingRemove = true;
+        for (auto& [Tag, Handles] : mEventTriggeredAbilities) std::erase(Handles, Handle);
         Spec->Instance->CancelAbility();
         return true;
     }
