@@ -1,5 +1,6 @@
 #include "Engine/ATestCharacter.h"
 #include "Core/Input.h"
+#include "Core/Log/Log.h"
 #include "Core/Math/FQuat.h"
 #include "Core/Math/FRotator.h"
 #include "Core/Math/FTransform.h"
@@ -8,6 +9,12 @@
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/APlayerController.h"
+#include "Engine/AbilitySystem/Examples/GA_Death.h"
+#include "Engine/AbilitySystem/Examples/GA_MeleeSlash.h"
+#include "Engine/AbilitySystem/Examples/GE_Combat.h"
+#include "Engine/AbilitySystem/Examples/UCombatAttributeSet.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/Animation/UAnimGraphInstance.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Component/UCapsuleComponent.h"
@@ -23,6 +30,7 @@
 namespace Engine {
 
 	namespace {
+		DEFINE_LOG_CATEGORY_STATIC(LogCharacterAbilities, Log, All);
 		constexpr float DegreesToRadians = 3.14159265358979323846f / 180.0f;
 	}
 
@@ -101,6 +109,15 @@ namespace Engine {
 			}
 		}
 
+		auto* ASC = UAbilitySystemComponent::Find(this);
+		if (!ASC && AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>())) {
+			ASC = UAbilitySystemComponent::Find(this);
+		}
+		if (ASC && ASC->InitAttributeSet<UCombatAttributeSet>()) {
+			ASC->GiveAbility(GA_MeleeSlash::StaticClass());
+			ASC->GiveAbility(GA_Death::StaticClass());
+		}
+
 		UpdateAnimationParameters();
 	}
 
@@ -121,6 +138,21 @@ namespace Engine {
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
+
+		if (auto* ASC = UAbilitySystemComponent::Find(this)) {
+			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
+				const auto Result = ASC->TryActivateAbilityByTag(TAG_Ability_Attack_Melee);
+				MACAW_LOG(LogCharacterAbilities, Log, "GA_MeleeSlash: {}", ToString(Result));
+			}
+#ifdef _DEBUG
+			if (Input.WasPressed(Core::EKey::T, Core::EInputRoute::Game)) {
+				ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_Stun::StaticClass()));
+			}
+			if (Input.WasPressed(Core::EKey::Y, Core::EInputRoute::Game)) {
+				ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_PowerUp::StaticClass()));
+			}
+#endif
+		}
 
 		Engine::USpringArmComponent* Boom{GetCameraBoom()};
 		const FVector2 MouseDelta{Input.GetMouseDelta(Core::EInputRoute::Game)};
@@ -429,7 +461,8 @@ namespace Engine {
 		Mesh->SetAnimGraphBool("WantsAction", false);
 		Mesh->SetAnimGraphBool("WantsHit", false);
 		Mesh->SetAnimGraphBool("IsDancing", mDancing);
-		Mesh->SetAnimGraphBool("IsDead", false);
+		const auto* ASC = UAbilitySystemComponent::Find(this);
+		Mesh->SetAnimGraphBool("IsDead", ASC && ASC->HasMatchingGameplayTag(TAG_State_Dead));
 	}
 
 }
