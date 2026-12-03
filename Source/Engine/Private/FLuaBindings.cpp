@@ -733,6 +733,14 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 	World["RequestLevelTransition"] = [this](const Core::FString& TargetScenePath, sol::optional<Core::FString> TargetTag) {
 		return mWorld.RequestLevelTransition(TargetScenePath, TargetTag.value_or(Core::FString{}));
 	};
+	// 현재 월드와 세션을 공유하는 게임 인스턴스에서 마지막 로더 오류를 반복 조회
+	World["GetLastLevelTransitionError"] = [this]() -> sol::optional<Core::FString> {
+		const Engine::UGameInstance* GameInstance{mWorld.GetGameInstance()};
+		if (GameInstance == nullptr || GameInstance->GetLastLevelTransitionError().empty()) {
+			return sol::nullopt;
+		}
+		return GameInstance->GetLastLevelTransitionError();
+	};
 	World["RequestLevelTransitionWithLoadingScreen"] = [this](const Core::FString& TargetScenePath, sol::optional<Core::FString> TargetTag, sol::optional<Core::FString> WidgetAssetPath) {
 		Engine::FLevelTransitionRequest Request{};
 		Request.mMode = Engine::ELevelTransitionMode::LoadingScreen;

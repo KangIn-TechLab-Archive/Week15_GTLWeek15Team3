@@ -406,6 +406,12 @@ function Tasks:WaitUntil(Predicate) end
 
 World = {}
 
+--- 현재 세션에서 레벨 전환 로더가 마지막으로 보고한 실패 사유 반환. 기록이 없으면 nil 반환
+--- 조회와 월드 복구 후에도 값 유지. 새 요청 접수 시 초기화되며 즉시 거절된 요청은 이전 값 유지
+--- 요청이 겹치면 로더가 실패를 보고한 순서로 갱신
+---@return string?
+function World.GetLastLevelTransitionError() end
+
 --- 현재 월드의 첫 플레이어 컨트롤러가 빙의한 Pawn을 액터 참조로 반환
 --- 컨트롤러가 없거나 빙의한 Pawn이 없거나 파괴 대기 중이면 nil 반환
 ---@return MacawActor?
