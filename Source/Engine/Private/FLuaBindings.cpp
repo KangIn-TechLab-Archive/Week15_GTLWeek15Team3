@@ -11,6 +11,7 @@
 #include "Engine/ACharacter.h"
 #include "Engine/AGameMode.h"
 #include "Engine/AHUD.h"
+#include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/UGameInstance.h"
@@ -719,6 +720,19 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 			return FActorRef{CoreUObject::MakeObjectRef(Controller)};
 		}
 
+		return sol::nullopt;
+	};
+	World["GetPlayerPawn"] = [this]() -> sol::optional<FActorRef> {
+		// 맵 전환이나 재빙의 이후에도 현재 조종 대상을 얻기 위해 호출 시점의 월드에서 컨트롤러 조회
+		const Engine::APlayerController* Controller{mWorld.GetFirstPlayerController()};
+		if (Controller == nullptr) {
+			return sol::nullopt;
+		}
+
+		// 미빙의 및 파괴 대기 상태의 판정은 GetPawn()에 위임하고, 유효한 Pawn만 Lua 액터 참조로 전달
+		if (Engine::APawn* Pawn{Controller->GetPawn()}) {
+			return FActorRef{CoreUObject::MakeObjectRef(Pawn)};
+		}
 		return sol::nullopt;
 	};
 	World["GetHUD"] = [this]() -> sol::optional<FActorRef> {

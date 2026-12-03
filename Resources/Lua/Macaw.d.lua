@@ -388,6 +388,11 @@ function Tasks:WaitUntil(Predicate) end
 
 World = {}
 
+--- 현재 월드의 첫 플레이어 컨트롤러가 빙의한 Pawn을 액터 참조로 반환
+--- 컨트롤러가 없거나 빙의한 Pawn이 없거나 파괴 대기 중이면 nil 반환
+---@return MacawActor?
+function World.GetPlayerPawn() end
+
 ---@param Name string
 ---@return MacawActor?
 function World.FindActor(Name) end
