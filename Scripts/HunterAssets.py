@@ -12,6 +12,8 @@ LS = "plw_LongSword_100_"
 REQUIRED = (LS + "101", "plw_Hammer_100_105", LS + "147")
 CLIPS = {LS + f"{i:03d}" for i in (*range(1, 14), *range(101, 110), 112, 147, *range(151, 156))}
 CLIPS.update((*REQUIRED, "fbc_Damage_001_001"))
+CLIPS.update(LS + str(n) for n in (128,136,138))
+CLIPS.update(f"plw_Hammer_100_{i:03}" for i in (1,4,10,11,12,13,*range(101,121),134,136,138,140))
 AUDIO = {"121212951", "701037100", "428524109", "428658826"}
 
 
@@ -141,6 +143,8 @@ def main():
                 f.write(source.read_bytes())
     for media, source in audio.items():
         require((cache / (media + ".wav")).read_bytes() == source.read_bytes(), "Audio mismatch: " + media)
+    if any(not (cache / (name+".masset")).exists() for name in clips):
+        run("extend")
     verify(run("verify"), hack, clips, events)
 
 

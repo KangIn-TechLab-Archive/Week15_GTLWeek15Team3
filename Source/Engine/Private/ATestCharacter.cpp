@@ -185,7 +185,7 @@ namespace Engine {
 		Engine::USpringArmComponent* Boom{GetCameraBoom()};
 		const FVector2 MouseDelta{Input.GetMouseDelta(Core::EInputRoute::Game)};
 
-		if (Boom != nullptr) {
+		if (Boom != nullptr && !Combat.HammerEquipped()) {
 			if (std::fabs(MouseDelta.x) > 0.0001f) {
 				Boom->AddControlYawInput(MouseDelta.x * mLookSensitivity);
 			}

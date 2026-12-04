@@ -18,6 +18,7 @@ namespace Engine {
 			decltype(FGameplayEffectSpec::SetByCallerMagnitudes) Values;
 		};
 		float Health{}, MaxHealth{}, Spirit{}, SpiritLevel{};
+		FHunterLoadout Loadout;
 		bool Dead{}, CharacterDead{};
 		Core::TArray<FCooldown> Cooldowns;
 	};
@@ -27,6 +28,7 @@ namespace Engine {
 		if (!ASC || !ASC->IsPlaying() || !ASC->GetAttributeSet<UCharacterBaseAttributeSet>() ||
 			!ASC->GetAttributeSet<UHunterAttributeSet>()) return false;
 		auto Data = std::make_unique<FPlayerTravelData>();
+		Data->Loadout = ASC->GetAttributeSet<UHunterAttributeSet>()->Loadout;
 		Data->MaxHealth = ASC->GetNumericAttributeBase(UCharacterBaseAttributeSet::GetMaxHealthAttribute());
 		Data->Health = ASC->GetNumericAttributeBase(UCharacterBaseAttributeSet::GetHealthAttribute());
 		Data->Spirit = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetSpiritAttribute());
@@ -61,6 +63,7 @@ namespace Engine {
 		Stats->InitHealth(std::clamp(Data->Health, 0.f, Data->MaxHealth));
 		Hunter->InitSpirit(Data->Spirit);
 		Hunter->InitSpiritLevel(Data->SpiritLevel);
+		Hunter->Loadout = Data->Loadout;
 		if (Data->Dead) ASC->AddLooseGameplayTag(TAG_State_Dead);
 		if (Data->CharacterDead) ASC->AddLooseGameplayTag(TAG_Character_State_Dead);
 		const float Now = Target.GetWorld()->GetTimeSeconds();
