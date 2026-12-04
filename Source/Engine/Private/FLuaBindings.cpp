@@ -65,12 +65,7 @@ namespace {
     }
 
     Engine::UActorComponent* FindComponent(const Engine::AActor& Actor, const CoreUObject::UClass* Class) {
-        for (const auto& Component : Actor.GetComponents()) {
-            if (Component->IsA(Class)) {
-                return Component.get();
-            }
-        }
-        return nullptr;
+        return Actor.GetComponentByClass(Class);
     }
 
     Engine::UProjectileMovementComponent& ResolveMovement(const Engine::AActor& Actor) {

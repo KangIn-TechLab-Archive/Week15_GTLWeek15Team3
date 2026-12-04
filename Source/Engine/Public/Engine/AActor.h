@@ -93,6 +93,14 @@ namespace Engine {
          */
         const Core::TArray<std::unique_ptr<Engine::UActorComponent>>& GetComponents() const;
 
+        /** @brief 지정한 클래스 또는 파생 클래스의 첫 컴포넌트를 반환합니다. */
+        Engine::UActorComponent* GetComponentByClass(const CoreUObject::UClass* ComponentClass) const;
+
+        template <typename T>
+        T* GetComponentByClass() const {
+            return static_cast<T*>(GetComponentByClass(T::StaticClass()));
+        }
+
         FComponentCollisionDelegate& GetOnComponentCollision();
         FAnimNotifyDelegate& GetOnAnimNotify();
 
