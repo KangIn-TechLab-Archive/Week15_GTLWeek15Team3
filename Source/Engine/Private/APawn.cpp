@@ -5,6 +5,7 @@
  */
 
 #include "Engine/APawn.h"
+#include "Engine/APlayerController.h"
 
 namespace Engine {
 
@@ -39,7 +40,13 @@ namespace Engine {
 		mAutoPossessPlayer = AutoPossess;
 	}
 
+    APlayerState* APawn::GetPlayerState() const {
+        auto* Controller = mController.Get();
+        return Controller && UsesPlayerState() ? Controller->GetPlayerState() : nullptr;
+    }
+
     void APawn::EndPlay() {
+        if (auto* Controller = mController.Get()) Controller->UnPossess();
         mPendingMovementInput = {};
         mLastMovementInput = {};
 

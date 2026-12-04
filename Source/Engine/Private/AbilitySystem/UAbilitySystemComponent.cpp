@@ -1,6 +1,8 @@
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 
-#include "Engine/AActor.h"
+#include "Engine/APawn.h"
+#include "Engine/APlayerState.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
 #include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/UWorld.h"
@@ -15,6 +17,10 @@ namespace Engine {
 
     UAbilitySystemComponent* UAbilitySystemComponent::Find(const AActor* Actor) {
         if (!Actor || Actor->IsPendingDestroy()) return nullptr;
+        // Spatial queries must not hit the state actor as a second combatant.
+        if (Actor->IsA<APlayerState>()) return nullptr;
+        if (auto* Pawn = CoreUObject::Cast<APawn>(Actor))
+            if (auto* State = Pawn->GetPlayerState()) return State->GetAbilitySystemComponent();
         for (const auto& Component : Actor->GetComponents()) {
             if (Component->IsA<UAbilitySystemComponent>()) return static_cast<UAbilitySystemComponent*>(Component.get());
         }

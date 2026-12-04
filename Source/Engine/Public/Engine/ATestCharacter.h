@@ -26,6 +26,7 @@ namespace Engine {
 	public:
 		bool InitializeDefaultComponents() override;
 		void BeginPlay() override;
+		bool UsesPlayerState() const override { return !mEnableGASPlayerLab; }
 		void Tick(float DeltaTime) override;
 		void Input(const Core::FInput& Input, float DeltaTime) override;
 		void EndPlay() override;

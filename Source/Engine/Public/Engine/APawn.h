@@ -11,11 +11,21 @@
 #include "APawn.generated.h"
 
 namespace Engine {
+    class APlayerController;
+    class APlayerState;
 
     /** @brief 이동 컴포넌트와 공유하는 런타임 입력을 보관합니다. */
     UCLASS()
     class APawn : public Engine::AActor {
         GENERATED_BODY()
+        friend class APlayerController;
+        CoreUObject::TObjectRef<APlayerController> mController;
+
+    public:
+        APlayerState* GetPlayerState() const;
+        virtual bool UsesPlayerState() const { return true; }
+        virtual void OnPlayerStateReady() {}
+        virtual void OnPlayerStateDetached() {}
 
     public:
         /** @brief 월드 방향에 배율을 곱해 대기 입력에 더합니다. 합계는 유한한 경우에만 저장합니다. */

@@ -5,6 +5,8 @@
 #include "Engine/ACharacter.h"
 #include "Engine/AHUD.h"
 #include "Engine/APawn.h"
+#include "Engine/APlayerState.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/UWorld.h"
@@ -72,7 +74,23 @@ namespace Engine {
 			return false;
 		}
 
+		if (GetPawn() == InPawn) return true;
+		if (InPawn->mController.Get()) return false;
+		UWorld::FDispatchScope Scope{World};
+		if (InPawn->UsesPlayerState() && !GetPlayerState()) {
+			if (!World) return false;
+			auto* State = CoreUObject::Cast<APlayerState>(World->SpawnActor(APlayerState::StaticClass()));
+			if (!State || !State->GetAbilitySystemComponent()) return false;
+			mPlayerState = State;
+		}
+		UnPossess();
 		mPawn = InPawn;
+		InPawn->mController = this;
+		if (auto* State = InPawn->GetPlayerState()) {
+			auto* ASC = State->GetAbilitySystemComponent();
+			ASC->SetAvatarActor(InPawn);
+			if (ASC->IsPlaying() && InPawn->HasBegunPlay()) InPawn->OnPlayerStateReady();
+		}
 		mControlRotation = FRotator{InPawn->GetActorTransform().mRotation};
 
 		if (World != nullptr) {
@@ -94,7 +112,22 @@ namespace Engine {
 		return true;
 	}
 
+	APlayerState* APlayerController::GetPlayerState() const {
+		auto* State = mPlayerState.Get();
+		return State && !State->IsPendingDestroy() ? State : nullptr;
+	}
+
 	void APlayerController::UnPossess() {
+		UWorld::FDispatchScope Scope{GetWorld()};
+		if (auto* Pawn = mPawn.Get()) {
+			if (auto* State = Pawn->GetPlayerState()) {
+				State->GetAbilitySystemComponent()->SetAvatarActor(nullptr);
+				Pawn->OnPlayerStateDetached();
+			}
+			Pawn->mController = {};
+			Pawn->ConsumeMovementInputVector();
+			if (GetWorld() && GetWorld()->GetInputTarget() == Pawn) GetWorld()->SetInputTarget(nullptr);
+		}
 		mPawn = {};
 	}
 
