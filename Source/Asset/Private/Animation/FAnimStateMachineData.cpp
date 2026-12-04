@@ -158,7 +158,7 @@ namespace Asset {
     }
 
     const char* FAnimTransitionGraph::GetTitle(Asset::EAnimRuleNodeType Type) {
-        static constexpr const char* Titles[]{"Float", "Bool", "Get Float", "Get Bool", ">", ">=", "<", "<=", "==", "!=", "And", "Or", "Not", "State Time", "Time Remaining", "Finished"};
+        static constexpr const char* Titles[]{"Float", "Bool", "Get Float", "Get Bool", ">", ">=", "<", "<=", "==", "!=", "And", "Or", "Not", "State Time", "Time Remaining", "Finished", "Int", "Get Int"};
 
         return Type < Asset::EAnimRuleNodeType::Count ? Titles[static_cast<Index_t>(Type)] : "Unknown";
     }
@@ -197,7 +197,7 @@ namespace Asset {
 
     void FAnimTransitionGraph::RenameVariable(const Core::FString& OldName, const Core::FString& NewName) {
         for (auto& Node : mNodes) {
-            if ((Node.mType == Asset::EAnimRuleNodeType::GetFloat || Node.mType == Asset::EAnimRuleNodeType::GetBool) && Node.mName == OldName) {
+            if ((Node.mType == Asset::EAnimRuleNodeType::GetFloat || Node.mType == Asset::EAnimRuleNodeType::GetBool || Node.mType == Asset::EAnimRuleNodeType::GetInt) && Node.mName == OldName) {
                 Node.mName = NewName;
             }
         }
@@ -231,6 +231,9 @@ namespace Asset {
             Archive.Serialize("B", Node.mInputB);
             Archive.Serialize("Name", Node.mName);
             Archive.Serialize("Value", Node.mValue);
+            if (Type == static_cast<Uint32>(Asset::EAnimRuleNodeType::Int)) {
+                Archive.Serialize("IntValue", Node.mIntValue);
+            }
             Archive.Serialize("Bool", Node.mBoolValue);
             Archive.Serialize("X", Node.mX);
             Archive.Serialize("Y", Node.mY);

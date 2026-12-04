@@ -70,6 +70,8 @@ namespace Engine {
          * @brief 블렌드 공간 X 파라미터를 공급하는 Float 입력입니다.
          */
         Engine::FAnimFloatLink mXInput{};
+        float mY = 0.0f;
+        Engine::FAnimFloatLink mYInput{};
 
     private:
 

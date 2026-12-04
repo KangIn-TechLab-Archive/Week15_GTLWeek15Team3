@@ -13,8 +13,8 @@ namespace Asset {
     public:
         void SetWaitTime(float Seconds) { mWaitTime = Seconds; }
 
-        EBTNodeResult ExecuteTask() const override;
-        EBTNodeResult TickTask(float ElapsedSeconds) const override;
+        EBTNodeResult ExecuteTask(const FBTTaskContext& Context) const override;
+        EBTNodeResult TickTask(const FBTTaskContext& Context, float ElapsedSeconds, float DeltaTime) const override;
 
     private:
         float mWaitTime{5.0f};

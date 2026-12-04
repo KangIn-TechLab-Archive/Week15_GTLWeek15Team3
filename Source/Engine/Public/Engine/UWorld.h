@@ -445,7 +445,7 @@ namespace Engine {
          * @note 입력 방향을 내부에서 정규화합니다. 원점이 유한하지 않거나 방향을 정규화할 수 없으면 실패합니다.
          * @param[in] Ignored 광선 충돌에서 제외할 액터이며 nullptr이면 제외하지 않습니다.
          */
-        bool Raycast(const FRay& Ray, Engine::FWorldHit& Hit, const Engine::AActor* Ignored = nullptr) const;
+        bool Raycast(const FRay& Ray, Engine::FWorldHit& Hit, const Engine::AActor* Ignored = nullptr, bool (*Filter)(const Engine::AActor&) = nullptr) const;
 
         /**
          * @brief 광선과 처음 만나는 메시를 찾아 값으로 반환합니다.
@@ -454,7 +454,7 @@ namespace Engine {
          * @param[in] Ignored 건너뛸 액터이며 nullptr이면 모두 검사합니다.
          * @return 찾은 결과이며, 맞은 것이 없으면 액터 핸들이 유효하지 않습니다.
          */
-        Engine::FWorldHit Raycast(const FVector& Origin, const FVector& Direction, const Engine::AActor* Ignored) const;
+        Engine::FWorldHit Raycast(const FVector& Origin, const FVector& Direction, const Engine::AActor* Ignored, bool (*Filter)(const Engine::AActor&) = nullptr) const;
 
         /**
          * @brief 이름으로 살아 있는 액터를 찾습니다.

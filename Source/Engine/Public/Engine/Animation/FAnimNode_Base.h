@@ -205,7 +205,7 @@ namespace Engine {
         /**
          * @brief 문자열 값 또는 외부 Float·Bool 값 포인터를 보관하는 디버그 값입니다.
          */
-        std::variant<Core::FString, Engine::FAnimNodeFloatValue, bool*> mValue{};
+        std::variant<Core::FString, Engine::FAnimNodeFloatValue, bool*, Int32*> mValue{};
     };
 
     /**

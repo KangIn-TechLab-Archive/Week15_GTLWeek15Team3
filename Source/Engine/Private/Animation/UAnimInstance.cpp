@@ -367,6 +367,15 @@ namespace Engine {
     void UAnimInstance::GetDebugVariables(Core::TArray<Engine::FAnimNodeValue>&) {
     }
 
+    bool UAnimInstance::TryGetNumericVariable(const Core::FString& Name, double& Value) const {
+        if (!HasGraphVariable(Name, false)) {
+            return false;
+        }
+
+        Value = GetFloatVariable(Name);
+        return true;
+    }
+
     float UAnimInstance::GetFloatVariable(const Core::FString&) const {
         return 0.0f;
     }

@@ -29,7 +29,7 @@ namespace Engine {
         mRootTree = Tree;
     }
 
-    bool UBehaviorTreeComponent::StartTree(Asset::UBehaviorTree& Tree) {
+    bool UBehaviorTreeComponent::StartTree(Asset::UBehaviorTree& Tree, Engine::EBTExecutionMode Mode) {
         if (!InitializeTree(Tree)) {
             return false;
         }
@@ -38,6 +38,7 @@ namespace Engine {
         Engine::UBrainComponent::StartLogic();
         mRootTree = &Tree;
         mTreeToStart = &Tree;
+        mExecutionMode = Mode;
         return true;
     }
 
@@ -59,7 +60,16 @@ namespace Engine {
     }
 
     void UBehaviorTreeComponent::StopLogic() {
+        if (!mExecutionStack.empty()) {
+            const FCompositeExecution& Frame = mExecutionStack.back();
+            const Asset::UBTCompositeNode* Composite = Frame.Node.Get();
+            const Asset::UBTNode* Child = Composite != nullptr ? Composite->GetChildNode(Frame.ActiveChild) : nullptr;
+            if (const Asset::UBTTaskNode* Task = CoreUObject::Cast<Asset::UBTTaskNode>(Child)) {
+                Task->AbortTask(MakeTaskContext());
+            }
+        }
         mExecutionStack.clear();
+        mTaskMemory.reset();
         mTaskElapsedSeconds = 0.0f;
         mPendingStateTreeEvents.clear();
         mStateTreeInstance.Stop();
@@ -135,21 +145,31 @@ namespace Engine {
 
             // 새 Task는 시작 함수를 한 번 호출하고 경과 시간은 0부터 계산합니다.
             mTaskElapsedSeconds = 0.0f;
+            mTaskMemory.reset();
             const Asset::UBTTaskNode* Task = CoreUObject::Cast<Asset::UBTTaskNode>(Child);
             Result = Task != nullptr ? ExecuteTask(*Task) : Asset::EBTNodeResult::Failed;
         }
 
         if (mExecutionStack.empty()) {
             // 루트까지 완료되면 이번 트리 실행을 종료합니다.
-            StopLogic();
+            if (mExecutionMode == Engine::EBTExecutionMode::SingleRun) {
+                StopLogic();
+            } else {
+                mTaskMemory.reset();
+                mTaskElapsedSeconds = 0.0f;
+            }
         }
+    }
+
+    Asset::FBTTaskContext UBehaviorTreeComponent::MakeTaskContext() {
+        return {GetOwner(), GetBlackboardComponent(), mTaskMemory};
     }
 
     Asset::EBTNodeResult UBehaviorTreeComponent::ExecuteTask(const Asset::UBTTaskNode& Task) {
         const Asset::UBTTask_RunStateTree* StateTreeTask = CoreUObject::Cast<Asset::UBTTask_RunStateTree>(&Task);
 
         if (StateTreeTask == nullptr) {
-            return Task.ExecuteTask();
+            return Task.ExecuteTask(MakeTaskContext());
         }
 
         const Asset::UStateTree* Tree = StateTreeTask->GetStateTree();
@@ -158,7 +178,7 @@ namespace Engine {
 
     Asset::EBTNodeResult UBehaviorTreeComponent::TickTask(const Asset::UBTTaskNode& Task, float DeltaTime) {
         if (!Task.IsA<Asset::UBTTask_RunStateTree>()) {
-            return Task.TickTask(mTaskElapsedSeconds);
+            return Task.TickTask(MakeTaskContext(), mTaskElapsedSeconds, DeltaTime);
         }
 
         Core::TArray<Core::FName> Events;

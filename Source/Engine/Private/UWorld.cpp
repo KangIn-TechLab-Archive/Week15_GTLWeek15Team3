@@ -926,7 +926,7 @@ namespace Engine {
     /**
      * @brief 월드 프리미티브의 메시를 검사하여 광선에 가장 가까운 충돌을 찾습니다.
      */
-    bool Engine::UWorld::Raycast(const FRay& Ray, Engine::FWorldHit& Hit, const Engine::AActor* Ignored) const {
+    bool Engine::UWorld::Raycast(const FRay& Ray, Engine::FWorldHit& Hit, const Engine::AActor* Ignored, bool (*Filter)(const Engine::AActor&)) const {
         const Core::FScopedStatTimer StatTimer{Engine::EngineStats::Raycast};
         FRay NormalizedRay{Ray};
 
@@ -943,7 +943,7 @@ namespace Engine {
 			}
 
 			for (const auto& Actor : Level->GetActors()) {
-				if (Actor->IsPendingDestroy() || Actor.get() == Ignored) {
+				if (Actor->IsPendingDestroy() || Actor.get() == Ignored || (Filter != nullptr && !Filter(*Actor))) {
 					continue;
 				}
 
@@ -964,10 +964,10 @@ namespace Engine {
     /**
      * @brief 광선과 처음 만나는 메시를 찾아 값으로 반환합니다.
      */
-    Engine::FWorldHit Engine::UWorld::Raycast(const FVector& Origin, const FVector& Direction, const Engine::AActor* Ignored) const {
+    Engine::FWorldHit Engine::UWorld::Raycast(const FVector& Origin, const FVector& Direction, const Engine::AActor* Ignored, bool (*Filter)(const Engine::AActor&)) const {
         Engine::FWorldHit Hit{};
 
-        Raycast(FRay{Origin, Direction}, Hit, Ignored);
+        Raycast(FRay{Origin, Direction}, Hit, Ignored, Filter);
 
         return Hit;
     }

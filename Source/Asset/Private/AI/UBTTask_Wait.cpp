@@ -4,11 +4,11 @@
 
 namespace Asset {
 
-    EBTNodeResult UBTTask_Wait::ExecuteTask() const {
-        return TickTask(0.0f);
+    EBTNodeResult UBTTask_Wait::ExecuteTask(const FBTTaskContext& Context) const {
+        return TickTask(Context, 0.0f, 0.0f);
     }
 
-    EBTNodeResult UBTTask_Wait::TickTask(float ElapsedSeconds) const {
+    EBTNodeResult UBTTask_Wait::TickTask(const FBTTaskContext&, float ElapsedSeconds, float) const {
         if (!std::isfinite(mWaitTime) || !std::isfinite(ElapsedSeconds)) {
             return EBTNodeResult::Failed;
         }

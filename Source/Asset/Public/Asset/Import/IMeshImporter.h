@@ -12,6 +12,7 @@
 #include "Asset/Import/FMeshImportResult.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -97,9 +98,11 @@ namespace Asset {
          * @return 원본 읽기와 임포트 결과 수집에 성공하면 true이며 실패하면 Error에 원인을 기록하고 false입니다.
          * @details 형상 검증과 기본 슬롯·서브메시 및 경계 계산은 결과를 에셋에 적용하는 SetMeshData에서 수행합니다.
          */
-        bool Import(Asset::FMeshImportResult& Result, Core::FString& Error);
+        bool Import(Asset::FMeshImportResult& Result, Core::FString& Error, std::function<void(std::string_view, float)> Progress = {});
 
     protected:
+        void ReportProgress(std::string_view Message, float Fraction = -1.0f) const;
+
         /**
          * @brief 가져오는 원본 파일 경로를 조회합니다.
          * @return Import 시작 후에는 절대 경로로 정규화된 원본 경로의 읽기 전용 참조입니다.
@@ -165,6 +168,7 @@ namespace Asset {
          * @brief 가져올 원본 메시 파일 경로입니다.
          */
         std::filesystem::path mSourcePath{};
+        std::function<void(std::string_view, float)> mProgress{};
 
         /**
          * @brief 상대 텍스처 경로를 해석할 원본 파일의 디렉터리입니다.

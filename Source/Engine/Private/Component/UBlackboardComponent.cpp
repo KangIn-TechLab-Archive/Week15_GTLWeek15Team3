@@ -11,6 +11,11 @@ namespace Engine {
         }
 
         mBoolValues.swap(Values);
+        mVectorValues.clear();
+        mVectorValues.reserve(Data.GetVectorKeys().size());
+        for (const Core::FName& Key : Data.GetVectorKeys()) {
+            mVectorValues.emplace(Key, std::nullopt);
+        }
         mHasKeyDefinitions = true;
     }
 
@@ -29,6 +34,24 @@ namespace Engine {
         }
 
         OutValue = Found->second;
+        return true;
+    }
+
+    void UBlackboardComponent::SetValueAsVector(const Core::FName& Key, const FVector& Value) {
+        if (mHasKeyDefinitions && !mVectorValues.contains(Key)) {
+            return;
+        }
+
+        mVectorValues.insert_or_assign(Key, Value);
+    }
+
+    bool UBlackboardComponent::TryGetValueAsVector(const Core::FName& Key, FVector& OutValue) const {
+        const auto Found = mVectorValues.find(Key);
+        if (Found == mVectorValues.end() || !Found->second.has_value()) {
+            return false;
+        }
+
+        OutValue = *Found->second;
         return true;
     }
 

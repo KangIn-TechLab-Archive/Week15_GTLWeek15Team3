@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Macaw AI · 행동 트리와 StateTree</title>
+<title>Macaw AI · Behavior Tree와 StateTree</title>
 <style>
   :root { color-scheme: light; --ink:#162338; --muted:#526176; --paper:#f3f6fa; --white:#fff; --line:#d5deea; --navy:#111e32; --mint:#a8f0de; --teal:#0c675b; --active:#e2f7f0; --violet:#49408d; --lavender:#f0edff; }
   * { box-sizing:border-box; }
@@ -70,7 +70,7 @@
 <header>
   <div class="shell">
     <strong>MACAW ENGINE</strong>
-    <h1>행동 트리와 StateTree</h1>
+    <h1>Behavior Tree와 StateTree</h1>
     <p>경비병 AI를 예로 들어 행동 선택, 계층형 상태 전환, 게임 이벤트를 연결하는 방법을 살펴봅니다.</p>
   </div>
 </header>
@@ -80,7 +80,7 @@
 <main class="shell">
   <section id="architecture">
     <h2>클래스 구조</h2>
-    <p class="lead">여러 NPC가 Asset의 정의를 공유하고, Engine의 컴포넌트와 실행 인스턴스가 NPC별 진행 상태를 보관합니다.</p>
+    <p class="lead">여러 NPC가 Asset의 정의를 공유하고, Engine의 <code>UBehaviorTreeComponent</code>와 <code>FStateTreeInstance</code>가 NPC별 진행 상태를 보관합니다.</p>
     <div class="grid">
       <article class="card">
         <h3>Asset 모듈 · 공유 정의</h3>
@@ -113,15 +113,15 @@
               <li><code>UBlackboardComponent</code> → NPC별 키 값</li>
             </ul>
           </li>
-          <li><code>FStateTreeInstance</code> → 활성 상태, 실행 중인 상태 Task, 전체 실행 결과</li>
+          <li><code>FStateTreeInstance</code> → 활성 상태, 실행 중인 <code>UStateTreeTask</code>, 전체 실행 결과</li>
         </ul>
         <div class="facts"><code>Selector</code>는 자식이 실패하면 다음 후보를 고르고, <code>Sequence</code>는 자식이 성공하면 다음 단계로 넘어갑니다. 컴포넌트가 선택된 Task를 실행하고 결과를 부모에 돌려줍니다.</div>
       </article>
     </div>
     <div class="links">
       <a href="../Source/Asset/Public/Asset/AI/UBehaviorTree.h">UBehaviorTree</a>
-      <a href="../Source/Engine/Private/Component/UBehaviorTreeComponent.cpp">Behavior Tree 실행기</a>
-      <a href="../Source/Engine/Private/AI/FStateTreeInstance.cpp">StateTree 실행 인스턴스</a>
+      <a href="../Source/Engine/Private/Component/UBehaviorTreeComponent.cpp">UBehaviorTreeComponent</a>
+      <a href="../Source/Engine/Private/AI/FStateTreeInstance.cpp">FStateTreeInstance</a>
     </div>
   </section>
   <section id="why">
@@ -147,7 +147,7 @@ Recover  ── LowHealth ──▶ Retreat</pre>
     <details><summary>구현하면서 정한 실행 규칙</summary>
       <p><strong>언리얼에서 참고한 구조</strong>는 Composite의 다음 자식 선택 함수와, Behavior Tree 안의 <code>Run State Tree</code>가 별도의 StateTree를 실행하고 결과를 부모에 보고하는 방식입니다.</p>
       <p><strong>다음 자식 선택</strong>은 Composite의 <code>GetNextChildHandler()</code>가 맡습니다. 컴포넌트가 실행 스택을 관리하므로, 중첩 Sequence가 실패하면 바깥 Selector가 그 결과를 받고 대체 가지로 넘어갈 수 있습니다. 순환 연결은 <code>AddChild()</code>에서 거부합니다.</p>
-      <p><strong>상태 전환</strong>은 현재 상태에서 부모 방향으로 탐색합니다. 전환 시 공통 조상은 유지하고, 이탈 Task는 자식부터, 진입 Task는 부모부터 호출합니다.</p>
+      <p><strong>상태 전환</strong>은 현재 상태에서 부모 방향으로 탐색합니다. 전환 시 공통 조상은 유지하고, <code>ExitState()</code>는 자식부터, <code>EnterState()</code>는 부모부터 호출합니다.</p>
       <p><strong>실행 시간</strong>은 Task 종류에 맞춰 전달합니다. Behavior Tree의 일반 Task는 시작 이후 누적 시간을 받고, StateTree Task는 프레임의 <code>DeltaTime</code>을 받습니다.</p>
       <p><strong>Blackboard 초기화</strong>는 구현을 단순하게 유지하기 위해 정의가 있는 트리를 시작할 때마다 수행합니다. 기존 값은 다시 <code>false</code>로 초기화됩니다.</p>
     </details>
@@ -190,7 +190,7 @@ Recover  ── LowHealth ──▶ Retreat</pre>
       <div class="step-label" id="step-label">1 / 5 · 교전 조건 확인</div>
       <p id="step-detail">Selector가 교전 Sequence의 첫 Task를 실행합니다.</p>
       <div class="result">
-        <span>행동 트리 결과 <output id="bt-result">탐색 중</output></span>
+        <span>Behavior Tree 결과 <output id="bt-result">탐색 중</output></span>
         <span>StateTree 활성 상태 <output id="active-state">없음</output></span>
       </div>
     </div>
@@ -200,7 +200,7 @@ Recover  ── LowHealth ──▶ Retreat</pre>
     <h2>C++에서 사용하는 방법</h2>
     <p class="lead">이미 있는 Composite와 RunStateTree는 그대로 조립합니다. 프로젝트 고유의 행동은 Task 파생 타입으로 정의합니다.</p>
     <details open><summary>1. 상태, 전환, 행동을 설정</summary>
-      <p>아래 코드는 유효한 StateTree와 프로젝트에서 만든 진입 Task가 준비됐다고 가정한 구성 예시입니다. <code>ApproachTask</code>는 이동을 한 번 요청하고 <code>Running</code>을 반환할 수 있습니다. <code>AttackTask</code>는 공격이 끝나는 Tick에 <code>Succeeded</code>를 반환하도록 작성합니다.</p>
+      <p>아래 코드는 유효한 StateTree와 프로젝트에서 만든 <code>UStateTreeTask</code>가 준비됐다고 가정한 구성 예시입니다. <code>ApproachTask</code>는 이동을 한 번 요청하고 <code>Running</code>을 반환할 수 있습니다. <code>AttackTask</code>는 공격이 끝나는 Tick에 <code>Succeeded</code>를 반환하도록 작성합니다.</p>
       <pre><code>const Core::FName Combat = Core::FName("Combat");
 const Core::FName Approach = Core::FName("Approach");
 const Core::FName Attack = Core::FName("Attack");
@@ -217,7 +217,7 @@ CombatTree.AddTransition(Approach, InRange, Attack);
 CombatTree.AddCompletionTransition(Attack, Asset::EStateTreeRunStatus::Succeeded);</code></pre>
       <p>이 구성에서는 공격 성공이 트리 전체 성공입니다. 중간에 후딜레이가 필요하면 성공 전환의 목적지를 <code>Recover</code>로 지정하고, <code>Recover</code>에 전체 완료 규칙을 둡니다.</p>
     </details>
-    <details><summary>2. 행동 트리에 붙이고 시작</summary>
+    <details><summary>2. Behavior Tree에 붙이고 시작</summary>
       <pre><code>RunCombat.SetStateTree(&amp;CombatTree);
 RootSequence.AddChild(RunCombat);
 BehaviorTree.SetRootNode(&amp;RootSequence);
@@ -232,7 +232,7 @@ const bool Started = BehaviorTreeComponent.StartTree(BehaviorTree);</code></pre>
 const bool Queued = BehaviorTreeComponent.SendStateTreeEvent(InRange);</code></pre>
       <p><code>Queued</code>는 대기열 등록 성공을 뜻합니다. 다음 StateTree Tick에 이벤트를 처리하며, 현재 상태나 조상에 해당 규칙이 있으면 전환합니다. 상태가 바뀌면 이전 상태의 <code>ExitState()</code>에서 진행 중인 이동 요청을 취소할 수 있습니다.</p>
     </details>
-    <details><summary>4. 프로젝트에 맞는 상태 Task 구현</summary>
+    <details><summary>4. 프로젝트에 맞는 UStateTreeTask 구현</summary>
       <p>아래는 호출 순서를 확인할 수 있는 테스트용 Task입니다. <code>AttackTask</code> 자리에 이 타입의 객체를 연결하면 진입 시 메시지를 한 번 출력하고 완료 전환을 요청합니다. 실제 공격처럼 시간이 걸리는 행동은 진입에서 시작하고 <code>Tick()</code>에서 완료를 반환합니다.</p>
       <pre><code>#include "Asset/AI/UStateTreeTask.h"
 #include &lt;cstdio&gt;
@@ -252,11 +252,11 @@ public:
       <table>
         <thead><tr><th scope="col">항목</th><th scope="col">현재 동작</th></tr></thead>
         <tbody>
-          <tr><td>작성과 저장</td><td>C++에서 구성합니다. 행동 트리와 StateTree 전용 에디터, 에셋 파일 저장·로드 흐름은 아직 없습니다.</td></tr>
-          <tr><td>StateTree 내부 구성</td><td>상태마다 부모 하나, 기본 자식 하나, 상태 Task 하나를 지원합니다. 상태 밑에 별도 StateTree 에셋을 실행하는 링크는 아직 없습니다.</td></tr>
+          <tr><td>작성과 저장</td><td>C++에서 구성합니다. Behavior Tree와 StateTree 전용 에디터, 에셋 파일 저장·로드 흐름은 아직 없습니다.</td></tr>
+          <tr><td>StateTree 내부 구성</td><td>상태마다 부모 하나, 기본 자식 하나, <code>UStateTreeTask</code> 하나를 지원합니다. 상태 밑에 별도 StateTree 에셋을 실행하는 링크는 아직 없습니다.</td></tr>
           <tr><td>Behavior Tree 실행</td><td>중첩 Selector·Sequence를 순차 실행하고 루트가 끝나면 정지합니다. Blackboard 값 변경으로 진행 중인 가지를 자동 중단하거나 우선순위를 재평가하는 기능은 없습니다.</td></tr>
           <tr><td>Blackboard</td><td><code>FName</code> 키와 <code>bool</code> 값만 지원합니다. 트리에 정의가 있으면 시작 시 등록된 값을 초기화합니다.</td></tr>
-          <tr><td>완료와 이벤트</td><td>상태 Task가 끝나면 등록된 완료 전환을 찾습니다. 해당 규칙이 없으면 트리는 활성 상태를 유지합니다. 게임 이벤트는 <code>FName</code>으로 다음 Tick에 전달합니다.</td></tr>
+          <tr><td>완료와 이벤트</td><td><code>UStateTreeTask</code>가 끝나면 등록된 완료 전환을 찾습니다. 해당 규칙이 없으면 트리는 활성 상태를 유지합니다. 게임 이벤트는 <code>FName</code>으로 다음 Tick에 전달합니다.</td></tr>
           <tr><td>검증 범위</td><td>Debug x64 엔진 빌드와 컴포넌트 Tick을 직접 호출한 테스트에서 중첩 실행, 전환, 진입·이탈, 성공·실패 전달을 확인했습니다. 실제 NPC의 이동·공격 및 월드 Tick 통합 검증은 남아 있습니다.</td></tr>
         </tbody>
       </table>
@@ -276,10 +276,10 @@ public:
     retreat: [...shared,
       { title:"부모 규칙으로 후퇴", detail:"Attack에 LowHealth 규칙이 없어 Combat까지 올라가 찾습니다. Attack, Combat 순서로 이탈한 뒤 Retreat에 진입합니다.", nodes:["selector","engage","run","retreat"], bt:"InProgress", state:"Retreat" },
       { title:"교전 실패 후 순찰 대기", detail:"이 예시에서는 후퇴를 마친 Task가 교전 결과로 Failed를 반환하도록 구성합니다. 전체 실패 전환이 적용되면 Selector가 다음 자식인 Wait를 시작합니다.", nodes:["selector","patrol"], bt:"InProgress · Wait", state:"없음" },
-      { title:"대체 가지 완료", detail:"Wait가 성공하면 Selector도 성공하고 이번 행동 트리 실행을 종료합니다.", nodes:["selector","patrol"], bt:"Succeeded", state:"없음" }],
+      { title:"대체 가지 완료", detail:"Wait가 성공하면 Selector도 성공하고 이번 Behavior Tree 실행을 종료합니다.", nodes:["selector","patrol"], bt:"Succeeded", state:"없음" }],
     patrol: [shared[0],
       { title:"조건 실패 후 대체 가지 선택", detail:"CanEngage가 Failed를 반환해 교전 Sequence가 끝납니다. Selector가 다음 자식인 Wait를 시작합니다.", nodes:["selector","patrol"], bt:"InProgress · Wait", state:"없음" },
-      { title:"대체 가지 완료", detail:"Wait가 성공하면 Selector도 성공하고 이번 행동 트리 실행을 종료합니다.", nodes:["selector","patrol"], bt:"Succeeded", state:"없음" }]
+      { title:"대체 가지 완료", detail:"Wait가 성공하면 Selector도 성공하고 이번 Behavior Tree 실행을 종료합니다.", nodes:["selector","patrol"], bt:"Succeeded", state:"없음" }]
   };
   const scenario = document.getElementById("scenario");
   const previous = document.getElementById("previous");

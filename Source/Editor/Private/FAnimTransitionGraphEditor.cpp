@@ -89,8 +89,12 @@ namespace {
      * @param Type 조회할 전이 조건 노드 종류입니다.
      * @return Bool Getter이면 true입니다.
      */
-    bool WantBool(ERuleNode Type) {
-        return Type == ERuleNode::GetBool;
+    ERuleNode GetVariableGetterType(Asset::EAnimGraphVariableType Type) {
+        switch (Type) {
+            case Asset::EAnimGraphVariableType::Bool: return ERuleNode::GetBool;
+            case Asset::EAnimGraphVariableType::Int: return ERuleNode::GetInt;
+            default: return ERuleNode::GetFloat;
+        }
     }
 
     /**
@@ -270,13 +274,15 @@ void FAnimTransitionGraphEditor::Refresh() {
 
         if (Node.mType == ERuleNode::Float) {
             View.mProperties.push_back({"Value", "Value", static_cast<double>(Node.mValue)});
+        } else if (Node.mType == ERuleNode::Int) {
+            View.mProperties.push_back({"Value", "Value", static_cast<std::int64_t>(Node.mIntValue)});
         } else if (Node.mType == ERuleNode::Bool) {
             View.mProperties.push_back({"Value", "Value", Node.mBoolValue});
-        } else if (Node.mType == ERuleNode::GetFloat || Node.mType == ERuleNode::GetBool) {
+        } else if (Node.mType == ERuleNode::GetFloat || Node.mType == ERuleNode::GetBool || Node.mType == ERuleNode::GetInt) {
             FPropertyView Variable{"Variable", "Variable", Node.mName};
 
             for (const Asset::FAnimGraphVariable& Entry : mOwner->GetVariables()) {
-                if (WantBool(Node.mType) == (Entry.mType == Asset::EAnimGraphVariableType::Bool)) {
+                if (Node.mType == GetVariableGetterType(Entry.mType) || (Node.mType == ERuleNode::GetFloat && Entry.mType == Asset::EAnimGraphVariableType::Int)) {
                     Variable.mOptions.push_back(Entry.mName);
                 }
             }
@@ -311,7 +317,11 @@ FNodeId FAnimTransitionGraphEditor::Create(Asset::FAnimTransitionGraph& Graph, c
         VariableName = Edit.mAction.substr(GetterPrefix.size());
         const auto& Variables{mOwner->GetVariables()};
         const auto Variable{std::ranges::find(Variables, VariableName, &Asset::FAnimGraphVariable::mName)};
-        Kind = Variable->mType == Asset::EAnimGraphVariableType::Bool ? ERuleNode::GetBool : ERuleNode::GetFloat;
+        if (Variable == Variables.end()) {
+            return {};
+        }
+
+        Kind = GetVariableGetterType(Variable->mType);
     } else {
         std::size_t Type{};
         std::from_chars(Edit.mAction.data(), Edit.mAction.data() + Edit.mAction.size(), Type);
@@ -397,6 +407,14 @@ bool FAnimTransitionGraphEditor::ApplyTo(Asset::FAnimTransitionGraph& Graph, con
         }
     }
 
+    if (Edit.mKey == "Value" && Node->mType == ERuleNode::Int) {
+        const std::int64_t* Value = std::get_if<std::int64_t>(&Edit.mValue);
+        if (Value != nullptr && *Value >= std::numeric_limits<Int32>::min() && *Value <= std::numeric_limits<Int32>::max()) {
+            Node->mIntValue = static_cast<Int32>(*Value);
+            return true;
+        }
+    }
+
     if (Edit.mKey == "Value" && Node->mType == ERuleNode::Float) {
         const auto* Value{std::get_if<double>(&Edit.mValue)};
 
@@ -419,11 +437,11 @@ bool FAnimTransitionGraphEditor::ApplyTo(Asset::FAnimTransitionGraph& Graph, con
         return true;
     }
 
-    if (Edit.mKey == "Variable" && (Node->mType == ERuleNode::GetBool || Node->mType == ERuleNode::GetFloat)) {
+    if (Edit.mKey == "Variable" && (Node->mType == ERuleNode::GetBool || Node->mType == ERuleNode::GetFloat || Node->mType == ERuleNode::GetInt)) {
         const auto& Variables{mOwner->GetVariables()};
         const auto Found{std::ranges::find(Variables, *Text, &Asset::FAnimGraphVariable::mName)};
 
-        if (Found != Variables.end() && WantBool(Node->mType) == (Found->mType == Asset::EAnimGraphVariableType::Bool)) {
+        if (Found != Variables.end() && (Node->mType == GetVariableGetterType(Found->mType) || (Node->mType == ERuleNode::GetFloat && Found->mType == Asset::EAnimGraphVariableType::Int))) {
             Node->mName = *Text;
 
             return true;

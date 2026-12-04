@@ -48,6 +48,7 @@ namespace Engine {
          * @brief Bool 상수 또는 런타임 변수 값입니다.
          */
         bool mBoolValue{};
+        Int32 mIntValue = 0;
     };
 
 }
@@ -127,6 +128,8 @@ namespace Engine {
          * @param[in] Value 새 값입니다.
          * @return 변수가 있으면 true입니다.
          */
+        bool SetIntVariable(const Core::FString& Name, Int32 Value);
+        bool TryGetNumericVariable(const Core::FString& Name, double& Value) const override;
         bool SetFloatVariable(const Core::FString& Name, float Value);
 
         /**
