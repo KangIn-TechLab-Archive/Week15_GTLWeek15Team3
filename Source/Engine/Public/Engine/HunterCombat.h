@@ -68,15 +68,15 @@ namespace Engine {
         CoreUObject::TObjectRef<UAbilitySystemComponent> Asc;
         FGameplayAbilitySpecHandle Grant, HammerGrant;
         GA_HunterMove* Active{};
-        bool Hammer{}, Following{}, Tracking{}, SavedCursor{};
+        bool Hammer{}, Following{}, RepeatBasic{}, SavedCursor{};
         float Charge{}, SavedPitch{}, SavedLength{}, Repath{};
         int ChargePose{}, Turns{};
         int NextBasic{1101};
+        int QueuedSwings{};
         float ComboGrace{};
         Core::EKey SpinKey{Core::EKey::None};
         bool Whirlwind{};
         FVector Cursor{}, Destination{}, Waypoint{};
-        CoreUObject::TObjectRef<AActor> Target;
         CoreUObject::TObjectRef<USphereComponent> Marker;
         int Requested{}, Move{}, Locomotion{}, Quick{}, Strike{-1};
         bool CounterReady{}, Countered{}, Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};

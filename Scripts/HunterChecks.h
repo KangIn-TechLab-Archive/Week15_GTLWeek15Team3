@@ -72,7 +72,7 @@ inline int CheckHunter() {
             Step(1,K::B); Expect("Graji");
             auto Start=P->GetActorLocation();
             auto Goal=Start+FVector{0,3,0};
-            P->Combat.Point(Goal,false); Step(90,K::MouseLeft);
+            P->Combat.Point(Goal,false); Step(90,K::MouseRight);
             auto Delta=P->GetActorLocation()-Goal;
 
             Check(std::hypot(Delta.x,Delta.y)<.5,"ground click arrival");
@@ -80,15 +80,29 @@ inline int CheckHunter() {
             for(auto* L:W->GetActiveLevels()) for(auto& Obj:L->GetActors())
                 if(CoreUObject::Cast<AEnemyCharacter>(Obj.get())) Enemy=Obj.get();
             Check(Enemy!=nullptr,"DevLevel enemy");
-            for(int I=0;I<600 && (Enemy->GetActorLocation()-P->GetActorLocation()).Length()>6.9f;++I) Step();
+            auto Place=[&](float Distance) {
+                auto T=P->GetActorTransform();
+                T.mLocation=Enemy->GetActorLocation()-T.mRotation.ForwardVector()*Distance;
+                P->SetActorTransform(T);
+            };
+            Place(2.f);
             P->Combat.Point(Enemy->GetActorLocation(),false);
-            Step(1,K::MouseLeft); Expect("tracking=true");
+            Step(1,K::MouseRight); Expect("walking=true"); Expect("charge=0");
+            Step(100); Expect("clip=0");
+            Place(1.4f);
+            P->Combat.Point(Enemy->GetActorLocation(),false);
+            Step(1,K::MouseLeft,1); Expect("walking=false"); Expect("clip=101");
             bool Contact=false;
-            for(int I=0;I<420&&!Contact;++I) { Step(); Contact=P->Combat.Status().find("hit=true")!=std::string::npos; }
-            Check(Contact,"target chase and contact");
+            for(int I=0;I<420&&!Contact;++I) {
+                if(I%24==0) Place(1.35f);
+                Step(); Contact=P->Combat.Status().find("hit=true")!=std::string::npos;
+            }
+            Check(Contact,"manual basic contact");
+            Step(1,K::MouseLeft,-1);
             Step(1,K::Q,1); Expect("clip=111");
             bool SpinHit=false;
             for (int I=0;I<600&&!SpinHit;++I) {
+                if (I%24==0) Place(1.4f);
                 P->Combat.Point(Enemy->GetActorLocation(),false);
                 Step();
                 SpinHit=P->Combat.Status().find("hit=true")!=std::string::npos;
@@ -109,27 +123,27 @@ inline int CheckHunter() {
             auto Reset=[&](){ Step(1,K::B); Expect("Yado"); Step(1,K::B); Expect("Graji"); };
             Reset();
             for(int Stage=1;Stage<=3;++Stage) {
-                Step(Stage==1?10:Stage==2?53:103,K::MouseRight,1);
-                Step(1,K::MouseRight,-1);
+                Step(Stage==1?10:Stage==2?53:103,K::K,1);
+                Step(1,K::K,-1);
                 Expect(Stage==1?"clip=106":Stage==2?"clip=108":"clip=109");
                 Reset();
             }
-            Step(100,K::MouseRight,1); Step(3,K::W,1);
-            Step(1,K::MouseRight,-1); Expect("clip=110");
+            Step(100,K::K,1); Step(3,K::W,1);
+            Step(1,K::K,-1); Expect("clip=110");
             Step(1,K::W,-1); Step(76); Expect("clip=111");
             Step(1,K::MouseLeft); Expect("clip=114");
-            Reset(); Step(5,K::MouseRight,1); Step(1,K::Space); Step(1,K::MouseRight,-1);
+            Reset(); Step(5,K::K,1); Step(1,K::Space); Step(1,K::K,-1);
             Expect("clip=10"); Reset();
-            Step(4,K::MouseRight,1); Input.SetFocused(false); Step();
+            Step(4,K::K,1); Input.SetFocused(false); Step();
             Input.SetFocused(true); Step(2); Expect("charge=0"); Expect("clip=0");
-            Step(2,K::MouseRight,1); Reset(); Step(1,K::MouseRight,-1); Expect("clip=0");
+            Step(2,K::K,1); Reset(); Step(1,K::K,-1); Expect("clip=0");
             Step(1,K::W,1); Step(39,K::J); Expect("clip=104");
             Step(1,K::W,-1); Step(1,K::J); Expect("clip=105"); Reset();
-            Step(4,K::MouseRight,1); Step(28,K::MouseRight,-1);
+            Step(4,K::K,1); Step(28,K::K,-1);
             Step(1,K::J); Expect("clip=107"); Reset();
             for(int Branch:{0,1,2}) {
-                Step(100,K::MouseRight,1); Step(1,K::W,1);
-                Step(1,K::MouseRight,-1); Step(1,K::W,-1);
+                Step(100,K::K,1); Step(1,K::W,1);
+                Step(1,K::K,-1); Step(1,K::W,-1);
                 Step(Branch==0?53:Branch==1?125:145);
                 if (Branch!=2) Step(1,K::MouseLeft);
                 Expect(Branch==0?"clip=113":Branch==1?"clip=115":"clip=112");
@@ -172,20 +186,18 @@ inline int CheckHunter() {
             Step(1,K::J); Expect("clip=102");
             Step(54,K::J); Expect("clip=103");
             Reset();
-            auto Place=[&](float Distance) {
-                auto T=P->GetActorTransform();
-                T.mLocation=Enemy->GetActorLocation()-T.mRotation.ForwardVector()*Distance;
-                P->SetActorTransform(T);
-            };
-            Place(1.4f);
-            P->Combat.Point(Enemy->GetActorLocation(),false);
             Step(1,K::MouseLeft); Expect("clip=101");
-            for(int Next:{102,103,101}) {
-                // Force the player out of reach through the entire recovery.
-                for(int I=0;I<92;++I) { Place(5.f); Step(); }
-                Expect("clip=0"); Expect("tracking=true");
-                Place(1.4f); Step(); Expect(("clip="+std::to_string(Next)).c_str());
-            }
+            Step(1,K::MouseLeft); Step(1,K::MouseLeft);
+            Step(50); Expect("clip=102");
+            Step(52); Expect("clip=103");
+            Step(120); Expect("clip=0");
+            Step(1,K::MouseLeft,1); Expect("clip=101");
+            Step(52); Expect("clip=102");
+            Step(52); Expect("clip=103");
+            Step(43); Expect("clip=101");
+            Step(1,K::MouseRight); Expect("clip=0");
+            Step(90); Expect("clip=0");
+            Step(1,K::MouseLeft,-1);
             Step(1,K::B);
             auto Draw=[&]() {
                 Step(73,K::J); Step(79,K::L); Expect("| 152 ");
@@ -199,14 +211,14 @@ inline int CheckHunter() {
             Step(1,K::B);
             auto* Attr=S->GetAttributeSet<UHunterAttributeSet>();
             Attr->SetSpirit(42); Attr->SetSpiritLevel(2); Attr->Loadout.ColorTime=33;
-            Step(3,K::MouseRight,1);
+            Step(3,K::K,1);
             auto* Next=CoreUObject::Cast<ATestCharacter>(W->SpawnActor(ATestCharacter::StaticClass()));
             Check(Next && PC->Possess(Next) && UAbilitySystemComponent::Find(Next)==S,"repossess");
-            P=Next; Step(1,K::MouseRight,-1); Expect("Graji"); Expect("charge=0");
+            P=Next; Step(1,K::K,-1); Expect("Graji"); Expect("charge=0");
             Check(Session.CapturePlayerState(*State),"capture");
             W->EndPlay();
         }
-        std::cout<<"PASS DevLevel click movement, pursuit/contact, swap, charge/cancel, possession and travel\n";
+        std::cout<<"PASS DevLevel click movement, manual combo/contact, swap, charge/cancel, possession and travel\n";
         return 0;
     } catch(const std::exception& E) { std::cerr<<E.what()<<'\n'; return 1; }
 }

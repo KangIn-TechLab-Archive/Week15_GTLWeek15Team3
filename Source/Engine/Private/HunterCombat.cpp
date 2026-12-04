@@ -306,6 +306,7 @@ void GA_HunterMove::ActivateAbility(const FGameplayEventData*) {
         T.mRotation = FQuat{FRotator{0, std::atan2(C.Aim.y,C.Aim.x)*57.2957795f, 0}};
         P.SetActorTransform(T);
     }
+    if (M<1101 || M>1103) { C.RepeatBasic=false; C.QueuedSwings=0; }
     C.NextBasic = M==1101 || M==1102 ? M+1 : M==1105 ? 1102 : 1101;
     C.ComboGrace = .65f;
     C.Move = M;
@@ -372,7 +373,7 @@ void FHunterCombat::Finish(bool Cancelled) {
             Landed ? "HIT" : "MISS", Move != 155 ? "" : Countered ? " #63" : " #62");
     }
     Log(Cancelled ? "cancel" : "end");
-    if (Cancelled) { Following=Tracking=Whirlwind=false; NextBasic=1101; }
+    if (Cancelled) { Following=RepeatBasic=Whirlwind=false; NextBasic=1101; QueuedSwings=0; }
     Charge=0;
     Active = nullptr;
     Move = Locomotion = 0;
@@ -382,9 +383,10 @@ void FHunterCombat::Finish(bool Cancelled) {
     Buffered = A::None;
 }
 void FHunterCombat::Interrupt() {
+    QueuedSwings=0;
     NextBasic=1101;
     Whirlwind=false;
-    Following=Tracking=false;
+    Following=RepeatBasic=false;
     PendingClick = {};
     if (Active) Active->CancelAbility();
     Buffered = A::None;
@@ -466,7 +468,7 @@ void FHunterCombat::Action(A Button, ECombatEdge Edge, FVector Direction) {
         int Stage=ChargeLevel();
         bool Moving=Direction.LengthSquared()>.01f || Following;
         Aim=Cursor;
-        Following=Tracking=false;
+        Following=RepeatBasic=false;
         Request(Stage==1 ? 1106 : Stage==2 ? 1108 : Moving ? 1110 : 1109);
         return;
     }
@@ -606,52 +608,28 @@ void FHunterCombat::Point(FVector WorldPoint, bool Select) {
     auto Origin=Player->GetActorLocation();
     Cursor=WorldPoint-Origin;
     Cursor.z=0;
-    AActor* Hover=nullptr;
-    float Best=1.f;
-    for (auto* Level : Player->GetWorld()->GetActiveLevels()) {
-        if (!Level) continue;
-        for (auto& Obj : Level->GetActors()) {
-            if (!Obj || Obj.get()==Player || !Targetable(*Obj)) continue;
-            auto D=Obj->GetActorLocation()-WorldPoint;
-            if (std::abs(D.z)>2.5f) continue;
-            float Distance=std::hypot(D.x,D.y);
-            if (Distance<Best) { Best=Distance; Hover=Obj.get(); }
-        }
-    }
     if (Marker) {
         auto T=Marker->GetTransform();
         T.mLocation=Origin+Cursor;
         T.mLocation.z-=Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight().GetBase()-.15f;
         Marker->SetTransform(T);
-        Marker->SetShapeColor(Hover ? FVector4{1,.22f,.08f,1} : FVector4{.05f,.82f,1,1});
+        Marker->SetShapeColor(FVector4{.05f,.82f,1,1});
     }
     if (!Select) return;
-    if (!Hover || !Tracking || Hover!=Target.Get()) {
-        NextBasic=1101;
-        if (Buffered==A::Primary) Buffered=A::None;
-    }
-    Target=CoreUObject::MakeObjectRef(Hover);
-    Following=true; Tracking=Hover!=nullptr; Destination=WorldPoint; Repath=0;
-    Log(Tracking?"target":"walk");
+    RepeatBasic=false;
+    QueuedSwings=0;
+    Buffered=A::None;
+    if (Active && Move!=Charging && !Dodge(Move)) Interrupt();
+    Following=true; Destination=WorldPoint; Repath=0;
+    Log("walk");
 }
 
 void FHunterCombat::Follow(FVector Manual) {
-    if (Manual.LengthSquared()>.01f) Following=Tracking=false;
+    if (Manual.LengthSquared()>.01f) Following=false;
     if (!Following || Blocked()) return;
-    if (Tracking) {
-        if (!Target || !Targetable(*Target.Get())) { Following=Tracking=false; NextBasic=1101; return; }
-        Destination=Target->GetActorLocation();
-    }
     auto Start=Player->GetActorLocation();
     auto D=Destination-Start; D.z=0;
-    if (D.Length() < (Tracking ? 1.7f : .18f) &&
-        (!Tracking || !Obstructed(*Player,*Target.Get(),Start,Destination,.02f))) {
-        if (!Tracking) Following=false;
-        else if (Move!=Charging && Buffered==A::None) {
-            if (int M=HammerNext(A::Primary)) { Aim=D; Request(M); }
-        }
-        return;
-    }
+    if (D.Length()<.18f) { Following=false; return; }
     if (Locked()) return;
     auto* W=Player->GetWorld();
     if (W->GetTimeSeconds()>=Repath) {
@@ -694,27 +672,20 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
         auto Origin=Player->GetActorLocation();
         float Z=Origin.z-Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight().GetBase();
         auto Pos=Ray.mOrigin+Ray.mDirection*((Z-Ray.mOrigin.z)/Ray.mDirection.z);
-        float Nearest=100.f;
-        for (auto* Level:Player->GetWorld()->GetActiveLevels()) {
-            if (!Level) continue;
-            for (auto& Obj:Level->GetActors()) {
-                if (!Obj || !Targetable(*Obj)) continue;
-                auto V=HurtVolume(*Obj);
-                for (auto Center:{V.Body,V.Head}) {
-                    float T=(Center-Ray.mOrigin).Dot(Ray.mDirection);
-                    if (T>0 && T<Nearest && (Ray.mOrigin+Ray.mDirection*T-Center).Length()<V.Radius+.25f) {
-                        Nearest=T; Pos=Obj->GetActorLocation();
-                    }
-                }
-            }
-        }
         Cursor=Pos-Origin; Cursor.z=0;
     }
-    bool Spin=Move==1110 || Move==1111;
-    Point(Player->GetActorLocation()+Cursor,Press(K::MouseLeft)&&!Spin);
+    const bool Walk=Press(K::MouseRight);
+    Point(Player->GetActorLocation()+Cursor,Walk);
+    if (Walk) {
+        if (Move==Charging && Input.WasReleased(K::K,Route)) Interrupt();
+        Following=true;
+        Follow({});
+        return;
+    }
+    if (!Input.IsDown(K::MouseLeft,Route)) RepeatBasic=false;
     // A fresh edge starts a channel. The original key owns its release.
-    if ((!Active || (Tracking && Move>=1101 && Move<=1103)) && (Press(K::MouseX2) || Press(K::Q))) {
-        Following=Tracking=false;
+    if ((!Active || (Move>=1101 && Move<=1103)) && (Press(K::MouseX2) || Press(K::Q))) {
+        Following=RepeatBasic=false;
         SpinKey=Press(K::MouseX2)?K::MouseX2:K::Q;
         Aim=Direction.LengthSquared()>.01f ? Direction : Cursor;
         Turns=0;
@@ -728,15 +699,24 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
         if (Press(K::MouseLeft) || Press(K::J)) Action(A::Primary,ECombatEdge::Press,Aim);
         return;
     }
-    if (Press(K::MouseRight)) Action(A::Weapon,ECombatEdge::Press,Cursor);
-    if (Input.WasReleased(K::MouseRight,Route)) Action(A::Weapon,ECombatEdge::Release,Direction);
+    if (Press(K::K)) Action(A::Weapon,ECombatEdge::Press,Cursor);
+    if (Input.WasReleased(K::K,Route)) Action(A::Weapon,ECombatEdge::Release,Direction);
     if (!Active && NextBasic==1101 && Press(K::J) && Direction.LengthSquared()>.01f) {
-        Following=Tracking=false;
+        Following=RepeatBasic=false;
         Aim=Direction;
         Request(1104);
-    } else if (Press(K::J) || (Spin && Press(K::MouseLeft))) Action(A::Primary,ECombatEdge::Press,Cursor);
+    } else if (Press(K::J) || Press(K::MouseLeft)) {
+        Following=false;
+        RepeatBasic=Press(K::MouseLeft) && (!Active || (Move>=1101 && Move<=1103));
+        if (RepeatBasic && Active) QueuedSwings=std::min(2,QueuedSwings+1);
+        else Action(A::Primary,ECombatEdge::Press,Cursor);
+    }
+    if ((QueuedSwings || RepeatBasic) && Buffered==A::None && HammerNext(A::Primary)) {
+        if (QueuedSwings) --QueuedSwings;
+        Action(A::Primary,ECombatEdge::Press,Cursor);
+    }
     if (Press(K::MouseX1) || Press(K::H)) {
-        Tracking=Following=false;
+        RepeatBasic=Following=false;
         Action(A::Secondary,ECombatEdge::Press,Cursor);
     }
     Follow(Direction);
@@ -847,8 +827,7 @@ void FHunterCombat::Tick(float Dt) {
     if (!Ready()) return;
     ColorTime=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime;
     if (!ReceivedInput) Interrupt();
-    // Preserve the next swing while chasing the same target after recovery.
-    if (!Active && !Tracking && NextBasic!=1101 && (ComboGrace-=Dt)<=0) NextBasic=1101;
+    if (!Active && NextBasic!=1101 && (ComboGrace-=Dt)<=0) NextBasic=1101;
     ReceivedInput = false;
     if (Player->GetWorld()->GetInputTarget()!=Player) { Interrupt(); return; }
     auto& Pose = Player->Hunter;
@@ -892,8 +871,8 @@ void FHunterCombat::Tick(float Dt) {
 Core::FString FHunterCombat::Status() const {
     if (!Ready()) return {};
     auto& S = *Asc.Get();
-    if (Hammer) return std::format("Graji HP={:.0f} clip={} charge={} tracking={} hit={}",
-        S.GetAttributeSet<UCharacterBaseAttributeSet>()->GetHealth(),Move%Bank,Move==Charging?ChargeLevel():0,Tracking,Landed);
+    if (Hammer) return std::format("Graji HP={:.0f} clip={} charge={} walking={} hit={}",
+        S.GetAttributeSet<UCharacterBaseAttributeSet>()->GetHealth(),Move%Bank,Move==Charging?ChargeLevel():0,Following,Landed);
     constexpr const char* Colors[]{"None","White","Yellow","Red"};
     auto* Info = Attack(Move);
     const char* Hint = S.HasMatchingGameplayTag(TAG_State_Dead) ? "DEAD" :
