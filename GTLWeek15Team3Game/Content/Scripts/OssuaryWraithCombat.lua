@@ -63,6 +63,13 @@ local function Die()
     Mesh:SetAnimGraphBool("Attacking", false)
     Mesh:SetAnimGraphBool("HitReacting", false)
     Mesh:SetAnimGraphBool("Dead", true)
+
+    -- GAS 사망 이벤트와 리로드 때 발견한 기존 사망 태그 모두 같은 UUID로 필드에 통보
+    -- 중복 여부와 점수는 석관 목록을 가진 필드에서 판정. 망령 한 기의 전투 상태는 이 스크립트 소관
+    local Encounter = World.OssuaryEncounter
+    if Encounter then
+        Encounter.RecordDeath(Id)
+    end
 end
 
 local function OnHealthChanged(Old, New)
