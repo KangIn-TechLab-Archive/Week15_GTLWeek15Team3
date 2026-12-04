@@ -543,6 +543,10 @@ namespace Renderer {
         // 게임 UI(HUD) 전용 폰트 텍스트 렌더러 (Fonts/GameUI.json, 없으면 null)
         std::unique_ptr<Renderer::FTextRenderer> mGameUITextRenderer{};
 
+        // 이름으로 고르는 추가 게임 UI 폰트 (Fonts/GameUI_<이름>.json을 모두 읽음. 위젯 TextBlock의 Font 속성으로 선택)
+        Core::TArray<std::unique_ptr<Renderer::FTextRenderer>> mGameUINamedFontRenderers{};
+        Core::TArray<Core::FString> mGameUINamedFontNames{};
+
 		// 스크린 공간 게임 UI 위젯 렌더러
 		std::unique_ptr<Renderer::FGameUIRenderer> mGameUIRenderer{};
 

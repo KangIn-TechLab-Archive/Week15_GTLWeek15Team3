@@ -131,6 +131,10 @@ namespace Engine {
 				Archive.Serialize("FontSize", Node.mFontSize);
 			}
 
+			if (!Archive.IsLoading() || Archive.HasField("Font")) {
+				Archive.Serialize("Font", Node.mFontName);
+			}
+
 			Uint32 HorizontalValue{static_cast<Uint32>(Node.mHorizontalAlignment)};
 
 			if (!Archive.IsLoading() || Archive.HasField("HorizontalAlignment")) {
@@ -343,6 +347,7 @@ namespace Engine {
 				std::unique_ptr<Engine::UTextBlock> Text{CoreUObject::NewObject<Engine::UTextBlock>()};
 				Text->SetText(Node.mText);
 				Text->SetFontSize(Node.mFontSize);
+				Text->SetFontName(Node.mFontName);
 				Text->SetColorAndOpacity(Node.mColor);
 				Text->SetHorizontalAlignment(Node.mHorizontalAlignment);
 				Text->SetVerticalAlignment(Node.mVerticalAlignment);
@@ -400,6 +405,7 @@ namespace Engine {
 					Label->SetName(Node.mName + "_Label");
 					Label->SetText(Node.mText);
 					Label->SetFontSize(Node.mFontSize);
+					Label->SetFontName(Node.mFontName);
 					Label->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
 					Label->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
 					Button->SetContent(std::move(Label));

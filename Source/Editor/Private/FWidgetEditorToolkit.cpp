@@ -836,6 +836,18 @@ void FWidgetEditorToolkit::DrawDetails() {
 			if (FEditorSliderWidget::EditValue("##FontSize", Node->mFontSize, 8.0f, 96.0f, "%.3f", 0.5f)) {
 				MarkDirty();
 			}
+
+			// 비우면 기본 GameUI 폰트, 이름을 넣으면 Engine/Content/Fonts/GameUI_<이름>.json
+			Core::TStaticArray<char, 64> FontBuffer{};
+			const std::size_t FontLen{std::min(Node->mFontName.size(), FontBuffer.size() - 1u)};
+			std::memcpy(FontBuffer.data(), Node->mFontName.data(), FontLen);
+			FontBuffer[FontLen] = '\0';
+
+			BeginWidgetProperty("Font");
+			if (FEditorTextInputWidget::EditValue("##Font", FontBuffer)) {
+				Node->mFontName = Core::FString{FontBuffer.data()};
+				MarkDirty();
+			}
 		}
 
 		if (Node->mType == Engine::EWidgetNodeType::TextBlock) {

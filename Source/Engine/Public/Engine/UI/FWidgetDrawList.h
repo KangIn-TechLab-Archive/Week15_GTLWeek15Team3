@@ -57,6 +57,8 @@ namespace Engine {
 		FVector4 mEffect{};
 		Core::FString mText{};
 		float mFontSize{24.0f};
+		// 게임 UI 폰트 이름 (비우면 기본 GameUI 폰트, "Title"이면 Engine/Content/Fonts/GameUI_Title.json)
+		Core::FString mFontName{};
 		Engine::EWidgetHorizontalAlignment mHorizontalAlignment{Engine::EWidgetHorizontalAlignment::Left};
 		Engine::EWidgetVerticalAlignment mVerticalAlignment{Engine::EWidgetVerticalAlignment::Center};
 	};
@@ -116,7 +118,7 @@ namespace Engine {
 			mCommands.push_back(std::move(Command));
 		}
 
-		void AddText(const Engine::FWidgetRect& Rect, const Core::FString& Text, float FontSize, const FVector4& Color, Engine::EWidgetHorizontalAlignment HorizontalAlignment, Engine::EWidgetVerticalAlignment VerticalAlignment, Int32 ZOrder) {
+		void AddText(const Engine::FWidgetRect& Rect, const Core::FString& Text, float FontSize, const FVector4& Color, Engine::EWidgetHorizontalAlignment HorizontalAlignment, Engine::EWidgetVerticalAlignment VerticalAlignment, Int32 ZOrder, const Core::FString& FontName = {}) {
 			if (Text.empty() || FontSize <= 0.0f || Color.w <= 0.0001f) {
 				return;
 			}
@@ -129,6 +131,7 @@ namespace Engine {
 			Command.mColor = Color;
 			Command.mText = Text;
 			Command.mFontSize = FontSize;
+			Command.mFontName = FontName;
 			Command.mHorizontalAlignment = HorizontalAlignment;
 			Command.mVerticalAlignment = VerticalAlignment;
 			mCommands.push_back(std::move(Command));

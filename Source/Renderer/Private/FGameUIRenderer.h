@@ -17,6 +17,12 @@ namespace Renderer {
 
 	class FTextRenderer;
 
+	// 이름으로 고르는 추가 게임 UI 폰트 (Engine/Content/Fonts/GameUI_<이름>.json)
+	struct FGameUINamedFont {
+		Core::FString mName{};
+		Renderer::FTextRenderer* mRenderer{};
+	};
+
 	// 스크린 공간 게임 UI 드로우 리스트를 그래픽스 파이프라인으로 출력하는 렌더러
 	class FGameUIRenderer {
 	private:
@@ -35,7 +41,8 @@ namespace Renderer {
 	public:
 		bool Initialize(ID3D11Device* Device);
 		bool CreateShaders(ID3D11Device* Device, std::span<const Uint8> VertexCode, std::span<const Uint8> PixelCode);
-		Uint32 Render(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize, Renderer::FTextRenderer* TextRenderer, ID3D11BlendState* BlendState, ID3D11DepthStencilState* DepthDisabledState);
+		// 텍스트 명령의 폰트 이름이 NamedFonts에 있으면 그 폰트, 없거나 비어 있으면 TextRenderer(기본 폰트)로 그림
+		Uint32 Render(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize, Renderer::FTextRenderer* TextRenderer, std::span<const FGameUINamedFont> NamedFonts, ID3D11BlendState* BlendState, ID3D11DepthStencilState* DepthDisabledState);
 		std::size_t GetResourceBytes() const;
 
 	private:

@@ -67,6 +67,8 @@ namespace Engine {
 
 		Core::FString mText{"Label"};
 		float mFontSize{24.0f};
+		// 게임 UI 폰트 이름 (비우면 기본 폰트, 예: "Title" → Engine/Content/Fonts/GameUI_Title.json)
+		Core::FString mFontName{};
 		Engine::EWidgetHorizontalAlignment mHorizontalAlignment{Engine::EWidgetHorizontalAlignment::Left};
 		Engine::EWidgetVerticalAlignment mVerticalAlignment{Engine::EWidgetVerticalAlignment::Center};
 

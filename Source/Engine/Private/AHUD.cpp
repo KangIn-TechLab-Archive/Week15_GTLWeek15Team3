@@ -262,7 +262,7 @@ namespace Engine {
 			const Engine::FWidgetRect Rect{Command.mRect.mX * Scale, Command.mRect.mY * Scale, Command.mRect.mWidth * Scale, Command.mRect.mHeight * Scale};
 
 			if (Command.mType == Engine::EWidgetDrawCommandType::Text) {
-				OutDrawList.AddText(Rect, Command.mText, Command.mFontSize * Scale, Command.mColor, Command.mHorizontalAlignment, Command.mVerticalAlignment, Command.mZOrder);
+				OutDrawList.AddText(Rect, Command.mText, Command.mFontSize * Scale, Command.mColor, Command.mHorizontalAlignment, Command.mVerticalAlignment, Command.mZOrder, Command.mFontName);
 			} else if (Command.mEffect.x > 0.0f) {
 				// 셰이더 효과(액체 채움 등)는 효과 값까지 그대로 옮김
 				OutDrawList.AddEffectRect(Rect, Command.mTexture, Command.mColor, Command.mEffect, Command.mZOrder);
