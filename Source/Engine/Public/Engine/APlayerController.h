@@ -9,6 +9,7 @@
 #include "APlayerController.generated.h"
 
 namespace Engine {
+    class APlayerState;
 
 	class APawn;
 	class ACharacter;
@@ -34,6 +35,8 @@ namespace Engine {
 		void UnPossess();
 
 		Engine::APawn* GetPawn() const;
+		APlayerState* GetPlayerState() const;
+		APlayerState* EnsurePlayerState();
 		Engine::ACharacter* GetCharacter() const;
 
 		const FRotator& GetControlRotation() const;
@@ -77,6 +80,7 @@ namespace Engine {
 
 		FRotator mControlRotation{};
 		CoreUObject::TObjectRef<Engine::APawn> mPawn{};
+		CoreUObject::TObjectRef<APlayerState> mPlayerState;
 		CoreUObject::TObjectRef<Engine::APlayerCameraManager> mPlayerCameraManager{};
 		CoreUObject::TObjectRef<Engine::AHUD> mHUD{};
 	};

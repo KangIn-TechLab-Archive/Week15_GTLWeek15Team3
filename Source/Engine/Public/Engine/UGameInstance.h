@@ -7,18 +7,28 @@
 #include "Engine/Subsystem/UGameInstanceSubsystem.h"
 
 #include <concepts>
+#include <memory>
 
 #include "UGameInstance.generated.h"
 
 namespace Engine {
 
 	class UWorld;
+	class APlayerState;
+	struct FPlayerTravelData;
 
 	// 레벨 전환을 가로질러 세션 전체 수명 동안 유지되는 게임 인스턴스
 	UCLASS()
 	class UGameInstance : public CoreUObject::UObject {
 		GENERATED_BODY()
 
+	public:
+		// Loader calls capture before leaving and restore on a fresh, playing ASC before input.
+		bool CapturePlayerState(const APlayerState& Source);
+		bool RestorePlayerState(APlayerState& Target);
+		void DiscardPlayerState();
+	private:
+		std::unique_ptr<FPlayerTravelData> mPlayerTravel;
 	public:
 		UGameInstance();
 		~UGameInstance() override;

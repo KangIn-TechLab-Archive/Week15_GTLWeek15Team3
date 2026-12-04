@@ -203,7 +203,9 @@ void FLuaRuntime::Reload(const std::filesystem::path& Path, FSource& Source) {
         auto& Execution{Instance.mExecution};
         FLuaInstanceScope Ending(nullptr);
         Instance.DisconnectGAS();
-        Execution.Invoke(ELuaCallback::EndPlay);
+        // 교체 전 EndPlay(true)에서 타격 소비 여부와 등장 위치를 보존하고 다음 BeginPlay에서 이어받도록 리로드 표시
+        // 월드를 떠날 때는 기존 인자 없는 EndPlay 호출로 같은 스크립트의 정리 경로 실행
+        Execution.Invoke(ELuaCallback::EndPlay, true);
         FLuaInstanceScope Starting(&Instance);
         Execution = std::move(Replacement);
         Instance.mRunning = true;

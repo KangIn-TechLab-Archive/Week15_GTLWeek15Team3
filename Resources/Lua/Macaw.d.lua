@@ -147,7 +147,9 @@ PathFollowingStatus = {
 
 function Component:RequestPathMove(Goal) end
 function Component:AdvancePathMove(DeltaTime) end
-function Component:CancelPathMove() end
+--- 현재 이동 경로와 경유점 진행도 해제
+---@param StopCharacter? boolean 생략·false는 재탐색을 위해 현재 이동 입력과 속도 유지. true는 추적 종료를 위해 소유 캐릭터의 대기 입력과 속도도 초기화
+function Component:CancelPathMove(StopCharacter) end
 
 ---@alias MacawSkeletalMeshComponent MacawComponent
 SkeletalMeshComponent = Component
@@ -525,6 +527,11 @@ function AbilitySystem:AddLooseTag(tag) end
 ---Loose Count 하나 제거
 ---@param tag string
 function AbilitySystem:RemoveLooseTag(tag) end
+
+---현재 ASC가 제공하는 속성 확인. 상위 세트에 선언된 속성도 조회 가능
+---@param attribute string 조회할 속성의 전체 이름(예: UCharacterBaseAttributeSet.Health)
+---@return boolean 유효한 ASC에 해당 속성이 있으면 true, 경로·속성·등록 세트가 없으면 false
+function AbilitySystem:HasAttribute(attribute) end
 
 ---Base Value
 ---@param attribute string

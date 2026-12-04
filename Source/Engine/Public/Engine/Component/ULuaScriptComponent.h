@@ -27,14 +27,14 @@ namespace Engine {
         ~ULuaScriptComponent() override;
 
     public:
-        /** @brief 활성화된 Lua 경로를 해석하고 월드 런타임의 스크립트 인스턴스를 시작합니다. */
+        /** @brief 자동 구동 시 Lua 시작 요청, 외부 구동 시 첫 TickFromDriver 호출까지 시작 보류 */
         void BeginPlay() override;
         /**
-         * @brief 플레이 중에 스크립트 인스턴스의 틱을 진행합니다.
-         * @param[in] DeltaTime Lua 런타임에 전달하는 프레임 경과 시간입니다.
+         * @brief 자동 구동 인스턴스에 월드 틱 전달. 외부 구동은 TickFromDriver에서만 진행
+         * @param[in] DeltaTime 월드가 전달한 이번 프레임의 경과 시간(초)
          */
         void Tick(float DeltaTime) override;
-        /** @brief 로컬 인스턴스 연결을 지운 뒤 월드 Lua 런타임에 종료를 요청합니다. */
+        /** @brief 구동 방식과 관계없이 아직 연결된 인스턴스의 종료 요청 */
         void EndPlay() override;
 
         /**
@@ -66,15 +66,38 @@ namespace Engine {
          */
         bool SetEnabled(bool Enabled);
 
+        /** @brief 외부 호출자가 스크립트의 시작과 틱 전달 시점을 결정하는지 조회 */
+        bool IsExternallyDriven() const { return mExternallyDriven; }
+        /**
+         * @brief 플레이 시작 전에 월드 틱과 외부 구동 중 하나를 선택
+         * @param[in] ExternallyDriven true이면 구동자가 TickFromDriver로 경과 시간 전달
+         * @return 설정 반영 시 true. 플레이 시작 후 모드 변경 요청 시 false
+         */
+        bool SetExternallyDriven(bool ExternallyDriven);
+        /**
+         * @brief 첫 호출에서 인스턴스 시작을 요청하고, 이후 호출에서는 같은 인스턴스로 틱 전달
+         * @param[in] DeltaTime 구동자가 계산한 이번 실행의 경과 시간(초). 호출당 한 번 전달
+         * @return 월드 런타임에 틱을 전달하면 true. 외부 구동이 꺼져 있거나 플레이 시작 전이거나 인스턴스 확보 실패 시 false
+         * @note true는 틱 전달 여부를 나타내며 Lua 콜백의 실행 상태와 오류 처리는 런타임 소관
+         */
+        bool TickFromDriver(float DeltaTime);
+        /** @brief 연결된 인스턴스의 종료 요청. 외부 구동 재개 시 새 인스턴스로 시작 */
+        void StopScript();
+
     private:
         friend class FLuaRuntime; ///< 월드 런타임이 컴포넌트의 스크립트 실행 연결을 관리할 수 있게 합니다.
 
     private:
+        void StartScript();
+
         UPROPERTY(Edit, Serialize, Category = "Script", Getter = GetScriptPath, Setter = SetScriptPath)
         Core::FString mScriptPath{}; ///< 직렬화하는 Lua 스크립트의 콘텐츠 상대 경로입니다.
 
         UPROPERTY(Edit, Serialize, Category = "Script", Getter = IsEnabled, Setter = SetEnabled)
         bool mEnabled{true}; ///< 플레이 시작 시 Lua 스크립트를 실행할지 나타냅니다.
+
+        UPROPERTY(Edit, Serialize, Category = "Script", Getter = IsExternallyDriven, Setter = SetExternallyDriven)
+        bool mExternallyDriven{}; ///< 자동 BeginPlay·Tick을 보류하고 외부 호출을 기다리는 구동 설정
 
         Engine::FLuaScriptInstance* mRuntimeInstance{}; ///< 월드 런타임에서 구동하는 스크립트 인스턴스의 비소유 주소입니다.
     };
