@@ -147,7 +147,9 @@ PathFollowingStatus = {
 
 function Component:RequestPathMove(Goal) end
 function Component:AdvancePathMove(DeltaTime) end
-function Component:CancelPathMove() end
+--- 현재 이동 경로와 경유점 진행도 해제
+---@param StopCharacter? boolean 생략·false는 재탐색을 위해 현재 이동 입력과 속도 유지. true는 추적 종료를 위해 소유 캐릭터의 대기 입력과 속도도 초기화
+function Component:CancelPathMove(StopCharacter) end
 
 ---@alias MacawSkeletalMeshComponent MacawComponent
 SkeletalMeshComponent = Component

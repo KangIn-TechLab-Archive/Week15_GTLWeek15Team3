@@ -14,6 +14,12 @@ ULuaScriptComponent::ULuaScriptComponent() = default;
 ULuaScriptComponent::~ULuaScriptComponent() = default;
 
 void ULuaScriptComponent::BeginPlay() {
+    if (!mExternallyDriven) {
+        StartScript();
+    }
+}
+
+void ULuaScriptComponent::StartScript() {
     if (!mEnabled || mScriptPath.empty()) {
         return;
     }
@@ -24,6 +30,7 @@ void ULuaScriptComponent::BeginPlay() {
         return;
     }
 
+    // 같은 월드의 컴포넌트가 Lua 런타임을 공유하고, 실행 상태는 컴포넌트별 인스턴스로 구분
     auto& Runtime{GetWorld()->mLuaRuntime};
     if (Runtime == nullptr) {
         Runtime = std::make_unique<Engine::FLuaRuntime>(*GetWorld());
@@ -33,12 +40,33 @@ void ULuaScriptComponent::BeginPlay() {
 }
 
 void ULuaScriptComponent::Tick(float DeltaTime) {
-    if (mRuntimeInstance != nullptr && HasBegunPlay()) {
+    if (!mExternallyDriven && mRuntimeInstance != nullptr && HasBegunPlay()) {
         Engine::FLuaRuntime::Tick(*mRuntimeInstance, DeltaTime);
     }
 }
 
+bool ULuaScriptComponent::TickFromDriver(float DeltaTime) {
+    if (!mExternallyDriven || !HasBegunPlay()) {
+        return false;
+    }
+    // 첫 구동 시 충돌·애니메이션 알림 구독 연결. 이후 호출은 같은 인스턴스에 쌓인 이벤트와 경과 시간 전달
+    if (mRuntimeInstance == nullptr) {
+        StartScript();
+        if (mRuntimeInstance == nullptr) {
+            return false;
+        }
+    }
+    Engine::FLuaRuntime::Tick(*mRuntimeInstance, DeltaTime);
+    return true;
+}
+
 void ULuaScriptComponent::EndPlay() {
+    StopScript();
+}
+
+void ULuaScriptComponent::StopScript() {
+    // 런타임이 이벤트 구독을 해제하고 Lua EndPlay를 호출하기 전에 비소유 포인터를 먼저 분리
+    // BT 중단 뒤 월드가 EndPlay를 호출해도 이미 반납한 인스턴스의 중복 종료 방지
     auto* Instance{std::exchange(mRuntimeInstance, nullptr)};
     if (Instance != nullptr) {
         GetWorld()->mLuaRuntime->Stop(*this, *Instance);
@@ -88,5 +116,13 @@ bool ULuaScriptComponent::SetEnabled(bool Enabled) {
     }
 
     mEnabled = Enabled;
+    return true;
+}
+
+bool ULuaScriptComponent::SetExternallyDriven(bool ExternallyDriven) {
+    if (HasBegunPlay()) {
+        return false;
+    }
+    mExternallyDriven = ExternallyDriven;
     return true;
 }

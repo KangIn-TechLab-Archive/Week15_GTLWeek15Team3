@@ -14,7 +14,8 @@ function BeginPlay()
     Finished = false
 
     -- 에디터에서 지정한 도착 위치 보존과 지하 은폐
-    for Index = 1, 6 do
+    -- 안쪽 8자리와 바깥쪽 16자리를 모두 사용할 수 있도록 01~24번까지 검색. 맵에 배치되어 메시가 있는 망령만 등장 목록에 등록
+    for Index = 1, 24 do
         local Wraith = World.FindActor(string.format("OssuaryWraith%02d", Index))
         local Mesh = Wraith and Wraith:GetSkeletalMeshComponent()
         if Mesh then
