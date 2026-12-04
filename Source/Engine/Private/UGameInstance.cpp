@@ -1,7 +1,85 @@
 #include "Engine/UGameInstance.h"
+#include <algorithm>
 #include "Engine/UWorld.h"
+#include "Engine/APlayerState.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
+#include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
 
 namespace Engine {
+
+	// Session-local data only. No world objects, subscriptions, or live GAS handles.
+	struct FPlayerTravelData {
+		struct FCooldown {
+			const CoreUObject::UClass* Class;
+			float Remaining, Level;
+			Int32 Stacks;
+			decltype(FGameplayEffectSpec::SetByCallerMagnitudes) Values;
+		};
+		float Health{}, MaxHealth{}, Spirit{}, SpiritLevel{};
+		bool Dead{}, CharacterDead{};
+		Core::TArray<FCooldown> Cooldowns;
+	};
+
+	bool UGameInstance::CapturePlayerState(const APlayerState& Source) {
+		auto* ASC = Source.GetAbilitySystemComponent();
+		if (!ASC || !ASC->IsPlaying() || !ASC->GetAttributeSet<UCharacterBaseAttributeSet>() ||
+			!ASC->GetAttributeSet<UHunterAttributeSet>()) return false;
+		auto Data = std::make_unique<FPlayerTravelData>();
+		Data->MaxHealth = ASC->GetNumericAttributeBase(UCharacterBaseAttributeSet::GetMaxHealthAttribute());
+		Data->Health = ASC->GetNumericAttributeBase(UCharacterBaseAttributeSet::GetHealthAttribute());
+		Data->Spirit = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetSpiritAttribute());
+		Data->SpiritLevel = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetSpiritLevelAttribute());
+		Data->Dead = ASC->HasMatchingGameplayTag(TAG_State_Dead);
+		Data->CharacterDead = ASC->HasMatchingGameplayTag(TAG_Character_State_Dead);
+		const float Now = Source.GetWorld()->GetTimeSeconds();
+		for (const auto& Effect : ASC->mActiveEffects) {
+			const auto& Spec = Effect.Spec;
+			if (!Effect.bAbilityCooldown || Effect.bPendingRemove || Effect.IsExpired(Now) ||
+				Effect.Duration <= 0 || Spec.Def->Period > 0 ||
+				Spec.Def != UGameplayEffect::GetDefault(Spec.Def->GetClass())) continue;
+			Data->Cooldowns.push_back({Spec.Def->GetClass(), Effect.GetEndTime() - Now,
+				Spec.Level, Effect.StackCount, Spec.SetByCallerMagnitudes});
+		}
+		mPlayerTravel = std::move(Data);
+		return true;
+	}
+
+	bool UGameInstance::RestorePlayerState(APlayerState& Target) {
+		auto* ASC = Target.GetAbilitySystemComponent();
+		if (!mPlayerTravel || !ASC || !ASC->IsPlaying() || !ASC->mActiveEffects.empty()) return false;
+		auto* Stats = ASC->InitAttributeSet<UCharacterBaseAttributeSet>();
+		auto* Hunter = ASC->InitAttributeSet<UHunterAttributeSet>();
+		if (!Stats || !Hunter) return false;
+
+		UWorld::FDispatchScope Scope{Target.GetWorld()};
+		UAbilitySystemComponent::FScopedEffectLock Lock{*ASC};
+		auto Data = std::move(mPlayerTravel);
+		// Restore before gameplay starts, without damage, death or cost callbacks.
+		Stats->InitMaxHealth(Data->MaxHealth);
+		Stats->InitHealth(std::clamp(Data->Health, 0.f, Data->MaxHealth));
+		Hunter->InitSpirit(Data->Spirit);
+		Hunter->InitSpiritLevel(Data->SpiritLevel);
+		if (Data->Dead) ASC->AddLooseGameplayTag(TAG_State_Dead);
+		if (Data->CharacterDead) ASC->AddLooseGameplayTag(TAG_Character_State_Dead);
+		const float Now = Target.GetWorld()->GetTimeSeconds();
+		for (const auto& Saved : Data->Cooldowns) {
+			auto Spec = ASC->MakeOutgoingSpec(Saved.Class, Saved.Level);
+			Spec.SetByCallerMagnitudes = Saved.Values;
+			const auto& Def = *Spec.Def;
+			ASC->mActiveEffects.push_back({FActiveGameplayEffectHandle::New(), Spec, Now,
+				Saved.Remaining, Now, Saved.Stacks, false, true});
+			ASC->mTags.UpdateTagCountDeferred(Def.GrantedTags, 1);
+			ASC->mBlockedAbilityTags.UpdateTagCountDeferred(Def.BlockAbilityTags, 1);
+			ASC->RecalculateModifiedAttributes(Def);
+		}
+		ASC->mTags.BroadcastPendingEvents();
+		ASC->mBlockedAbilityTags.BroadcastPendingEvents();
+		return true;
+	}
+
+	void UGameInstance::DiscardPlayerState() { mPlayerTravel.reset(); }
 
 	UGameInstance::UGameInstance() = default;
 
@@ -19,6 +97,7 @@ namespace Engine {
 	}
 
 	void UGameInstance::Shutdown() {
+		DiscardPlayerState();
 		if (!mInitialized) {
 			return;
 		}

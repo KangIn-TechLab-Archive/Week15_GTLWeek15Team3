@@ -48,6 +48,8 @@ namespace Engine {
             Old->GetOnAnimNotify().RemoveAll(this);
             Relay(EGameplayCueEvent::Removed);
         }
+        ++mAvatarRevision;
+        OnAvatarDetached.Broadcast();
         mExplicitAvatar = true;
         mAvatar = CoreUObject::MakeObjectRef(Avatar);
         if (Avatar && IsPlaying()) {
@@ -70,6 +72,9 @@ namespace Engine {
     void UAbilitySystemComponent::EndPlay() {
         if (mState != EState::Playing) return;
         mState = EState::EndingPlay;
+        ++mAvatarRevision;
+        OnAvatarDetached.Broadcast();
+        OnAvatarDetached.Clear();
         CancelAbilities();
         {
             FScopedEffectLock Lock{*this};

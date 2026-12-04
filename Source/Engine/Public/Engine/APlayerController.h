@@ -36,6 +36,7 @@ namespace Engine {
 
 		Engine::APawn* GetPawn() const;
 		APlayerState* GetPlayerState() const;
+		APlayerState* EnsurePlayerState();
 		Engine::ACharacter* GetCharacter() const;
 
 		const FRotator& GetControlRotation() const;

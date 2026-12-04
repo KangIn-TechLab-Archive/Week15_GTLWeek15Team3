@@ -61,6 +61,12 @@ namespace Engine {
 
         const auto Handle = FActiveGameplayEffectHandle::New();
         mActiveEffects.push_back({Handle, Spec, Now, Duration, Now + Def.Period});
+        for (const auto& Ability : mAbilitySpecs) {
+            if (Ability.Instance->CooldownGameplayEffectClass == Def.GetClass()) {
+                mActiveEffects.back().bAbilityCooldown = true;
+                break;
+            }
+        }
         if (OutApplied) *OutApplied = true;
         mTags.UpdateTagCountDeferred(Def.GrantedTags, +1);
         mBlockedAbilityTags.UpdateTagCountDeferred(Def.BlockAbilityTags, +1);

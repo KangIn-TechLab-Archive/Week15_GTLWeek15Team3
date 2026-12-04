@@ -78,17 +78,16 @@ namespace Engine {
 		if (InPawn->mController.Get()) return false;
 		UWorld::FDispatchScope Scope{World};
 		const bool UseState = InPawn->UsesPlayerState();
-		if (UseState && !GetPlayerState()) {
-			if (!World) return false;
-			auto* State = CoreUObject::Cast<APlayerState>(World->SpawnActor(APlayerState::StaticClass()));
-			if (!State || !State->GetAbilitySystemComponent()) return false;
-			mPlayerState = State;
-		}
+		if (UseState && !EnsurePlayerState()) return false;
 		UnPossess();
 		mPawn = InPawn;
 		InPawn->mController = this;
 		InPawn->mUsesState = UseState;
 		if (auto* State = InPawn->GetPlayerState()) {
+			// A pawn spawned before possession may already have a standalone ASC.
+			// Suspend its Notify/Ability path while the state owns combat.
+			if (auto* Local = InPawn->GetComponentByClass<UAbilitySystemComponent>())
+				Local->SetAvatarActor(nullptr);
 			auto* ASC = State->GetAbilitySystemComponent();
 			ASC->SetAvatarActor(InPawn);
 			if (ASC->IsPlaying() && InPawn->HasBegunPlay()) InPawn->OnPlayerStateReady();
@@ -114,6 +113,15 @@ namespace Engine {
 		return true;
 	}
 
+	APlayerState* APlayerController::EnsurePlayerState() {
+		if (auto* State = GetPlayerState()) return State;
+		if (!GetWorld() || IsPendingDestroy()) return nullptr;
+		auto* State = CoreUObject::Cast<APlayerState>(GetWorld()->SpawnActor(APlayerState::StaticClass()));
+		if (!State || !State->GetAbilitySystemComponent()) return nullptr;
+		mPlayerState = State;
+		return State;
+	}
+
 	APlayerState* APlayerController::GetPlayerState() const {
 		auto* State = mPlayerState.Get();
 		return State && !State->IsPendingDestroy() ? State : nullptr;
@@ -127,6 +135,10 @@ namespace Engine {
 				Pawn->OnPlayerStateDetached();
 			}
 			Pawn->mController = {};
+			if (Pawn->mUsesState && !Pawn->IsPendingDestroy())
+				if (auto* Local = Pawn->GetComponentByClass<UAbilitySystemComponent>())
+					Local->SetAvatarActor(Pawn);
+			Pawn->mUsesState = false;
 			Pawn->ConsumeMovementInputVector();
 			if (GetWorld() && GetWorld()->GetInputTarget() == Pawn) GetWorld()->SetInputTarget(nullptr);
 		}

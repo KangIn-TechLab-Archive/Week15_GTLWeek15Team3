@@ -20,6 +20,7 @@ namespace Engine {
         float NextPeriodTime{};
         Int32 StackCount{1};
         bool bPendingRemove{};
+        bool bAbilityCooldown{};
 
         float GetEndTime() const;
         bool IsExpired(float Now) const;
