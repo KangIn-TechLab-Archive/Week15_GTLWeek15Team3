@@ -28,7 +28,8 @@ namespace Engine {
 		Image,
 		TextBlock,
 		ProgressBar,
-		Button
+		Button,
+		ListBox
 	};
 
 	// 로딩 화면이나 HUD가 런타임 데이터를 자동 연결할 바인딩 역할
@@ -78,6 +79,19 @@ namespace Engine {
 		// ProgressBar 전용: 아래에서 위로 채울 때 액체처럼 출렁이는 셰이더 효과
 		bool mLiquidWave{false};
 		float mWaveAmplitude{0.015f};
+
+		// ListBox 전용: 항목은 Text에 "A|B|C"로 적고, Color는 일반 글자, FillColor는 선택 글자, BorderColor는 위아래에 더 있을 때 가장자리 글자,
+		// BackgroundColor는 하이라이트 색, TexturePath는 선택 하이라이트, FillTexturePath는 스크롤 표시(아래 화살표) 텍스처
+		float mItemHeight{40.0f};
+		// 한 번에 보이는 줄 수 (0이면 전부)
+		Int32 mVisibleItemCount{};
+		Int32 mSelectedIndex{};
+		// 끝에서 다음으로 가면 처음으로 돌아감
+		bool mWrapSelection{true};
+		// 하이라이트 크기 (0이면 줄 크기)
+		FVector2 mHighlightSize{0.0f, 0.0f};
+		FVector2 mIndicatorSize{26.0f, 18.0f};
+		FVector4 mIndicatorColor{1.0f, 1.0f, 1.0f, 1.0f};
 	};
 
 	// 위젯 에셋 인스턴스화 시 바인딩 역할별로 추출되는 런타임 위젯 참조 모음

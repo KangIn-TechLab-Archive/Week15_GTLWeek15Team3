@@ -17,6 +17,7 @@
 #include "Engine/UGameInstance.h"
 #include "Engine/UI/UButton.h"
 #include "Engine/UI/UImage.h"
+#include "Engine/UI/UListBox.h"
 #include "Engine/UI/UProgressBar.h"
 #include "Engine/UI/UTextBlock.h"
 #include "Engine/UI/UUserWidget.h"
@@ -900,7 +901,106 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 			return true;
 		}
 
+		if (Engine::UListBox* List{CoreUObject::Cast<Engine::UListBox>(Widget)}) {
+			return List->SetItemColor(Color);
+		}
+
 		return false;
+	};
+	// 목록(ListBox) 노드. Lua 쪽 인덱스는 1부터입니다.
+	// 예: UI.ListNext("UI/TitleMenu.masset", "MainMenu") → 새 선택 인덱스, UI.ListConfirm(...) → 확정한 인덱스와 글자
+	auto FindList{[this](const Core::FString& AssetPath, const Core::FString& Name) -> Engine::UListBox* {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+
+		return CoreUObject::Cast<Engine::UListBox>(Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr);
+	}};
+	auto SelectedOf{[](const Engine::UListBox* List) -> sol::optional<Int32> {
+		if (List == nullptr || List->GetSelectedIndex() < 0) {
+			return sol::nullopt;
+		}
+
+		return List->GetSelectedIndex() + 1;
+	}};
+	UI["ListSetItems"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name, sol::table Items) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		if (List == nullptr) {
+			return false;
+		}
+
+		Core::TArray<Core::FString> Values{};
+
+		for (std::size_t Index = 1u; Index <= Items.size(); ++Index) {
+			const sol::optional<Core::FString> Item{Items.get<sol::optional<Core::FString>>(Index)};
+			Values.push_back(Item.value_or(Core::FString{}));
+		}
+
+		List->SetItems(Values);
+
+		return true;
+	};
+	UI["ListSetItem"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name, Int32 Index, const Core::FString& Text) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		return List != nullptr && List->SetItem(Index - 1, Text);
+	};
+	UI["ListGetCount"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name) {
+		const Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		return List != nullptr ? List->GetItemCount() : 0;
+	};
+	UI["ListGetSelected"] = [FindList, SelectedOf](const Core::FString& AssetPath, const Core::FString& Name) {
+		return SelectedOf(FindList(AssetPath, Name));
+	};
+	UI["ListGetSelectedText"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name) -> sol::optional<Core::FString> {
+		const Engine::UListBox* List{FindList(AssetPath, Name)};
+		const Core::FString* Item{List != nullptr ? List->GetItem(List->GetSelectedIndex()) : nullptr};
+
+		return Item != nullptr ? sol::optional<Core::FString>{*Item} : sol::nullopt;
+	};
+	UI["ListSelect"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name, Int32 Index) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		return List != nullptr && List->SetSelectedIndex(Index - 1);
+	};
+	UI["ListNext"] = [FindList, SelectedOf](const Core::FString& AssetPath, const Core::FString& Name) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		if (List != nullptr) {
+			List->SelectNext();
+		}
+
+		return SelectedOf(List);
+	};
+	UI["ListPrevious"] = [FindList, SelectedOf](const Core::FString& AssetPath, const Core::FString& Name) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		if (List != nullptr) {
+			List->SelectPrevious();
+		}
+
+		return SelectedOf(List);
+	};
+	UI["ListSetWrap"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name, bool Wrap) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		if (List != nullptr) {
+			List->SetWrapSelection(Wrap);
+		}
+
+		return List != nullptr;
+	};
+	// 현재 선택을 확정(OnConfirmed 호출)하고 확정한 인덱스와 글자를 돌려줌. 항목이 없으면 nil
+	UI["ListConfirm"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name) -> std::tuple<sol::optional<Int32>, sol::optional<Core::FString>> {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		if (List == nullptr || !List->Confirm()) {
+			return {sol::nullopt, sol::nullopt};
+		}
+
+		const Core::FString* Item{List->GetItem(List->GetSelectedIndex())};
+
+		return {List->GetSelectedIndex() + 1, Item != nullptr ? sol::optional<Core::FString>{*Item} : sol::nullopt};
 	};
 	World["GetSelectedPlayerPawnClass"] = [this]() -> Core::FString {
 		const Engine::UGameInstance* GameInstance{mWorld.GetGameInstance()};
