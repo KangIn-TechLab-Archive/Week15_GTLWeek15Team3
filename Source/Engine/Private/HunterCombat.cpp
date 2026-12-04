@@ -494,7 +494,12 @@ void FHunterCombat::Action(A Button, ECombatEdge Edge, FVector Direction) {
     }
     Buffered = A::None;
     if (int M = Resolve(Button)) { Request(M); return; }
-    if (Hammer && Button==A::Weapon) return; // Never queue a hold past release.
+    if (Hammer && Button==A::Weapon) {
+        if (!HoldsEnd(Move)) return;
+        // Pointer clears this request on release, before Advance can consume it.
+        QueuedSwings=0;
+        RepeatBasic=false;
+    }
     if ((Attack(Move) || Move==138 || Dodge(Move)) && (Button == A::Primary || Button == A::Secondary ||
         Button == A::Kick || Button == A::Special || Button == A::Weapon || Button == A::Fade)) {
         Buffered = Button;
@@ -682,6 +687,8 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
         auto Pos=Ray.mOrigin+Ray.mDirection*((Z-Ray.mOrigin.z)/Ray.mDirection.z);
         Cursor=Pos-Origin; Cursor.z=0;
     }
+    if (Buffered==A::Weapon && (!Input.IsDown(K::K,Route) || Input.WasReleased(K::K,Route)))
+        Buffered=A::None;
     const bool Walk=Press(K::MouseRight);
     Point(Player->GetActorLocation()+Cursor,Walk);
     if (Walk) {
@@ -708,7 +715,10 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
         return;
     }
     if (Press(K::K)) Action(A::Weapon,ECombatEdge::Press,Cursor);
-    if (Input.WasReleased(K::K,Route)) Action(A::Weapon,ECombatEdge::Release,Direction);
+    if (Input.WasReleased(K::K,Route)) {
+        if (Buffered==A::Weapon) Buffered=A::None;
+        Action(A::Weapon,ECombatEdge::Release,Direction);
+    }
     if (!Active && NextBasic==1101 && Press(K::J) && Direction.LengthSquared()>.01f) {
         Following=RepeatBasic=false;
         Aim=Direction;

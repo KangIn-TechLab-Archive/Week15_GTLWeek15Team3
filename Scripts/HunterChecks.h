@@ -122,6 +122,10 @@ inline int CheckHunter() {
             Step(1,K::B);
             auto Reset=[&](){ Step(1,K::B); Expect("Yado"); Step(1,K::B); Expect("Graji"); };
             Reset();
+            Step(20,K::MouseLeft,1); Step(60,K::K,1); Expect("charge=1");
+            Step(1,K::MouseLeft,-1); Step(50); Step(1,K::K,-1); Expect("clip=108");
+            Reset(); Step(20,K::MouseLeft); Step(5,K::K,1); Step(65,K::K,-1);
+            Expect("clip=0"); Expect("charge=0"); Reset();
             for(int Stage=1;Stage<=3;++Stage) {
                 Step(Stage==1?10:Stage==2?53:103,K::K,1);
                 Step(1,K::K,-1);
