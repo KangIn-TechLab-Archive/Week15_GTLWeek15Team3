@@ -1,5 +1,6 @@
 #include "Engine/ATestCharacter.h"
 #include "Core/Input.h"
+#include "Core/Log/Log.h"
 #include "Core/Math/FQuat.h"
 #include "Core/Math/FRotator.h"
 #include "Core/Math/FTransform.h"
@@ -8,6 +9,12 @@
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/APlayerController.h"
+#include "Engine/AbilitySystem/Examples/DemoPlayerLab.h"
+#include "Engine/AbilitySystem/Examples/GA_Demo_Death.h"
+#include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"
+#include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/Animation/UAnimGraphInstance.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Component/UCapsuleComponent.h"
@@ -23,6 +30,7 @@
 namespace Engine {
 
 	namespace {
+		DEFINE_LOG_CATEGORY_STATIC(LogCharacterAbilities, Log, All);
 		constexpr float DegreesToRadians = 3.14159265358979323846f / 180.0f;
 	}
 
@@ -101,6 +109,16 @@ namespace Engine {
 			}
 		}
 
+		auto* ASC = UAbilitySystemComponent::Find(this);
+		if (!ASC && AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>())) {
+			ASC = UAbilitySystemComponent::Find(this);
+		}
+		if (ASC && ASC->InitAttributeSet<UDemoAttributeSet>()) {
+			ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
+			ASC->GiveAbility(GA_Demo_Death::StaticClass());
+			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
+		}
+
 		UpdateAnimationParameters();
 	}
 
@@ -121,6 +139,19 @@ namespace Engine {
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
+
+		if (auto* ASC = UAbilitySystemComponent::Find(this)) {
+			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
+			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
+				const auto Result = ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee);
+				if (Result == EAbilityActivationResult::CannotAffordCost) {
+					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: CannotAffordCost (insufficient mana)");
+				} else {
+					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: {}", ToString(Result));
+				}
+				if (mEnableGASPlayerLab) LogDemoPlayerLabStats(ASC, "F");
+			}
+		}
 
 		Engine::USpringArmComponent* Boom{GetCameraBoom()};
 		const FVector2 MouseDelta{Input.GetMouseDelta(Core::EInputRoute::Game)};
@@ -427,9 +458,11 @@ namespace Engine {
 		Mesh->SetAnimGraphBool("IsSwimming", false);
 		Mesh->SetAnimGraphBool("IsAiming", false);
 		Mesh->SetAnimGraphBool("WantsAction", false);
-		Mesh->SetAnimGraphBool("WantsHit", false);
 		Mesh->SetAnimGraphBool("IsDancing", mDancing);
-		Mesh->SetAnimGraphBool("IsDead", false);
+		const auto* ASC = UAbilitySystemComponent::Find(this);
+		const bool Dead = ASC && ASC->HasMatchingGameplayTag(TAG_Demo_State_Dead);
+		Mesh->SetAnimGraphBool("IsDead", Dead);
+		Mesh->SetAnimGraphBool("WantsHit", !Dead && ASC && ASC->HasMatchingGameplayTag(TAG_Demo_State_Stunned));
 	}
 
 }
