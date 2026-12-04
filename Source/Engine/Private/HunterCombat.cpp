@@ -115,8 +115,9 @@ namespace {
     }
 
     // Snapshot object references before dispatching damage to external GAS handlers.
+    template<class FOnDamage>
     bool StrikeTargets(ATestCharacter& Player, FVector A0, FVector B0, FVector A1, FVector B1,
-                       float Damage, Core::TArray<CoreUObject::TObjectRef<AActor>>& Seen) {
+                       float Damage, Core::TArray<CoreUObject::TObjectRef<AActor>>& Seen, FOnDamage OnDamage) {
         auto* Source = UAbilitySystemComponent::Find(&Player);
         Core::TArray<CoreUObject::TObjectRef<AActor>> Targets;
         for (auto* Level : Player.GetWorld()->GetActiveLevels()) {
@@ -142,7 +143,10 @@ namespace {
                 Spec.SetSetByCallerMagnitude(TAG_Data_Damage,Damage);
                 Spec.bHasHitLocation = true;
                 Spec.HitLocation = Point;
+                const float Before=Stats->GetHealth();
                 Source->ApplyGameplayEffectSpecToTarget(Spec,ASC,&Applied);
+                if (Applied && Ref && Stats->GetHealth()>0 && Stats->GetHealth()<Before)
+                    OnDamage(Ref,Point-Target->GetActorLocation(),Damage);
             }
             MACAW_LOG(LogHunter,Log,"blade contact part={} damageApplied={}",Part,Applied);
             if (Player.Combat.HammerEquipped() && std::string_view(Part)=="head") {
@@ -644,7 +648,11 @@ void FHunterCombat::Sweep(float From, float To) {
         const auto& Span = Info->Hits[I];
         if (!Span.End || To*60 < Span.Begin || From*60 >= Span.End) continue;
         if (Strike!=I) { Strike=I; Victims.clear(); }
-        if (!StrikeTargets(*Player,A0,B0,A1,B1,Active->Damage(*this,Span.Damage),Victims)) continue;
+        if (!StrikeTargets(*Player,A0,B0,A1,B1,Active->Damage(*this,Span.Damage),Victims,
+            [&](auto Ref,FVector Offset,float Damage) {
+                if (Move==155 && Countered())
+                    AfterCuts.push_back({Ref,Offset,Damage*.20f});
+            })) continue;
         if (!Active) return;
         if (!Landed) Active->FirstHit(*this);
         Landed = true;
@@ -687,6 +695,43 @@ void FHunterCombat::Advance(float Dt) {
     if (auto Next=Resolve(Pending)) Request(Next);
 }
 
+// Bound to the confirmed victim, never to subsequent blade overlaps.
+void FHunterCombat::TickAfterCuts(float Dt) {
+    constexpr float Times[]{.20f,.32f,.44f};
+    for (auto& Cut:AfterCuts) {
+        Cut.Elapsed+=Dt;
+        while (Cut.Next<3 && Cut.Elapsed+Epsilon>=Times[Cut.Next]) {
+            auto* Target=Cut.Target.Get();
+            if (!Target || Target->GetWorld()!=Player->GetWorld() || !Targetable(*Target)) {
+                Cut.Next=3; break;
+            }
+            auto* S=UAbilitySystemComponent::Find(Target);
+            auto* Stats=S->GetAttributeSet<UCharacterBaseAttributeSet>();
+            if (!Stats || Stats->GetHealth()<=0) { Cut.Next=3; break; }
+            ++Cut.Next;
+            auto Spec=Asc->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+            Spec.SetSetByCallerMagnitude(TAG_Data_Damage,Cut.Damage);
+            Spec.bHasHitLocation=true;
+            Spec.HitLocation=Target->GetActorLocation()+Cut.Offset;
+            bool Applied=false;
+            Asc->ApplyGameplayEffectSpecToTarget(Spec,S,&Applied);
+            if (Applied) Contact(Spec.HitLocation);
+        }
+    }
+    AfterCuts.erase(std::remove_if(AfterCuts.begin(),AfterCuts.end(),
+        [](const auto& Cut){return Cut.Next==3;}),AfterCuts.end());
+}
+
+FHunterCombatView FHunterCombat::View() const {
+    if (!Ready()) return {};
+    auto& S=*Asc.Get();
+    FGameplayTagContainer Tags; Tags.AddTag(WireCooldown);
+    return {true,Hammer,ParryAvailable(),Countered(),Landed,Whirlwind,
+        Move%Bank,ChargeLevel(),HunterEffects::Level(S),Quick,
+        HunterEffects::Spirit(S),ColorTime,S.GetCooldownTimeRemaining(Tags),
+        Move==Charging && Active ? static_cast<GA_GrajiCharge*>(Active)->Elapsed : 0.f};
+}
+
 void FHunterCombat::Tick(float Dt) {
     if (!Ready()) return;
     ColorTime=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime;
@@ -697,6 +742,8 @@ void FHunterCombat::Tick(float Dt) {
     auto& Pose = Player->Hunter;
     auto& S = *Asc.Get();
     const bool Dead = S.HasMatchingGameplayTag(TAG_State_Dead);
+    if (Dead || S.HasMatchingGameplayTag(TAG_Character_State_Dead)) AfterCuts.clear();
+    else TickAfterCuts(Dt);
     if (Dead && !Reacting) React();
     if (Blocked()) Interrupt();
     if (ColorTime>0 && (ColorTime-=Dt)<=0) {

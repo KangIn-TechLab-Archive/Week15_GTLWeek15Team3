@@ -105,13 +105,29 @@ inline int CheckHunter() {
                     Check(S->HasMatchingGameplayTag(OpenTag)==Open &&
                         S->HasMatchingGameplayTag(Boost)==Strong,"defense tags");
                 };
-                Draw(); Defense(true,false);
+                Place(6.f); Draw(); Defense(true,false);
+                Check(P->Combat.View().ParryOpen,"UI window");
                 Check(P->Combat.TryDefend()&&!P->Combat.TryDefend(),"iai single parry");
                 auto* TargetASC=UAbilitySystemComponent::Find(Enemy);
                 auto* Health=TargetASC?TargetASC->GetAttributeSet<UCharacterBaseAttributeSet>():nullptr;
                 Check(Health && Health->GetHealth()>0,"live counter target");
                 const float Before=Health->GetHealth();
-                Defense(false,true); Step(17); Place(1.25f); Step(26); Expect("155 COUNTER / HIT");
+                Defense(false,true);
+                Check(P->Combat.View().CounterEmpowered && !P->Combat.View().ParryOpen,"UI parry");
+                Step(16); Place(1.25f);
+                for(int I=0; I<26 && !P->Combat.View().Landed; ++I) Step();
+                Expect("155 COUNTER / HIT");
+                float Last=Health->GetHealth();
+                int Hits=0;
+                for(int Frame=1; Frame<=35; ++Frame) {
+                    Step();
+                    if(Health->GetHealth()<Last) {
+                        Check(Frame==12 || Frame==20 || Frame==27,"aftercut timing");
+                        ++Hits;
+                        Last=Health->GetHealth();
+                    }
+                }
+                Check(Hits==3,"three delayed cuts");
                 Check(Health->GetHealth()<Before,"counter damage");
                 Defense(false,true);
                 Step(1,K::B); Defense(false,false); Step(1,K::B); Draw(); Step(18);
@@ -119,6 +135,11 @@ inline int CheckHunter() {
                 Check(!P->Combat.TryDefend(),"late iai");
                 Step(1,K::B); Step(1,K::B); Draw();
                 Step(1,K::B); Defense(false,false); Step(1,K::B);
+                Draw(); Check(P->Combat.TryDefend(),"parry without contact");
+                const float MissHealth=Health->GetHealth();
+                for(int I=0;I<80;++I) { Place(7.f); Step(); }
+                Check(!P->Combat.View().Landed && Health->GetHealth()==MissHealth,"miss has no cuts");
+                Step(1,K::B); Step(1,K::B);
                 for (int Gauge:{0,30}) {
                     Step(73,K::J);
                     S->GetAttributeSet<UHunterAttributeSet>()->SetSpirit(float(Gauge));

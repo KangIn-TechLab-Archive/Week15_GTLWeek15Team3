@@ -19,6 +19,14 @@ J|기본 공격 보조 키|수동 평타 · 이동 키 + J 후 J로 이동 공�
 K / L / U|기인·발도 / 특수 납도 / 간파|—
 T / O|가까운 적 바라보기 / 납도술 0~3 순환|—
 
+### UI 담당자용 조회 API
+현재 빙의한 ATestCharacter에서 Combat.View()를 호출하면 FHunterCombatView가 반환된다. Ready가 false면 표시를 숨기고, 재빙의 후에는 새 Pawn을 조회한다. HUD 위젯 연결은 별도다.
+- Hammer와 Motion을 함께 사용한다. 두 무기는 같은 클립 번호를 사용한다. Spirit·SpiritLevel·ColorSeconds·QuickSheath·WireSeconds는 기인 게이지·색 단계·남은 초·납도술·벌레 쿨다운이다.
+- ChargeStage(0~3), ChargeSeconds, Whirlwind는 해머 상태다. ParryOpen은 방어 기회, CounterEmpowered는 이번 모션의 패링 성공, Landed는 접촉 여부다. 상태 조회값이며 개별 피해 이벤트나 최종 피해량은 아니다.
+### 발도 패링 지연 참격
+앉아발도 기인베기 155에서 패링에 성공하고 첫 타가 실제 체력을 줄인 생존 대상에만 적용한다. 명중 후 0.20·0.32·0.44초에 같은 대상에 최초 요청 피해의 20%씩 추가한다. 각 타격은 별도 피해 GameplayEffect와 기존 Contact Cue를 사용한다. 대상이 이동해도 따라가고 사망·소멸 시 중단한다. 일반 발도·간파·회피·빗나감에는 적용하지 않는다. 공격 후딜은 0.03초 그대로다.
+실전은 Enemy의 TryDefend 호출이 필요하다. 자동 검사에서는 직접 호출해 UI 상태 전환, 실제 체력 감소 시점·3회 횟수·빗나감 시 추가 피해 없음을 확인했다.
+
 ## 스킬별 GAS 구현
 
 PlayerState ASC에 10개 Ability를 부여하고 재빙의 시 기존 스펙을 재사용한다. 무기 조작과 Enemy 방어 API는 유지한다.

@@ -29,12 +29,19 @@ namespace Engine {
         {ECombatAction::Secondary, Core::EKey::H}
     };
 
+    struct FHunterCombatView {
+        bool Ready{}, Hammer{}, ParryOpen{}, CounterEmpowered{}, Landed{}, Whirlwind{};
+        int Motion{}, ChargeStage{}, SpiritLevel{}, QuickSheath{};
+        float Spirit{}, ColorSeconds{}, WireSeconds{}, ChargeSeconds{};
+    };
+
     // Owned by the possessed character. Only the active ability drives attack time.
     class FHunterCombat {
     public:
         bool Init(ATestCharacter& Owner);
         bool Ready() const;
         bool Locked() const;
+        FHunterCombatView View() const;
         bool HammerEquipped() const { return Hammer; }
         void Point(FVector WorldPoint, bool Select);
         void Keyboard(const Core::FInput& Input, FVector Direction);
@@ -94,6 +101,14 @@ namespace Engine {
         FVector ClickDirection{};
         FVector Aim{};
         float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};
+        struct FAfterCut {
+            CoreUObject::TObjectRef<AActor> Target;
+            FVector Offset;
+            float Damage, Elapsed{};
+            int Next{};
+        };
+        Core::TArray<FAfterCut> AfterCuts;
+        void TickAfterCuts(float Dt);
         Core::FString LastResult;
         Core::TArray<CoreUObject::TObjectRef<AActor>> Victims;
     };
