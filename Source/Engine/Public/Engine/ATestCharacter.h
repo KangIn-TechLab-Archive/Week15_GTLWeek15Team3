@@ -3,6 +3,8 @@
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "Engine/ACharacter.h"
+#include "Engine/HunterPose.h"
+#include "Engine/HunterCombat.h"
 #include "ATestCharacter.generated.h"
 
 namespace Engine {
@@ -15,6 +17,8 @@ namespace Engine {
 	public:
 		UPROPERTY(Edit, Serialize, Category = "GAS")
 		bool mEnableGASPlayerLab{false};
+		FHunterPose Hunter;
+		FHunterCombat Combat;
 
 		// Field의 BlockoutPlayer에만 저장하는 임시 잽 선택값. 같은 클래스를 쓰는 보스방과 이 속성이 없는 기존 맵은 기본값 false로 데모 근접 공격 선택
 		UPROPERTY(Edit, Serialize, Category = "GAS")

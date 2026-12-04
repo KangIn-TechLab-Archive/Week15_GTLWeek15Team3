@@ -114,14 +114,21 @@ namespace Engine {
 		if (!ASC && AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>())) {
 			ASC = UAbilitySystemComponent::Find(this);
 		}
-		if (ASC && ASC->InitAttributeSet<UDemoAttributeSet>()) {
-			// 잽과 데모 베기는 같은 근접 공격 태그를 상속·사용하므로 BeginPlay에서 배치된 Pawn의 설정에 맞는 능력 하나만 부여
-			// F 입력은 계속 같은 태그로 활성화 요청. BossArena에 배치된 새 Pawn은 자신의 기본값으로 데모 베기 선택
-			ASC->GiveAbility(mEnableFieldJab ? GA_FieldJab::StaticClass() : GA_Demo_MeleeSlash::StaticClass());
-			ASC->GiveAbility(GA_Demo_Death::StaticClass());
-			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
+		const bool Player = GetWorld() && GetWorld()->GetInputTarget() == this;
+		if (Player && !mEnableFieldJab && !mEnableGASPlayerLab && !Hunter.BeginPreview(*this)) {
+			Combat.Init(*this);
 		}
 
+		if (ASC && !Combat.Ready() && ASC->InitAttributeSet<UDemoAttributeSet>()) {
+			ASC->GiveAbility(mEnableFieldJab
+				? GA_FieldJab::StaticClass()
+				: GA_Demo_MeleeSlash::StaticClass());
+			ASC->GiveAbility(GA_Demo_Death::StaticClass());
+
+			if (mEnableGASPlayerLab) {
+				SetupDemoPlayerLab(*ASC);
+			}
+		}
 		UpdateAnimationParameters();
 	}
 
@@ -138,12 +145,14 @@ namespace Engine {
 		}
 
 		UpdateAnimationParameters();
+		Hunter.TickPreview(DeltaTime);
+		Combat.Tick(DeltaTime);
 	}
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
 
-		if (auto* ASC = UAbilitySystemComponent::Find(this)) {
+		if (auto* ASC = UAbilitySystemComponent::Find(this); ASC && !Combat.Ready()) {
 			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
 			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
 				// 입력 시점에는 능력만 시작. 빗맞음과 명중은 손이 뻗는 타격 알림 시점에 판정하므로 아래 로그는 활성화 결과
@@ -218,32 +227,37 @@ namespace Engine {
 			Movement->SetMaxWalkSpeed(TargetSpeed);
 		}
 
+		FVector MoveDirection{};
 		if (HasMoveInput && !mDancing) {
 			const float CameraYaw{Boom != nullptr ? Boom->GetControlRotation().yaw : FRotator{GetActorTransform().mRotation}.yaw};
 			const float YawRadians{CameraYaw * DegreesToRadians};
 			const FVector Forward{std::cos(YawRadians), std::sin(YawRadians), 0.0f};
 			const FVector Right{-Forward.y, Forward.x, 0.0f};
-			FVector MoveDirection{Forward * ForwardInput + Right * RightInput};
+			MoveDirection = Forward * ForwardInput + Right * RightInput;
 
 			if (MoveDirection.LengthSquared() > 1.0f) {
 				MoveDirection = MoveDirection.Normalized();
 			}
 
-			AddMovementInput(MoveDirection, 1.0f);
 		}
+		Combat.Keyboard(Input, MoveDirection);
+		if (Combat.Locked()) { StopJumping(); return; }
+		if (HasMoveInput && !mDancing) AddMovementInput(MoveDirection, 1.0f);
 
-		if (Input.WasPressed(Core::EKey::Space, Core::EInputRoute::Game)) {
+		const auto JumpKey = Combat.Ready() ? Core::EKey::V : Core::EKey::Space;
+		if (Input.WasPressed(JumpKey, Core::EInputRoute::Game)) {
 			mCrouching = false;
 			mDancing = false;
 			Jump();
 		}
 
-		if (Input.WasReleased(Core::EKey::Space, Core::EInputRoute::Game)) {
+		if (Input.WasReleased(JumpKey, Core::EInputRoute::Game)) {
 			StopJumping();
 		}
 	}
 
 	void ATestCharacter::EndPlay() {
+		Combat.Stop();
 		mCrouching = false;
 		mDancing = false;
 		Engine::ACharacter::EndPlay();
