@@ -13,6 +13,7 @@
 #include "Engine/AbilitySystem/Examples/DemoPlayerLab.h"
 #include "Engine/AbilitySystem/Examples/GA_Demo_Death.h"
 #include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"
+#include "Engine/AbilitySystem/Examples/GA_FieldJab.h"
 #include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
@@ -121,13 +122,20 @@ namespace Engine {
 			ASC = UAbilitySystemComponent::Find(this);
 		}
 		const bool Player = GetWorld() && GetWorld()->GetInputTarget() == this;
-		if (Player && !mEnableGASPlayerLab && !Hunter.BeginPreview(*this)) Combat.Init(*this);
-		if (ASC && !Combat.Ready() && ASC->InitAttributeSet<UDemoAttributeSet>()) {
-			ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
-			ASC->GiveAbility(GA_Demo_Death::StaticClass());
-			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
+		if (Player && !mEnableFieldJab && !mEnableGASPlayerLab && !Hunter.BeginPreview(*this)) {
+			Combat.Init(*this);
 		}
 
+		if (ASC && !Combat.Ready() && ASC->InitAttributeSet<UDemoAttributeSet>()) {
+			ASC->GiveAbility(mEnableFieldJab
+				? GA_FieldJab::StaticClass()
+				: GA_Demo_MeleeSlash::StaticClass());
+			ASC->GiveAbility(GA_Demo_Death::StaticClass());
+
+			if (mEnableGASPlayerLab) {
+				SetupDemoPlayerLab(*ASC);
+			}
+		}
 		UpdateAnimationParameters();
 	}
 
@@ -172,11 +180,12 @@ namespace Engine {
 		if (auto* ASC = UAbilitySystemComponent::Find(this); ASC && !Combat.Ready()) {
 			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
 			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
+				// 입력 시점에는 능력만 시작. 빗맞음과 명중은 손이 뻗는 타격 알림 시점에 판정하므로 아래 로그는 활성화 결과
 				const auto Result = ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee);
 				if (Result == EAbilityActivationResult::CannotAffordCost) {
 					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: CannotAffordCost (insufficient mana)");
 				} else {
-					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: {}", ToString(Result));
+					MACAW_LOG(LogCharacterAbilities, Log, "{}: {}", mEnableFieldJab ? "GA_FieldJab" : "GA_Demo_MeleeSlash", ToString(Result));
 				}
 				if (mEnableGASPlayerLab) LogDemoPlayerLabStats(ASC, "F");
 			}
