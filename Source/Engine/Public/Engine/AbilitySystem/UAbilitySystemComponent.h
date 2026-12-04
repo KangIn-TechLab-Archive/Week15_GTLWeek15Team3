@@ -44,6 +44,7 @@ namespace Engine {
 
         UAttributeSet* FindAttributeSetFor(const FGameplayAttribute& Attribute) const;
         float GetNumericAttribute(const FGameplayAttribute& Attribute) const;
+        bool HasActiveModifierFor(const FGameplayAttribute& Attribute) const;
         float GetNumericAttributeBase(const FGameplayAttribute& Attribute) const;
         void SetNumericAttributeBase(const FGameplayAttribute& Attribute, float Value);
         FOnAttributeChanged& GetGameplayAttributeValueChangeDelegate(const FGameplayAttribute& Attribute);
@@ -77,6 +78,7 @@ namespace Engine {
             const FGameplayEventData* TriggerEventData = nullptr);
         EAbilityActivationResult TryActivateAbilityByTag(const FGameplayTag& Tag);
         void CancelAbilities(const FGameplayTagContainer* WithTags = nullptr, UGameplayAbility* Ignore = nullptr);
+        bool IsAbilityActive(const FGameplayTag& Tag) const;
         bool AreAbilityTagsBlocked(const FGameplayTagContainer& AbilityTags) const;
         CoreUObject::TDelegate<FGameplayAbilitySpecHandle, bool> mOnAbilityEnded;
         FOnGameplayEvent& GetGameplayEventDelegate(const FGameplayTag& Tag);

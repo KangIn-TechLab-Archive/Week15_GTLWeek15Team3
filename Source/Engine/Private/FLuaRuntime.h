@@ -21,6 +21,16 @@ namespace Engine {
     class UActorComponent;
     class ULuaScriptComponent;
     class UWorld;
+    class FLuaScriptInstance;
+    struct FLuaGASSubscription;
+
+    // Nested synchronous callbacks must restore the caller's script identity.
+    struct FLuaInstanceScope {
+        inline static thread_local FLuaScriptInstance* Current{};
+        FLuaScriptInstance* Previous = Current;
+        explicit FLuaInstanceScope(FLuaScriptInstance* Instance) { Current = Instance; }
+        ~FLuaInstanceScope() { Current = Previous; }
+    };
 
     /**
      * @brief Lua 스크립트 컴포넌트 하나의 실행 환경, 수명 주기 콜백과 대기 중인 충돌 이벤트를 보관합니다.
@@ -51,6 +61,10 @@ namespace Engine {
 
     private:
         friend class FLuaRuntime;
+        friend struct FLuaGASSubscription;
+        std::vector<std::weak_ptr<FLuaGASSubscription>> mGAS;
+        void DisconnectGAS();
+        bool ContinueRunning(bool Success);
 
         /**
          * @brief 소유 액터의 충돌 델리게이트에서 이벤트 수집 처리기를 제거합니다.
@@ -109,6 +123,7 @@ namespace Engine {
      * @note 같은 파일을 쓰는 컴포넌트는 컴파일된 청크를 공유하지만 각자 별도의 전역 환경에서 실행합니다. 스크립트 오류는 경고로 보고하고 해당 인스턴스만 멈춥니다.
      */
     class FLuaRuntime {
+        friend struct FLuaGASSubscription;
     private:
         /**
          * @brief Lua에 Actor 타입으로 노출하는 액터 약한 참조입니다.
@@ -182,6 +197,9 @@ namespace Engine {
          * @note EndPlay 콜백은 호출하지 않습니다.
          */
         ~FLuaRuntime();
+#ifdef _DEBUG
+        static bool CheckGASBindings();
+#endif
 
     public:
         /**
@@ -229,6 +247,7 @@ namespace Engine {
          * @brief 수학 타입, 충돌 결과, Actor, Component, World, Input 등 엔진 API를 Lua에 등록합니다.
          */
         void RegisterBindings(sol::state_view Lua);
+        void RegisterGASBindings(sol::state_view Lua, sol::usertype<FActorRef>& Actor);
 
         /**
          * @brief 스크립트 파일을 읽어 UTF-8 BOM을 제거하고 텍스트 청크로 컴파일합니다.

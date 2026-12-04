@@ -1,9 +1,11 @@
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
-#include "Engine/AbilitySystem/Examples/GC_Combat.h"
+#include "Engine/AbilitySystem/Examples/DemoPlayerLab.h"
+#include "Engine/AbilitySystem/Examples/GC_Demo.h"
 
 namespace Engine {
     void RegisterNativeGameplayCues(UGameplayCueManager& Manager) {
-        Manager.RegisterBurst(GC_Hit_Slash::StaticClass());
-        Manager.RegisterLooping(GC_Status_Stun::StaticClass());
+        Manager.RegisterBurst(GC_Demo_Hit_Slash::StaticClass());
+        Manager.RegisterLooping(GC_Demo_Status_Stun::StaticClass());
+        Manager.RegisterLooping(GC_Demo_Recovery::StaticClass());
     }
 }

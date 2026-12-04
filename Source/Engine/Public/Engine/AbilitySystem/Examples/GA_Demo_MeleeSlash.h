@@ -1,15 +1,18 @@
 #pragma once
 
 #include "Engine/AbilitySystem/UGameplayAbility.h"
-#include "GA_MeleeSlash.generated.h"
+#include "GA_Demo_MeleeSlash.generated.h"
 
 namespace Engine {
     UCLASS()
-    class GA_MeleeSlash : public UGameplayAbility {
+    class GA_Demo_MeleeSlash : public UGameplayAbility {
         GENERATED_BODY()
     public:
-        GA_MeleeSlash();
+        GA_Demo_MeleeSlash();
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
+
+    protected:
+        float mDamageMultiplier{1.f};
 
     private:
         void OnEndAbility(bool bWasCancelled) override;

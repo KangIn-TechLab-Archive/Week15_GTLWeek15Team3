@@ -1,14 +1,14 @@
 #pragma once
 
 #include "Engine/AbilitySystem/UGameplayAbility.h"
-#include "GA_Death.generated.h"
+#include "GA_Demo_Death.generated.h"
 
 namespace Engine {
     UCLASS()
-    class GA_Death : public UGameplayAbility {
+    class GA_Demo_Death : public UGameplayAbility {
         GENERATED_BODY()
     public:
-        GA_Death();
+        GA_Demo_Death();
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
     };
 }

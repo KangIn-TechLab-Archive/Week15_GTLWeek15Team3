@@ -44,6 +44,14 @@ namespace Engine {
         return nullptr;
     }
 
+    bool UAbilitySystemComponent::IsAbilityActive(const FGameplayTag& Tag) const {
+        for (const auto& Spec : mAbilitySpecs) {
+            if (!Spec.bPendingRemove && Spec.Instance->IsActive() && Spec.Instance->AbilityTags.HasTag(Tag))
+                return true;
+        }
+        return false;
+    }
+
     bool UAbilitySystemComponent::ClearAbility(FGameplayAbilitySpecHandle Handle) {
         auto* Spec = FindAbilitySpecFromHandle(Handle);
         if (!Spec) return false;

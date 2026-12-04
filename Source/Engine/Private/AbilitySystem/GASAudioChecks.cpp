@@ -2,7 +2,7 @@
 
 #include "Asset/FAssetManager.h"
 #include "Engine/ATestCharacter.h"
-#include "Engine/AbilitySystem/Examples/GE_Combat.h"
+#include "Engine/AbilitySystem/Examples/GE_Demo.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
 #include "Engine/Audio/UAudioSubsystem.h"
@@ -58,7 +58,7 @@ namespace Engine {
             const auto Latency = std::chrono::duration<double, std::milli>(Clock::now() - Start).count();
             const auto Second = Audio.PlaySound(Clip, 0.f, true);
             AUDIO_CHECK(Audio.IsPlaying(First) && Audio.IsPlaying(Second) && First != Second);
-            const auto Spec = ASC.MakeOutgoingSpec(GE_Stun::StaticClass());
+            const auto Spec = ASC.MakeOutgoingSpec(GE_Demo_Stun::StaticClass());
             const auto StunA = ASC.ApplyGameplayEffectSpecToSelf(Spec);
             const auto StunB = ASC.ApplyGameplayEffectSpecToSelf(Spec);
             AUDIO_CHECK(StunA.IsValid() && StunB.IsValid() && Cues.GetActiveLoopCount() == 2);

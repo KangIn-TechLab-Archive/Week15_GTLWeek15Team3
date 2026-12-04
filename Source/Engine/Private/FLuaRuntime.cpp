@@ -24,6 +24,7 @@ FLuaRuntime::~FLuaRuntime() {
         if (auto* Component{Instance.mComponent.Get()}; Component != nullptr && Component->mRuntimeInstance == &Instance) {
             Component->mRuntimeInstance = nullptr;
         }
+        Instance.DisconnectGAS();
         Instance.DisconnectCollision();
         Instance.DisconnectAnimNotify();
     }
@@ -79,13 +80,15 @@ Engine::FLuaScriptInstance* FLuaRuntime::Start(Engine::ULuaScriptComponent& Comp
     FLuaExecution Execution{};
     if (CreateExecution(Value, Source->second.mChunk, Execution)) {
         Value.mExecution = std::move(Execution);
+        FLuaInstanceScope Scope(&Value);
         Value.mRunning = true;
-        Value.mRunning = Value.mExecution.Invoke(ELuaCallback::BeginPlay);
+        Value.ContinueRunning(Value.mExecution.Invoke(ELuaCallback::BeginPlay));
     }
     return &Value;
 }
 
 void FLuaRuntime::Tick(Engine::FLuaScriptInstance& Instance, float DeltaTime) {
+    FLuaInstanceScope Scope(&Instance);
     if (!Instance.mRunning) {
         return;
     }
@@ -96,13 +99,13 @@ void FLuaRuntime::Tick(Engine::FLuaScriptInstance& Instance, float DeltaTime) {
     for (const auto& Event : Events) {
         switch (Event.mKind) {
         case Engine::AActor::EComponentCollision::BeginOverlap:
-            Instance.mRunning = Execution.Invoke(ELuaCallback::Overlap, FActorRef{Event.mOther});
+            Instance.ContinueRunning(Execution.Invoke(ELuaCallback::Overlap, FActorRef{Event.mOther}));
             break;
         case Engine::AActor::EComponentCollision::EndOverlap:
-            Instance.mRunning = Execution.Invoke(ELuaCallback::EndOverlap, FActorRef{Event.mOther});
+            Instance.ContinueRunning(Execution.Invoke(ELuaCallback::EndOverlap, FActorRef{Event.mOther}));
             break;
         case Engine::AActor::EComponentCollision::Hit:
-            Instance.mRunning = Execution.Invoke(ELuaCallback::Hit, FActorRef{Event.mOther}, Engine::FHitResult{Event.mHit});
+            Instance.ContinueRunning(Execution.Invoke(ELuaCallback::Hit, FActorRef{Event.mOther}, Engine::FHitResult{Event.mHit}));
             break;
         }
         if (!Instance.mRunning) {
@@ -113,19 +116,21 @@ void FLuaRuntime::Tick(Engine::FLuaScriptInstance& Instance, float DeltaTime) {
     const auto Notifies{ std::exchange(Instance.mAnimNotifies, {}) };
 
     for (const Core::FString& Name : Notifies) {
-        Instance.mRunning = Execution.Invoke(ELuaCallback::AnimNotify, Name);
+        Instance.ContinueRunning(Execution.Invoke(ELuaCallback::AnimNotify, Name));
 
         if (!Instance.mRunning) {
             return;
         }
     }
 
-    Instance.mRunning = Execution.Invoke(ELuaCallback::Tick, DeltaTime) && Execution.AdvanceTasks(DeltaTime);
+    Instance.ContinueRunning(Execution.Invoke(ELuaCallback::Tick, DeltaTime) && Instance.mRunning && Execution.AdvanceTasks(DeltaTime));
 }
 
 void FLuaRuntime::Stop(Engine::ULuaScriptComponent& Component, Engine::FLuaScriptInstance& Instance) {
     Instance.DisconnectCollision();
     Instance.DisconnectAnimNotify();
+    FLuaInstanceScope Scope(nullptr);
+    Instance.DisconnectGAS();
     Instance.mExecution.Invoke(ELuaCallback::EndPlay);
 
     const auto Source{mSources.find(Instance.mPath)};
@@ -168,6 +173,7 @@ bool FLuaRuntime::CreateExecution(const Engine::FLuaScriptInstance& Instance, co
         Report(Instance.mPath, Instance.mOwner.Get(), Stage, Message);
     }};
 
+    FLuaInstanceScope Preparing(nullptr);
     return mLuaVM.CreateExecution(Chunk, BindActor, ReportError, Execution);
 }
 
@@ -195,10 +201,13 @@ void FLuaRuntime::Reload(const std::filesystem::path& Path, FSource& Source) {
     for (auto& [Target, Replacement] : Replacements) {
         auto& Instance{*Target};
         auto& Execution{Instance.mExecution};
+        FLuaInstanceScope Ending(nullptr);
+        Instance.DisconnectGAS();
         Execution.Invoke(ELuaCallback::EndPlay);
+        FLuaInstanceScope Starting(&Instance);
         Execution = std::move(Replacement);
         Instance.mRunning = true;
-        Instance.mRunning = Execution.Invoke(ELuaCallback::BeginPlay);
+        Instance.ContinueRunning(Execution.Invoke(ELuaCallback::BeginPlay));
     }
 }
 

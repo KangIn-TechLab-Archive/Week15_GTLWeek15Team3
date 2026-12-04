@@ -1,0 +1,121 @@
+#ifdef _DEBUG
+#include "FLuaRuntime.h"
+#include "Engine/AbilitySystem/CharacterBase/UCheckCharacterAttributeSet.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/Component/ULuaScriptComponent.h"
+#include "Engine/FWorldContext.h"
+#include "Engine/UWorld.h"
+#include <cstdio>
+
+namespace Engine {
+bool FLuaRuntime::CheckGASBindings() {
+#define LUA_CHECK(x) do { if (!(x)) { std::printf("[GAS] Lua FAIL line %d\n", __LINE__); return false; } } while (false)
+    FWorldContext context(EWorldType::PIE);
+    auto* world = context.GetWorld();
+    auto spawn = [&]() -> AActor* {
+        auto* actor = world->SpawnActor(AActor::StaticClass());
+        if (!actor || !actor->AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>())) return nullptr;
+        return UAbilitySystemComponent::Find(actor)->InitAttributeSet<UCheckCharacterAttributeSet>() ? actor : nullptr;
+    };
+    auto* owner = spawn();
+    auto* target = spawn();
+    auto component = CoreUObject::NewObject<ULuaScriptComponent>();
+    auto* script = component.get();
+    LUA_CHECK(owner && target && owner->AddComponent(std::move(component)) && world->BeginPlay());
+    FLuaRuntime runtime(*world);
+    auto lua = runtime.mLuaVM.GetState();
+    lua["Owner"] = FActorRef{CoreUObject::MakeObjectRef(owner)};
+    lua["Target"] = FActorRef{CoreUObject::MakeObjectRef(target)};
+    const std::filesystem::path path = "Templates/ThirdPerson/Content/Scripts/MonsterCombat.lua";
+    auto* instance = runtime.Start(*script, path);
+    LUA_CHECK(instance && instance->mRunning);
+    Tick(*instance, 0.01f);
+    LUA_CHECK(instance->mRunning);
+    auto run = [&](const char* code) {
+        FLuaInstanceScope scope(instance);
+        auto result = lua.safe_script(code, sol::script_pass_on_error);
+        if (!result.valid()) {
+            sol::error error = result;
+            std::printf("[GAS] Lua FAIL %s\n", error.what());
+        }
+        return result.valid();
+    };
+    LUA_CHECK(run(R"(
+        a = Owner:GetAbilitySystem()
+        b = Target:GetAbilitySystem()
+        hp = "UCharacterBaseAttributeSet.Health"
+        assert(a:HasTag("Character.Monster") and a:GetBase(hp)==1000)
+        assert(a:GetCurrent("UCheckCharacterAttributeSet.Groggy")==0)
+        assert(not pcall(function() a:HasTag("Missing.Tag") end))
+        assert(not pcall(function() a:GiveAbility("GE_CharacterBase_Init") end))
+        assert(not pcall(function() a:ApplyEffectToSelf("NoSuchClass") end))
+        assert(not pcall(function() a:GetBase("Missing.Health") end))
+        local melee = "Demo.Ability.Attack.Melee"
+        assert(a:TryActivateAbilityByTag(melee)=="NotGranted")
+        local h = a:GiveAbility("GA_Demo_MeleeSlash")
+        assert(not a:IsAbilityActive(melee))
+        local ok, cd = a:ApplyEffectToSelf("GE_Demo_SlashCooldown")
+        assert(ok and cd and a:TryActivateAbilityByTag(melee)=="OnCooldown")
+        a:CancelAbilitiesWithTag(melee)
+        assert(a:RemoveEffect(cd) and a:RemoveAbility(h))
+        calls = 0
+        local sub
+        sub = a:OnTagChanged("Character.Boss",function(count)
+            calls = calls + count
+            sub:Disconnect()
+            a:RemoveLooseTag("Character.Boss")
+        end)
+        a:AddLooseTag("Character.Boss")
+        assert(calls==1 and a:GetTagCount("Character.Boss")==0)
+        assert(not b:ApplyEffectToSelf("GE_CharacterBase_Init"))
+        local ok, instant = b:ApplyEffectToSelf("GE_CharacterBase_Init",{["Data.MaxHealth"]=30})
+        assert(ok and instant==nil)
+        changes, deaths = 0, 0
+        b:OnAttributeChanged(hp,function(old,new) changes = changes + old-new end)
+        b:OnGameplayEvent("Event.Death",function(p)
+            assert(p.Instigator.UUID==Owner.UUID and p.Target.UUID==Target.UUID)
+            assert(p.EventMagnitude==40 and b:HasTag("State.Dead"))
+            deaths=deaths+1
+            a:ApplyEffectToSelf("GE_CharacterBase_DecreaseHealth",{["Data.Damage"]=5})
+        end)
+        assert(a:ApplyEffectToTarget(Target,"GE_CharacterBase_DecreaseHealth",{["Data.Damage"]=40}))
+        assert(changes==30 and deaths==1 and a:GetCurrent(hp)==995)
+        function watch()
+            a:OnTagChanged("Character.Player",function() calls=calls+1 end)
+        end
+        watch()
+    )"));
+    LUA_CHECK(instance->mRunning);
+    std::puts("[GAS] Lua API PASS derived attributes, tags, abilities, effects, event payload, reentry");
+    runtime.Reload(path, runtime.mSources.at(path));
+    Tick(*instance, 0.01f);
+    LUA_CHECK(instance->mRunning && run(R"(
+        a:AddLooseTag("Character.Player")
+        assert(calls==1 and a:GetCurrent(hp)==995)
+        watch()
+        b:OnTagChanged("State.Dead",function() calls=calls+1 end)
+    )"));
+    LUA_CHECK(world->DestroyActor(CoreUObject::MakeObjectRef(target)));
+    LUA_CHECK(run("assert(not pcall(function() b:GetCurrent(hp) end) and calls==1)"));
+    runtime.Stop(*script, *instance);
+    instance = nullptr;
+    LUA_CHECK(run("a:RemoveLooseTag('Character.Player'); assert(calls==1)"));
+    instance = runtime.Start(*script, path);
+    LUA_CHECK(run(R"(
+        a:OnTagChanged("Character.Player",function() error("expected callback failure") end)
+        watch()
+        a:AddLooseTag("Character.Player")
+        assert(calls==1)
+    )"));
+    LUA_CHECK(!instance->mRunning);
+    runtime.Stop(*script, *instance);
+    instance = nullptr;
+    world->EndPlay();
+    LUA_CHECK(run("assert(not pcall(function() a:HasTag('State.Dead') end))"));
+    std::puts("[GAS] Lua lifetime PASS disconnect, reload, destroy, stop, callback error, EndPlay");
+    return true;
+#undef LUA_CHECK
+}
+}
+#endif
