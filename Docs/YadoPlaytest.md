@@ -1,12 +1,42 @@
 # 야도·그라지 플레이어 연동 안내
 
+## UI 전달용 조작표
+
+공통 입력은 WASD 이동, Space 또는 I 회피, V 점프, B 무기 교체, P 상태 로그다. MB4는 첫 번째 측면 버튼(뒤로), MB5는 두 번째 측면 버튼(앞으로)이다.
+
+입력|야도 · 태도|그라지 · 해머
+---|---|---
+좌클릭|기본 연계 · 납도 대기 중 발도베기|커서 방향 평타 · 연타로 3타 · 유지하면 반복
+우클릭|찌르기|지면 이동 · 적 위를 눌러도 추적하지 않음
+좌우 동시 클릭|뒤로 빠지며 베기|우클릭 이동 우선
+MB4|기인베기 · 납도 대기 중 발도 기인베기|유지해 모으기 · 놓아서 공격
+MB4 + 우클릭|공격 연계 중 간파베기|모으는 동안 지면 이동
+MB4 + Space|공격 연계 중 특수 납도|모으기 취소 후 회피
+Y → MB4|날아차기 명중 후 기인 색 1단계를 소비해 투구 깨기|—
+Q 또는 MB5 유지|—|휠윈드 · 놓으면 마무리 · 회전 중 좌클릭으로 파생
+H|찌르기 보조 키|내려치기 · 명중 후 H로 연계
+J|기본 공격 보조 키|수동 평타 · 이동 키 + J 후 J로 이동 공격 연계
+K / L / U|기인·발도 / 특수 납도 / 간파|—
+T / O|가까운 적 바라보기 / 납도술 0~3 순환|—
+
+## 스킬별 GAS 구현
+
+PlayerState ASC에 10개 Ability를 부여하고 재빙의 시 기존 스펙을 재사용한다. 무기 조작과 Enemy 방어 API는 유지한다.
+- 태도는 GA_Yado(기본), GA_YadoSpirit(기인), GA_YadoForesight(간파), GA_YadoDraw(납도·발도), GA_YadoWire(날아차기·투구 깨기)로 나눈다.
+- 해머는 GA_Graji(평타·이동 공격), GA_GrajiCharge(모으기와 단계별 해제), GA_GrajiSpin(회전·휠윈드·마무리), GA_GrajiSlam(내려치기)으로 나눈다. 회피는 GA_HunterEvade를 공유한다.
+- HunterAbilities.cpp에서 활성 태그, 연계·비용·명중 보상과 후속 모션을 결정한다. 같은 스킬 안에서는 활성 상태를 유지하며 단계만 바꾸고, 다른 스킬로 넘어가면 기존 Ability를 종료한다. 단계별 기인 비용은 각 단계에서 적용한다.
+- 활성 태그는 Ability.Hunter.Yado.Basic 등이다. GA_YadoWire의 CommitAbility가 GE_YadoWireCooldown을 한 번 적용한다. Cooldown.Hunter.Yado.Wire로 재사용을 차단하고 ASC의 GetCooldownTimeRemaining으로 남은 시간을 조회한다. 12초 쿨다운은 기존 GameInstance 스냅샷에 포함된다.
+- 앉아발도베기 명중 시 GE_YadoSpiritRegen이 10초간 0.1초마다 기인 0.5를 회복한다. 중복 명중 시 갱신하고 무기 교체·사망 시 제거한다.
+- HunterCombat.cpp는 입력 예약, 모션·충돌·이동, 0.03초 후딜과 기인 색 만료 시간 계산을 담당한다. HunterMoveRules.h에 타격·연계 프레임과 피해 수치를 모았다.
+- DevLevel 자동 검사 5회 연속 통과. 반격 검사는 새 월드에서 TryDefend를 직접 호출하고 플레이어를 사거리 안에 배치해 적 체력 감소까지 확인한다. 실전 적 공격의 방어 호출은 미연결이다. 기인 회복 총량은 Effect 직접 적용으로 확인했다.
+
 ## 플레이어 방어 API
 
-플레이어의 방어 상태는 PlayerState ASC의 GameplayEffect와 Tag로 관리한다. GA_Yado가 발도 155에서 GE_IaiParryWindow(17/60초), 기인이 있는 간파 147에서 GE_ForesightWindow(34/60초)를 적용한다. 두 효과는 State.Yado.ParryOpen을 부여한다.
+플레이어의 방어 상태는 PlayerState ASC의 GameplayEffect와 Tag로 관리한다. GA_YadoDraw가 발도 155에서 GE_IaiParryWindow(17/60초), GA_YadoForesight가 기인이 있는 간파 147에서 GE_ForesightWindow(34/60초)를 적용한다. 두 효과는 State.Yado.ParryOpen을 부여한다.
 - 적 담당자는 중복 명중을 걸러낸 뒤 피해 적용 전에 Player.Combat.TryDefend()를 타격당 한 번 호출한다. true이면 해당 피해·경직을 생략한다. false이면 기존 피해 적용 후 실제 피격 시 Combat.React()를 호출한다. 적 쪽 연결은 아직 없다.
 - 플레이어는 모션 시간과 태그를 검사하고 이번 방어 효과를 핸들로 제거한 경우에만 GE_YadoCounterEmpowered로 State.Yado.CounterEmpowered를 부여한다. 발도는 즉시 기인 승급, 반격 명중은 별도 궤적 판정이다. 시간 만료·취소는 성공이 아니다. 종료·교체 시 남은 효과를 정리한다.
 - 두 무기의 회피는 GE_HunterEvadeWindow와 State.Hunter.EvadeOpen으로 20/60초간 방어한다. 회피는 반격 강화를 부여하지 않는다.
-- 능력 발동·효과·태그·속성·큐는 GAS를 사용한다. 입력 예약, 콤보 분기, 모션·무기 궤적, 차징·후딜·벌레 재사용 시간 계산과 이동은 플레이어 C++ 로직이다.
+- 적의 타격 판정은 플레이어의 방어 API를 호출하는 쪽에서 중복을 제거한다.
 
 ## 해머 최신 조작
 

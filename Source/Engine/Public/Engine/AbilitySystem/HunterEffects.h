@@ -7,6 +7,18 @@
 
 namespace Engine {
     UCLASS()
+    class GE_YadoSpiritRegen final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_YadoSpiritRegen();
+    };
+    UCLASS()
+    class GE_YadoWireCooldown final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_YadoWireCooldown();
+    };
+    UCLASS()
     class GE_IaiParryWindow final : public UGameplayEffect {
         GENERATED_BODY()
     public:
@@ -45,7 +57,7 @@ namespace Engine {
     struct FHunterLoadout {
         bool Hammer{};
         int Quick{};
-        float ColorTime{}, WireCooldown{};
+        float ColorTime{};
     };
     // Independent of Demo Focus, Mana and any future hammer charge.
     UCLASS()

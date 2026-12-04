@@ -10,7 +10,7 @@
 #include "Engine/FSceneView.h"
 #include "Core/Math/FRay.h"
 #include <Windows.h>
-#include "Engine/AbilitySystem/GA_Yado.h"
+#include "AbilitySystem/HunterMoveRules.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
@@ -34,67 +34,9 @@
 #include <sstream>
 
 namespace Engine {
+using namespace HunterRules;
 namespace {
     DEFINE_LOG_CATEGORY_STATIC(LogHunter, Log, All);
-    DEFINE_GAMEPLAY_TAG(Yado, "Ability.Hunter.Yado");
-    DEFINE_GAMEPLAY_TAG(Busy, "State.Hunter.Busy");
-    DEFINE_GAMEPLAY_TAG(Graji,"Ability.Hunter.Graji");
-    DEFINE_GAMEPLAY_TAG(ParryOpen,"State.Yado.ParryOpen");
-    DEFINE_GAMEPLAY_TAG(Empowered,"State.Yado.CounterEmpowered");
-    DEFINE_GAMEPLAY_TAG(EvadeOpen,"State.Hunter.EvadeOpen");
-    DEFINE_GAMEPLAY_TAG(HeadStrike,"Event.Hunter.Hammer.Head");
-    DEFINE_GAMEPLAY_TAG(Buildup,"State.Hunter.Hammer.Buildup");
-    DEFINE_GAMEPLAY_TAG(StunEligible,"Combat.Hammer.Stunnable");
-    using A = ECombatAction;
-    // Offset keeps plw_Hammer_100_NNN distinct from plw_LongSword_100_NNN.
-    constexpr int Bank=1000, Charging=1116;
-    constexpr float Entry[]{1.40f, 1.25f, 1.05f, .80f};
-    constexpr float BufferSeconds = .35f, LevelSeconds = 75.f;
-    constexpr float ForesightFrames = 34, IaiFrames = 17, EvadeFrames = 20;
-    constexpr float Epsilon = .00001f;
-
-    // Team tuning, in source frames at 60 Hz. Separate spans are separate strikes.
-    struct FSpan { int Begin{}, End{}; float Damage{}; };
-    struct FMove { int Id, Link, Recover; float Cost; FSpan Hits[3]; };
-    constexpr FMove Moves[]{
-        {1101,68,95,0,{{34,65,18}}}, {1102,67,99,0,{{35,64,20}}},
-        {1103,55,89,0,{{17,51,34}}}, {1104,50,78,0,{{16,46,16}}},
-        {1105,43,70,0,{{12,41,18}}}, {1106,35,65,0,{{8,32,22}}},
-        {1107,35,63,0,{{6,32,18}}}, {1108,42,79,0,{{11,38,32}}},
-        {1109,91,130,0,{{11,32,12},{58,89,48}}},
-        {1110,69,96,0,{{43,79,14}}}, {1111,5,32,0,{{2,31,12}}},
-        {1112,62,100,0,{{10,47,15}}}, {1113,45,75,0,{{4,41,22}}},
-        {1114,45,79,0,{{11,42,28}}}, {1115,55,85,0,{{15,52,45}}},
-        {1134,89,116,0,{{59,87,18}}}, {1136,43,77,0,{{17,41,22}}},
-        {1138,44,78,0,{{13,42,28}}}, {1140,129,160,0,{{15,34,12},{38,57,12},{89,123,50}}},
-        {101,70,112,0,{{49,69,13}}}, {102,66,102,0,{{45,65,12}}},
-        {103,48,86,0,{{23,44,12}}},
-        {128,22,35,0,{{6,30,6}}},
-        {136,94,110,0,{{30,58,20},{59,74,20},{75,93,20}}},
-        {104,33,78,0,{{14,32,8}}}, {105,32,78,0,{{12,31,10}}},
-        {106,65,104,15,{{44,64,16}}}, {107,48,88,15,{{22,47,18}}},
-        {108,101,145,15,{{11,26,7},{31,48,7},{77,100,13}}},
-        {109,75,130,15,{{22,49,26}}},
-        {147,86,132,0,{{62,85,18}}},
-        {154,46,99,0,{{8,22,9},{29,45,13}}},
-        {155,58,125,0,{{18,42,16}}}
-    };
-    const FMove* Attack(int Motion) {
-        for (auto& Info : Moves) if (Info.Id == Motion) return &Info;
-        return nullptr;
-    }
-    constexpr float AttackEndHold = .03f;
-    bool HoldsEnd(int M) {
-        // Kick/plunge and continuous spin are phases of a single skill.
-        return M==138 || (Attack(M) && M!=128 && M!=136 && M!=1110 && M!=1111);
-    }
-    float Cost(int Motion) {
-        auto* Info = Attack(Motion);
-        return Info ? Info->Cost : 0.f;
-    }
-    bool Dodge(int Motion) { return Motion%Bank >= 10 && Motion%Bank <= 13; }
-    bool Counter(int Motion) { return Motion == 147 || Motion == 155; }
-
     FVector Up(float Height) { return {0, 0, Height}; }
     FVector Lerp(FVector A, FVector B, float T) { return A + (B - A) * T; }
 
@@ -253,115 +195,6 @@ namespace {
     }
 }
 
-GA_Yado::GA_Yado() { AbilityTags.AddTag(Yado); }
-GA_Graji::GA_Graji() { AbilityTags.AddTag(Graji); }
-GE_IaiParryWindow::GE_IaiParryWindow() {
-    DurationPolicy=EGameplayEffectDurationType::HasDuration;
-    DurationMagnitude=FGameplayEffectMagnitude::Constant(IaiFrames/60.f);
-    GrantedTags.AddTag(ParryOpen);
-}
-GE_ForesightWindow::GE_ForesightWindow() {
-    DurationPolicy=EGameplayEffectDurationType::HasDuration;
-    DurationMagnitude=FGameplayEffectMagnitude::Constant(ForesightFrames/60.f);
-    GrantedTags.AddTag(ParryOpen);
-}
-GE_HunterEvadeWindow::GE_HunterEvadeWindow() {
-    DurationPolicy=EGameplayEffectDurationType::HasDuration;
-    DurationMagnitude=FGameplayEffectMagnitude::Constant(EvadeFrames/60.f);
-    GrantedTags.AddTag(EvadeOpen);
-}
-GE_YadoCounterEmpowered::GE_YadoCounterEmpowered() {
-    DurationPolicy=EGameplayEffectDurationType::Infinite;
-    GrantedTags.AddTag(Empowered);
-}
-GE_GrajiBuildup::GE_GrajiBuildup() {
-    DurationPolicy=EGameplayEffectDurationType::HasDuration;
-    DurationMagnitude=FGameplayEffectMagnitude::Constant(12.f);
-    GrantedTags.AddTag(Buildup);
-}
-void HunterEffects::AddHeadStrike(UAbilitySystemComponent& Source,UAbilitySystemComponent& Target) {
-    if (!Target.HasMatchingGameplayTag(StunEligible) ||
-        Target.HasMatchingGameplayTag(TAG_Character_State_Stunned)) return;
-    Source.ApplyGameplayEffectSpecToTarget(Source.MakeOutgoingSpec(GE_GrajiBuildup::StaticClass()),&Target);
-    if (Target.GetTagCount(Buildup)<3) return;
-    FGameplayTagContainer Tags;
-    Tags.AddTag(Buildup);
-    Target.RemoveActiveEffectsWithGrantedTags(Tags);
-    Source.ApplyGameplayEffectSpecToTarget(Source.MakeOutgoingSpec(GE_GrajiStun::StaticClass()),&Target);
-}
-GE_GrajiStun::GE_GrajiStun() {
-    DurationPolicy=EGameplayEffectDurationType::HasDuration;
-    DurationMagnitude=FGameplayEffectMagnitude::Constant(2.5f);
-    GrantedTags.AddTag(TAG_Character_State_Stunned);
-    CancelAbilityTags.AddTag(TAG_Character_Ability_Attack);
-    BlockAbilityTags.AddTag(TAG_Character_Ability_Attack);
-}
-GA_HunterMove::GA_HunterMove() {
-    ActivationOwnedTags.AddTag(Busy);
-    ActivationBlockedTags.AddTag(TAG_State_Dead);
-    ActivationBlockedTags.AddTag(TAG_Character_State_Stunned);
-    ActivationBlockedTags.AddTag(TAG_Character_State_Dead);
-}
-
-EAbilityActivationResult GA_HunterMove::CanActivateAbility() const {
-    auto R = UGameplayAbility::CanActivateAbility();
-    if (R != EAbilityActivationResult::Success) return R;
-    auto* P = CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
-    if (!P || !P->Combat.Ready() || !P->Combat.Requested || P->Combat.Blocked())
-        return EAbilityActivationResult::Failed;
-    int M=P->Combat.Requested;
-    if ((M>=Bank)!=P->Combat.Hammer ||
-        (M==128 && GetAbilitySystemComponent()->GetAttributeSet<UHunterAttributeSet>()->Loadout.WireCooldown>0) ||
-        (M==136 && !HunterEffects::Level(*GetAbilitySystemComponent()))) return EAbilityActivationResult::Failed;
-    if (HunterEffects::Spirit(*GetAbilitySystemComponent()) + Epsilon < Cost(P->Combat.Requested))
-        return EAbilityActivationResult::CannotAffordCost;
-    return R;
-}
-
-void GA_HunterMove::ActivateAbility(const FGameplayEventData*) {
-    auto& P = *CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
-    auto& C = P.Combat;
-    int M = C.Requested;
-    if (!CommitAbility() || !P.Hunter.Play(M%Bank,C.Hammer)) { CancelAbility(); return; }
-    if (M==Charging) { C.Charge=0; C.ChargePose=116; }
-    if (M==1110) C.Turns=0;
-    if (M==1111) C.Turns=std::min(3,C.Turns+1);
-    if (M!=1111) C.Whirlwind=false;
-    P.GetCharacterMovement()->StopMovementImmediately();
-    if (C.Aim.LengthSquared() > .01f && !Dodge(M) && M != 152 && M != 153) {
-        auto T = P.GetActorTransform();
-        T.mRotation = FQuat{FRotator{0, std::atan2(C.Aim.y,C.Aim.x)*57.2957795f, 0}};
-        P.SetActorTransform(T);
-    }
-    if (M<1101 || M>1103) { C.RepeatBasic=false; C.QueuedSwings=0; }
-    C.NextBasic = M==1101 || M==1102 ? M+1 : M==1105 ? 1102 : 1101;
-    C.ComboGrace = .65f;
-    C.Move = M;
-    C.Active = this;
-    C.EndHold = C.Age = 0;
-    C.Locomotion = 0;
-    C.Rate = M == 151 ? P.Hunter.Length() / Entry[C.Quick] : C.Hammer && Attack(M) ? 1.35f : 1.f;
-    auto& ASC = *GetAbilitySystemComponent();
-    if (M==128) ASC.GetAttributeSet<UHunterAttributeSet>()->Loadout.WireCooldown=12.f;
-    if (M==136) HunterEffects::Change(ASC,0,-1);
-    const float Gauge = HunterEffects::Spirit(ASC);
-    auto* Window = M==155 ? GE_IaiParryWindow::StaticClass() :
-        M==147 && Gauge>Epsilon ? GE_ForesightWindow::StaticClass() :
-        Dodge(M) ? GE_HunterEvadeWindow::StaticClass() : nullptr;
-    if (Window) C.DefenseWindow=ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(Window));
-    C.Landed = false;
-    C.Strike = -1;
-    C.Victims.clear();
-    HunterEffects::Change(ASC, M == 147 ? -Gauge : -Cost(M));
-    P.Hunter.Sample(0,false);
-    C.Log("begin");
-}
-
-void GA_HunterMove::OnEndAbility(bool Cancelled) {
-    if (auto* P = CoreUObject::Cast<ATestCharacter>(GetAvatarActor()); P && P->Combat.Active == this)
-        P->Combat.Finish(Cancelled);
-}
-
 bool FHunterCombat::Init(ATestCharacter& Owner) {
     if (Ready()) return true;
     auto* S = UAbilitySystemComponent::Find(&Owner);
@@ -377,11 +210,15 @@ bool FHunterCombat::Init(ATestCharacter& Owner) {
         if (!Applied) return false;
     }
     if (!HunterEffects::Init(*S)) return false;
-    Grant = S->GiveAbility(GA_Yado::StaticClass());
-    if (!Grant.IsValid()) return false;
+    // GiveAbility reuses the PlayerState spec on repossession.
+    for (int EntryMotion : {101,106,147,151,128,1101,Charging,1111,1134,10}) {
+        auto* Class=SkillFor(EntryMotion);
+        auto Handle=S->GiveAbility(Class);
+        if (!Handle.IsValid()) { Skills.clear(); return false; }
+        Skills.emplace(Class,Handle);
+    }
     if (!S->HasMatchingGameplayTag(TAG_Character_Player)) S->AddLooseGameplayTag(TAG_Character_Player);
     Owner.GetCapsuleComponent()->SetHiddenInGame(true);
-    HammerGrant=S->GiveAbility(GA_Graji::StaticClass());
     auto Loadout=S->GetAttributeSet<UHunterAttributeSet>()->Loadout;
     Quick=Loadout.Quick;
     ColorTime=Loadout.ColorTime;
@@ -389,7 +226,7 @@ bool FHunterCombat::Init(ATestCharacter& Owner) {
     Log("equipped");
     return true;
 }
-bool FHunterCombat::Ready() const { return Player && Asc.Get() && Grant.IsValid(); }
+bool FHunterCombat::Ready() const { return Player && Asc.Get() && !Skills.empty(); }
 bool FHunterCombat::Blocked() const {
     return Reacting || Unfocused || Asc->HasMatchingGameplayTag(TAG_State_Dead) ||
         Asc->HasMatchingGameplayTag(TAG_Character_State_Dead) || Asc->HasMatchingGameplayTag(TAG_Character_State_Stunned);
@@ -404,7 +241,6 @@ void FHunterCombat::Finish(bool Cancelled) {
     }
     Log(Cancelled ? "cancel" : "end");
     if (Cancelled) { Following=RepeatBasic=Whirlwind=false; NextBasic=1101; QueuedSwings=0; }
-    Charge=0;
     Active = nullptr;
     Move = Locomotion = 0;
     Age = 0;
@@ -424,6 +260,7 @@ void FHunterCombat::Interrupt() {
     Buffered = A::None;
 }
 void FHunterCombat::Stop() {
+    ClearRegen();
     if (!Ready()) return;
     Interrupt();
     if (Hammer) {
@@ -432,8 +269,7 @@ void FHunterCombat::Stop() {
     }
     if (Marker) Player->RemoveComponent(Marker.Get());
     if (Asc->GetOwner() == Player) {
-        Asc->ClearAbility(HammerGrant);
-        Asc->ClearAbility(Grant);
+        for (const auto& Skill:Skills) Asc->ClearAbility(Skill.second);
         Asc->RemoveLooseGameplayTag(TAG_Character_Player);
     }
     *this = FHunterCombat{};
@@ -497,11 +333,10 @@ void FHunterCombat::Action(A Button, ECombatEdge Edge, FVector Direction) {
     if (!Ready()) return;
     if (Edge == ECombatEdge::Cancel) { Interrupt(); return; }
     if (Hammer && Move==Charging && Edge==ECombatEdge::Release && Button==A::Weapon && !Blocked()) {
-        int Stage=ChargeLevel();
         bool Moving=Direction.LengthSquared()>.01f || Following;
         Aim=Cursor;
         Following=RepeatBasic=false;
-        Request(Stage==1 ? 1106 : Stage==2 ? 1108 : Moving ? 1110 : 1109);
+        Request(Active->ReleaseCharge(*this,Moving));
         return;
     }
     if (Edge != ECombatEdge::Press) return;
@@ -536,38 +371,20 @@ void FHunterCombat::Action(A Button, ECombatEdge Edge, FVector Direction) {
 }
 
 int FHunterCombat::Resolve(A Button) const {
-    if (Hammer) return HammerNext(Button);
-    if (HoldsEnd(Move) && Button!=A::Counter && Button!=A::Special &&
-        EndHold+Epsilon<AttackEndHold) return 0;
-    if (Move == 152) return Button == A::Primary ? 154 : Button == A::Weapon ? 155 : 0;
-    const auto* Info = Attack(Move);
-    if (Active && (!Info || Age*60 + .001f < Info->Link)) return 0;
-    switch (Button) {
-    case A::Counter: return Info && Move != 147 && Move != 109 ? 147 : 0;
-    case A::Special: return Info ? 151 : 0;
-    case A::Secondary: return 104;
-    case A::Kick: return Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.WireCooldown<=0 ? 128 : 0;
-    case A::Fade: return 103;
-    case A::Primary:
-        if (Move == 101 || Move == 105) return 102;
-        if (Move == 102) return 104;
-        if (Move == 104) return 105;
-        return 101;
-    case A::Weapon:
-        if (Move==128) return Landed && HunterEffects::Level(*Asc.Get())>0 ? 136 : 0;
-        if (Move == 147 && Countered() && Landed) return 109; // Roundslash loadout
-        if (Move == 155 && Countered()) return 108;
-        if (Move >= 106 && Move <= 108) return Move+1;
-        return 106;
-    default: return 0;
-    }
+    return GA_HunterMove::Resolve(*this,Button);
 }
 void FHunterCombat::Request(int M) {
     Buffered = A::None;
     if (HunterEffects::Spirit(*Asc.Get()) + Epsilon < Cost(M)) { Log("low spirit"); return; }
+    auto Skill=Skills.find(SkillFor(M));
+    if (Skill==Skills.end() || Blocked() || (M==128 && Asc->HasMatchingGameplayTag(WireCooldown))) return;
+    if (Active && Active->GetClass()==Skill->first && M!=128) {
+        Active->ContinuePhase(M);
+        return;
+    }
     if (Active) Active->EndAbility();
     Requested = M;
-    const auto Result = Asc->TryActivateAbility(Hammer ? HammerGrant : Grant);
+    const auto Result = Asc->TryActivateAbility(Skill->second);
     Requested = 0;
     if (Result != EAbilityActivationResult::Success) Log(ToString(Result));
 }
@@ -603,17 +420,17 @@ void FHunterCombat::Equip(bool NewHammer) {
     Hammer=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Hammer=NewHammer;
     if (Marker) Marker->SetHiddenInGame(!Hammer);
     Locomotion=0;
-    Regen=Charge=0;
+    ClearRegen();
     LastResult.clear();
     Log("equip");
 }
 
-int FHunterCombat::ChargeLevel() const { return Charge>=1.6f ? 3 : Charge>=.8f ? 2 : 1; }
+int FHunterCombat::ChargeLevel() const { return Move==Charging && Active ? static_cast<GA_GrajiCharge*>(Active)->Stage() : 0; }
 
 void FHunterCombat::ChargeTick(float Dt) {
     auto& Pose=Player->Hunter;
     int Before=ChargeLevel();
-    Charge+=Dt;
+    static_cast<GA_GrajiCharge*>(Active)->Elapsed+=Dt;
     if (ChargeLevel()!=Before) { Log("charge"); HunterEffects::Cue(*Asc.Get(),"Hunter.Glint",Player->GetActorLocation()); }
     auto V=Player->GetCharacterMovement()->GetVelocity();
     bool Walking=std::hypot(V.x,V.y)>.15f;
@@ -630,19 +447,8 @@ void FHunterCombat::ChargeTick(float Dt) {
     Pose.Sample(Age,false);
 }
 int FHunterCombat::HammerNext(A Button) const {
-    if (HoldsEnd(Move) && EndHold+Epsilon<AttackEndHold) return 0;
-    const auto* Info=Attack(Move);
-    if (Active && (!Info || Age*60+.001f<Info->Link)) return 0;
-    if (Button==A::Weapon) return Charging;
-    if (Button==A::Secondary)
-        return Landed && Move>=1134 && Move<1140 ? Move+2 : 1134;
-    if (Button!=A::Primary) return 0;
-    if (Move==1110 || Move==1111) return Turns<1?1113:Turns<3?1114:1115;
-    if (Move==1106) return 1107;
-    if (Move==1104) return 1105;
-    return NextBasic;
+    return GA_HunterMove::HammerNext(*this,Button);
 }
-
 void FHunterCombat::Point(FVector WorldPoint, bool Select) {
     if (!Ready() || !Hammer || Blocked()) return;
     auto Origin=Player->GetActorLocation();
@@ -804,7 +610,8 @@ void FHunterCombat::React() {
     Age = 0;
     Locomotion = 0;
     if (Asc->HasMatchingGameplayTag(TAG_State_Dead)) {
-        Regen = ColorTime = Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime = 0;
+        ClearRegen();
+        ColorTime = Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime = 0;
         HunterEffects::Change(*Asc.Get(), -100, -3);
     }
     Player->GetCharacterMovement()->StopMovementImmediately();
@@ -837,16 +644,9 @@ void FHunterCombat::Sweep(float From, float To) {
         const auto& Span = Info->Hits[I];
         if (!Span.End || To*60 < Span.Begin || From*60 >= Span.End) continue;
         if (Strike!=I) { Strike=I; Victims.clear(); }
-        const float Base = Move==155 && Countered() ? 42.f : Span.Damage;
-        const float Damage = Hammer ? Base : Base*(1.f + .1f*HunterEffects::Level(S));
-        if (!StrikeTargets(*Player,A0,B0,A1,B1,Damage,Victims)) continue;
-        if (!Landed) {
-            if (Move>=101 && Move<=105) HunterEffects::Change(S,25);
-            if (Move==147 && Countered()) HunterEffects::Change(S,100);
-            if (Move==155 && Countered()) HunterEffects::Change(S,30);
-            if (Move==109) Upgrade();
-            if (Move==154) Regen = 10.f;
-        }
+        if (!StrikeTargets(*Player,A0,B0,A1,B1,Active->Damage(*this,Span.Damage),Victims)) continue;
+        if (!Active) return;
+        if (!Landed) Active->FirstHit(*this);
         Landed = true;
         Log("hit");
     }
@@ -867,6 +667,7 @@ void FHunterCombat::Advance(float Dt) {
         float Prev = Age;
         Age = std::min(End,Age+1.f/120.f);
         Sweep(Prev,Age);
+        if (!Active) return;
     }
     if (Buffered!=A::None) {
         BufferTime -= Dt;
@@ -880,15 +681,7 @@ void FHunterCombat::Advance(float Dt) {
         Request(NextBasic);
         return;
     }
-    if (Move==1110 || Move==1111) {
-        bool Repeat=Whirlwind ? SpinKey!=Core::EKey::None : Turns<3;
-        Request(Repeat ? 1111 : 1112);
-        if (!Active) Whirlwind=false;
-        return;
-    }
-    if (Move==136 || Move==128) { Request(138); return; }
-    if (Move==151) { Request(152); return; }
-    if (Move==152) { Request(153); return; }
+    if (int Next=Active->FollowUp(*this)) { Request(Next); return; }
     auto Pending = Buffered;
     Active->EndAbility();
     if (auto Next=Resolve(Pending)) Request(Next);
@@ -906,10 +699,6 @@ void FHunterCombat::Tick(float Dt) {
     const bool Dead = S.HasMatchingGameplayTag(TAG_State_Dead);
     if (Dead && !Reacting) React();
     if (Blocked()) Interrupt();
-    if (Regen > 0) {
-        HunterEffects::Change(S,5.f*std::min(Dt,Regen));
-        Regen -= Dt;
-    }
     if (ColorTime>0 && (ColorTime-=Dt)<=0) {
         HunterEffects::Change(S,0,-1);
         ColorTime = HunterEffects::Level(S)>0 ? LevelSeconds : 0.f;
@@ -917,7 +706,6 @@ void FHunterCombat::Tick(float Dt) {
     }
     auto& Saved=S.GetAttributeSet<UHunterAttributeSet>()->Loadout;
     Saved.ColorTime=ColorTime;
-    Saved.WireCooldown=std::max(0.f,Saved.WireCooldown-Dt);
     if (Move==Charging) { ChargeTick(Dt); return; }
     if (Reacting) {
         Age = std::min(Age+Dt,Pose.Length());

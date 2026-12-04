@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include "Core/Input.h"
 #include "Engine/AbilitySystem/FActiveGameplayEffect.h"
 #include "Core/Math/FVector.h"
@@ -67,10 +68,10 @@ namespace Engine {
 
         ATestCharacter* Player{};
         CoreUObject::TObjectRef<UAbilitySystemComponent> Asc;
-        FGameplayAbilitySpecHandle Grant, HammerGrant;
+        std::map<const CoreUObject::UClass*, FGameplayAbilitySpecHandle> Skills;
         GA_HunterMove* Active{};
         bool Hammer{}, Following{}, RepeatBasic{}, SavedCursor{};
-        float Charge{}, SavedPitch{}, SavedLength{}, Repath{};
+        float SavedPitch{}, SavedLength{}, Repath{};
         int ChargePose{}, Turns{};
         int NextBasic{1101};
         int QueuedSwings{};
@@ -83,6 +84,8 @@ namespace Engine {
         FActiveGameplayEffectHandle DefenseWindow, CounterBoost;
         bool ParryAvailable() const;
         bool Countered() const;
+        FActiveGameplayEffectHandle RegenEffect;
+        void ClearRegen();
         void ClearDefense();
         bool Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
         ECombatAction Buffered{};
@@ -90,7 +93,7 @@ namespace Engine {
         float ClickAt{};
         FVector ClickDirection{};
         FVector Aim{};
-        float EndHold{}, Age{}, Rate{1}, BufferTime{}, Regen{}, ColorTime{};
+        float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};
         Core::FString LastResult;
         Core::TArray<CoreUObject::TObjectRef<AActor>> Victims;
     };
