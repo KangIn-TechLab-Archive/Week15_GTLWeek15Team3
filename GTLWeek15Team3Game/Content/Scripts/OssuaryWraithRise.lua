@@ -3,6 +3,7 @@ local Elapsed
 local Finished
 local Encounter, TriggerBox, PortalVeil
 local KillScore = 100
+local RestoredKills
 -- 각 석관의 등장 간격과 상승 시간
 local Stagger = 0.28
 local RiseTime = 1.4
@@ -13,7 +14,8 @@ local EncounterHalfWidth = 12.5
 local function RefreshEncounter()
     -- 등장·사망 통지 때 석관 목록에서 남은 증원, 생존 수, 처치 수를 함께 산출
     -- 첫 노출 전 사망한 항목은 증원에서 제외. 실제 교전에 등장한 망령의 사망에만 점수 부여
-    local Remaining, Alive, Kills = 0, 0, 0
+    -- 재생성 필드의 석관 목록은 비어 있으므로 직전 전멸 시점의 처치 수를 집계의 시작값으로 사용
+    local Remaining, Alive, Kills = 0, 0, RestoredKills or 0
     for _, Wraith in ipairs(Wraiths) do
         if Wraith.Visible then
             if Wraith.Dead then
@@ -78,6 +80,7 @@ function BeginPlay()
     local Resume = World.OssuaryRiseResume
     if Resume then
         Wraiths, Elapsed, Finished = Resume.Wraiths, Resume.Elapsed, Resume.Finished
+        RestoredKills = Resume.RestoredKills
         World.OssuaryRiseResume = nil
         -- 리로드 이전에 전투 Lua가 처리한 사망까지 UUID로 대조. 사체 복원 후 한 번 집계해 중간 생존 상태 알림 방지
         for _, Wraith in ipairs(Wraiths) do
@@ -91,14 +94,21 @@ function BeginPlay()
     end
     Wraiths = {}
     Elapsed = nil
-    Finished = false
+    -- 포탈 전환 오류와 접수 당시의 처치 수가 모두 있을 때만 전멸 상태 승계. 새 판은 기존 등장 순서로 시작
+    if World.GetLastLevelTransitionError() then
+        RestoredKills = tonumber(World.GetSessionValue("Ossuary.PortalKills"))
+    end
+    Finished = RestoredKills ~= nil
 
     -- 에디터에서 지정한 도착 위치 보존과 지하 은폐
     -- 안쪽 8자리와 바깥쪽 16자리를 모두 사용할 수 있도록 01~24번까지 검색. 맵에 배치되어 메시가 있는 망령만 등장 목록에 등록
     for Index = 1, 24 do
         local Wraith = World.FindActor(string.format("OssuaryWraith%02d", Index))
         local Mesh = Wraith and Wraith:GetSkeletalMeshComponent()
-        if Mesh then
+        if Wraith and RestoredKills then
+            -- 복구 맵이 새로 만든 망령은 목록 등록 전에 제거. 새 사망 이벤트 없이 저장한 점수와 열린 포탈 복원
+            World.DestroyActor(Wraith)
+        elseif Mesh then
             local Grave = Wraith:GetActorLocation()
             local Depth = 1.85 * math.abs(Wraith:GetActorTransform().Scale.z) + 0.06
             Mesh:SetHiddenInGame(true)
@@ -162,7 +172,7 @@ end
 function EndPlay(Reloading)
     if Reloading then
         -- Lua 인스턴스만 교체되므로 현재 상승 진행도 보관. 실제 월드 종료에서만 아래 석관 위치 복원 실행
-        World.OssuaryRiseResume = { Wraiths = Wraiths, Elapsed = Elapsed, Finished = Finished }
+        World.OssuaryRiseResume = { Wraiths = Wraiths, Elapsed = Elapsed, Finished = Finished, RestoredKills = RestoredKills }
         return
     end
     -- 실제 월드 종료 시 석관 목록을 참조하는 사망 처리 함수 해제. 세션에 기록한 점수는 다음 맵까지 보존

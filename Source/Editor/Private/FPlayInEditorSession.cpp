@@ -5,11 +5,13 @@
  */
 
 #include "Editor/FPlayInEditorSession.h"
+#include "Asset/FAssetManager.h"
 #include "Core/Literals/UnitLiterals.h"
 #include "Editor/FEditorViewport.h"
 #include "FPlayInEditorWindow.h"
 #include "Engine/Engine.h"
 #include "Engine/FProject.h"
+#include "Engine/FWorldContext.h"
 #include "Engine/UWorld.h"
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/UWorldSettings.h"
@@ -184,6 +186,13 @@ namespace Editor {
         bool Ready{World != nullptr && !mStopRequested && mInspectionContext.SetWorld(mPlayWorld) && (!Playing || mGameClient.SetWorld(mPlayWorld))};
 
         if (Ready) {
+            // PIE는 편집 월드에서 시작하므로 첫 전환 전에 마지막으로 저장된 출발 씬의 콘텐츠 상대 경로 기록
+            // 로딩 중 기존 PIE 월드가 해제된 뒤에도 이 경로로 디스크의 출발 씬 복원 가능
+            if (const auto* Assets{World->GetAssets()}; Assets != nullptr && !mContext->GetScenePath().empty()) {
+                Core::FString PathError{};
+                mEngine->GetWorldContext(mPlayWorld)->GetTransitionState().mCurrentScenePath = Assets->GetRelativePath(mContext->GetScenePath(), PathError);
+            }
+
             for (const auto& [Original, Handle] : Originals) {
                 CoreUObject::UObject* Duplicate{Duplication.FindDuplicate(Original)};
 
