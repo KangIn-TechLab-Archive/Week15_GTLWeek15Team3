@@ -155,6 +155,7 @@ namespace Engine {
             return;
         }
 
+        ListenForGameplayEvent(TAG_Character_Event_Attack_Hit, &GA_MeleeAttack::OnAttackHit);
         ListenForGameplayEvent(TAG_Character_Event_Attack_End, &GA_MeleeAttack::OnAttackEnd);
         ListenForGameplayEvent(TAG_Character_Event_Backstep_End, &GA_MeleeAttack::OnBackstepEnd);
 
@@ -169,6 +170,76 @@ namespace Engine {
         mAttackReadyTimes[AttackIndex] = GetAvatarActor()->GetWorld()->GetTimeSeconds() + mPreparedCooldown;
         mLastAttackIndex = AttackIndex;
         MACAW_LOG(LogMeleeAttack, Log, "Melee attack requested: serial={}, index={}, index set={}", GetActivationSerial(), AttackIndex, IndexSet);
+    }
+
+    Core::TArray<CoreUObject::TObjectRef<AActor>> GA_MeleeAttack::FindMeleeTargets(float Range, float HalfAngleDegrees) const {
+#if 1
+        Core::TArray<CoreUObject::TObjectRef<AActor>> Targets;
+
+        const auto* Actor = GetAvatarActor();
+        if (!Actor || !Actor->GetWorld())
+        {
+            return Targets;
+        }
+
+        const FVector Origin = Actor->GetActorLocation();
+        const FVector Forward = Actor->GetActorTransform().mRotation.ForwardVector();
+        const float MinDot = std::cos(HalfAngleDegrees * std::numbers::pi_v<float> / 180.f);
+        for (const auto* Level : Actor->GetWorld()->GetActiveLevels()) {
+            if (!Level)
+            {
+                continue;
+            }
+
+            for (const auto& Other : Level->GetActors()) {
+                if (Other.get() == Actor || !UAbilitySystemComponent::Find(Other.get()))
+                {
+                    continue;
+                }
+
+                const FVector Delta = Other->GetActorLocation() - Origin;
+
+                const float Distance = Delta.Length();
+                if (Distance <= Range && Forward.Dot(Delta) >= MinDot * Distance) {
+                    Targets.push_back(CoreUObject::MakeObjectRef(Other.get()));
+                }
+            }
+        }
+
+        return Targets;
+#else
+        // TODO: Collision 체크로 교체 필요함
+#endif
+    }
+
+    void GA_MeleeAttack::OnAttackHit(const FGameplayEventData& EventData)
+    {
+        auto* ASC = GetAbilitySystemComponent();
+
+        const Uint64 Serial = GetActivationSerial();
+
+        const float Power = 10.f;
+        for (const auto& Ref : FindMeleeTargets(mRange, mHalfAngleDegrees)) {
+            auto* Target = Ref.Get();
+            auto* TargetASC = UAbilitySystemComponent::Find(Target);
+            if (!TargetASC || !TargetASC->IsPlaying())
+            {
+                continue;
+            }
+
+#if 0
+            auto Spec = MakeOutgoingGameplayEffectSpec(GE_Damage::StaticClass());
+			// Set the damage amount based on the ability's power and any other relevant factors
+            Spec.HitLocation = Target->GetActorLocation();
+            Spec.bHasHitLocation = true;
+
+            ASC->ApplyGameplayEffectSpecToTarget(Spec, TargetASC);
+#endif
+        }
+
+        if (IsActive() && GetActivationSerial() == Serial && ASC->IsPlaying()) {
+            // SendGameplayEvent(TAG_Demo_Event_Attack_Resolved, {});
+        }
     }
 
     void GA_MeleeAttack::OnAttackEnd(const FGameplayEventData&) {

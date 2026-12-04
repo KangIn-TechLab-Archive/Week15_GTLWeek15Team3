@@ -72,6 +72,14 @@ namespace Engine {
 
     namespace HunterEffects {
         bool Init(UAbilitySystemComponent& ASC) {
+            auto* Manager = ASC.GetWorld()->GetSubsystem<UGameplayCueManager>();
+            if (!Manager) return false;
+            Manager->RegisterBurst(GC_HunterSwing::StaticClass());
+            Manager->RegisterBurst(GC_HunterSpiritSwing::StaticClass());
+            Manager->RegisterBurst(GC_HunterSheathe::StaticClass());
+            Manager->RegisterBurst(GC_HunterContact::StaticClass());
+            Manager->RegisterBurst(GC_HunterCounter::StaticClass());
+            Manager->RegisterBurst(GC_HunterGlint::StaticClass());
             return ASC.InitAttributeSet<UHunterAttributeSet>() != nullptr;
         }
 

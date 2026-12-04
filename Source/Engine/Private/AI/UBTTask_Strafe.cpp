@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <cstdlib>
 #include <random>
 #include <utility>
 
@@ -31,12 +30,7 @@ namespace Engine {
         };
 
         std::mt19937& GetStrafeRandom() {
-            static thread_local std::mt19937 Random = [] {
-                size_t Size{};
-                // A fixed seed makes keyboard replays reproducible. Live AI keeps its random strafe.
-                if (!_wgetenv_s(&Size, nullptr, 0, L"MACAW_REPLAY") && Size > 1) return std::mt19937{15u};
-                return std::mt19937{std::random_device{}()};
-            }();
+            static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
             return Random;
         }
 

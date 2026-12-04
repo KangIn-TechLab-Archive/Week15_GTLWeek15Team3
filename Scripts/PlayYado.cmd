@@ -1,14 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0.." || exit /b 1
-set "MACAW_REPLAY="
 set "MACAW_HUNTER_PREVIEW="
 set "MACAW_HUNTER_TRACE="
-set "MACAW_SCENE=Maps/DevLevel.masset"
-if /i "%~1"=="Field" set "MACAW_SCENE=Maps/Field.masset"
-if /i "%~1"=="BossArena" set "MACAW_SCENE=Maps/BossArena.masset"
-if not "%~1"=="" if /i not "%~1"=="Field" if /i not "%~1"=="DevLevel" if /i not "%~1"=="BossArena" (
-    echo Usage: PlayYado.cmd [DevLevel^|Field^|BossArena]
+if not "%~1"=="" if /i not "%~1"=="DevLevel" (
+    echo Open other maps in the editor.
     exit /b 1
 )
 if not defined MACAW_HUNTER_CACHE set "MACAW_HUNTER_CACHE=LocalHunter"

@@ -24,6 +24,21 @@
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <Windows.h>
+#include <shellapi.h>
+#include <objbase.h>
+
+namespace Game { int HunterAssets(int, wchar_t**); }
+
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
+    int Count{};
+    auto Args = CommandLineToArgvW(GetCommandLineW(), &Count);
+    int Result = Args ? Game::HunterAssets(Count, Args) : 1;
+    if (Args) LocalFree(Args);
+    CoUninitialize();
+    return Result;
+}
 
 namespace Game {
 namespace {

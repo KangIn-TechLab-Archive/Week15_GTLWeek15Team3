@@ -104,7 +104,7 @@ def verify(output, hack, clips, expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hack", type=Path, default=Path("../Hack"))
-    parser.add_argument("--exe", type=Path, default=Path("Binaries/Release/GameRuntime/MacawGame.exe"))
+    parser.add_argument("--exe", type=Path, default=Path("Binaries/Release/GameRuntime/HunterAssets.exe"))
     parser.add_argument("--cache", choices=("LocalHunter", "LocalHunterV2"),
                         default=os.getenv("MACAW_HUNTER_CACHE") or "LocalHunter")
     args = parser.parse_args()

@@ -558,8 +558,6 @@ namespace Platform {
         case WM_SYSKEYDOWN:
         case WM_KEYUP:
         case WM_SYSKEYUP:
-            // A still-held key can auto-repeat after focus cleared mDown.
-            if ((Message == WM_KEYDOWN || Message == WM_SYSKEYDOWN) && (LParam & (1L << 30))) break;
             SetKeyboardKey(mInput, WParam, LParam, Message == WM_KEYDOWN || Message == WM_SYSKEYDOWN);
 
             break;

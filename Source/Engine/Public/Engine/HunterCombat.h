@@ -60,7 +60,7 @@ namespace Engine {
         FGameplayAbilitySpecHandle Grant;
         GA_Yado* Active{}; // cleared synchronously in OnEndAbility
         int Requested{}, Move{}, Locomotion{}, Quick{}, Strike{-1};
-        bool CounterReady{}, Countered{}, Landed{}, Reacting{}, Unfocused{};
+        bool CounterReady{}, Countered{}, Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
         ECombatAction Buffered{};
         FCombatBinding PendingClick{};
         float ClickAt{};

@@ -8,7 +8,11 @@
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/HunterEffects.h"
-#include "Engine/AbilitySystem/EnemyCombat.h"
+#include "Engine/AEnemyCharacter.h"
+#include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
+#include "Engine/Component/USkeletalMeshComponent.h"
+#include "PhysicsRuntime/FBodyInstance.h"
+#include "PhysicsRuntime/FPhysicsScene.h"
 #include "Engine/Component/UCapsuleComponent.h"
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/UWorld.h"
@@ -58,6 +62,120 @@ namespace {
     bool Dodge(int Motion) { return Motion >= 10 && Motion <= 13; }
     bool Counter(int Motion) { return Motion == 147 || Motion == 155; }
 
+    FVector Up(float Height) { return {0, 0, Height}; }
+    FVector Lerp(FVector A, FVector B, float T) { return A + (B - A) * T; }
+
+    bool Alive(AActor& Actor) {
+        auto* ASC = UAbilitySystemComponent::Find(&Actor);
+        return ASC && ASC->IsPlaying() && !ASC->HasMatchingGameplayTag(TAG_State_Dead);
+    }
+
+    bool Obstructed(AActor& Source, AActor& Target, FVector Start, FVector End, float Radius) {
+        auto* Scene = Source.GetWorld()->GetPhysicsScene();
+        if (!Scene || !Scene->IsInitialized() || (End - Start).Length() < .001f) return false;
+        PhysicsRuntime::FBodySweepHit Hit{};
+        return Scene->SweepSphere(Start, End - Start, Core::FLength::FromBase(Radius), Hit,
+            [&](const PhysicsRuntime::FBodyInstance& Body) {
+                auto* C = Body.GetOwnerComponent();
+                return C && (C->GetOwner() == &Source || C->GetOwner() == &Target);
+            });
+    }
+
+    struct FHurtVolume {
+        FVector Head, Body;
+        float HeadRadius, Radius, HalfAxis;
+    };
+
+    FHurtVolume HurtVolume(AActor& Actor) {
+        const auto P = Actor.GetActorLocation();
+        if (auto* Character = CoreUObject::Cast<ACharacter>(&Actor)) {
+            auto* Capsule = Character->GetCapsuleComponent();
+            const float R = Capsule->GetScaledCapsuleRadius().GetBase();
+            const float H = Capsule->GetScaledCapsuleHalfHeight().GetBase();
+            FVector Head = P + Up(H - .2f);
+            auto* Mesh = Character->GetMesh();
+            FTransform Bone;
+            if (Mesh && Mesh->GetBoneWorldTransform(Mesh->GetBoneIndex("Head"), Bone)) {
+                Head = Bone.mLocation + Up(.08f);
+            }
+            return {Head, P, .22f, R, H - R};
+        }
+        const float S = std::abs(Actor.GetActorTransform().mScale.z);
+        return {P + Up(1.55f * S), P + Up(.78f * S), .22f*S, .40f*S, .40f*S};
+    }
+
+    // Sample the swept blade at <=8 cm spacing in time and along the edge.
+    // The small margin accounts for gaps and the thickness of the blade.
+    const char* BladeContact(const FHurtVolume& V, FVector A0, FVector B0, FVector A1, FVector B1, FVector& Point) {
+        const auto Steps = [](float Length) { return std::clamp(int(std::ceil(Length/.08f)), 1, 128); };
+        const int TimeSteps = Steps(std::max((A1-A0).Length(), (B1-B0).Length()));
+        const int EdgeSteps = Steps(std::max((B0-A0).Length(), (B1-A1).Length()));
+        bool Body = false;
+        for (int I = 0; I <= TimeSteps; ++I) {
+            auto A = Lerp(A0, A1, float(I)/TimeSteps), B = Lerp(B0, B1, float(I)/TimeSteps);
+            for (int J = 0; J <= EdgeSteps; ++J) {
+                auto P = Lerp(A, B, float(J)/EdgeSteps);
+                if ((P-V.Head).Length() <= V.HeadRadius+.065f) {
+                    Point = P;
+                    return "head";
+                }
+                auto D = P - V.Body;
+                D.z -= std::clamp(D.z, -V.HalfAxis, V.HalfAxis);
+                if (!Body && D.Length() <= V.Radius+.065f) {
+                    Point = P;
+                    Body = true;
+                }
+            }
+        }
+        return Body ? "body" : nullptr;
+    }
+
+    bool Targetable(AActor& Actor) {
+        if (!Actor.IsVisible() || Actor.IsPendingDestroy() || !Alive(Actor)) return false;
+        auto* ASC = UAbilitySystemComponent::Find(&Actor);
+        return !ASC->HasMatchingGameplayTag(TAG_Character_State_Dead) &&
+            (CoreUObject::Cast<AEnemyCharacter>(&Actor) ||
+             ASC->HasMatchingGameplayTag(TAG_Character_Boss) ||
+             ASC->HasMatchingGameplayTag(TAG_Character_Monster));
+    }
+
+    // Snapshot object references before dispatching damage to external GAS handlers.
+    bool StrikeTargets(ATestCharacter& Player, FVector A0, FVector B0, FVector A1, FVector B1,
+                       float Damage, Core::TArray<CoreUObject::TObjectRef<AActor>>& Seen) {
+        auto* Source = UAbilitySystemComponent::Find(&Player);
+        Core::TArray<CoreUObject::TObjectRef<AActor>> Targets;
+        for (auto* Level : Player.GetWorld()->GetActiveLevels()) {
+            if (!Level) continue;
+            for (const auto& Actor : Level->GetActors())
+                if (Actor && Actor.get()!=&Player && Targetable(*Actor))
+                    Targets.push_back(CoreUObject::MakeObjectRef(Actor.get()));
+        }
+        bool Hit = false;
+        for (auto Ref : Targets) {
+            auto* Target = Ref.Get();
+            if (!Target || !Targetable(*Target) ||
+                std::any_of(Seen.begin(),Seen.end(),[Target](auto R){ return R.Get()==Target; })) continue;
+            FVector Point;
+            auto* Part = BladeContact(HurtVolume(*Target), A0,B0,A1,B1,Point);
+            if (!Part || Obstructed(Player,*Target,Player.GetActorLocation(),Point,.02f)) continue;
+            Seen.push_back(Ref);
+            auto* ASC = UAbilitySystemComponent::Find(Target);
+            auto* Stats = ASC->GetAttributeSet<UCharacterBaseAttributeSet>();
+            bool Applied = false;
+            if (Stats && Stats->GetHealth()>0) {
+                auto Spec = Source->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+                Spec.SetSetByCallerMagnitude(TAG_Data_Damage,Damage);
+                Spec.bHasHitLocation = true;
+                Spec.HitLocation = Point;
+                Source->ApplyGameplayEffectSpecToTarget(Spec,ASC,&Applied);
+            }
+            MACAW_LOG(LogHunter,Log,"blade contact part={} damageApplied={}",Part,Applied);
+            Player.Combat.Contact(Point);
+            Hit = true;
+        }
+        return Hit;
+    }
+
     // A single recenter press helps reacquire the opponent after a long draw.
     // Keep Field's fixed view and never turn a blade during an active strike.
     void FaceOpponent(ATestCharacter& P, bool TurnBody) {
@@ -68,7 +186,7 @@ namespace {
             if (!Level) continue;
             for (const auto& Enemy : Level->GetActors()) {
                 if (!Enemy || Enemy->IsPendingDestroy() || !Enemy->IsVisible() ||
-                    !Enemy->GetComponentByClass<UEnemyCombatComponent>()) continue;
+                    !Targetable(*Enemy)) continue;
                 auto D = Enemy->GetActorLocation()-P.GetActorLocation();
                 D.z = 0;
                 if (D.LengthSquared() > .001f && D.LengthSquared() < Distance) {
@@ -204,6 +322,7 @@ void FHunterCombat::Keyboard(const Core::FInput& Input, FVector Direction) {
         return;
     }
     Unfocused = false;
+    ReceivedInput = true;
     constexpr auto Route = Core::EInputRoute::Game;
     using Key = Core::EKey;
     auto Press = [&](Key K) { return Input.WasPressed(K,Route); };
@@ -353,7 +472,7 @@ void FHunterCombat::Sweep(float From, float To) {
         if (Strike!=I) { Strike=I; Victims.clear(); }
         const float Base = Move==155 && Countered ? 42.f : Span.Damage;
         const float Damage = Base*(1.f + .1f*HunterEffects::Level(S));
-        if (!FEnemyCombat::HitEnemies(*Player,A0,B0,A1,B1,Damage,Victims)) continue;
+        if (!StrikeTargets(*Player,A0,B0,A1,B1,Damage,Victims)) continue;
         if (!Landed) {
             if (Move>=101 && Move<=105) HunterEffects::Change(S,25);
             if (Move==147 && Countered) HunterEffects::Change(S,100);
@@ -393,6 +512,8 @@ void FHunterCombat::Advance(float Dt) {
 
 void FHunterCombat::Tick(float Dt) {
     if (!Ready()) return;
+    if (!ReceivedInput) Interrupt();
+    ReceivedInput = false;
     if (Player->GetWorld()->GetInputTarget()!=Player) { Interrupt(); return; }
     auto& Pose = Player->Hunter;
     auto& S = *Asc.Get();

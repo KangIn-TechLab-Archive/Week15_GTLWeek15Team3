@@ -178,7 +178,6 @@ namespace Asset {
             // 재질의 지정한 속성에 연결된 텍스처를 이미지 처리기로 읽는 도우미입니다.
             // 텍스처가 연결되지 않은 경우에도 true를 반환하며, Texture의 Source가 None으로 남습니다.
             const auto Read{[&](const char* Property, std::span<const Asset::EMeshImportTextureShape> Accepted, Asset::FMeshImportTexture& Texture) {
-                if (!GetOption().mImportMaterials && !GetOption().mImportTextures) return true;
                 return mImageProcessor.ReadTexture(Material->FindProperty(Property), Accepted, Texture, Error);
             }};
 
@@ -784,10 +783,9 @@ namespace Asset {
 
         // Import가 끝나 장면 연결과 내장 바이트가 모두 준비되었으므로 파일 텍스처를 판별합니다.
         ReportProgress("Resolving textures and converting scene coordinates");
+        mImageProcessor.ResolveTextures(*mScene, GetSourceDirectory());
+
         const Asset::FAssetImportOption& Option{GetOption()};
-        if (Option.mImportMaterials || Option.mImportTextures) {
-            mImageProcessor.ResolveTextures(*mScene, GetSourceDirectory());
-        }
 
         // 3ds Max가 넣는 FbxRoot 더미 노드를 지워 본 계층과 전역 변환에 끼어들지 않게 합니다.
         FbxRootNodeUtility::RemoveAllFbxRoots(mScene);

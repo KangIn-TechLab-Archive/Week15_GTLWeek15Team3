@@ -6,7 +6,6 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/AbilitySystem/GA_MeleeAttack.h"
-#include "Engine/AbilitySystem/EnemyCombat.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AI/UBTTask_ActivateAbility.h"
@@ -38,7 +37,6 @@ namespace Engine {
 
         if (Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>()) {
             AbilitySystem->GiveAbility(Engine::GA_MeleeAttack::StaticClass());
-            if (GetName() == "Malenia") FEnemyCombat::Enable(*this);
         }
 
         if (mInitialApproachDistance <= 0.0f) {
