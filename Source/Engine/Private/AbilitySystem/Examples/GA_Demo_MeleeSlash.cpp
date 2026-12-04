@@ -48,23 +48,39 @@ namespace Engine {
         mAttackWindow = Window;
         ListenForGameplayTagChanged(TAG_Demo_State_AttackWindow, EGameplayTagEventType::NewOrRemoved,
                                     &GA_Demo_MeleeSlash::OnAttackWindowChanged);
+        // 그래프에 재생을 요청하기 전에 세 알림을 먼저 구독. 클립은 달라도 시작·타격·종료는 같은 GAS 이벤트로 수신
         ListenForGameplayEvent(TAG_Demo_Event_Attack_Start, &GA_Demo_MeleeSlash::OnAttackStart);
         ListenForGameplayEvent(TAG_Demo_Event_Attack_Hit, &GA_Demo_MeleeSlash::OnAttackHit);
         ListenForGameplayEvent(TAG_Demo_Event_Attack_End, &GA_Demo_MeleeSlash::OnAttackEnd);
-        if (!SetAnimationStateBool("WantsAttack", true)) {
-            MACAW_LOG(LogSlash, Warning, "GA_Demo_MeleeSlash requires an animation graph with WantsAttack.");
+        if (!SetAnimationStateBool(mAttackVariable, true)) {
+            MACAW_LOG(LogSlash, Warning, "Melee attack requires animation graph Bool '{}'.", mAttackVariable);
             EndAbility();
         }
     }
 
     void GA_Demo_MeleeSlash::OnAttackStart(const FGameplayEventData&) {
         mStarted = true;
-        SetAnimationStateBool("WantsAttack", false);
+        // Start는 클립이 이미 시작됐다는 신호. 다음 상태 전환에서 같은 공격을 다시 고르지 않도록 일회성 재생 요청 해제
+        SetAnimationStateBool(mAttackVariable, false);
     }
 
     void GA_Demo_MeleeSlash::OnAttackHit(const FGameplayEventData&) {
-        if (!mStarted || mHitDone) return;
+        if (!mStarted || mHitDone) {
+            return;
+        }
+        // 피해 적용 중 구독자 코드가 동기적으로 다시 실행될 수 있으므로 대상 조회보다 먼저 이번 활성화의 Hit를 소비. 빗맞은 뒤의 중복 알림도 차단
         mHitDone = true;
+        const Uint64 Serial = GetActivationSerial();
+        ApplyMeleeHit();
+        // 피해 콜백이 능력을 취소하거나 같은 능력을 새로 시작할 수 있으므로 원래 활성화가 살아 있을 때만 판정 완료 통지
+        // Resolved는 타격 시도의 처리 완료를 뜻하므로 적중 대상이 없는 휘두르기도 포함
+        if (IsActive() && GetActivationSerial() == Serial && GetAbilitySystemComponent()->IsPlaying()) {
+            SendGameplayEvent(TAG_Demo_Event_Attack_Resolved, {});
+        }
+    }
+
+    void GA_Demo_MeleeSlash::ApplyMeleeHit() {
+        // 기본 베기는 부채꼴 안 각 대상에 데모 공격력 기반 효과 적용. 잽은 이 함수만 재정의해 단일 대상에 공통 캐릭터 피해 적용
         auto* ASC = GetAbilitySystemComponent();
         const Uint64 Serial = GetActivationSerial();
         const float Power = ASC->GetNumericAttribute(UDemoAttributeSet::GetAttackPowerAttribute());
@@ -79,9 +95,6 @@ namespace Engine {
             Spec.HitLocation = Target->GetActorLocation();
             Spec.bHasHitLocation = true;
             ASC->ApplyGameplayEffectSpecToTarget(Spec, TargetASC);
-        }
-        if (IsActive() && GetActivationSerial() == Serial && ASC->IsPlaying()) {
-            SendGameplayEvent(TAG_Demo_Event_Attack_Resolved, {});
         }
     }
 
