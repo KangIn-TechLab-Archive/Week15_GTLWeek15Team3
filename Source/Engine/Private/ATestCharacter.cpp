@@ -12,6 +12,7 @@
 #include "Engine/AbilitySystem/Examples/DemoPlayerLab.h"
 #include "Engine/AbilitySystem/Examples/GA_Demo_Death.h"
 #include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"
+#include "Engine/AbilitySystem/Examples/GA_FieldJab.h"
 #include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
@@ -114,7 +115,9 @@ namespace Engine {
 			ASC = UAbilitySystemComponent::Find(this);
 		}
 		if (ASC && ASC->InitAttributeSet<UDemoAttributeSet>()) {
-			ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
+			// 잽과 데모 베기는 같은 근접 공격 태그를 상속·사용하므로 BeginPlay에서 배치된 Pawn의 설정에 맞는 능력 하나만 부여
+			// F 입력은 계속 같은 태그로 활성화 요청. BossArena에 배치된 새 Pawn은 자신의 기본값으로 데모 베기 선택
+			ASC->GiveAbility(mEnableFieldJab ? GA_FieldJab::StaticClass() : GA_Demo_MeleeSlash::StaticClass());
 			ASC->GiveAbility(GA_Demo_Death::StaticClass());
 			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
 		}
@@ -143,11 +146,12 @@ namespace Engine {
 		if (auto* ASC = UAbilitySystemComponent::Find(this)) {
 			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
 			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
+				// 입력 시점에는 능력만 시작. 빗맞음과 명중은 손이 뻗는 타격 알림 시점에 판정하므로 아래 로그는 활성화 결과
 				const auto Result = ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee);
 				if (Result == EAbilityActivationResult::CannotAffordCost) {
 					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: CannotAffordCost (insufficient mana)");
 				} else {
-					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: {}", ToString(Result));
+					MACAW_LOG(LogCharacterAbilities, Log, "{}: {}", mEnableFieldJab ? "GA_FieldJab" : "GA_Demo_MeleeSlash", ToString(Result));
 				}
 				if (mEnableGASPlayerLab) LogDemoPlayerLabStats(ASC, "F");
 			}
