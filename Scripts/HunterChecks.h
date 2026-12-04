@@ -1,4 +1,5 @@
 #pragma once
+#include "Engine/AbilitySystem/GameplayTags.h"
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 #include "PhysicsRuntimeReflection.h"
 #include "Engine/SceneSerializer.h"
@@ -85,9 +86,23 @@ inline int CheckHunter() {
             bool Contact=false;
             for(int I=0;I<420&&!Contact;++I) { Step(); Contact=P->Combat.Status().find("hit=true")!=std::string::npos; }
             Check(Contact,"target chase and contact");
+            Step(1,K::Q,1); Expect("clip=111");
+            bool SpinHit=false;
+            for (int I=0;I<600&&!SpinHit;++I) {
+                P->Combat.Point(Enemy->GetActorLocation(),false);
+                Step();
+                SpinHit=P->Combat.Status().find("hit=true")!=std::string::npos;
+            }
+            Check(SpinHit,"whirlwind contact");
+            Step(1,K::Q,-1);
             Step(1,K::B);
             S->GetAttributeSet<UHunterAttributeSet>()->SetSpiritLevel(2);
-            Step(23,K::Y); Expect("| 128 ");
+            Step(8,K::Y);
+            // Place the test player in kick range independent of the enemy AI's random dash.
+            auto Kick=P->GetActorTransform();
+            Kick.mLocation=Enemy->GetActorLocation()-Kick.mRotation.ForwardVector()*.95f;
+            P->SetActorTransform(Kick);
+            Step(15); Expect("| 128 ");
             Step(4,K::K); Expect("| 136 "); Expect("White");
             Step(108); Expect("| 138 ");
             Step(1,K::B);
@@ -108,6 +123,50 @@ inline int CheckHunter() {
             Step(4,K::MouseRight,1); Input.SetFocused(false); Step();
             Input.SetFocused(true); Step(2); Expect("charge=0"); Expect("clip=0");
             Step(2,K::MouseRight,1); Reset(); Step(1,K::MouseRight,-1); Expect("clip=0");
+            Step(1,K::W,1); Step(39,K::J); Expect("clip=104");
+            Step(1,K::W,-1); Step(1,K::J); Expect("clip=105"); Reset();
+            Step(4,K::MouseRight,1); Step(28,K::MouseRight,-1);
+            Step(1,K::J); Expect("clip=107"); Reset();
+            for(int Branch:{0,1,2}) {
+                Step(100,K::MouseRight,1); Step(1,K::W,1);
+                Step(1,K::MouseRight,-1); Step(1,K::W,-1);
+                Step(Branch==0?53:Branch==1?125:145);
+                if (Branch!=2) Step(1,K::MouseLeft);
+                Expect(Branch==0?"clip=113":Branch==1?"clip=115":"clip=112");
+                Reset();
+            }
+            auto Open=P->GetActorTransform();
+            Open.mLocation=Start;
+            P->SetActorTransform(Open);
+            auto Pivot=P->GetActorLocation();
+            P->Combat.Point(Pivot+FVector{0,5,0},false);
+            Step(125,K::Q,1); Expect("clip=111");
+            Check(P->GetActorLocation().y>Pivot.y+1,"whirlwind forward");
+            Pivot=P->GetActorLocation();
+            P->Combat.Point(Pivot+FVector{0,-5,0},false);
+            Step(100); Expect("clip=111");
+            Check(P->GetActorTransform().mRotation.ForwardVector().y<-.9f,"whirlwind steering");
+            Step(25,K::Q,-1); Expect("clip=112"); Reset();
+            Step(80,K::MouseX2,1); Step(6,K::MouseLeft); Expect("clip=115");
+            Reset(); Step(30); Expect("clip=0"); Step(1,K::MouseX2,-1);
+            Step(8,K::Q,1); Step(1,K::Space); Step(90); Expect("clip=0");
+            Step(1,K::Q,-1);
+            // Exercise the same buildup path on the player ASC, without modifying enemies.
+            static DEFINE_GAMEPLAY_TAG(Eligible,"Combat.Hammer.Stunnable");
+            static DEFINE_GAMEPLAY_TAG(Stacks,"State.Hunter.Hammer.Buildup");
+            auto Head=[&](){ HunterEffects::AddHeadStrike(*S,*S); };
+            Head(); Check(!S->GetTagCount(Stacks),"immune");
+            S->AddLooseGameplayTag(Eligible);
+            Head(); Step(730); Check(!S->GetTagCount(Stacks),"expiry");
+            Step(8,K::Q,1); Head(); Head();
+            Check(S->GetTagCount(Stacks)==2,"two stacks");
+            Head(); Step(); Expect("clip=0");
+            Check(!S->GetTagCount(Stacks)&&S->HasMatchingGameplayTag(TAG_Character_State_Stunned),"stun");
+            Head(); Step(160); Expect("clip=0");
+            Check(!S->GetTagCount(Stacks)&&!S->HasMatchingGameplayTag(TAG_Character_State_Stunned),"recovery");
+            Step(1,K::Q,-1); Step(8,K::Q,1); Expect("clip=111");
+            Input.SetFocused(false); Step(); Input.SetFocused(true); Step(); Expect("clip=0");
+            S->RemoveLooseGameplayTag(Eligible);
             auto* Attr=S->GetAttributeSet<UHunterAttributeSet>();
             Attr->SetSpirit(42); Attr->SetSpiritLevel(2); Attr->Loadout.ColorTime=33;
             Step(3,K::MouseRight,1);

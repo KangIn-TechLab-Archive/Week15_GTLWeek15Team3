@@ -90,6 +90,7 @@ namespace Engine {
     };
 
     namespace HunterEffects {
+        void AddHeadStrike(UAbilitySystemComponent& Source,UAbilitySystemComponent& Target);
         bool Init(UAbilitySystemComponent& ASC);
         float Spirit(const UAbilitySystemComponent& ASC);
         int Level(const UAbilitySystemComponent& ASC);

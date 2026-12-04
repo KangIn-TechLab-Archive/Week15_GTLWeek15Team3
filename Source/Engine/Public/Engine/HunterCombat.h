@@ -71,6 +71,8 @@ namespace Engine {
         bool Hammer{}, Following{}, Tracking{}, SavedCursor{};
         float Charge{}, SavedPitch{}, SavedLength{}, Repath{};
         int ChargePose{}, Turns{};
+        Core::EKey SpinKey{Core::EKey::None};
+        bool Whirlwind{};
         FVector Cursor{}, Destination{}, Waypoint{};
         CoreUObject::TObjectRef<AActor> Target;
         CoreUObject::TObjectRef<USphereComponent> Marker;

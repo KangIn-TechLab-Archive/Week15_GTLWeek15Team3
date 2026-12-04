@@ -201,15 +201,7 @@ namespace {
                 Event.Target = Ref;
                 Event.EventMagnitude = Damage;
                 // Opt-in only. Boss resistances and AI recovery belong to the target.
-                if (Applied && Alive(*Target) && ASC->HasMatchingGameplayTag(StunEligible) &&
-                    !ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned)) {
-                    Source->ApplyGameplayEffectSpecToTarget(Source->MakeOutgoingSpec(GE_GrajiBuildup::StaticClass()),ASC);
-                    if (ASC->GetTagCount(Buildup)>=3) {
-                        FGameplayTagContainer Tags; Tags.AddTag(Buildup);
-                        ASC->RemoveActiveEffectsWithGrantedTags(Tags);
-                        Source->ApplyGameplayEffectSpecToTarget(Source->MakeOutgoingSpec(GE_GrajiStun::StaticClass()),ASC);
-                    }
-                }
+                if (Applied && Alive(*Target)) HunterEffects::AddHeadStrike(*Source,*ASC);
                 ASC->HandleGameplayEvent(HeadStrike,Event);
             }
             Player.Combat.Contact(Point);
@@ -260,6 +252,16 @@ GE_GrajiBuildup::GE_GrajiBuildup() {
     DurationMagnitude=FGameplayEffectMagnitude::Constant(12.f);
     GrantedTags.AddTag(Buildup);
 }
+void HunterEffects::AddHeadStrike(UAbilitySystemComponent& Source,UAbilitySystemComponent& Target) {
+    if (!Target.HasMatchingGameplayTag(StunEligible) ||
+        Target.HasMatchingGameplayTag(TAG_Character_State_Stunned)) return;
+    Source.ApplyGameplayEffectSpecToTarget(Source.MakeOutgoingSpec(GE_GrajiBuildup::StaticClass()),&Target);
+    if (Target.GetTagCount(Buildup)<3) return;
+    FGameplayTagContainer Tags;
+    Tags.AddTag(Buildup);
+    Target.RemoveActiveEffectsWithGrantedTags(Tags);
+    Source.ApplyGameplayEffectSpecToTarget(Source.MakeOutgoingSpec(GE_GrajiStun::StaticClass()),&Target);
+}
 GE_GrajiStun::GE_GrajiStun() {
     DurationPolicy=EGameplayEffectDurationType::HasDuration;
     DurationMagnitude=FGameplayEffectMagnitude::Constant(2.5f);
@@ -296,7 +298,8 @@ void GA_HunterMove::ActivateAbility(const FGameplayEventData*) {
     if (!CommitAbility() || !P.Hunter.Play(M%Bank,C.Hammer)) { CancelAbility(); return; }
     if (M==Charging) { C.Charge=0; C.ChargePose=116; }
     if (M==1110) C.Turns=0;
-    if (M==1111) ++C.Turns;
+    if (M==1111) C.Turns=std::min(3,C.Turns+1);
+    if (M!=1111) C.Whirlwind=false;
     P.GetCharacterMovement()->StopMovementImmediately();
     if (C.Aim.LengthSquared() > .01f && !Dodge(M) && M != 152 && M != 153) {
         auto T = P.GetActorTransform();
@@ -367,7 +370,7 @@ void FHunterCombat::Finish(bool Cancelled) {
             Landed ? "HIT" : "MISS", Move != 155 ? "" : Countered ? " #63" : " #62");
     }
     Log(Cancelled ? "cancel" : "end");
-    if (Cancelled) Following=Tracking=false;
+    if (Cancelled) Following=Tracking=Whirlwind=false;
     Charge=0;
     Active = nullptr;
     Move = Locomotion = 0;
@@ -377,6 +380,7 @@ void FHunterCombat::Finish(bool Cancelled) {
     Buffered = A::None;
 }
 void FHunterCombat::Interrupt() {
+    Whirlwind=false;
     Following=Tracking=false;
     PendingClick = {};
     if (Active) Active->CancelAbility();
@@ -701,9 +705,29 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
     }
     bool Spin=Move==1110 || Move==1111;
     Point(Player->GetActorLocation()+Cursor,Press(K::MouseLeft)&&!Spin);
+    // A fresh edge starts a channel. The original key owns its release.
+    if ((!Active || (Tracking && Move>=1101 && Move<=1103)) && (Press(K::MouseX2) || Press(K::Q))) {
+        Following=Tracking=false;
+        SpinKey=Press(K::MouseX2)?K::MouseX2:K::Q;
+        Aim=Direction.LengthSquared()>.01f ? Direction : Cursor;
+        Turns=0;
+        Request(1111);
+        Whirlwind=Move==1111;
+        return;
+    }
+    if (Whirlwind) {
+        if (!Input.IsDown(SpinKey,Route) || Input.WasReleased(SpinKey,Route)) SpinKey=K::None;
+        Aim=Direction.LengthSquared()>.01f ? Direction : Cursor;
+        if (Press(K::MouseLeft) || Press(K::J)) Action(A::Primary,ECombatEdge::Press,Aim);
+        return;
+    }
     if (Press(K::MouseRight)) Action(A::Weapon,ECombatEdge::Press,Cursor);
     if (Input.WasReleased(K::MouseRight,Route)) Action(A::Weapon,ECombatEdge::Release,Direction);
-    if (Press(K::J) || (Spin && Press(K::MouseLeft))) Action(A::Primary,ECombatEdge::Press,Cursor);
+    if (!Active && Press(K::J) && Direction.LengthSquared()>.01f) {
+        Following=Tracking=false;
+        Aim=Direction;
+        Request(1104);
+    } else if (Press(K::J) || (Spin && Press(K::MouseLeft))) Action(A::Primary,ECombatEdge::Press,Cursor);
     if (Press(K::MouseX1) || Press(K::H)) {
         Tracking=Following=false;
         Action(A::Secondary,ECombatEdge::Press,Cursor);
@@ -798,7 +822,12 @@ void FHunterCombat::Advance(float Dt) {
         else if (auto Next=Resolve(Buffered)) { Request(Next); return; }
     }
     if (Age+Epsilon < Limit) return;
-    if (Move==1110 || Move==1111) { Request(Turns<3 ? 1111 : 1112); return; }
+    if (Move==1110 || Move==1111) {
+        bool Repeat=Whirlwind ? SpinKey!=Core::EKey::None : Turns<3;
+        Request(Repeat ? 1111 : 1112);
+        if (!Active) Whirlwind=false;
+        return;
+    }
     if (Move==136 || Move==128) { Request(138); return; }
     if (Move==151) { Request(152); return; }
     if (Move==152) { Request(153); return; }
