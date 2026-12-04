@@ -11,6 +11,10 @@
 #include <shellapi.h>
 #include <string_view>
 
+namespace Game {
+    int HunterAssets(int ArgumentCount, wchar_t** Arguments);
+}
+
 /**
  * @brief 명령행을 해석하고 게임 애플리케이션을 실행합니다.
  * @details 기본 프로젝트는 실행 파일 옆의 Game.mproject이며, `--project <경로>`로 다른 프로젝트를 지정할 수 있습니다.
@@ -43,6 +47,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         CoUninitialize();
 
         return 1;
+    }
+
+    if (ArgumentCount >= 2 && std::wstring_view{Arguments[1]} == L"--hunter-assets") {
+        const int Result{Game::HunterAssets(ArgumentCount, Arguments)};
+        LocalFree(Arguments);
+        CoUninitialize();
+        return Result;
     }
 
     for (Index_t Index{1}; Index < ArgumentCount; ++Index) {

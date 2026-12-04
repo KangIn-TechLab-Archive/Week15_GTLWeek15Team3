@@ -3,6 +3,7 @@
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "Engine/ACharacter.h"
+#include "Engine/HunterPose.h"
 #include "ATestCharacter.generated.h"
 
 namespace Engine {
@@ -15,6 +16,7 @@ namespace Engine {
 	public:
 		UPROPERTY(Edit, Serialize, Category = "GAS")
 		bool mEnableGASPlayerLab{false};
+		FHunterPose Hunter;
 
 		ATestCharacter();
 		~ATestCharacter() override;

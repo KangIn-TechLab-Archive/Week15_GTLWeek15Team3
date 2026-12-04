@@ -5,6 +5,7 @@
  */
 
 #include "FGameApplication.h"
+#include "LevelReplay.h"
 #include "Core/Literals/UnitLiterals.h"
 #include "GameReflection.h"
 #include "PhysicsRuntimeReflection.h"
@@ -54,11 +55,15 @@ namespace Game {
             return ReportFailure(Error);
         }
 
+        FLevelReplay Replay;
+        if (!Replay.Open(mProject.GetRootPath())) return 2;
         mTimer.Tick();
 
         while (mPlatform.PumpMessages()) {
-            if (mPlatform.IsMinimized()) {
+            if (!Replay.Total && mPlatform.IsMinimized()) {
                 mPlatform.GetInput().SetGameInputEnabled(false);
+                if (auto* World = mEngine.GetWorld(); World && World->GetPlayState() == Engine::EWorldPlayState::Playing)
+                    mGameClient.ProcessInput(mPlatform.GetInput(), 0);
                 mTimer.Tick();
                 MsgWaitForMultipleObjects(0, nullptr, false, 16, QS_ALLINPUT);
 
@@ -66,7 +71,7 @@ namespace Game {
             }
 
             const Core::FScopedStatFrame StatFrame{};
-            const Core::FTime DeltaTime{mTimer.Tick()};
+            const Core::FTime DeltaTime{Replay.Total ? Core::FTime::FromBase(1.f / 60) : mTimer.Tick()};
 
             mRenderer.BeginFrame(mPlatform.GetWidth(), mPlatform.GetHeight());
 
@@ -79,7 +84,8 @@ namespace Game {
 			Engine::UWorld* InputWorld{mEngine.GetWorld()};
 
             if (InputWorld != nullptr && InputWorld->GetPlayState() == Engine::EWorldPlayState::Playing) {
-                mGameClient.ProcessInput(mPlatform.GetInput(), DeltaTime.GetBase());
+                if (Replay.Total && !Replay.Step(*InputWorld)) return 2;
+                mGameClient.ProcessInput(Replay.Total ? Replay.Input : mPlatform.GetInput(), DeltaTime.GetBase());
             }
 
             mEngine.Tick(DeltaTime, false);
@@ -116,13 +122,16 @@ namespace Game {
 			}
 
             mEngine.SynchronizeWorld();
+            if (Replay.Total && !Replay.Capture && !LoadingScene && Replay.Frame < Replay.Total) continue;
             mViewport->Draw();
+            if (!Replay.Save(*mViewport->GetRenderTarget(), mRenderer)) return 3;
 
             if (!mRenderer.CopyToBackBuffer(mViewport->GetRenderTarget())) {
                 return ReportFailure("Cannot display the game viewport");
             }
 
             mRenderer.Present();
+            if (Replay.Total && Replay.Frame >= Replay.Total) break;
         }
 
         Shutdown();
@@ -155,7 +164,13 @@ namespace Game {
             return false;
         }
 
-        const Core::FString& Startup{mProject.GetStartupScene()};
+        char Override[512]{};
+        size_t Size{};
+        if (getenv_s(&Size, Override, sizeof(Override), "MACAW_SCENE")) {
+            Error = "Invalid MACAW_SCENE override";
+            return false;
+        }
+        const Core::FString Startup{*Override ? Override : mProject.GetStartupScene()};
 
         MACAW_LOG(LogGame, Log, "Loading game startup scene '{}'.", Startup);
 

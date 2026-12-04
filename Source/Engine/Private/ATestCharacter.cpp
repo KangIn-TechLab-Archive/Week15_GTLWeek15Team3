@@ -120,6 +120,7 @@ namespace Engine {
 		}
 
 		UpdateAnimationParameters();
+		if (GetWorld() && GetWorld()->GetInputTarget() == this) Hunter.BeginPreview(*this);
 	}
 
 	void ATestCharacter::Tick(float DeltaTime) {
@@ -135,6 +136,7 @@ namespace Engine {
 		}
 
 		UpdateAnimationParameters();
+		Hunter.TickPreview(DeltaTime);
 	}
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
