@@ -80,7 +80,7 @@ namespace {
         for (auto& Info : Moves) if (Info.Id == Motion) return &Info;
         return nullptr;
     }
-    constexpr float AttackEndHold = .20f;
+    constexpr float AttackEndHold = .03f;
     bool HoldsEnd(int M) {
         // Kick/plunge and continuous spin are phases of a single skill.
         return M==138 || (Attack(M) && M!=128 && M!=136 && M!=1110 && M!=1111);
