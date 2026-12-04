@@ -167,6 +167,36 @@ inline int CheckHunter() {
             Step(1,K::Q,-1); Step(8,K::Q,1); Expect("clip=111");
             Input.SetFocused(false); Step(); Input.SetFocused(true); Step(); Expect("clip=0");
             S->RemoveLooseGameplayTag(Eligible);
+            Reset();
+            Step(80,K::J); Expect("clip=0");
+            Step(1,K::J); Expect("clip=102");
+            Step(54,K::J); Expect("clip=103");
+            Reset();
+            auto Place=[&](float Distance) {
+                auto T=P->GetActorTransform();
+                T.mLocation=Enemy->GetActorLocation()-T.mRotation.ForwardVector()*Distance;
+                P->SetActorTransform(T);
+            };
+            Place(1.4f);
+            P->Combat.Point(Enemy->GetActorLocation(),false);
+            Step(1,K::MouseLeft); Expect("clip=101");
+            for(int Next:{102,103,101}) {
+                // Force the player out of reach through the entire recovery.
+                for(int I=0;I<92;++I) { Place(5.f); Step(); }
+                Expect("clip=0"); Expect("tracking=true");
+                Place(1.4f); Step(); Expect(("clip="+std::to_string(Next)).c_str());
+            }
+            Step(1,K::B);
+            auto Draw=[&]() {
+                Step(73,K::J); Step(79,K::L); Expect("| 152 ");
+                Step(1,K::K); Expect("| 155 ");
+            };
+            Draw();
+            Check(P->Combat.TryDefend()&&!P->Combat.TryDefend(),"iai single parry");
+            Step(17); Place(1.25f); Step(26); Expect("155 COUNTER / HIT");
+            Step(1,K::B); Step(1,K::B); Draw(); Step(18);
+            Check(!P->Combat.TryDefend(),"late iai");
+            Step(1,K::B);
             auto* Attr=S->GetAttributeSet<UHunterAttributeSet>();
             Attr->SetSpirit(42); Attr->SetSpiritLevel(2); Attr->Loadout.ColorTime=33;
             Step(3,K::MouseRight,1);

@@ -71,6 +71,8 @@ namespace Engine {
         bool Hammer{}, Following{}, Tracking{}, SavedCursor{};
         float Charge{}, SavedPitch{}, SavedLength{}, Repath{};
         int ChargePose{}, Turns{};
+        int NextBasic{1101};
+        float ComboGrace{};
         Core::EKey SpinKey{Core::EKey::None};
         bool Whirlwind{};
         FVector Cursor{}, Destination{}, Waypoint{};
