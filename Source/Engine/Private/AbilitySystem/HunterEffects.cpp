@@ -4,6 +4,8 @@
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
 #include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/HunterPose.h"
+#include "Engine/ATestCharacter.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Engine/UWorld.h"
 #include "Core/Log/Log.h"
 
@@ -127,4 +129,34 @@ namespace Engine {
                     Audio->GetActiveSoundCount(), Manager->GetActiveLoopCount());
         }
     }
+}
+
+namespace Engine {
+namespace {
+    void PlayerBurst(int Kind,AActor& Target,const FGameplayCueParameters& Params,
+                     const FGameplayCueEffects& Legacy) {
+        auto* World=Target.GetWorld();
+        auto* Manager=World?World->GetSubsystem<UGameplayCueManager>():nullptr;
+        if (!Manager) return;
+        auto* Player=CoreUObject::Cast<ATestCharacter>(&Target);
+        if (!Player || !Player->Combat.RenderCue(Kind,Params.Location)) {
+            Manager->PlayBurst(Legacy,Target,Params);
+            return;
+        }
+        if (!Legacy.SoundPath.empty()) {
+            auto Sound=Legacy;
+            Sound.ParticleTemplatePath.clear();
+            Manager->PlayBurst(Sound,Target,Params);
+        }
+    }
+}
+void GC_HunterContact::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
+    PlayerBurst(0,Target,Params,BurstEffects);
+}
+void GC_HunterCounter::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
+    PlayerBurst(2,Target,Params,BurstEffects);
+}
+void GC_HunterGlint::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
+    PlayerBurst(3,Target,Params,BurstEffects);
+}
 }

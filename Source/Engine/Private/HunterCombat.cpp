@@ -1,4 +1,5 @@
 #include "Engine/HunterCombat.h"
+#include "Engine/HunterVfx.h"
 #include "Engine/Component/USphereComponent.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Navigation/UNavigationSystem.h"
@@ -132,9 +133,19 @@ namespace {
             if (!Target || !Targetable(*Target) ||
                 std::any_of(Seen.begin(),Seen.end(),[Target](auto R){ return R.Get()==Target; })) continue;
             FVector Point;
-            auto* Part = BladeContact(HurtVolume(*Target), A0,B0,A1,B1,Point);
+            const auto Volume=HurtVolume(*Target);
+            auto* Part = BladeContact(Volume, A0,B0,A1,B1,Point);
             if (!Part || Obstructed(Player,*Target,Player.GetActorLocation(),Point,.02f)) continue;
             Seen.push_back(Ref);
+            const bool Head=std::string_view(Part)=="head";
+            FVector Normal=Point-(Head?Volume.Head:Volume.Body);
+            if (!Head) Normal.z-=std::clamp(Normal.z,-Volume.HalfAxis,Volume.HalfAxis);
+            if (Normal.LengthSquared()<1.e-8f) {
+                Normal=Player.GetActorLocation()-Point;
+                MACAW_LOG(LogHunter,Log,"contact normal fallback");
+            }
+            Normal=Normal.Normalized();
+            const FVector Axis=B1-B0;
             auto* ASC = UAbilitySystemComponent::Find(Target);
             auto* Stats = ASC->GetAttributeSet<UCharacterBaseAttributeSet>();
             bool Applied = false;
@@ -146,7 +157,7 @@ namespace {
                 const float Before=Stats->GetHealth();
                 Source->ApplyGameplayEffectSpecToTarget(Spec,ASC,&Applied);
                 if (Applied && Ref && Stats->GetHealth()>0 && Stats->GetHealth()<Before)
-                    OnDamage(Ref,Point-Target->GetActorLocation(),Damage);
+                    OnDamage(Ref,Point-Target->GetActorLocation(),Normal,Axis,Damage);
             }
             MACAW_LOG(LogHunter,Log,"blade contact part={} damageApplied={}",Part,Applied);
             if (Player.Combat.HammerEquipped() && std::string_view(Part)=="head") {
@@ -158,7 +169,7 @@ namespace {
                 if (Applied && Alive(*Target)) HunterEffects::AddHeadStrike(*Source,*ASC);
                 ASC->HandleGameplayEvent(HeadStrike,Event);
             }
-            Player.Combat.Contact(Point);
+            Player.Combat.Contact(Point,Normal,Axis);
             Hit = true;
         }
         return Hit;
@@ -223,6 +234,14 @@ bool FHunterCombat::Init(ATestCharacter& Owner) {
     }
     if (!S->HasMatchingGameplayTag(TAG_Character_Player)) S->AddLooseGameplayTag(TAG_Character_Player);
     Owner.GetCapsuleComponent()->SetHiddenInGame(true);
+    auto Component=CoreUObject::NewObject<UHunterVfx>();
+    Component->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
+    auto* Fx=Component.get();
+    if (Owner.AddComponent(std::move(Component))) {
+        if (Fx->Load()) Visual=CoreUObject::MakeObjectRef(Fx);
+        else Owner.RemoveComponent(Fx);
+    }
+    MACAW_LOG(LogHunter,Log,"Hunter masks ready={}",bool(Visual));
     auto Loadout=S->GetAttributeSet<UHunterAttributeSet>()->Loadout;
     Quick=Loadout.Quick;
     ColorTime=Loadout.ColorTime;
@@ -238,6 +257,7 @@ bool FHunterCombat::Blocked() const {
 bool FHunterCombat::Locked() const { return Ready() && ((Active && Move!=Charging) || Blocked()); }
 
 void FHunterCombat::Finish(bool Cancelled) {
+    if (Visual) Visual->Break();
     PendingClick = {};
     if (Counter(Move)) {
         LastResult = std::format("{} {} / {}{}", Move, Countered() ? "COUNTER" : "FAIL",
@@ -271,6 +291,7 @@ void FHunterCombat::Stop() {
         Equip(false);
         Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Hammer=true;
     }
+    if (Visual) Player->RemoveComponent(Visual.Get());
     if (Marker) Player->RemoveComponent(Marker.Get());
     if (Asc->GetOwner() == Player) {
         for (const auto& Skill:Skills) Asc->ClearAbility(Skill.second);
@@ -421,6 +442,7 @@ void FHunterCombat::Equip(bool NewHammer) {
             R.pitch=SavedPitch; Boom->SetControlRotation(R); Boom->SetTargetArmLength(SavedLength);
         }
     }
+    if (Visual) Visual->Break(true);
     Hammer=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Hammer=NewHammer;
     if (Marker) Marker->SetHiddenInGame(!Hammer);
     Locomotion=0;
@@ -622,7 +644,18 @@ void FHunterCombat::React() {
     Player->Hunter.Play(-1,Hammer);
     Log("hurt");
 }
-void FHunterCombat::Contact(FVector Point) {
+UHunterVfx* FHunterCombat::Effects() const { return Visual.Get(); }
+bool FHunterCombat::RenderCue(int Kind,FVector Position) {
+    if (!Visual) return false;
+    if (Kind==0 && !SlashContact && (Hammer || Move==128)) Kind=1;
+    Visual->Burst(Kind,Position,ContactNormal,ContactAxis);
+    Visual->Publish();
+    return true;
+}
+void FHunterCombat::Contact(FVector Point,FVector Normal,FVector Direction,bool Slash) {
+    ContactNormal=Normal;
+    ContactAxis=Direction;
+    SlashContact=Slash;
     HunterEffects::Cue(*Asc.Get(),"Hunter.Contact",Point);
 }
 
@@ -647,11 +680,19 @@ void FHunterCombat::Sweep(float From, float To) {
     for (int I=0; I<3; ++I) {
         const auto& Span = Info->Hits[I];
         if (!Span.End || To*60 < Span.Begin || From*60 >= Span.End) continue;
+        if (Visual && !Hammer && Move!=128) {
+            float F=To*60.f, Lo=Move==101?53.f:float(Span.Begin), Hi=Move==101?63.f:float(Span.End);
+            float A=std::clamp(std::min(F-Lo,Hi-F)*.5f,0.f,1.f);
+            float Speed=(B1-B0).Length()/std::max(To-From,1.e-6f);
+            if (F>=Lo && F<=Hi && Speed>1.f)
+                Visual->Sample(A1,B1,A*A*(3-2*A)*std::min(1.f,Speed/5.f),SampleAge);
+            else Visual->Break();
+        }
         if (Strike!=I) { Strike=I; Victims.clear(); }
         if (!StrikeTargets(*Player,A0,B0,A1,B1,Active->Damage(*this,Span.Damage),Victims,
-            [&](auto Ref,FVector Offset,float Damage) {
+            [&](auto Ref,FVector Offset,FVector Normal,FVector Axis,float Damage) {
                 if (Move==155 && Countered())
-                    AfterCuts.push_back({Ref,Offset,Damage*.20f});
+                    AfterCuts.push_back({Ref,Offset,Normal,Axis,Damage*.20f});
             })) continue;
         if (!Active) return;
         if (!Landed) Active->FirstHit(*this);
@@ -674,6 +715,7 @@ void FHunterCombat::Advance(float Dt) {
     while (Age<End) {
         float Prev = Age;
         Age = std::min(End,Age+1.f/120.f);
+        SampleAge=(End-Age)/Rate;
         Sweep(Prev,Age);
         if (!Active) return;
     }
@@ -715,7 +757,7 @@ void FHunterCombat::TickAfterCuts(float Dt) {
             Spec.HitLocation=Target->GetActorLocation()+Cut.Offset;
             bool Applied=false;
             Asc->ApplyGameplayEffectSpecToTarget(Spec,S,&Applied);
-            if (Applied) Contact(Spec.HitLocation);
+            if (Applied) Contact(Spec.HitLocation,Cut.Normal,Cut.Axis,true);
         }
     }
     AfterCuts.erase(std::remove_if(AfterCuts.begin(),AfterCuts.end(),
@@ -733,6 +775,11 @@ FHunterCombatView FHunterCombat::View() const {
 }
 
 void FHunterCombat::Tick(float Dt) {
+    if (Visual) Visual->AgeBy(Dt);
+    struct FPublish {
+        FHunterCombat& Combat;
+        ~FPublish(){ if (auto* Fx=Combat.Effects()) Fx->Publish(); }
+    } Publish{*this};
     if (!Ready()) return;
     ColorTime=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime;
     if (!ReceivedInput) Interrupt();

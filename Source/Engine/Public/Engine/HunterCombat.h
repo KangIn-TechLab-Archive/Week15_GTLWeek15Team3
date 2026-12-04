@@ -12,6 +12,7 @@ namespace Engine {
     class ATestCharacter;
     class UAbilitySystemComponent;
     class GA_HunterMove;
+    class UHunterVfx;
     class USphereComponent;
 
     enum class ECombatAction { None, Equip, Evade, Counter, Special, Weapon, Primary, Secondary, QuickSheath, Inspect, Face, Fade, Kick };
@@ -50,7 +51,10 @@ namespace Engine {
         void Stop();
         bool TryDefend();
         void React();
-        void Contact(FVector Position);
+        void Contact(FVector Position,FVector Normal,FVector Direction,bool Slash=false);
+        bool RenderCue(int Kind,FVector Position);
+        UHunterVfx* Effects() const;
+
         Core::FString Status() const;
         Core::FString Capture() const;
         bool Restore(const Core::FString& Value);
@@ -101,9 +105,13 @@ namespace Engine {
         FVector ClickDirection{};
         FVector Aim{};
         float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};
+        CoreUObject::TObjectRef<UHunterVfx> Visual;
+        FVector ContactNormal{}, ContactAxis{};
+        bool SlashContact{};
+        float SampleAge{};
         struct FAfterCut {
             CoreUObject::TObjectRef<AActor> Target;
-            FVector Offset;
+            FVector Offset, Normal, Axis;
             float Damage, Elapsed{};
             int Next{};
         };

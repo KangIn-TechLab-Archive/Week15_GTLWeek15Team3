@@ -109,6 +109,7 @@ namespace Engine {
         GENERATED_BODY()
     public:
         GC_HunterContact();
+        void OnBurst(AActor&,const FGameplayCueParameters&) const override;
     };
 
     UCLASS()
@@ -116,6 +117,7 @@ namespace Engine {
         GENERATED_BODY()
     public:
         GC_HunterCounter();
+        void OnBurst(AActor&,const FGameplayCueParameters&) const override;
     };
 
     UCLASS()
@@ -123,6 +125,7 @@ namespace Engine {
         GENERATED_BODY()
     public:
         GC_HunterGlint();
+        void OnBurst(AActor&,const FGameplayCueParameters&) const override;
     };
 
     namespace HunterEffects {

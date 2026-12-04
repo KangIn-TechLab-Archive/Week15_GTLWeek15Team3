@@ -1,4 +1,5 @@
 #pragma once
+#include "Engine/HunterVfx.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 #include "PhysicsRuntimeReflection.h"
@@ -16,7 +17,7 @@
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 
 namespace Game {
-inline int CheckHunter() {
+inline int CheckHunter(int FxHz=0) {
     using namespace Engine;
     using K=Core::EKey;
     auto Check=[](bool Ok,const char* Message) {
@@ -92,6 +93,45 @@ inline int CheckHunter() {
                 T.mLocation=Enemy->GetActorLocation()-T.mRotation.ForwardVector()*Distance;
                 P->SetActorTransform(T);
             };
+            if (FxHz) {
+                // Two transient targets in this throwaway world, never saved to the map.
+                auto* Second=W->SpawnActor(Enemy->GetClass());
+                auto Fx=P->Combat.Effects();
+                Check(Second && Fx,"multi-target setup");
+                auto Health=[](AActor* Actor) {
+                    auto ASC=UAbilitySystemComponent::Find(Actor);
+                    auto Stats=ASC?ASC->GetAttributeSet<UCharacterBaseAttributeSet>():nullptr;
+                    return Stats?Stats->GetHealth():0.f;
+                };
+                const float A=Health(Enemy), B=Health(Second);
+                Check(A>0 && B>0,"two living targets");
+                Step(1,K::B);
+                const auto Before=Fx->Impacts;
+                for(int I=0;I<2*FxHz;++I) {
+                    Input.BeginFrame();
+                    if(!I) { Input.SetKey(K::J,true); Input.SetKey(K::J,false); }
+                    W->Input(Input,1.f/FxHz);
+                    if(I*60/FxHz>=48 && I*60/FxHz<69) {
+                        FVector Base,Tip;
+                        P->Hunter.Blade(Base,Tip);
+                        for(auto Target:{Enemy,Second}) {
+                            auto T=Target->GetActorTransform();
+                            // Separate the targets along the swing so their capsules
+                            // never occlude one another in the obstacle sweep.
+                            bool First=I*60/FxHz<58;
+                            T.mLocation=(First==(Target==Enemy))
+                                ? Base+(Tip-Base)*.85f : Base+FVector{6,0,0};
+                            Target->SetActorTransform(T);
+                        }
+                    }
+                    W->Tick(Core::FTime::FromBase(1.f/FxHz));
+                }
+                std::cout<<"loss="<<A-Health(Enemy)<<","<<B-Health(Second)<<" impacts="<<Fx->Impacts-Before<<"\n";
+                Check(Health(Enemy)<A && Health(Second)<B && Fx->Impacts==Before+2,"two distinct impacts");
+                W->EndPlay();
+                std::cout<<"PASS two targets, two impacts at "<<FxHz<<" Hz\n";
+                return 0;
+            }
             if (Scene<0) {
                 // Isolate counter damage from the other skills' damage to this target.
                 Step(1,K::B);
@@ -112,6 +152,8 @@ inline int CheckHunter() {
                 auto* Health=TargetASC?TargetASC->GetAttributeSet<UCharacterBaseAttributeSet>():nullptr;
                 Check(Health && Health->GetHealth()>0,"live counter target");
                 const float Before=Health->GetHealth();
+                auto Fx=P->Combat.Effects();
+                const auto Initial=Fx?Fx->Impacts:0;
                 Defense(false,true);
                 Check(P->Combat.View().CounterEmpowered && !P->Combat.View().ParryOpen,"UI parry");
                 Step(16); Place(1.25f);
@@ -128,6 +170,7 @@ inline int CheckHunter() {
                     }
                 }
                 Check(Hits==3,"three delayed cuts");
+                Check(!Fx || Fx->Impacts==Initial+4,"one impact per confirmed strike");
                 Check(Health->GetHealth()<Before,"counter damage");
                 Defense(false,true);
                 Step(1,K::B); Defense(false,false); Step(1,K::B); Draw(); Step(18);
