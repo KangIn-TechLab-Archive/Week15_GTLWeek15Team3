@@ -93,6 +93,18 @@ Remove-Item Env:MACAW_REPLAY,Env:MACAW_HUNTER_PREVIEW,Env:MACAW_HUNTER_YAW,Env:M
 
 반대편은 Yaw −90으로 새 이름을 사용한다. 화면은 GTLWeek15Team3Game/Saved/HunterReview 아래, 측정은 LogHunterPose에 기록한다. 1/152/269에서 세 클립을 차례로 시작하고 456에서 147을 다시 시작해 502에서 대기로 바꾼다. 실제 전투 전환 추적에는 MACAW_HUNTER_TRACE=1을 사용한다.
 
+## 화면 효과를 바꿀 때
+
+현재 화면 효과는 팀 엔진의 단발 파티클이다. 추후 색·크기·모양·지속 시간을 조정하려면 [HunterEffects.cpp](../Source/Engine/Private/AbilitySystem/HunterEffects.cpp)에서 각 GameplayCue의 `BurstEffects.ParticleTemplatePath`에 팀이 제작한 파티클을 연결한다. 기존 로컬 캐시와 음원은 보존한다.
+
+|효과|현재 파티클|유지할 발동 조건|
+|---|---|---|
+|명중|P_Contact|실제 접촉으로 피해를 적용했을 때|
+|반격|P_Counter|적 공격 방어에 성공했을 때 한 번|
+|납도 섬광|P_Glint|151의 두 Notify 시점|
+
+효과를 교체해도 피해·자원·반격 판정은 그대로 둔다. 반격 성공 후 빗나가면 반격 효과만 나오는지, 취소 후에는 새로운 섬광이 나오지 않는지 확인한다.
+
 ## 구현과 판단 범위
 
 일반 게임 창에서 실제 키 입력으로 기본 연계·피격·회피·발도 실패·제목 표시를 확인했다. 반격 성공은 실제 AI가 동작하는 키 재생에서 확인했다. 보스 7건·필드 8건·상태 9건에서 두 반격의 성공과 헛침, 다단 피격, 기인 연계와 색 변화, 사망과 취소, 벽과 레벨 전환을 검사했다. 별도 장시간 실행에서 연기 40을 유지한 채 노랑→흰색→무색으로 낮아졌다. 보스 처치, 보스 공격 10종 각각의 접촉, 기인 III가 보스에게 세 번 모두 맞는 경우는 확인하지 못했다.
