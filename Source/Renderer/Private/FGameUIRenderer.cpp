@@ -120,6 +120,7 @@ namespace Renderer {
 
 			ID3D11ShaderResourceView* TextureSRV{};
 			bool UseTexture{};
+			bool EncodeSRGB{};
 
 			if (Command.mType == Engine::EWidgetDrawCommandType::TexturedRect && Command.mTexture != nullptr) {
 				if (Command.mTexture->GetShaderResourceView() == nullptr && Device != nullptr) {
@@ -128,6 +129,8 @@ namespace Renderer {
 
 				TextureSRV = Command.mTexture->GetShaderResourceView();
 				UseTexture = TextureSRV != nullptr;
+				// sRGB 텍스처는 샘플링할 때 선형으로 디코딩되는데 게임 UI는 UNORM 백버퍼에 바로 그리므로, 다시 sRGB로 인코딩해야 원본 색이 나온다
+				EncodeSRGB = UseTexture && Command.mTexture->IsSRGB();
 			}
 
 			const float LeftNDC{2.0f * Command.mRect.mX / ViewportSize.x - 1.0f};
@@ -139,7 +142,7 @@ namespace Renderer {
 			Constants.mRectNDC = {LeftNDC, TopNDC, RightNDC, BottomNDC};
 			Constants.mUVRect = Command.mUVRect;
 			Constants.mColor = Command.mColor;
-			Constants.mOptions = {UseTexture ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+			Constants.mOptions = {UseTexture ? 1.0f : 0.0f, EncodeSRGB ? 1.0f : 0.0f, 0.0f, 0.0f};
 			Constants.mEffect = Command.mEffect;
 
 			mConstants.Update(Context, Constants);

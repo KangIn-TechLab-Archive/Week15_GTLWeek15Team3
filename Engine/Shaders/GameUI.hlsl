@@ -4,7 +4,7 @@ cbuffer GameUIConstants : register(b0) {
 	float4 RectNDC;
 	float4 UVRect;
 	float4 Color;
-	float4 Options;
+	float4 Options;	// x: 1 = 텍스처 사용, y: 1 = sRGB 텍스처 (샘플 값을 다시 sRGB로 인코딩)
 	float4 Effect;	// x: 1 = 액체 채움, y: 채움 비율, z: 물결 진폭(UV), w: 시간
 };
 
@@ -33,6 +33,23 @@ FPixelInput VertexMain(uint VertexId : SV_VertexID) {
 	return Output;
 }
 
+// 선형 → sRGB 인코딩 (PostProcess.hlsl의 LinearToSRGB와 같은 식)
+float3 LinearToSRGB(float3 Color) {
+	const float3 Clamped = saturate(Color);
+	return lerp(12.92f * Clamped, 1.055f * pow(Clamped, 1.0f / 2.4f) - 0.055f, step(0.0031308f, Clamped));
+}
+
+// 텍스처 샘플 (sRGB 텍스처는 선형으로 디코딩된 값을 다시 인코딩해 원본 색으로 되돌림)
+float4 SampleUI(float2 UV) {
+	float4 Sampled = UITexture.Sample(UISampler, UV);
+
+	if (Options.y > 0.5f) {
+		Sampled.rgb = LinearToSRGB(Sampled.rgb);
+	}
+
+	return Sampled;
+}
+
 // 아래에서 차오르는 액체: 수면이 두 개의 사인파로 출렁이고, 내부 무늬가 천천히 흐르며, 수면 바로 아래가 밝게 빛남
 float4 LiquidFill(float2 UV) {
 	const float Time = Effect.w;
@@ -46,7 +63,7 @@ float4 LiquidFill(float2 UV) {
 	if (Options.x > 0.5f) {
 		// 색은 흐르는 좌표에서, 외곽선(알파)은 원래 좌표에서 읽어 테두리 모양 유지
 		const float2 Flow = float2(sin(UV.y * 7.0f + Time * 1.3f), sin(UV.x * 6.0f - Time * 1.1f)) * 0.012f;
-		Sampled.rgb = UITexture.Sample(UISampler, UV + Flow).rgb;
+		Sampled.rgb = SampleUI(UV + Flow).rgb;
 		Sampled.a = UITexture.Sample(UISampler, UV).a;
 	}
 
@@ -65,7 +82,7 @@ float4 PixelMain(FPixelInput Input) : SV_TARGET {
 	}
 
 	if (Options.x > 0.5f) {
-		Sampled = UITexture.Sample(UISampler, Input.UV);
+		Sampled = SampleUI(Input.UV);
 	}
 
 	return Sampled * Color;
