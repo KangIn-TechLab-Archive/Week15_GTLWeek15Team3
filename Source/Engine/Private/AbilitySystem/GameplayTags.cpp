@@ -17,6 +17,7 @@ namespace Engine {
     DEFINE_GAMEPLAY_TAG(TAG_Character_Ability_Attack_WaterfowlDance, "Character.Ability.Attack.WaterfowlDance");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Ability_Approach, "Character.Ability.Approach");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Approach_End, "Character.Event.Approach.End");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_TurnInPlace_End, "Character.Event.TurnInPlace.End");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_WaterfowlDance_End, "Character.Event.WaterfowlDance.End");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_Start, "Character.Event.Attack.Start");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_Hit, "Character.Event.Attack.Hit");

@@ -30,6 +30,7 @@ namespace Engine {
         void OnComboDodgeEnded(bool Cancelled);
         void FinishAttackChain();
         void OnAttackEnd(const FGameplayEventData&);
+        void OnTurnInPlaceEnd(const FGameplayEventData&);
         void OnBackstepEnd(const FGameplayEventData&);
 
         void OnAttackHit(const FGameplayEventData& EventData);
@@ -45,6 +46,8 @@ namespace Engine {
         float mPreparedCooldown = 0.0f;
         float mAimElapsed = 0.0f;
         bool mWaitingForAim = false;
+        bool mTriedTurnInPlace = false;
+        Int32 mTurnInPlaceIndex = -1;
         Int32 mLastAttackIndex = -1;
         std::array<float, 11> mAttackReadyTimes{};
         Int32 mMaxChainAttacks = 3;

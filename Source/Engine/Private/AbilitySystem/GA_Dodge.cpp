@@ -90,9 +90,9 @@ namespace Engine {
         }
 
         static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
-        std::uniform_int_distribution<Int32> DodgeChoices{0, 2};
+        std::uniform_int_distribution<Int32> DodgeChoices{0, 6};
         const Int32 DodgeDirection = DodgeChoices(Random);
-        constexpr const char* DodgeNames[]{"Left", "Right", "QuickBackStep"};
+        constexpr const char* DodgeNames[]{"Left", "Right", "QuickBackStep", "QuickStepLeft", "QuickStepRight", "LongBackstep", "MassiveLongBackstep"};
         ListenForGameplayEvent(TAG_Character_Event_Dodge_End, &GA_Dodge::OnDodgeEnd);
         if (!SetAnimationStateInt("DodgeDirection", DodgeDirection) || !SetAnimationStateBool("Dodging", true)) {
             MACAW_LOG(LogDodge, Warning, "Dodge requires the Dodging and DodgeDirection animation variables.");
