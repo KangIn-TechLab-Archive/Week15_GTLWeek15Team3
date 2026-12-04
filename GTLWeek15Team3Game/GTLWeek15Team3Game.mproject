@@ -2,6 +2,7 @@
     "Version": 4,
     "Name": "GTLWeek15Team3Game",
     "StartupScene": "Maps/DevLevel.masset",
+    "NewRunScene": "Maps/Field.masset",
     "DefaultGameMode": "",
     "ForwardShading": true
 }

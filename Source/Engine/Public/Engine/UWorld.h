@@ -160,6 +160,10 @@ namespace Engine {
 		// 전환 모드와 로딩창 옵션을 포함한 설정 구조체로 레벨 전환 예약
 		bool RequestLevelTransitionWithConfig(const Engine::FLevelTransitionRequest& Request);
 
+		// 실행 중이거나 일시정지한 월드에서 프로젝트의 새 판 시작 맵으로 이동 예약
+		// true는 요청 접수. 실제 월드 교체는 UI 또는 Lua 콜백이 끝난 뒤 엔진의 전환 단계에서 수행
+		bool RequestNewRun();
+
 		// 현재 월드 컨텍스트가 소유한 게임 인스턴스 조회
 		Engine::UGameInstance* GetGameInstance() const;
 
@@ -605,6 +609,8 @@ namespace Engine {
 		// 전환 요청 구조체와 예약 여부 상태
 		Engine::FLevelTransitionRequest mPendingTransitionRequest{};
 		bool mHasPendingTransitionRequest{};
+		// 엔진이 요청을 꺼낸 뒤에도 출발 월드가 로딩 중이면 새 판 요청의 재접수 방지
+		bool mLoadingTransitionInProgress{};
 		Core::FString mIncomingPlayerStartTag{};
 
         /**
