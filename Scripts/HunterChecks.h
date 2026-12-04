@@ -100,7 +100,7 @@ inline int CheckHunter(int FxHz=0) {
                 Check(Second && Fx,"multi-target setup");
                 auto Health=[](AActor* Actor) {
                     auto ASC=UAbilitySystemComponent::Find(Actor);
-                    auto Stats=ASC?ASC->GetAttributeSet<UCharacterBaseAttributeSet>():nullptr;
+                    auto Stats=ASC?static_cast<UCharacterBaseAttributeSet*>(ASC->FindAttributeSetFor(UCharacterBaseAttributeSet::GetHealthAttribute())):nullptr;
                     return Stats?Stats->GetHealth():0.f;
                 };
                 const float A=Health(Enemy), B=Health(Second);
@@ -149,7 +149,7 @@ inline int CheckHunter(int FxHz=0) {
                 Check(P->Stance()->View().ParryOpen,"UI window");
                 Check(P->Stance()->TryDefend()&&!P->Stance()->TryDefend(),"iai single parry");
                 auto* TargetASC=UAbilitySystemComponent::Find(Enemy);
-                auto* Health=TargetASC?TargetASC->GetAttributeSet<UCharacterBaseAttributeSet>():nullptr;
+                auto* Health=TargetASC?static_cast<UCharacterBaseAttributeSet*>(TargetASC->FindAttributeSetFor(UCharacterBaseAttributeSet::GetHealthAttribute())):nullptr;
                 Check(Health && Health->GetHealth()>0,"live counter target");
                 const float Before=Health->GetHealth();
                 auto Fx=P->Stance()->Effects();

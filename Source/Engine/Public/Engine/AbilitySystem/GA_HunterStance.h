@@ -62,18 +62,20 @@ namespace Engine {
         bool TryDefend();
         void React();
         void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0);
-        bool RenderCue(int Kind,FVector Position);
         UHunterVfx* Effects() const;
+        struct FCueSnapshot {
+            int Motion, Level, Echo;
+            bool Hammer, Counter;
+            FVector Normal, Axis;
+        };
+        FCueSnapshot CueSnapshot() const;
 
         Core::FString Status() const;
-        Core::FString Capture() const;
-        bool Restore(const Core::FString& Value);
 
     private:
         friend class GA_HunterMove;
         friend class GA_HunterAfterCuts;
         friend class FHunterInput;
-        friend class FHunterActionSelector;
         void BeginInput();
         void Equip(bool NewHammer);
         void HandlePointer(const FHunterPointerCommand& Command, FVector Direction);

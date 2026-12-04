@@ -224,7 +224,8 @@ int GA_HunterStance::Resolve(A Button) const {
         EndHold+Epsilon<AttackEndHold) return 0;
     const auto* Info = Attack(Move);
     if (Move!=152 && Active && (!Info || Age*60+.001f<Info->Link)) return 0;
-    return FHunterActionSelector::Resolve(*this,Button);
+    if (Move==128 && Button==A::Weapon && (!Landed || !HunterEffects::Level(*Asc.Get()))) return 0;
+    return FHunterActionSelector::Resolve({Hammer,Landed,Countered(),Move,NextBasic,Turns},Button);
 }
 void GA_HunterStance::Request(int M) {
     Buffered = A::None;
@@ -424,18 +425,8 @@ void GA_HunterStance::React() {
     Log("hurt");
 }
 UHunterVfx* GA_HunterStance::Effects() const { return Visual.Get(); }
-bool GA_HunterStance::RenderCue(int Kind,FVector Position) {
-    if (!Visual) return false;
-    if (Kind==0 && !EchoContact && (Hammer || Move==128)) Kind=1;
-    Visual->Style(EchoContact?155:Move,HunterEffects::Level(*Asc.Get()),Countered(),EchoContact);
-    if (Kind==2) {
-        FVector Grip,Tip;
-        Player->Hunter.Blade(Grip,Tip);
-        Position=Grip;
-    }
-    Visual->Burst(Kind,Position,ContactNormal,ContactAxis);
-    Visual->Publish();
-    return true;
+GA_HunterStance::FCueSnapshot GA_HunterStance::CueSnapshot() const {
+    return {Move,HunterEffects::Level(*Asc.Get()),EchoContact,Hammer,Countered(),ContactNormal,ContactAxis};
 }
 void GA_HunterStance::Contact(FVector Point,FVector Normal,FVector Direction,int Echo) {
     ContactNormal=Normal;
@@ -530,31 +521,5 @@ void GA_HunterStance::Log(const char* Reason) const {
     auto Pos = Player->GetActorLocation();
     MACAW_LOG(LogHunter,Log,"f={:.0f} {} move={} age={:.1f} counter={} hit={} strike={} xy=({:.3f},{:.3f}) {}",
         Player->GetWorld()->GetTimeSeconds()*60,Reason,Move,Age*60,Countered(),Landed,Active ? Active->Strike : -1,Pos.x,Pos.y,Status());
-}
-Core::FString GA_HunterStance::Capture() const {
-    if (!Ready()) return {};
-    auto& S = *Asc.Get();
-    return std::format("Yado1 {} {} {} {} {}",S.GetAttributeSet<UHunterAttributeSet>()->GetHealth(),
-        HunterEffects::Spirit(S),HunterEffects::Level(S),Quick,ColorTime);
-}
-bool GA_HunterStance::Restore(const Core::FString& Value) {
-    if (!Ready()) return false;
-    std::istringstream In(Value);
-    std::string Version;
-    float Health,Gauge,Remaining;
-    int Level,Skill;
-    if (!(In >> Version >> Health >> Gauge >> Level >> Skill >> Remaining) || Version!="Yado1" ||
-        !(Health>=0 && Health<=150 && Gauge>=0 && Gauge<=100 && Level>=0 && Level<=3 &&
-          Skill>=0 && Skill<=3 && Remaining>=0 && Remaining<=LevelSeconds)) return false;
-    Interrupt();
-    auto& S = *Asc.Get();
-    S.GetAttributeSet<UHunterAttributeSet>()->SetHealth(Health);
-    HunterEffects::Change(S,Gauge-HunterEffects::Spirit(S),Level-HunterEffects::Level(S));
-    ColorTime = Remaining;
-    Quick = S.GetAttributeSet<UHunterAttributeSet>()->Loadout.Quick = Skill;
-    S.GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime=Remaining;
-    if (!Health) S.AddLooseGameplayTag(TAG_State_Dead);
-    Log("restore");
-    return true;
 }
 }

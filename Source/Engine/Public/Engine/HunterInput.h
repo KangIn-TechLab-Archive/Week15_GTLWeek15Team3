@@ -36,10 +36,16 @@ namespace Engine {
         Core::EKey SpinKey{Core::EKey::None};
     };
 
+    // Snapshot only: selecting an action cannot change resources or cancel a skill.
+    struct FHunterSelection {
+        bool Hammer, Landed, Countered;
+        int Move, NextBasic, Turns;
+    };
+
     class FHunterActionSelector {
     public:
-        static int Resolve(const GA_HunterStance&, ECombatAction);
-        static int HammerNext(const GA_HunterStance&, ECombatAction);
+        static int Resolve(const FHunterSelection&, ECombatAction);
+        static int HammerNext(const FHunterSelection&, ECombatAction);
         static int Evade(bool Hammer, float YawDegrees, FVector Direction);
     };
 }

@@ -461,6 +461,34 @@ namespace Engine {
         return true;
     }
 
+    static bool CheckStaminaClock() {
+        FWorldContext Context{EWorldType::PIE};
+        auto* World = Context.GetWorld();
+        auto* Actor = World->SpawnActor(AActor::StaticClass());
+        GAS_CHECK(Actor && Actor->AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>()));
+        auto* ASC = UAbilitySystemComponent::Find(Actor);
+        GAS_CHECK(ASC && World->BeginPlay());
+        auto* Stats = ASC->InitAttributeSet<UHunterAttributeSet>();
+        GAS_CHECK(Stats);
+        const auto Apply = [&](const CoreUObject::UClass* Class) {
+            ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(Class));
+        };
+        Apply(GE_HunterStaminaRegen::StaticClass());
+        for (int i = 0; i < 3; ++i) {
+            Apply(GE_HunterEvadeCost::StaticClass());
+            Apply(GE_HunterStaminaRegenDelay::StaticClass());
+            World->Tick(Core::FTime::FromBase(.5f));
+            GAS_CHECK(Stats->GetStamina() == 100.f - (i + 1)*30.f);
+        }
+        World->Tick(Core::FTime::FromBase(1.5f));
+        GAS_CHECK(Stats->GetStamina() == 30.f);
+        World->Tick(Core::FTime::FromBase(4.f));
+        GAS_CHECK(Stats->GetStamina() == 100.f);
+        World->EndPlay();
+        std::puts("[GAS] Stamina clock PASS refreshed delay 100->70->40->10->30->100");
+        return true;
+    }
+
     static bool CheckPlayerTravel(bool Hunter) {
         Asset::FAssetManager Assets{"GTLWeek15Team3Game/Content"};
         if (Hunter && !std::filesystem::exists(Assets.GetContentRoot() / FHunterPose::AssetFolder() / "Hunter_Skeleton.masset")) {
@@ -597,7 +625,7 @@ namespace Engine {
 
     bool RunGASSelfTests() {
         return RunGameplayTagSelfTest() && CheckAttributeChanges() && CheckInstant() && CheckInstant() &&
-               CheckPlayerTravel(false) && CheckPlayerTravel(true) && CheckCharacterBase() && FLuaRuntime::CheckGASBindings() && CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
+               CheckStaminaClock() && CheckPlayerTravel(false) && CheckPlayerTravel(true) && CheckCharacterBase() && FLuaRuntime::CheckGASBindings() && CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
                CheckAbility(60) && CheckAbility(64) && CheckDeath() && RunGASGraphChecks() &&
                RunGASLifetimeChecks() && RunGASCueChecks() && RunGASAudioChecks();
     }

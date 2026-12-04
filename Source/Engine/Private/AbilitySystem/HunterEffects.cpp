@@ -4,6 +4,7 @@
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
 #include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/HunterPose.h"
+#include "Engine/HunterVfx.h"
 #include "Engine/ATestCharacter.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/UWorld.h"
@@ -192,13 +193,29 @@ namespace Engine {
 
 namespace Engine {
 namespace {
+    bool RenderHunterCue(ATestCharacter& Player, int Kind, FVector Position) {
+        auto* Stance = Player.Stance();
+        auto* Visual = Stance && Stance->Ready() ? Stance->Effects() : nullptr;
+        if (!Visual) return false;
+        const auto C = Stance->CueSnapshot();
+        if (Kind == 0 && !C.Echo && (C.Hammer || C.Motion == 128)) Kind = 1;
+        Visual->Style(C.Echo ? 155 : C.Motion, C.Level, C.Counter, C.Echo);
+        if (Kind == 2) {
+            FVector Tip;
+            Player.Hunter.Blade(Position, Tip);
+        }
+        Visual->Burst(Kind, Position, C.Normal, C.Axis);
+        Visual->Publish();
+        return true;
+    }
+
     void PlayerBurst(int Kind,AActor& Target,const FGameplayCueParameters& Params,
                      const FGameplayCueEffects& Legacy) {
         auto* World=Target.GetWorld();
         auto* Manager=World?World->GetSubsystem<UGameplayCueManager>():nullptr;
         if (!Manager) return;
         auto* Player=CoreUObject::Cast<ATestCharacter>(&Target);
-        if (!Player || !Player->Stance() || !Player->Stance()->RenderCue(Kind,Params.Location)) {
+        if (!Player || !RenderHunterCue(*Player, Kind, Params.Location)) {
             Manager->PlayBurst(Legacy,Target,Params);
             return;
         }

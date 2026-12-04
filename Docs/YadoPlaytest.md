@@ -34,7 +34,7 @@ K / L / U|기인·발도 / 특수 납도 / 간파|—
 T / O|가까운 적 바라보기 / 납도술 0~3 순환|—
 
 ### UI 담당자용 조회 API
-현재 빙의한 ATestCharacter에서 Combat.View()를 호출하면 FHunterCombatView가 반환된다. Ready가 false면 표시를 숨기고, 재빙의 후에는 새 Pawn을 조회한다. HUD 위젯 연결은 별도다.
+현재 Pawn의 `Stance()`가 유효하면 `Stance()->View()`로 `FHunterView`를 읽는다. Ready가 false면 표시를 숨기고 재빙의 후에는 새 Pawn을 조회한다. Stamina와 MaxStamina도 이 뷰에 포함된다. HUD 위젯 연결은 별도다.
 - Hammer와 Motion을 함께 사용한다. 두 무기는 같은 클립 번호를 사용한다. Spirit·SpiritLevel·ColorSeconds·QuickSheath·WireSeconds는 기인 게이지·색 단계·남은 초·납도술·벌레 쿨다운이다.
 - ChargeStage(0~3), ChargeSeconds, Whirlwind는 해머 상태다. ParryOpen은 방어 기회, CounterEmpowered는 이번 모션의 패링 성공, Landed는 접촉 여부다. 상태 조회값이며 개별 피해 이벤트나 최종 피해량은 아니다.
 ### 발도 패링 지연 참격
@@ -49,15 +49,16 @@ PlayerState ASC에 10개 Ability를 부여하고 재빙의 시 기존 스펙을 
 - HunterAbilities.cpp에서 활성 태그, 연계·비용·명중 보상과 후속 모션을 결정한다. 같은 스킬 안에서는 활성 상태를 유지하며 단계만 바꾸고, 다른 스킬로 넘어가면 기존 Ability를 종료한다. 단계별 기인 비용은 각 단계에서 적용한다.
 - 활성 태그는 Ability.Hunter.Yado.Basic 등이다. GA_YadoWire의 CommitAbility가 GE_YadoWireCooldown을 한 번 적용한다. Cooldown.Hunter.Yado.Wire로 재사용을 차단하고 ASC의 GetCooldownTimeRemaining으로 남은 시간을 조회한다. 12초 쿨다운은 기존 GameInstance 스냅샷에 포함된다.
 - 앉아발도베기 명중 시 GE_YadoSpiritRegen이 10초간 0.1초마다 기인 0.5를 회복한다. 중복 명중 시 갱신하고 무기 교체·사망 시 제거한다.
-- HunterCombat.cpp는 입력 예약, 모션·충돌·이동, 0.03초 후딜과 기인 색 만료 시간 계산을 담당한다. HunterMoveRules.h에 타격·연계 프레임과 피해 수치를 모았다.
-- DevLevel 자동 검사 5회 연속 통과. 반격 검사는 새 월드에서 TryDefend를 직접 호출하고 플레이어를 사거리 안에 배치해 적 체력 감소까지 확인한다. 실전 적 공격의 방어 호출은 미연결이다. 기인 회복 총량은 Effect 직접 적용으로 확인했다.
+- FHunterInput은 키·방향·동시 입력을 읽고 FHunterActionSelector는 읽기 전용 상태에서 동작 후보를 고른다. GA_HunterStance는 빙의 동안 무기와 연계를 관리한다. GA_HunterMove의 타격·방어·모으기는 HunterMotion.cpp, 지연 참격은 GA_HunterAfterCuts가 담당한다.
+- DevLevel 검사는 반격과 지연 참격을, GAS 검사는 회피 중 공통 피해 GE가 Health를 감소시키지 않는지 확인한다.
 
 ## 플레이어 방어 API
 
 플레이어의 방어 상태는 PlayerState ASC의 GameplayEffect와 Tag로 관리한다. GA_YadoDraw가 발도 155에서 GE_IaiParryWindow(17/60초), GA_YadoForesight가 기인이 있는 간파 147에서 GE_ForesightWindow(34/60초)를 적용한다. 두 효과는 State.Yado.ParryOpen을 부여한다.
-- 적 담당자는 중복 명중을 걸러낸 뒤 피해 적용 전에 Player.Combat.TryDefend()를 타격당 한 번 호출한다. true이면 해당 피해·경직을 생략한다. false이면 기존 피해 적용 후 실제 피격 시 Combat.React()를 호출한다. 적 쪽 연결은 아직 없다.
+- 공격자는 대상과 중복 명중을 거른 뒤 공통 피해 GE를 적용한다. Hunter Set이 Damage 처리 중 활성 Ability에 방어 판정을 한 번 요청한다. 성공하면 메타 Damage만 비우고, 실패하면 부모의 피해·사망 처리 후 실제 Health 감소 시 피격 반응을 연결한다. 공격자가 방어를 다시 호출하면 안 된다.
 - 플레이어는 모션 시간과 태그를 검사하고 이번 방어 효과를 핸들로 제거한 경우에만 GE_YadoCounterEmpowered로 State.Yado.CounterEmpowered를 부여한다. 발도는 즉시 기인 승급, 반격 명중은 별도 궤적 판정이다. 시간 만료·취소는 성공이 아니다. 종료·교체 시 남은 효과를 정리한다.
 - 두 무기의 회피는 GE_HunterEvadeWindow와 State.Hunter.EvadeOpen으로 20/60초간 방어한다. 회피는 반격 강화를 부여하지 않는다.
+- 두 무기 모두 최대 Stamina 100에서 대시마다 30을 쓴다. 마지막 대시부터 1초 대기한 뒤 0.1초마다 2를 회복한다. 태도 공격은 Spirit을 사용하며 Stamina 회복을 지연시키지 않는다.
 - 적의 타격 판정은 플레이어의 방어 API를 호출하는 쪽에서 중복을 제거한다.
 
 ## 해머 최신 조작
@@ -95,8 +96,8 @@ DevLevel에서 B로 야도와 그라지를 교체한다. 두 무기 모두 Playe
 현재 구현은 ATestCharacter의 플레이어 전투다. 적·AI·등장·레벨 전환과 공통 엔진은 기존 Develop을 유지한다. 기존 실전 재생 시험은 적 연결을 포함한 이전 버전의 기록이다.
 
 - 검은 플레이 중인 ASC가 있는 AEnemyCharacter 또는 TAG_Character_Boss / TAG_Character_Monster 대상과 접촉을 검사한다. 살아 있는 UCharacterBaseAttributeSet이 있으면 GE_CharacterBase_DecreaseHealth에 TAG_Data_Damage를 넣어 요청한다. 체력이 없는 대상도 접촉·연기·효과를 확인할 수 있다. 피해 적용 여부는 damageApplied로 구분한다. 경직과 사망 반응은 적 담당자의 영역이다.
-- 적 공격은 타격당 한 번 플레이어의 Combat.TryDefend()를 호출한다. true이면 피해와 경직을 생략한다. false이면 피해 GE 적용 후 Combat.React()를 호출한다. 이 연결 전에는 실전 반격이 성립하지 않는다.
-- Combat.Capture()/Restore()는 상태 전달용 인터페이스다. Player State 및 레벨 전환과의 연결은 별도 작업이다.
+- GE 적용 성공은 피해량 전달 성공이다. 방어한 경우 실제 Health는 감소하지 않는다.
+- 씬 전환에는 GameInstance의 CapturePlayerState와 RestorePlayerState를 사용한다. [로더 연동 순서](AbilitySystem.md#player-travel)를 참고한다.
 
 ## 플레이
 

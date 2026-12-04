@@ -239,48 +239,6 @@ void GA_HunterMove::OnEndAbility(bool Cancelled) {
         P->Stance()->Finish(Cancelled);
 }
 
-int FHunterActionSelector::Evade(bool Hammer, float YawDegrees, FVector Direction) {
-    const float Yaw = YawDegrees * .0174532925f;
-    const float X = Direction.x*std::cos(Yaw) + Direction.y*std::sin(Yaw);
-    const float Y = Direction.y*std::cos(Yaw) - Direction.x*std::sin(Yaw);
-    return (Hammer?Bank:0)+(std::abs(X)>=std::abs(Y) ? (X>=0 ? 10:13) : (Y>0 ? 12:11));
-}
-
-int FHunterActionSelector::Resolve(const GA_HunterStance& C,A Button) {
-    if (C.Hammer) return HammerNext(C,Button);
-    if (C.Move == 152) return Button == A::Primary ? 154 : Button == A::Weapon ? 155 : 0;
-    const auto* Info = Attack(C.Move);
-    switch (Button) {
-    case A::Counter: return Info && C.Move != 147 && C.Move != 109 ? 147 : 0;
-    case A::Special: return Info ? 151 : 0;
-    case A::Secondary: return 104;
-    case A::Kick: return 128;
-    case A::Fade: return 103;
-    case A::Primary:
-        if (C.Move == 101 || C.Move == 105) return 102;
-        if (C.Move == 102) return 104;
-        if (C.Move == 104) return 105;
-        return 101;
-    case A::Weapon:
-        if (C.Move==128) return C.Landed && HunterEffects::Level(*C.Asc.Get())>0 ? 136 : 0;
-        if (C.Move == 147 && C.Countered() && C.Landed) return 109; // Roundslash loadout
-        if (C.Move == 155 && C.Countered()) return 108;
-        if (C.Move >= 106 && C.Move <= 108) return C.Move+1;
-        return 106;
-    default: return 0;
-    }
-}
-int FHunterActionSelector::HammerNext(const GA_HunterStance& C,A Button) {
-    if (Button==A::Weapon) return Charging;
-    if (Button==A::Secondary)
-        return C.Landed && C.Move>=1134 && C.Move<1140 ? C.Move+2 : 1134;
-    if (Button!=A::Primary) return 0;
-    if (C.Move==1110 || C.Move==1111) return C.Turns<1?1113:C.Turns<3?1114:1115;
-    if (C.Move==1106) return 1107;
-    if (C.Move==1104) return 1105;
-    return C.NextBasic;
-}
-
 float GA_HunterMove::Damage(const GA_HunterStance& C,float Base) const {
     if (C.Hammer) return Base;
     if (C.Move==155 && C.Countered()) Base=42.f;
