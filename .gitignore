@@ -393,3 +393,7 @@ imgui.ini
 
 # Personal learning notes inside the game project
 /PhysicsProj/Notes/
+
+# Private Hunter imports, audio and local validation captures
+/GTLWeek15Team3Game/Content/LocalHunter/
+/GTLWeek15Team3Game/Content/LocalHunterV2/

@@ -1,0 +1,100 @@
+#pragma once
+
+#include "Engine/AbilitySystem/UAttributeSet.h"
+#include "Engine/AbilitySystem/UGameplayEffect.h"
+#include "Engine/AbilitySystem/UGameplayCueNotify_Burst.h"
+#include "HunterEffects.generated.h"
+
+namespace Engine {
+    UCLASS()
+    class GE_GrajiBuildup final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_GrajiBuildup();
+    };
+    UCLASS()
+    class GE_GrajiStun final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_GrajiStun();
+    };
+    struct FHunterLoadout {
+        bool Hammer{};
+        int Quick{};
+        float ColorTime{}, WireCooldown{};
+    };
+    // Independent of Demo Focus, Mana and any future hammer charge.
+    UCLASS()
+    class UHunterAttributeSet : public UAttributeSet {
+        GENERATED_BODY()
+    public:
+        FHunterLoadout Loadout;
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, Spirit)
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, SpiritLevel)
+        void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const override;
+        void PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) override;
+    private:
+        UPROPERTY(Transient)
+        FGameplayAttributeData mSpirit{0.f};
+        UPROPERTY(Transient)
+        FGameplayAttributeData mSpiritLevel{0.f};
+    };
+
+    UCLASS()
+    class GE_HunterSpirit : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterSpirit();
+    };
+
+    UCLASS()
+    class GC_HunterSwing : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_HunterSwing();
+    };
+
+    UCLASS()
+    class GC_HunterSpiritSwing : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_HunterSpiritSwing();
+    };
+
+    UCLASS()
+    class GC_HunterSheathe : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_HunterSheathe();
+    };
+
+    UCLASS()
+    class GC_HunterContact : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_HunterContact();
+    };
+
+    UCLASS()
+    class GC_HunterCounter : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_HunterCounter();
+    };
+
+    UCLASS()
+    class GC_HunterGlint : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_HunterGlint();
+    };
+
+    namespace HunterEffects {
+        void AddHeadStrike(UAbilitySystemComponent& Source,UAbilitySystemComponent& Target);
+        bool Init(UAbilitySystemComponent& ASC);
+        float Spirit(const UAbilitySystemComponent& ASC);
+        int Level(const UAbilitySystemComponent& ASC);
+        void Change(UAbilitySystemComponent& ASC, float GaugeDelta, int LevelDelta = 0);
+        void Cue(UAbilitySystemComponent& ASC, const Core::FString& Event, FVector Position);
+    }
+}
