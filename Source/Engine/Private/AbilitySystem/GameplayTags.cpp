@@ -14,10 +14,17 @@ namespace Engine {
     DEFINE_GAMEPLAY_TAG(TAG_Character_State_Dead, "Character.State.Dead");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Ability_Attack, "Character.Ability.Attack");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Ability_Attack_Melee, "Character.Ability.Attack.Melee");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Ability_Attack_WaterfowlDance, "Character.Ability.Attack.WaterfowlDance");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Ability_Approach, "Character.Ability.Approach");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Approach_End, "Character.Event.Approach.End");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_WaterfowlDance_End, "Character.Event.WaterfowlDance.End");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_Start, "Character.Event.Attack.Start");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_Hit, "Character.Event.Attack.Hit");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_End, "Character.Event.Attack.End");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Backstep_End, "Character.Event.Backstep.End");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Ability_Dodge, "Character.Ability.Dodge");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_State_Dodging, "Character.State.Dodging");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Dodge_End, "Character.Event.Dodge.End");
 
     DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Attack_Melee, "Demo.Ability.Attack.Melee");
     DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Death, "Demo.Ability.Death");

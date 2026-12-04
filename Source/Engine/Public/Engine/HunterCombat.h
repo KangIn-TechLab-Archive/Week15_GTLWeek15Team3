@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Input.h"
+#include "Engine/AbilitySystem/FActiveGameplayEffect.h"
 #include "Core/Math/FVector.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
@@ -68,22 +69,28 @@ namespace Engine {
         CoreUObject::TObjectRef<UAbilitySystemComponent> Asc;
         FGameplayAbilitySpecHandle Grant, HammerGrant;
         GA_HunterMove* Active{};
-        bool Hammer{}, Following{}, Tracking{}, SavedCursor{};
+        bool Hammer{}, Following{}, RepeatBasic{}, SavedCursor{};
         float Charge{}, SavedPitch{}, SavedLength{}, Repath{};
         int ChargePose{}, Turns{};
+        int NextBasic{1101};
+        int QueuedSwings{};
+        float ComboGrace{};
         Core::EKey SpinKey{Core::EKey::None};
         bool Whirlwind{};
         FVector Cursor{}, Destination{}, Waypoint{};
-        CoreUObject::TObjectRef<AActor> Target;
         CoreUObject::TObjectRef<USphereComponent> Marker;
         int Requested{}, Move{}, Locomotion{}, Quick{}, Strike{-1};
-        bool CounterReady{}, Countered{}, Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
+        FActiveGameplayEffectHandle DefenseWindow, CounterBoost;
+        bool ParryAvailable() const;
+        bool Countered() const;
+        void ClearDefense();
+        bool Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
         ECombatAction Buffered{};
         FCombatBinding PendingClick{};
         float ClickAt{};
         FVector ClickDirection{};
         FVector Aim{};
-        float Age{}, Rate{1}, BufferTime{}, Regen{}, ColorTime{};
+        float EndHold{}, Age{}, Rate{1}, BufferTime{}, Regen{}, ColorTime{};
         Core::FString LastResult;
         Core::TArray<CoreUObject::TObjectRef<AActor>> Victims;
     };

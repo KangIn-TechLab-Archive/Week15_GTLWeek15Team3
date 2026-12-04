@@ -153,6 +153,7 @@ namespace Engine {
          * @return 조건을 만족하거나 작업이 성공하면 true, 그렇지 않으면 false입니다.
          */
         bool SetActorTransform(const FTransform& Transform);
+        virtual void ConstrainRootMotionTransform(FTransform&) const {}
 
         /**
          * @brief 루트 컴포넌트의 변환을 반환합니다.

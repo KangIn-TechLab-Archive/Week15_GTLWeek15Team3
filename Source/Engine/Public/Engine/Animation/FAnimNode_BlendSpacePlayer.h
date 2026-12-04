@@ -72,8 +72,11 @@ namespace Engine {
         Engine::FAnimFloatLink mXInput{};
         float mY = 0.0f;
         Engine::FAnimFloatLink mYInput{};
+        float mInputSmoothingTime = 0.0f;
 
     private:
+        FVector mFilteredInput{};
+        bool mHasFilteredInput = false;
 
         /**
          * @brief 모든 샘플이 공유하는 0~1 재생 위치입니다.
