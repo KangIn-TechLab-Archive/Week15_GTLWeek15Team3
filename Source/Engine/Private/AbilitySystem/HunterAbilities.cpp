@@ -226,14 +226,15 @@ void GA_HunterMove::ContinuePhase(int M) {
         Dodge(M) ? GE_HunterEvadeWindow::StaticClass() : nullptr;
     if (Window) C.DefenseWindow=ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(Window));
     C.Landed = false;
-    C.Strike = -1;
-    C.Victims.clear();
+    Strike = -1;
+    Victims.clear();
     if (!Dodge(M)) HunterEffects::Change(ASC, M == 147 ? -Gauge : -Cost(M));
     P.Hunter.Sample(0,false);
     C.Log("begin");
 }
 
 void GA_HunterMove::OnEndAbility(bool Cancelled) {
+    Victims.clear();
     if (auto* P = CoreUObject::Cast<ATestCharacter>(GetAvatarActor()); P && P->Stance() && P->Stance()->Active == this)
         P->Stance()->Finish(Cancelled);
 }
@@ -247,16 +248,13 @@ int FHunterActionSelector::Evade(bool Hammer, float YawDegrees, FVector Directio
 
 int FHunterActionSelector::Resolve(const GA_HunterStance& C,A Button) {
     if (C.Hammer) return HammerNext(C,Button);
-    if (HoldsEnd(C.Move) && Button!=A::Counter && Button!=A::Special &&
-        C.EndHold+Epsilon<AttackEndHold) return 0;
     if (C.Move == 152) return Button == A::Primary ? 154 : Button == A::Weapon ? 155 : 0;
     const auto* Info = Attack(C.Move);
-    if (C.Active && (!Info || C.Age*60 + .001f < Info->Link)) return 0;
     switch (Button) {
     case A::Counter: return Info && C.Move != 147 && C.Move != 109 ? 147 : 0;
     case A::Special: return Info ? 151 : 0;
     case A::Secondary: return 104;
-    case A::Kick: return !C.Asc->HasMatchingGameplayTag(WireCooldown) ? 128 : 0;
+    case A::Kick: return 128;
     case A::Fade: return 103;
     case A::Primary:
         if (C.Move == 101 || C.Move == 105) return 102;
@@ -273,9 +271,6 @@ int FHunterActionSelector::Resolve(const GA_HunterStance& C,A Button) {
     }
 }
 int FHunterActionSelector::HammerNext(const GA_HunterStance& C,A Button) {
-    if (HoldsEnd(C.Move) && C.EndHold+Epsilon<AttackEndHold) return 0;
-    const auto* Info=Attack(C.Move);
-    if (C.Active && (!Info || C.Age*60+.001f<Info->Link)) return 0;
     if (Button==A::Weapon) return Charging;
     if (Button==A::Secondary)
         return C.Landed && C.Move>=1134 && C.Move<1140 ? C.Move+2 : 1134;

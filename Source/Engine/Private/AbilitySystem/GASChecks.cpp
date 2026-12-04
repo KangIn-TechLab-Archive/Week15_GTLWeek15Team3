@@ -538,6 +538,10 @@ namespace Engine {
                     GAS_CHECK(!Attack(Core::EKey::I));
                     GAS_CHECK(ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Evade")));
                     GAS_CHECK(Resources->GetStamina()==70 && Resources->GetSpirit()==0);
+                    auto Hit = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+                    Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 20.f);
+                    ASC->ApplyGameplayEffectSpecToSelf(Hit);
+                    GAS_CHECK(Stats->GetHealth()==75 && Stats->GetDamage()==0);
                     Resources->SetSpirit(42);
                     Original = ASC->FindAbilitySpecByTag(Yado)->Handle;
                 }

@@ -40,6 +40,23 @@ namespace Engine {
         PreAttributeBaseChange(Attribute, Value);
     }
 
+    void UHunterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) {
+        if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f) {
+            UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
+            return;
+        }
+        auto* Pawn = CoreUObject::Cast<ATestCharacter>(Data.Target.GetAvatarActor());
+        // Consume before dispatching defense effects: their callbacks may deal damage too.
+        const float Incoming = GetDamage();
+        InitDamage(0.f);
+        if (Pawn && Pawn->Stance() && Pawn->Stance()->TryDefend()) return;
+        InitDamage(Incoming);
+        const float Before = GetHealth();
+        UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
+        if (Pawn && Data.Target.IsPlaying() && Data.Target.GetAvatarActor() == Pawn &&
+            Pawn->Stance() && GetHealth() < Before) Pawn->Stance()->React();
+    }
+
     GE_HunterEvadeCost::GE_HunterEvadeCost() {
         DurationPolicy = EGameplayEffectDurationType::Instant;
         Modifiers.push_back({UHunterAttributeSet::GetStaminaAttribute(), EGameplayModOp::AddBase,

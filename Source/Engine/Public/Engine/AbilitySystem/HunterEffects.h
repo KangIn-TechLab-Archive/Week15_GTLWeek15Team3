@@ -70,6 +70,7 @@ namespace Engine {
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, Stamina)
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, Spirit)
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, SpiritLevel)
+        void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
         void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const override;
         void PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) override;
     private:

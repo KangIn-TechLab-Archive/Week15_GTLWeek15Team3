@@ -21,13 +21,8 @@ void FHunterInput::Keyboard(GA_HunterStance& C, const Core::FInput& Input, FVect
         C.Unfocused = true;
         return;
     }
-    C.Unfocused = false;
-    C.ReceivedInput = true;
+    C.BeginInput();
     constexpr auto Route = Core::EInputRoute::Game;
-    auto& Loadout=C.Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout;
-    C.Quick=Loadout.Quick;
-    C.ColorTime=Loadout.ColorTime;
-    if (C.Hammer!=Loadout.Hammer) C.Equip(Loadout.Hammer);
     if (C.Hammer) { Pointer(C,Input,Direction); return; }
     using Key = Core::EKey;
     auto Press = [&](Key K) { return Input.WasPressed(K,Route); };

@@ -18,6 +18,13 @@ namespace Engine {
     private:
         friend class GA_HunterStance;
         void ContinuePhase(int Motion);
+        void Advance(GA_HunterStance& C, float Dt);
+        void Sweep(GA_HunterStance& C, float From, float To);
+        void ChargeTick(GA_HunterStance& C, float Dt);
+        bool TryDefend(GA_HunterStance& C);
+        int Strike{-1};
+        float SampleAge{};
+        Core::TArray<CoreUObject::TObjectRef<AActor>> Victims;
     public:
         EAbilityActivationResult CanActivateForRequest(const FGameplayEventData*) const override;
         void ActivateAbility(const FGameplayEventData*) override;

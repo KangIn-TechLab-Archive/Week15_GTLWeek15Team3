@@ -24,6 +24,24 @@ namespace Engine {
         float Spirit{}, ColorSeconds{}, WireSeconds{}, ChargeSeconds{}, Stamina{}, MaxStamina{};
     };
 
+    // Delayed hits outlive the original motion, but never the avatar.
+    UCLASS()
+    class GA_HunterAfterCuts final : public UGameplayAbility {
+        GENERATED_BODY()
+        friend class GA_HunterMove;
+        friend class GA_HunterStance;
+        void ActivateAbility(const FGameplayEventData*) override {}
+        void OnEndAbility(bool) override { AfterCuts.clear(); }
+        void Tick(GA_HunterStance& Stance, float Dt);
+        struct FAfterCut {
+            CoreUObject::TObjectRef<AActor> Target;
+            FVector Offset, Normal, Axis;
+            float Damage, Elapsed{};
+            int Next{};
+        };
+        Core::TArray<FAfterCut> AfterCuts;
+    };
+
     // One activation spans a possession. Motion abilities may end without
     // losing weapon stance or queued input. Resources live in the AttributeSet.
     UCLASS()
@@ -53,11 +71,12 @@ namespace Engine {
 
     private:
         friend class GA_HunterMove;
+        friend class GA_HunterAfterCuts;
         friend class FHunterInput;
         friend class FHunterActionSelector;
+        void BeginInput();
         void Equip(bool NewHammer);
         void HandlePointer(const FHunterPointerCommand& Command, FVector Direction);
-        void ChargeTick(float Dt);
         int ChargeLevel() const;
         int HammerNext(ECombatAction Button) const;
         void Follow(FVector Manual);
@@ -65,8 +84,6 @@ namespace Engine {
         void Interrupt();
         void Request(int Motion);
         int Resolve(ECombatAction Button) const;
-        void Advance(float Dt);
-        void Sweep(float From, float To);
         void Log(const char* Reason) const;
         void Upgrade();
         void Finish(bool Cancelled);
@@ -85,7 +102,7 @@ namespace Engine {
         bool Whirlwind{};
         FVector Cursor{}, Destination{}, Waypoint{};
         CoreUObject::TObjectRef<USphereComponent> Marker;
-        int Move{}, Locomotion{}, Quick{}, Strike{-1};
+        int Move{}, Locomotion{}, Quick{};
         FActiveGameplayEffectHandle DefenseWindow, CounterBoost;
         bool ParryAvailable() const;
         bool Countered() const;
@@ -99,16 +116,8 @@ namespace Engine {
         CoreUObject::TObjectRef<UHunterVfx> Visual;
         FVector ContactNormal{}, ContactAxis{};
         int EchoContact{};
-        float SampleAge{};
-        struct FAfterCut {
-            CoreUObject::TObjectRef<AActor> Target;
-            FVector Offset, Normal, Axis;
-            float Damage, Elapsed{};
-            int Next{};
-        };
-        Core::TArray<FAfterCut> AfterCuts;
-        void TickAfterCuts(float Dt);
+        GA_HunterAfterCuts* Echo() const;
+        FGameplayAbilitySpecHandle EchoHandle;
         Core::FString LastResult;
-        Core::TArray<CoreUObject::TObjectRef<AActor>> Victims;
     };
 }
