@@ -85,7 +85,7 @@ namespace Engine {
         float ClickAt{};
         FVector ClickDirection{};
         FVector Aim{};
-        float Age{}, Rate{1}, BufferTime{}, Regen{}, ColorTime{};
+        float EndHold{}, Age{}, Rate{1}, BufferTime{}, Regen{}, ColorTime{};
         Core::FString LastResult;
         Core::TArray<CoreUObject::TObjectRef<AActor>> Victims;
     };

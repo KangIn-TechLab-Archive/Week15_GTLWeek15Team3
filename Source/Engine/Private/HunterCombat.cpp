@@ -80,6 +80,11 @@ namespace {
         for (auto& Info : Moves) if (Info.Id == Motion) return &Info;
         return nullptr;
     }
+    constexpr float AttackEndHold = .20f;
+    bool HoldsEnd(int M) {
+        // Kick/plunge and continuous spin are phases of a single skill.
+        return M==138 || (Attack(M) && M!=128 && M!=136 && M!=1110 && M!=1111);
+    }
     float Cost(int Motion) {
         auto* Info = Attack(Motion);
         return Info ? Info->Cost : 0.f;
@@ -311,7 +316,7 @@ void GA_HunterMove::ActivateAbility(const FGameplayEventData*) {
     C.ComboGrace = .65f;
     C.Move = M;
     C.Active = this;
-    C.Age = 0;
+    C.EndHold = C.Age = 0;
     C.Locomotion = 0;
     C.Rate = M == 151 ? P.Hunter.Length() / Entry[C.Quick] : C.Hammer && Attack(M) ? 1.35f : 1.f;
     auto& ASC = *GetAbilitySystemComponent();
@@ -490,16 +495,18 @@ void FHunterCombat::Action(A Button, ECombatEdge Edge, FVector Direction) {
     Buffered = A::None;
     if (int M = Resolve(Button)) { Request(M); return; }
     if (Hammer && Button==A::Weapon) return; // Never queue a hold past release.
-    if ((Attack(Move) || Dodge(Move)) && (Button == A::Primary || Button == A::Secondary ||
-        Button == A::Special || Button == A::Weapon || Button == A::Fade)) {
+    if ((Attack(Move) || Move==138 || Dodge(Move)) && (Button == A::Primary || Button == A::Secondary ||
+        Button == A::Kick || Button == A::Special || Button == A::Weapon || Button == A::Fade)) {
         Buffered = Button;
-        BufferTime = Hammer && Button==A::Primary && Move>=1101 && Move<=1105
-            ? 1.3f : BufferSeconds;
+        BufferTime = HoldsEnd(Move) && Button!=A::Special
+            ? Player->Hunter.Length()/Rate + AttackEndHold + BufferSeconds : BufferSeconds;
     }
 }
 
 int FHunterCombat::Resolve(A Button) const {
     if (Hammer) return HammerNext(Button);
+    if (HoldsEnd(Move) && Button!=A::Counter && Button!=A::Special &&
+        EndHold+Epsilon<AttackEndHold) return 0;
     if (Move == 152) return Button == A::Primary ? 154 : Button == A::Weapon ? 155 : 0;
     const auto* Info = Attack(Move);
     if (Active && (!Info || Age*60 + .001f < Info->Link)) return 0;
@@ -591,6 +598,7 @@ void FHunterCombat::ChargeTick(float Dt) {
     Pose.Sample(Age,false);
 }
 int FHunterCombat::HammerNext(A Button) const {
+    if (HoldsEnd(Move) && EndHold+Epsilon<AttackEndHold) return 0;
     const auto* Info=Attack(Move);
     if (Active && (!Info || Age*60+.001f<Info->Link)) return 0;
     if (Button==A::Weapon) return Charging;
@@ -684,7 +692,7 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
     }
     if (!Input.IsDown(K::MouseLeft,Route)) RepeatBasic=false;
     // A fresh edge starts a channel. The original key owns its release.
-    if ((!Active || (Move>=1101 && Move<=1103)) && (Press(K::MouseX2) || Press(K::Q))) {
+    if (!Active && (Press(K::MouseX2) || Press(K::Q))) {
         Following=RepeatBasic=false;
         SpinKey=Press(K::MouseX2)?K::MouseX2:K::Q;
         Aim=Direction.LengthSquared()>.01f ? Direction : Cursor;
@@ -796,6 +804,10 @@ void FHunterCombat::Advance(float Dt) {
     auto* Info = Attack(Move);
     const float Limit = Info ? std::min(Pose.Length(),Info->Recover/60.f)
                              : Dodge(Move) ? std::min(.90f,Pose.Length()) : Pose.Length();
+    // Freeze the last sampled combat pose. Only leftover real time counts,
+    // so faster playback does not shorten recovery or repeat hits/notifies.
+    if (HoldsEnd(Move))
+        EndHold+=std::max(0.f,Dt-std::max(0.f,Limit-Age)/Rate);
     const float End = std::min(Limit,Age+Dt*Rate);
     // Substeps keep high-speed blade arcs and wall sweeps even at low display FPS.
     while (Age<End) {
@@ -808,7 +820,13 @@ void FHunterCombat::Advance(float Dt) {
         if (BufferTime < -Epsilon) Buffered=A::None;
         else if (auto Next=Resolve(Buffered)) { Request(Next); return; }
     }
-    if (Age+Epsilon < Limit) return;
+    if (Age+Epsilon < Limit || (HoldsEnd(Move) && EndHold+Epsilon<AttackEndHold)) return;
+    if (Hammer && (QueuedSwings || RepeatBasic) && Move>=1101 && Move<=1103) {
+        if (QueuedSwings) --QueuedSwings;
+        Aim=Cursor;
+        Request(NextBasic);
+        return;
+    }
     if (Move==1110 || Move==1111) {
         bool Repeat=Whirlwind ? SpinKey!=Core::EKey::None : Turns<3;
         Request(Repeat ? 1111 : 1112);

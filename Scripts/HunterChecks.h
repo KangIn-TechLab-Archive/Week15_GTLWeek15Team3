@@ -98,7 +98,7 @@ inline int CheckHunter() {
                 Step(); Contact=P->Combat.Status().find("hit=true")!=std::string::npos;
             }
             Check(Contact,"manual basic contact");
-            Step(1,K::MouseLeft,-1);
+            Step(105,K::MouseLeft,-1);
             Step(1,K::Q,1); Expect("clip=111");
             bool SpinHit=false;
             for (int I=0;I<600&&!SpinHit;++I) {
@@ -138,9 +138,9 @@ inline int CheckHunter() {
             Input.SetFocused(true); Step(2); Expect("charge=0"); Expect("clip=0");
             Step(2,K::K,1); Reset(); Step(1,K::K,-1); Expect("clip=0");
             Step(1,K::W,1); Step(39,K::J); Expect("clip=104");
-            Step(1,K::W,-1); Step(1,K::J); Expect("clip=105"); Reset();
+            Step(1,K::W,-1); Step(33,K::J); Expect("clip=105"); Reset();
             Step(4,K::K,1); Step(28,K::K,-1);
-            Step(1,K::J); Expect("clip=107"); Reset();
+            Step(36,K::J); Expect("clip=107"); Reset();
             for(int Branch:{0,1,2}) {
                 Step(100,K::K,1); Step(1,K::W,1);
                 Step(1,K::K,-1); Step(1,K::W,-1);
@@ -182,23 +182,26 @@ inline int CheckHunter() {
             Input.SetFocused(false); Step(); Input.SetFocused(true); Step(); Expect("clip=0");
             S->RemoveLooseGameplayTag(Eligible);
             Reset();
-            Step(80,K::J); Expect("clip=0");
+            Step(82,K::J); Expect("clip=101"); Step(2); Expect("clip=0");
             Step(1,K::J); Expect("clip=102");
-            Step(54,K::J); Expect("clip=103");
+            Step(87,K::J); Expect("clip=103");
             Reset();
             Step(1,K::MouseLeft); Expect("clip=101");
             Step(1,K::MouseLeft); Step(1,K::MouseLeft);
-            Step(50); Expect("clip=102");
-            Step(52); Expect("clip=103");
+            Step(79); Expect("clip=101"); Step(2); Expect("clip=102");
+            Step(86); Expect("clip=103");
             Step(120); Expect("clip=0");
             Step(1,K::MouseLeft,1); Expect("clip=101");
-            Step(52); Expect("clip=102");
-            Step(52); Expect("clip=103");
-            Step(43); Expect("clip=101");
+            Step(83); Expect("clip=102");
+            Step(86); Expect("clip=103");
+            Step(78); Expect("clip=101");
             Step(1,K::MouseRight); Expect("clip=0");
             Step(90); Expect("clip=0");
             Step(1,K::MouseLeft,-1);
             Step(1,K::B);
+            Step(72,K::J); Step(51,K::J); Expect("| 101 ");
+            Step(2); Expect("| 102 ");
+            Step(1,K::B); Step(1,K::B);
             auto Draw=[&]() {
                 Step(73,K::J); Step(79,K::L); Expect("| 152 ");
                 Step(1,K::K); Expect("| 155 ");
