@@ -38,6 +38,7 @@ namespace {
     struct FMove { int Id, Link, Recover; float Cost; FSpan Hits[3]; };
     constexpr FMove Moves[]{
         {101,70,112,0,{{49,69,13}}}, {102,66,102,0,{{45,65,12}}},
+        {103,48,86,0,{{23,44,12}}},
         {104,33,78,0,{{14,32,8}}}, {105,32,78,0,{{12,31,10}}},
         {106,65,104,15,{{44,64,16}}}, {107,48,88,15,{{22,47,18}}},
         {108,101,145,15,{{11,26,7},{31,48,7},{77,100,13}}},
@@ -169,6 +170,7 @@ bool FHunterCombat::Blocked() const {
 bool FHunterCombat::Locked() const { return Ready() && (Active || Blocked()); }
 
 void FHunterCombat::Finish(bool Cancelled) {
+    PendingClick = {};
     if (Counter(Move)) {
         LastResult = std::format("{} {} / {}{}", Move, Countered ? "COUNTER" : "FAIL",
             Landed ? "HIT" : "MISS", Move != 155 ? "" : Countered ? " #63" : " #62");
@@ -182,6 +184,7 @@ void FHunterCombat::Finish(bool Cancelled) {
     Buffered = A::None;
 }
 void FHunterCombat::Interrupt() {
+    PendingClick = {};
     if (Active) Active->CancelAbility();
     Buffered = A::None;
 }
@@ -202,10 +205,40 @@ void FHunterCombat::Keyboard(const Core::FInput& Input, FVector Direction) {
     }
     Unfocused = false;
     constexpr auto Route = Core::EInputRoute::Game;
+    using Key = Core::EKey;
+    auto Press = [&](Key K) { return Input.WasPressed(K,Route); };
+    auto Down = [&](Key K) { return Input.IsDown(K,Route) || Press(K); };
+    auto Pair = [&](Key X, Key Y) { return Down(X) && Down(Y) && (Press(X) || Press(Y)); };
+    A Chord = A::None;
+    if (Attack(Move) && Pair(Key::MouseX1,Key::Space)) Chord = A::Special;
+    else if (Attack(Move) && Pair(Key::MouseX1,Key::MouseRight)) Chord = A::Counter;
+    else if ((!Active || Attack(Move)) && Pair(Key::MouseLeft,Key::MouseRight)) Chord = A::Fade;
+    if (Chord != A::None && !Press(Key::B) && !Press(Key::I)) {
+        PendingClick = {};
+        Action(Chord,ECombatEdge::Press,Direction);
+        return;
+    }
+    // Allow adjacent-frame clicks to form a chord before committing a single.
+    // Draw counters are always immediate. Never carry a click across a move.
+    float Now = Player->GetWorld()->GetTimeSeconds();
+    if (PendingClick.Action != A::None &&
+        (!Down(PendingClick.Key) || Now-ClickAt >= .055f)) {
+        auto Pending = PendingClick.Action;
+        PendingClick = {};
+        if (!Press(Key::B) && !Press(Key::I)) Action(Pending,ECombatEdge::Press,ClickDirection);
+    }
     bool Consumed = false;
     for (auto Bind : CombatBindings) {
         if (Input.WasPressed(Bind.Key, Route)) {
-            if (!Consumed) Action(Bind.Action,ECombatEdge::Press,Direction);
+            if (!Consumed) {
+                bool Wait = ((Bind.Key==Key::MouseLeft || Bind.Key==Key::MouseRight) && (!Active || Attack(Move))) ||
+                    ((Bind.Key==Key::MouseX1 || Bind.Key==Key::Space) && Attack(Move));
+                if (Wait && Input.IsDown(Bind.Key,Route) && !Blocked()) {
+                    PendingClick = Bind;
+                    ClickAt = Now;
+                    ClickDirection = Direction;
+                } else Action(Bind.Action,ECombatEdge::Press,Direction);
+            }
             if (Bind.Action != A::Inspect && Bind.Action != A::QuickSheath && Bind.Action != A::Face) Consumed = true;
         } else if (Input.IsDown(Bind.Key, Route)) Action(Bind.Action,ECombatEdge::Hold,Direction);
         if (Input.WasReleased(Bind.Key, Route)) Action(Bind.Action,ECombatEdge::Release,Direction);
@@ -232,7 +265,7 @@ void FHunterCombat::Action(A Button, ECombatEdge Edge, FVector Direction) {
     Buffered = A::None;
     if (int M = Resolve(Button)) { Request(M); return; }
     if ((Attack(Move) || Dodge(Move)) && (Button == A::Primary || Button == A::Secondary ||
-        Button == A::Special || Button == A::Weapon)) {
+        Button == A::Special || Button == A::Weapon || Button == A::Fade)) {
         Buffered = Button;
         BufferTime = BufferSeconds;
     }
@@ -246,6 +279,7 @@ int FHunterCombat::Resolve(A Button) const {
     case A::Counter: return Info && Move != 147 && Move != 109 ? 147 : 0;
     case A::Special: return Info ? 151 : 0;
     case A::Secondary: return 104;
+    case A::Fade: return 103;
     case A::Primary:
         if (Move == 101 || Move == 105) return 102;
         if (Move == 102) return 104;
@@ -400,7 +434,7 @@ Core::FString FHunterCombat::Status() const {
     constexpr const char* Colors[]{"None","White","Yellow","Red"};
     auto* Info = Attack(Move);
     const char* Hint = S.HasMatchingGameplayTag(TAG_State_Dead) ? "DEAD" :
-        Reacting ? "HURT" : Move==152 ? "DRAW J/K" : Move==151 ? "Sheathing" :
+        Reacting ? "HURT" : Move==152 ? "DRAW LMB/MB4 (J/K)" : Move==151 ? "Sheathing" :
         Info && Age*60+.001f>=Info->Link ? "LINK" : !Active ? "Ready" : "";
     auto Result = LastResult;
     if (Counter(Move) && Active && Active->IsActive()) {

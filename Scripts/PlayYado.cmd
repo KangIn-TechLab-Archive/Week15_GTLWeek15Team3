@@ -17,6 +17,8 @@ if not exist "GTLWeek15Team3Game\Content\%MACAW_HUNTER_CACHE%\Hunter.masset" (
     exit /b 1
 )
 echo J combo / H thrust / K spirit / L sheathe / U foresight / I dodge
+echo LMB combo / RMB thrust / MB4 spirit / Space dodge / V jump
+echo MB4 + Space sheathe / MB4 + RMB foresight / LMB + RMB fade
 echo Draw J or K when ready. O quick sheath level / P inspect / B re-equip.
 "Binaries\Release\GameRuntime\MacawGame.exe" --project "GTLWeek15Team3Game\GTLWeek15Team3Game.mproject"
 exit /b %errorlevel%

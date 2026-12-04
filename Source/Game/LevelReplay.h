@@ -47,11 +47,18 @@ namespace Game {
                 else if (Cmd.starts_with("Maps/")) {
                     if (!World.OpenScene(Cmd)) return false;
                 } else {
-                    if ((Cmd.size() != 1 && !(Cmd.size() == 2 && (Cmd[0] == '+' || Cmd[0] == '-')))
-                        || Cmd.back() < 'A' || Cmd.back() > 'Z') return false;
-                    const auto Key = static_cast<Core::EKey>(Cmd.back());
+                    const bool Tap = Cmd.front() != '+' && Cmd.front() != '-';
+                    const auto Name = Cmd.substr(Tap ? 0 : 1);
+                    Core::EKey Key;
+                    if (Name == "LMB") Key = Core::EKey::MouseLeft;
+                    else if (Name == "RMB") Key = Core::EKey::MouseRight;
+                    else if (Name == "MB4") Key = Core::EKey::MouseX1;
+                    else if (Name == "Space") Key = Core::EKey::Space;
+                    else if (Name.size() == 1 && Name[0] >= 'A' && Name[0] <= 'Z')
+                        Key = static_cast<Core::EKey>(Name[0]);
+                    else return false;
                     Input.SetKey(Key, Cmd[0] != '-');
-                    if (Cmd.size() == 1) Input.SetKey(Key, false);
+                    if (Tap) Input.SetKey(Key, false);
                 }
             }
             return true;

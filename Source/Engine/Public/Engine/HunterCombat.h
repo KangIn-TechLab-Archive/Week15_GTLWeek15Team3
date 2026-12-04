@@ -11,7 +11,7 @@ namespace Engine {
     class UAbilitySystemComponent;
     class GA_Yado;
 
-    enum class ECombatAction { None, Equip, Evade, Counter, Special, Weapon, Primary, Secondary, QuickSheath, Inspect, Face };
+    enum class ECombatAction { None, Equip, Evade, Counter, Special, Weapon, Primary, Secondary, QuickSheath, Inspect, Face, Fade };
     enum class ECombatEdge { Press, Hold, Release, Cancel };
     struct FCombatBinding { ECombatAction Action; Core::EKey Key; };
     inline constexpr FCombatBinding CombatBindings[]{
@@ -19,7 +19,10 @@ namespace Engine {
         {ECombatAction::Face, Core::EKey::T},
         {ECombatAction::Equip, Core::EKey::B}, {ECombatAction::Evade, Core::EKey::I},
         {ECombatAction::Counter, Core::EKey::U}, {ECombatAction::Special, Core::EKey::L},
-        {ECombatAction::Weapon, Core::EKey::K}, {ECombatAction::Primary, Core::EKey::J},
+        {ECombatAction::Evade, Core::EKey::Space},
+        {ECombatAction::Secondary, Core::EKey::MouseRight},
+        {ECombatAction::Weapon, Core::EKey::MouseX1}, {ECombatAction::Weapon, Core::EKey::K},
+        {ECombatAction::Primary, Core::EKey::MouseLeft}, {ECombatAction::Primary, Core::EKey::J},
         {ECombatAction::Secondary, Core::EKey::H}
     };
 
@@ -59,6 +62,9 @@ namespace Engine {
         int Requested{}, Move{}, Locomotion{}, Quick{}, Strike{-1};
         bool CounterReady{}, Countered{}, Landed{}, Reacting{}, Unfocused{};
         ECombatAction Buffered{};
+        FCombatBinding PendingClick{};
+        float ClickAt{};
+        FVector ClickDirection{};
         FVector Aim{};
         float Age{}, Rate{1}, BufferTime{}, Regen{}, ColorTime{};
         Core::FString LastResult;

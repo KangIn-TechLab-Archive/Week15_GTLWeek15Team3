@@ -235,13 +235,14 @@ namespace Engine {
 		if (Combat.Locked()) { StopJumping(); return; }
 		if (HasMoveInput && !mDancing) AddMovementInput(MoveDirection, 1.0f);
 
-		if (Input.WasPressed(Core::EKey::Space, Core::EInputRoute::Game)) {
+		const auto JumpKey = Combat.Ready() ? Core::EKey::V : Core::EKey::Space;
+		if (Input.WasPressed(JumpKey, Core::EInputRoute::Game)) {
 			mCrouching = false;
 			mDancing = false;
 			Jump();
 		}
 
-		if (Input.WasReleased(Core::EKey::Space, Core::EInputRoute::Game)) {
+		if (Input.WasReleased(JumpKey, Core::EInputRoute::Game)) {
 			StopJumping();
 		}
 	}
