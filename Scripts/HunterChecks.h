@@ -122,32 +122,34 @@ inline int CheckHunter() {
             Step(1,K::B);
             auto Reset=[&](){ Step(1,K::B); Expect("Yado"); Step(1,K::B); Expect("Graji"); };
             Reset();
-            Step(20,K::MouseLeft,1); Step(60,K::K,1); Expect("charge=1");
-            Step(1,K::MouseLeft,-1); Step(50); Step(1,K::K,-1); Expect("clip=108");
-            Reset(); Step(20,K::MouseLeft); Step(5,K::K,1); Step(65,K::K,-1);
+            Step(3,K::K); Expect("clip=0");
+            Step(1,K::H); Expect("clip=134"); Reset();
+            Step(20,K::MouseLeft,1); Step(60,K::MouseX1,1); Expect("charge=1");
+            Step(1,K::MouseLeft,-1); Step(50); Step(1,K::MouseX1,-1); Expect("clip=108");
+            Reset(); Step(20,K::MouseLeft); Step(5,K::MouseX1,1); Step(65,K::MouseX1,-1);
             Expect("clip=0"); Expect("charge=0"); Reset();
             for(int Stage=1;Stage<=3;++Stage) {
-                Step(Stage==1?10:Stage==2?53:103,K::K,1);
-                Step(1,K::K,-1);
+                Step(Stage==1?10:Stage==2?53:103,K::MouseX1,1);
+                Step(1,K::MouseX1,-1);
                 Expect(Stage==1?"clip=106":Stage==2?"clip=108":"clip=109");
                 Reset();
             }
-            Step(100,K::K,1); Step(3,K::W,1);
-            Step(1,K::K,-1); Expect("clip=110");
+            Step(100,K::MouseX1,1); Step(3,K::W,1);
+            Step(1,K::MouseX1,-1); Expect("clip=110");
             Step(1,K::W,-1); Step(76); Expect("clip=111");
             Step(1,K::MouseLeft); Expect("clip=114");
-            Reset(); Step(5,K::K,1); Step(1,K::Space); Step(1,K::K,-1);
+            Reset(); Step(5,K::MouseX1,1); Step(1,K::Space); Step(1,K::MouseX1,-1);
             Expect("clip=10"); Reset();
-            Step(4,K::K,1); Input.SetFocused(false); Step();
+            Step(4,K::MouseX1,1); Input.SetFocused(false); Step();
             Input.SetFocused(true); Step(2); Expect("charge=0"); Expect("clip=0");
-            Step(2,K::K,1); Reset(); Step(1,K::K,-1); Expect("clip=0");
+            Step(2,K::MouseX1,1); Reset(); Step(1,K::MouseX1,-1); Expect("clip=0");
             Step(1,K::W,1); Step(39,K::J); Expect("clip=104");
             Step(1,K::W,-1); Step(33,K::J); Expect("clip=105"); Reset();
-            Step(4,K::K,1); Step(28,K::K,-1);
+            Step(4,K::MouseX1,1); Step(28,K::MouseX1,-1);
             Step(36,K::J); Expect("clip=107"); Reset();
             for(int Branch:{0,1,2}) {
-                Step(100,K::K,1); Step(1,K::W,1);
-                Step(1,K::K,-1); Step(1,K::W,-1);
+                Step(100,K::MouseX1,1); Step(1,K::W,1);
+                Step(1,K::MouseX1,-1); Step(1,K::W,-1);
                 Step(Branch==0?53:Branch==1?125:145);
                 if (Branch!=2) Step(1,K::MouseLeft);
                 Expect(Branch==0?"clip=113":Branch==1?"clip=115":"clip=112");
@@ -208,7 +210,7 @@ inline int CheckHunter() {
             Step(1,K::B); Step(1,K::B);
             auto Draw=[&]() {
                 Step(73,K::J); Step(79,K::L); Expect("| 152 ");
-                Step(1,K::K); Expect("| 155 ");
+                Step(1,K::MouseX1); Expect("| 155 ");
             };
             Draw();
             Check(P->Combat.TryDefend()&&!P->Combat.TryDefend(),"iai single parry");
@@ -218,10 +220,10 @@ inline int CheckHunter() {
             Step(1,K::B);
             auto* Attr=S->GetAttributeSet<UHunterAttributeSet>();
             Attr->SetSpirit(42); Attr->SetSpiritLevel(2); Attr->Loadout.ColorTime=33;
-            Step(3,K::K,1);
+            Step(3,K::MouseX1,1);
             auto* Next=CoreUObject::Cast<ATestCharacter>(W->SpawnActor(ATestCharacter::StaticClass()));
             Check(Next && PC->Possess(Next) && UAbilitySystemComponent::Find(Next)==S,"repossess");
-            P=Next; Step(1,K::K,-1); Expect("Graji"); Expect("charge=0");
+            P=Next; Step(1,K::MouseX1,-1); Expect("Graji"); Expect("charge=0");
             Check(Session.CapturePlayerState(*State),"capture");
             W->EndPlay();
         }

@@ -687,12 +687,12 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
         auto Pos=Ray.mOrigin+Ray.mDirection*((Z-Ray.mOrigin.z)/Ray.mDirection.z);
         Cursor=Pos-Origin; Cursor.z=0;
     }
-    if (Buffered==A::Weapon && (!Input.IsDown(K::K,Route) || Input.WasReleased(K::K,Route)))
+    if (Buffered==A::Weapon && (!Input.IsDown(K::MouseX1,Route) || Input.WasReleased(K::MouseX1,Route)))
         Buffered=A::None;
     const bool Walk=Press(K::MouseRight);
     Point(Player->GetActorLocation()+Cursor,Walk);
     if (Walk) {
-        if (Move==Charging && Input.WasReleased(K::K,Route)) Interrupt();
+        if (Move==Charging && Input.WasReleased(K::MouseX1,Route)) Interrupt();
         Following=true;
         Follow({});
         return;
@@ -714,8 +714,8 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
         if (Press(K::MouseLeft) || Press(K::J)) Action(A::Primary,ECombatEdge::Press,Aim);
         return;
     }
-    if (Press(K::K)) Action(A::Weapon,ECombatEdge::Press,Cursor);
-    if (Input.WasReleased(K::K,Route)) {
+    if (Press(K::MouseX1)) Action(A::Weapon,ECombatEdge::Press,Cursor);
+    if (Input.WasReleased(K::MouseX1,Route)) {
         if (Buffered==A::Weapon) Buffered=A::None;
         Action(A::Weapon,ECombatEdge::Release,Direction);
     }
@@ -733,7 +733,7 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
         if (QueuedSwings) --QueuedSwings;
         Action(A::Primary,ECombatEdge::Press,Cursor);
     }
-    if (Press(K::MouseX1) || Press(K::H)) {
+    if (Press(K::H)) {
         RepeatBasic=Following=false;
         Action(A::Secondary,ECombatEdge::Press,Cursor);
     }
