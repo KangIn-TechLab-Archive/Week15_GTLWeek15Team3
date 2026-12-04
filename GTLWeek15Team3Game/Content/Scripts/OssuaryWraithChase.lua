@@ -212,7 +212,8 @@ function BeginPlay()
     while Agents[AgentIndex] do
         AgentIndex = AgentIndex + 1
     end
-    Agent, Rejected = {}, {}
+    -- 포위 자리는 등록 순서로 관리하고, 같은 액터의 전투 상태는 UUID로 조회
+    Agent, Rejected = { Id = Actor.UUID }, {}
     Agents[AgentIndex] = Agent
     -- 등록 순서의 홀짝으로 첫 우회 방향 분산. 0.42초의 목표 검사 주기를 여섯 시점으로 나눠 경로 요청 집중 완화
     Side = AgentIndex % 2 == 0 and -1 or 1
@@ -250,10 +251,18 @@ function Tick(DeltaTime)
 
     local Pawn = World.GetPlayerPawn()
     local TargetId = Pawn and Pawn.UUID
+    local Combat = World.OssuaryCombat and World.OssuaryCombat[Agent.Id]
     if TargetId ~= Agent.TargetId then
         -- 빙의 해제·교체 시 같은 프레임에 기존 경로와 남은 이동 입력 정리
+        -- 이전 Pawn을 향해 예고한 공격도 함께 취소해 뒤늦은 타격 알림 무효화
+        if Combat then Combat.CancelSwing() end
         StopChase()
         Agent.TargetId = TargetId
+    end
+    if Combat and Combat.State ~= "Ready" then
+        -- 예고·회복·피격 중에는 경로 이동과 선회를 모두 보류. 복귀 시 이미 취소된 경로를 재사용하지 않도록 목표 기록 초기화
+        Approach, LastTarget, LastPosition = "NeedsPath", nil, nil
+        return
     end
     if Pawn and CheckDue then
         UpdateGoal(Pawn)
@@ -275,11 +284,16 @@ function Tick(DeltaTime)
     end
     if Pawn and Approach == "Holding" then
         FacePlayer(Pawn, DeltaTime)
+        -- 포위 자리에 도착해 이번 틱의 선회를 마친 뒤 공격 시도. 사거리·각도·재사용 대기 판정은 전투 Lua 담당
+        if Combat then Combat.TryAttack(Pawn) end
     end
 end
 
 function EndPlay()
     if Agent then
+        local Combat = World.OssuaryCombat and World.OssuaryCombat[Agent.Id]
+        -- 추적 태스크만 정지해도 독립 실행 중인 전투 Lua에 남았을 수 있는 예고 취소
+        if Combat then Combat.CancelSwing() end
         -- BT를 다시 시작하거나 월드를 나갈 때 다른 망령이 이 자리와 등록 번호를 즉시 재사용할 수 있도록 공유 목록에서 제거
         StopChase()
         Agents[AgentIndex] = nil

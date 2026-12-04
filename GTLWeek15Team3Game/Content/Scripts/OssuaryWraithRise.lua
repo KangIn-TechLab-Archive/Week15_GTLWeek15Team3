@@ -9,6 +9,13 @@ local EncounterHalfLength = 15.5
 local EncounterHalfWidth = 12.5
 
 function BeginPlay()
+    -- 같은 월드에서 스크립트가 교체되면 기존 석관 목록과 경과 시간을 승계. 추적 중인 망령과 사체를 지하로 다시 옮기는 현상 방지
+    local Resume = World.OssuaryRiseResume
+    if Resume then
+        Wraiths, Elapsed, Finished = Resume.Wraiths, Resume.Elapsed, Resume.Finished
+        World.OssuaryRiseResume = nil
+        return
+    end
     Wraiths = {}
     Elapsed = nil
     Finished = false
@@ -25,6 +32,8 @@ function BeginPlay()
             Wraith:SetActorLocation(Grave - Vector.new(0, 0, math.max(4, Depth)))
             table.insert(Wraiths, {
                 Actor = Wraith,
+                -- 전투 스크립트가 같은 액터의 사망을 확정했는지 조회하는 키
+                Id = Wraith.UUID,
                 Mesh = Mesh,
                 Grave = Grave,
                 Depth = Depth,
@@ -53,6 +62,11 @@ function Tick(DeltaTime)
     Elapsed = Elapsed + DeltaTime
     local Pending = false
     for _, Wraith in ipairs(Wraiths) do
+        -- 등장 완료 전에 GAS가 사망을 확정한 망령은 마지막 위치 유지. 다음 상승 틱이 사망 모션의 위치·가시성을 덮어쓰는 현상 방지
+        local Combat = World.OssuaryCombat and World.OssuaryCombat[Wraith.Id]
+        if Combat and Combat.State == "Dead" then
+            Wraith.Done = true
+        end
         if not Wraith.Done and Wraith.Actor:IsValid() and Wraith.Mesh:IsValid() then
             local T = (Elapsed - Wraith.Delay) / RiseTime
             if T >= 0 then
@@ -74,7 +88,12 @@ function Tick(DeltaTime)
     Finished = not Pending
 end
 
-function EndPlay()
+function EndPlay(Reloading)
+    if Reloading then
+        -- Lua 인스턴스만 교체되므로 현재 상승 진행도 보관. 실제 월드 종료에서만 아래 석관 위치 복원 실행
+        World.OssuaryRiseResume = { Wraiths = Wraiths, Elapsed = Elapsed, Finished = Finished }
+        return
+    end
     if not Wraiths then
         return
     end

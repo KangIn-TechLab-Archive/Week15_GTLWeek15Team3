@@ -190,6 +190,21 @@ void FLuaRuntime::RegisterGASBindings(sol::state_view Lua, sol::usertype<FActorR
     asc["GetTagCount"] = [](const FASCRef& a, const Name& n) { return a.Get().GetTagCount(Tag(n)); };
     asc["AddLooseTag"] = [](const FASCRef& a, const Name& n) { a.Get().AddLooseGameplayTag(Tag(n)); };
     asc["RemoveLooseTag"] = [](const FASCRef& a, const Name& n) { a.Get().RemoveLooseGameplayTag(Tag(n)); };
+    asc["HasAttribute"] = [](const FASCRef& a, const Name& path) {
+        // 전투 Lua에서 대상의 공통·데모 체력 중 사용할 경로를 정하기 위한 조회. ASC 수명 검사는 기존 Get() 소관
+        auto& source = a.Get();
+        const auto dot = path.find('.');
+        if (dot == Name::npos) {
+            return false;
+        }
+        const auto* set = CoreUObject::FReflectionRegistry::FindClass(path.substr(0, dot));
+        if (!set) {
+            return false;
+        }
+        // 속성의 선언 클래스와 ASC에 실제 등록된 세트를 함께 확인해 상속받은 속성도 정상 인식
+        const FGameplayAttribute attribute{set->FindClassProperty(path.substr(dot + 1)), set};
+        return source.FindAttributeSetFor(attribute) != nullptr;
+    };
     asc["GetBase"] = [](const FASCRef& a, const Name& n) { return a.Get().GetNumericAttributeBase(a.Attribute(n)); };
     asc["GetCurrent"] = [](const FASCRef& a, const Name& n) { return a.Get().GetNumericAttribute(a.Attribute(n)); };
     asc["GiveAbility"] = [](const FASCRef& a, const Name& n) {

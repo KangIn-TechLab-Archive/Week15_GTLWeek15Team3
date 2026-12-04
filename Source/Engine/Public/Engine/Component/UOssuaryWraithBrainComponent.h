@@ -12,9 +12,10 @@
 namespace Engine {
     class ACharacter;
     class FOssuaryWraithChaseTask;
+    class UAbilitySystemComponent;
     class ULuaScriptComponent;
 
-    /** @brief 석관 망령 한 기의 등장 중 물리 잠금, 등장 완료 후 추적 Lua 실행, 행동 트리 종료 시 자원 반납 관리 */
+    /** @brief 석관 망령의 등장·사망에 따른 이동 잠금과 추적 BT 수명 관리. 체력·사망 판정은 GAS 소관 */
     UCLASS()
     class UOssuaryWraithBrainComponent final : public Engine::UBehaviorTreeComponent {
         GENERATED_BODY()
@@ -23,11 +24,13 @@ namespace Engine {
         UOssuaryWraithBrainComponent();
         ~UOssuaryWraithBrainComponent() override;
 
-        /** @brief 캐릭터·추적 Lua·경로 컴포넌트를 확인한 뒤 현재 이동 설정을 보관하고 등장 대기 시작 */
+        /** @brief 최초 물리 설정 보관, 공통 체력 속성 준비, 추적 구성 확인 후 등장 대기 시작 */
         void BeginPlay() override;
+        /** @brief BT 진행 전에 GAS의 사망 태그를 확인하고 해당 망령의 이동·추적 재개 차단 */
+        void Tick(float DeltaTime) override;
         /** @brief 추적 Lua의 EndPlay를 통해 경로와 자리 예약을 반납한 뒤 BT 실행 중단 */
         void StopLogic() override;
-        /** @brief 월드 종료 시 BT를 중단하고 등장 도중 남은 물리 잠금 해제 */
+        /** @brief 월드 종료 시 BT를 중단하고 등장·사망으로 바뀐 충돌 및 이동 설정 복원 */
         void EndPlay() override;
 
     private:
@@ -46,9 +49,11 @@ namespace Engine {
         Asset::UBTComposite_Sequence mSequence;
         std::unique_ptr<FOssuaryWraithChaseTask> mChase;
         CoreUObject::TObjectRef<ACharacter> mCharacter;
+        CoreUObject::TObjectRef<UAbilitySystemComponent> mAbilitySystem; ///< 소유 캐릭터의 사망 태그를 읽는 비소유 참조
         CoreUObject::TObjectRef<ULuaScriptComponent> mChaseScript;
         PhysicsRuntime::ECollisionEnabled mOriginalCollision{};
         EMovementMode mOriginalMovement{};
         bool mWaitingForRise{};
+        bool mDeathLocked{}; ///< 첫 사망 확인부터 EndPlay까지 같은 망령의 추적 재시작을 막는 잠금
     };
 }

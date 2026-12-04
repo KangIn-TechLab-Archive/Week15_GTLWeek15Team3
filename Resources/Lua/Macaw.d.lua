@@ -528,6 +528,11 @@ function AbilitySystem:AddLooseTag(tag) end
 ---@param tag string
 function AbilitySystem:RemoveLooseTag(tag) end
 
+---현재 ASC가 제공하는 속성 확인. 상위 세트에 선언된 속성도 조회 가능
+---@param attribute string 조회할 속성의 전체 이름(예: UCharacterBaseAttributeSet.Health)
+---@return boolean 유효한 ASC에 해당 속성이 있으면 true, 경로·속성·등록 세트가 없으면 false
+function AbilitySystem:HasAttribute(attribute) end
+
 ---Base Value
 ---@param attribute string
 ---@return number
