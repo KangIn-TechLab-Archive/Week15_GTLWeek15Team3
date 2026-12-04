@@ -51,7 +51,7 @@ namespace Engine {
         void Stop();
         bool TryDefend();
         void React();
-        void Contact(FVector Position,FVector Normal,FVector Direction,bool Slash=false);
+        void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0);
         bool RenderCue(int Kind,FVector Position);
         UHunterVfx* Effects() const;
 
@@ -107,7 +107,7 @@ namespace Engine {
         float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};
         CoreUObject::TObjectRef<UHunterVfx> Visual;
         FVector ContactNormal{}, ContactAxis{};
-        bool SlashContact{};
+        int EchoContact{};
         float SampleAge{};
         struct FAfterCut {
             CoreUObject::TObjectRef<AActor> Target;

@@ -134,6 +134,23 @@ inline int ReviewFx(int Hz,bool Dark,bool Old) {
         Require(!Fx || (Fx->Impacts==22 && !Fx->Count()),"impact count or cleanup");
         Require(!Manager->GetBurstParticleCount(),"legacy cleanup");
         std::cout<<Prefix<<" peak="<<Peak<<" cpu_frame_ms="<<Ms<<" released\n";
+        if(Fx) {
+            T.mLocation=Origin; P->SetActorTransform(T);
+            C.Action(ECombatAction::Weapon,ECombatEdge::Press,{});
+            for(int Stage=1;Stage<=3;++Stage) {
+                Step(Stage==1?Hz/5:Hz*4/5);
+                Require(C.View().ChargeStage==Stage && Fx->Count()>=2,"charge glow");
+                Capture("Charge"+std::to_string(Stage));
+            }
+            Step(1,Core::EKey::B); Step(Hz/3);
+            Require(Fx->Count()==0,"charge swap cleanup");
+            for(int I=1;I<=3;++I) {
+                C.Contact(Origin+FVector{1.5f,0,.15f},{0,-1,0},{1,0,0},I);
+                Step(Hz/30); Capture("Echo"+std::to_string(I)); Step(Hz/10);
+            }
+            Step(Hz/2);
+            Require(Fx->Impacts==25 && !Fx->Count(),"echo cleanup");
+        }
         W->EndPlay();
         return 0;
     } catch(const std::exception& E){std::cerr<<E.what()<<'\n';return 1;}

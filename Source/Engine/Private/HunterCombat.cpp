@@ -457,7 +457,7 @@ void FHunterCombat::ChargeTick(float Dt) {
     auto& Pose=Player->Hunter;
     int Before=ChargeLevel();
     static_cast<GA_GrajiCharge*>(Active)->Elapsed+=Dt;
-    if (ChargeLevel()!=Before) { Log("charge"); HunterEffects::Cue(*Asc.Get(),"Hunter.Glint",Player->GetActorLocation()); }
+
     auto V=Player->GetCharacterMovement()->GetVelocity();
     bool Walking=std::hypot(V.x,V.y)>.15f;
     Age+=Dt;
@@ -471,6 +471,14 @@ void FHunterCombat::ChargeTick(float Dt) {
         ChargePose=Next; Age=0;
     }
     Pose.Sample(Age,false);
+    FVector L,R;
+    Pose.Blade(L,R);
+    const auto Head=(L+R)*.5f;
+    if (Visual) Visual->ChargeGlow(Head,ChargeLevel());
+    if (ChargeLevel()!=Before) {
+        Log("charge");
+        HunterEffects::Cue(*Asc.Get(),"Hunter.Glint",Visual?Head:Player->GetActorLocation());
+    }
 }
 int FHunterCombat::HammerNext(A Button) const {
     return GA_HunterMove::HammerNext(*this,Button);
@@ -647,16 +655,23 @@ void FHunterCombat::React() {
 UHunterVfx* FHunterCombat::Effects() const { return Visual.Get(); }
 bool FHunterCombat::RenderCue(int Kind,FVector Position) {
     if (!Visual) return false;
-    if (Kind==0 && !SlashContact && (Hammer || Move==128)) Kind=1;
+    if (Kind==0 && !EchoContact && (Hammer || Move==128)) Kind=1;
+    Visual->Style(EchoContact?155:Move,HunterEffects::Level(*Asc.Get()),Countered(),EchoContact);
+    if (Kind==2) {
+        FVector Grip,Tip;
+        Player->Hunter.Blade(Grip,Tip);
+        Position=Grip;
+    }
     Visual->Burst(Kind,Position,ContactNormal,ContactAxis);
     Visual->Publish();
     return true;
 }
-void FHunterCombat::Contact(FVector Point,FVector Normal,FVector Direction,bool Slash) {
+void FHunterCombat::Contact(FVector Point,FVector Normal,FVector Direction,int Echo) {
     ContactNormal=Normal;
     ContactAxis=Direction;
-    SlashContact=Slash;
+    EchoContact=Echo;
     HunterEffects::Cue(*Asc.Get(),"Hunter.Contact",Point);
+    EchoContact=0;
 }
 
 void FHunterCombat::Sweep(float From, float To) {
@@ -680,7 +695,8 @@ void FHunterCombat::Sweep(float From, float To) {
     for (int I=0; I<3; ++I) {
         const auto& Span = Info->Hits[I];
         if (!Span.End || To*60 < Span.Begin || From*60 >= Span.End) continue;
-        if (Visual && !Hammer && Move!=128) {
+        if (Visual && Move!=128) {
+            Visual->Style(Move,HunterEffects::Level(S),Countered());
             float F=To*60.f, Lo=Move==101?53.f:float(Span.Begin), Hi=Move==101?63.f:float(Span.End);
             float A=std::clamp(std::min(F-Lo,Hi-F)*.5f,0.f,1.f);
             float Speed=(B1-B0).Length()/std::max(To-From,1.e-6f);
@@ -757,7 +773,7 @@ void FHunterCombat::TickAfterCuts(float Dt) {
             Spec.HitLocation=Target->GetActorLocation()+Cut.Offset;
             bool Applied=false;
             Asc->ApplyGameplayEffectSpecToTarget(Spec,S,&Applied);
-            if (Applied) Contact(Spec.HitLocation,Cut.Normal,Cut.Axis,true);
+            if (Applied) Contact(Spec.HitLocation,Cut.Normal,Cut.Axis,Cut.Next);
         }
     }
     AfterCuts.erase(std::remove_if(AfterCuts.begin(),AfterCuts.end(),
