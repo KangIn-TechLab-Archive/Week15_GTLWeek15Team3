@@ -125,6 +125,7 @@ namespace Editor {
          * @brief 축 캔버스를 그리고 샘플 끌기·미리보기·추가·삭제 입력을 처리합니다.
          */
         void DrawCanvas();
+        void DrawCanvas2D();
 
         /**
          * @brief 블렌드 샘플의 표시·이름·선택 관련 메뉴를 표시합니다.
@@ -146,7 +147,7 @@ namespace Editor {
          * @param[in] AnimationPath Content 기준 시퀀스 경로입니다.
          * @param[in] Value 축 위치입니다.
          */
-        void AddSampleAt(const Core::FString& AnimationPath, float Value);
+        void AddSampleAt(const Core::FString& AnimationPath, float X, float Y = 0.0f);
 
         /**
          * @brief 격자 맞춤이 켜져 있으면 값을 가장 가까운 격자 위치로 옮깁니다.
@@ -212,6 +213,7 @@ namespace Editor {
          * @brief 미리보기 입력 값입니다.
          */
         float mPreviewInput{};
+        float mPreviewInputY = 0.0f;
 
         /**
          * @brief 선택한 샘플 순서이며 없으면 InvalidIndex입니다.
@@ -247,6 +249,7 @@ namespace Editor {
          * @brief 우클릭 메뉴로 샘플을 추가할 축 위치입니다.
          */
         float mAddValue{};
+        float mAddValueY = 0.0f;
 
         /**
          * @brief 우클릭 샘플 추가 메뉴의 검색어입니다.

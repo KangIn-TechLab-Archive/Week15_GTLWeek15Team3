@@ -328,10 +328,12 @@ namespace Editor {
 
             ImGui::SetNextItemWidth(SourceWidth);
 
+            ImGui::BeginDisabled(Variable.mType != Asset::EAnimGraphVariableType::Float);
             if (ImGui::Combo("##Source", &Source, Sources, 2)) {
                 Variable.mSource = static_cast<Asset::EAnimGraphVariableSource>(Source);
                 Changed = true;
             }
+            ImGui::EndDisabled();
 
             if (SideBySide) {
                 ImGui::SameLine();
@@ -344,15 +346,21 @@ namespace Editor {
             if (Variable.mType == Asset::EAnimGraphVariableType::Bool) {
                 Changed |= ImGui::Checkbox("##Default", &Variable.mBoolDefault);
                 Variable.mSource = Asset::EAnimGraphVariableSource::Manual;
+            } else if (Variable.mType == Asset::EAnimGraphVariableType::Int) {
+                Changed |= ImGui::DragInt("##Default", &Variable.mIntDefault);
+                Variable.mSource = Asset::EAnimGraphVariableSource::Manual;
             } else {
                 Changed |= ImGui::DragFloat("##Default", &Variable.mDefault, 0.01f, 0.0f, 0.0f, "%.3f");
             }
 
             int Type{static_cast<int>(Variable.mType)};
-            const char* Types[]{"Float", "Bool"};
+            const char* Types[]{"Float", "Bool", "Int"};
 
-            if (ImGui::Combo("Type", &Type, Types, 2)) {
+            if (ImGui::Combo("Type", &Type, Types, 3)) {
                 Variable.mType = static_cast<Asset::EAnimGraphVariableType>(Type);
+                if (Variable.mType != Asset::EAnimGraphVariableType::Float) {
+                    Variable.mSource = Asset::EAnimGraphVariableSource::Manual;
+                }
                 Changed = true;
             }
 

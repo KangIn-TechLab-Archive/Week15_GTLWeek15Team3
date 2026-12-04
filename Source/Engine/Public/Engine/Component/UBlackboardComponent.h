@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Core/FName.h"
+#include "Core/Math/FVector.h"
 #include "Core/Types.h"
 #include "Engine/Component/UActorComponent.h"
+
+#include <optional>
 #include "UBlackboardComponent.generated.h"
 
 namespace Asset {
@@ -25,9 +28,12 @@ namespace Engine {
 
         /** @brief 키가 없으면 false를 반환하고 OutValue는 그대로 둡니다. */
         bool TryGetValueAsBool(const Core::FName& Key, bool& OutValue) const;
+        void SetValueAsVector(const Core::FName& Key, const FVector& Value);
+        bool TryGetValueAsVector(const Core::FName& Key, FVector& OutValue) const;
 
     private:
         Core::TMap<Core::FName, bool, Core::FNameHash> mBoolValues{};
+        Core::TMap<Core::FName, std::optional<FVector>, Core::FNameHash> mVectorValues{};
         bool mHasKeyDefinitions{false};
     };
 

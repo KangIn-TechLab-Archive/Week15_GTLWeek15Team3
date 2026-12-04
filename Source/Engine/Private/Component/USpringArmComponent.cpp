@@ -72,7 +72,9 @@ namespace Engine {
 
 		if (mDoCollisionTest) {
 			if (const Engine::UWorld* World{GetWorld()}) {
-				const Engine::FWorldHit Obstacle{World->Raycast(ArmOrigin, BackDirection, Owner)};
+				const Engine::FWorldHit Obstacle = World->Raycast(ArmOrigin, BackDirection, Owner, [](const Engine::AActor& Actor) {
+					return Actor.BlocksCameraCollision();
+				});
 
 				if (Obstacle.mActor.IsValid()) {
 					TargetLength = std::clamp(Obstacle.mDistance.GetBase() - mProbeSize, 0.25f, mTargetArmLength);

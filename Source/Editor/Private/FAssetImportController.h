@@ -9,8 +9,17 @@
 #include "Core/Types.h"
 #include "Core/Math/FVector4.h"
 #include "Asset/Import/FAssetImportOption.h"
+#include "Asset/Import/FMeshImportResult.h"
+#include <chrono>
+#include <deque>
 #include <filesystem>
 #include <functional>
+#include <future>
+#include <mutex>
+
+namespace Asset {
+    class FAssetManager;
+}
 
 namespace Platform {
     class FWindowsApplication;
@@ -37,6 +46,27 @@ namespace Editor {
             std::filesystem::path mDirectory{};
             Core::TArray<FImportFile> mFiles{};
             Core::FString mFailures{};
+        };
+
+        struct FImportResult {
+            Asset::FMeshImportResult mMesh{};
+            Core::FString mError{};
+            bool mSucceeded = false;
+        };
+
+        struct FImportJob {
+            FImportBatch mBatch{};
+            Asset::FAssetImportOption mOption{};
+            Asset::FAssetManager* mAssets = nullptr;
+            Index_t mFileIndex = 0;
+            Uint32 mImportedCount = 0;
+            std::filesystem::path mLastImported{};
+            bool mReadyToSave = false;
+            std::chrono::steady_clock::time_point mReadStarted{};
+            std::mutex mProgressMutex{};
+            Core::FString mProgress{};
+            float mProgressFraction = -1.0f;
+            std::future<FImportResult> mReadResult{};
         };
 
     public:
@@ -109,6 +139,8 @@ namespace Editor {
         void CollectImportFiles(FImportBatch& Batch, const std::filesystem::path& Source);
         void AddImportFailure(FImportBatch& Batch, const std::filesystem::path& Source, const Core::FString& Error);
         void ImportFiles(FImportBatch Batch, const Asset::FAssetImportOption& Option);
+        void TickImport();
+        void DrawImportProgress();
 
     private:
         /**
@@ -157,6 +189,7 @@ namespace Editor {
          * @brief 가져오기 경로·개수·오류를 전달하는 완료 콜백입니다.
          */
         std::function<void(const std::filesystem::path&, Uint32, const Core::FString&)> mImported{};
+        std::deque<FImportJob> mImportJobs{};
     };
 
 }

@@ -1185,7 +1185,10 @@ void FContentBrowserWidget::DrawContentContextMenu(const std::filesystem::path& 
     }
 
     if (ImGui::MenuItem("New Blend Space 1D", nullptr, false, CanEdit)) {
-        CreateBlendSpace();
+        CreateBlendSpace(false);
+    }
+    if (ImGui::MenuItem("New Blend Space 2D", nullptr, false, CanEdit)) {
+        CreateBlendSpace(true);
     }
 
     if (ImGui::MenuItem("New Anim Graph", nullptr, false, CanEdit)) {
@@ -2186,11 +2189,13 @@ void FContentBrowserWidget::CreateAnimGraph() {
     mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::AnimGraph);
 }
 
-void FContentBrowserWidget::CreateBlendSpace() {
+void FContentBrowserWidget::CreateBlendSpace(bool TwoDimensional) {
     Core::FString Error{};
     std::filesystem::path Path{};
 
-    if (mContext->GetProject()->GetAssets()->CreateBlendSpace1D(mContentDirectory, "BlendSpace", Path, Error) == nullptr) {
+    Asset::FAssetManager* Assets = mContext->GetProject()->GetAssets();
+    Asset::UBlendSpace* BlendSpace = TwoDimensional ? Assets->CreateBlendSpace2D(mContentDirectory, "BlendSpace2D", Path, Error) : Assets->CreateBlendSpace1D(mContentDirectory, "BlendSpace", Path, Error);
+    if (BlendSpace == nullptr) {
         mContext->AddLog(Error.empty() ? "Cannot create the blend space" : Error);
 
         return;

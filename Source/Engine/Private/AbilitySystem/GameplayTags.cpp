@@ -9,6 +9,16 @@ namespace Engine {
     DEFINE_GAMEPLAY_TAG(TAG_Character_Boss, "Character.Boss");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Monster, "Character.Monster");
 
+    DEFINE_GAMEPLAY_TAG(TAG_Character_State_Attacking, "Character.State.Attacking");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_State_Stunned, "Character.State.Stunned");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_State_Dead, "Character.State.Dead");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Ability_Attack, "Character.Ability.Attack");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Ability_Attack_Melee, "Character.Ability.Attack.Melee");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_Start, "Character.Event.Attack.Start");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_Hit, "Character.Event.Attack.Hit");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_End, "Character.Event.Attack.End");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Backstep_End, "Character.Event.Backstep.End");
+
     DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Attack_Melee, "Demo.Ability.Attack.Melee");
     DEFINE_GAMEPLAY_TAG(TAG_Demo_Ability_Death, "Demo.Ability.Death");
     DEFINE_GAMEPLAY_TAG(TAG_Demo_State_Attacking, "Demo.State.Attacking");

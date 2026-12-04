@@ -567,7 +567,25 @@ namespace Asset {
     /**
      * @brief 스켈레톤 속성을 가졌거나 스킨 클러스터가 링크하는 노드를 깊이 우선으로 순회하며 결과 본 목록에 추가합니다.
      */
-    bool Asset::FFBXImporter::ReadSkeleton(FbxNode& Node, Int32 ParentIndex, const FMatrix& ParentBoneGlobal) {
+    FbxNode* Asset::FFBXImporter::FindSkeletonRoot(FbxNode& Node) const {
+        if (Node.GetSkeleton() != nullptr || mBindPoses.contains(&Node)) {
+            return &Node;
+        }
+
+        FbxNode* Root = nullptr;
+        for (Int32 Child = 0; Child < Node.GetChildCount(); ++Child) {
+            if (FbxNode* ChildRoot = FindSkeletonRoot(*Node.GetChild(Child))) {
+                if (Root != nullptr) {
+                    return &Node;
+                }
+
+                Root = ChildRoot;
+            }
+        }
+        return Root;
+    }
+
+    bool Asset::FFBXImporter::ReadSkeleton(FbxNode& Node, Int32 ParentIndex, const FMatrix& ParentBoneGlobal, const FbxNode* PreservedRoot) {
         // 이 노드가 본이 아니면 부모 본의 인덱스와 전역 변환을 그대로 자식에게 넘깁니다.
         Int32 Index{ParentIndex};
         FMatrix BoneGlobal{ParentBoneGlobal};
@@ -576,7 +594,7 @@ namespace Asset {
         // 사이에 끼인 일반 노드는 건너뛰고 가장 가까운 조상 본을 부모로 연결합니다.
         const auto BindPose{mBindPoses.find(&Node)};
 
-        if (Node.GetSkeleton() != nullptr || BindPose != mBindPoses.end()) {
+        if (&Node == PreservedRoot || Node.GetSkeleton() != nullptr || BindPose != mBindPoses.end()) {
             auto& Bones{GetResult().GetBones()};
             FMatrix ParentInverse{};
 
@@ -604,7 +622,7 @@ namespace Asset {
         }
 
         for (Int32 Child{}; Child < Node.GetChildCount(); ++Child) {
-            if (!ReadSkeleton(*Node.GetChild(Child), Index, BoneGlobal)) {
+            if (!ReadSkeleton(*Node.GetChild(Child), Index, BoneGlobal, PreservedRoot)) {
                 return false;
             }
         }
@@ -745,6 +763,7 @@ namespace Asset {
         mScene = FbxScene::Create(mManager, "");
 
         // 파일을 열고 FBX 형식이 맞는지 확인합니다. 확장자만 FBX인 다른 형식의 파일은 여기서 걸러집니다.
+        ReportProgress("Opening FBX file");
         if (!mImporter->Initialize(Core::FilePath::ToUtf8(GetSourcePath()).c_str(), -1, Settings) || !mImporter->IsFBX()) {
             Error = "Cannot open the FBX source: " + Core::FString{mImporter->GetStatus().GetErrorString()};
 
@@ -755,6 +774,7 @@ namespace Asset {
         mImageProcessor.RegisterEmbeddedCallback(*mManager, *mImporter);
 
         // 파일 내용을 Scene으로 읽어옵니다.
+        ReportProgress("Reading FBX scene");
         if (!mImporter->Import(mScene)) {
             Error = "Cannot read the FBX scene: " + Core::FString{mImporter->GetStatus().GetErrorString()};
 
@@ -762,6 +782,7 @@ namespace Asset {
         }
 
         // Import가 끝나 장면 연결과 내장 바이트가 모두 준비되었으므로 파일 텍스처를 판별합니다.
+        ReportProgress("Resolving textures and converting scene coordinates");
         mImageProcessor.ResolveTextures(*mScene, GetSourceDirectory());
 
         const Asset::FAssetImportOption& Option{GetOption()};
@@ -819,19 +840,31 @@ namespace Asset {
         // 애니메이션 트랙도 본 계층을 기준으로 계산하므로 스켈레톤 에셋을 만들지 않더라도 본 목록을 읽습니다.
         if (Option.mImportSkeleton || Option.mImportAnimations) {
             // 바인드 포즈 수집 → 본 계층 구성 순서입니다. 클러스터가 링크한 노드를 알아야 ReadSkeleton이 본을 판별할 수 있습니다.
+            ReportProgress("Reading skeleton and bind poses");
             CollectBindPoses();
 
-            if (!ReadSkeleton(*mScene->GetRootNode(), -1, FMatrix{})) {
+            FbxNode& SceneRoot = *mScene->GetRootNode();
+            FbxNode* SkeletonRoot = FindSkeletonRoot(SceneRoot);
+            const FbxNode* PreservedRoot = SkeletonRoot != nullptr && SkeletonRoot != &SceneRoot && SkeletonRoot->GetNull() != nullptr ? SkeletonRoot : nullptr;
+            if (!ReadSkeleton(SceneRoot, -1, FMatrix{}, PreservedRoot)) {
                 return false;
             }
         }
 
         // 루트 노드부터 Scene 트리를 재귀적으로 순회하며 모든 메시를 결과 메시에 추가합니다.
-        if (Option.mImportMesh && !ReadNode(*mScene->GetRootNode())) {
-            return false;
+        if (Option.mImportMesh) {
+            ReportProgress("Reading mesh geometry and materials");
+            if (!ReadNode(*mScene->GetRootNode())) {
+                return false;
+            }
         }
 
-        return !Option.mImportAnimations || ReadAnimations();
+        if (Option.mImportAnimations) {
+            ReportProgress("Reading animation stacks");
+            return ReadAnimations();
+        }
+
+        return true;
     }
 
     bool Asset::FFBXImporter::ReadAnimations() {
@@ -994,6 +1027,11 @@ namespace Asset {
         Core::TArray<FMatrix> Globals(Bones.size());
 
         for (Index_t Key{}; Key < Keys; ++Key) {
+            if (Key % 64 == 0) {
+                const float Fraction = static_cast<float>(Key) / static_cast<float>(Keys);
+                ReportProgress("Sampling " + Core::FString{Stack.GetName()} + " (" + std::to_string(Key) + "/" + std::to_string(Keys) + " samples)", Fraction);
+            }
+
             // 누적 오차가 없도록 매 키의 시간을 시작 시간에서 다시 계산합니다.
             FbxTime Time{};
 

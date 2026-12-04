@@ -8,6 +8,7 @@
 
 #include "Asset/FAssetFile.h"
 #include "Asset/Import/FAssetImportOption.h"
+#include "Asset/Import/FMeshImportResult.h"
 #include "Core/Types.h"
 #include "Core/GuidHash.h"
 #include "CoreUObject/UObject.h"
@@ -320,6 +321,7 @@ namespace Asset {
          * @return 캐시 소유 블렌드 스페이스의 비소유 주소이며 실패하면 nullptr입니다.
          */
         Asset::UBlendSpace* CreateBlendSpace1D(const std::filesystem::path& Directory, const Core::FString& Name, std::filesystem::path& Path, Core::FString& Error);
+        Asset::UBlendSpace* CreateBlendSpace2D(const std::filesystem::path& Directory, const Core::FString& Name, std::filesystem::path& Path, Core::FString& Error);
 
         /**
          * @brief 블렌드 스페이스를 에셋 파일로 저장합니다. 샘플은 시퀀스 경로만 저장합니다.
@@ -502,7 +504,7 @@ namespace Asset {
          * @param[out] Error 실패 원인을 받을 오류 문자열입니다.
          * @return 요청한 처리를 완료하면 true, 실패하면 false입니다.
          */
-        bool ImportAsset(const std::filesystem::path& Source, const std::filesystem::path& Directory, const Asset::FAssetImportOption& Option, std::filesystem::path& ImportedPath, Core::FString& Error);
+        bool ImportAsset(const std::filesystem::path& Source, const std::filesystem::path& Directory, const Asset::FAssetImportOption& Option, std::filesystem::path& ImportedPath, Core::FString& Error, Asset::FMeshImportResult* PreparedMesh = nullptr);
 
         /**
          * @brief 외부 이미지를 읽어 프로젝트의 텍스처 에셋 파일로 저장합니다.
@@ -524,6 +526,7 @@ namespace Asset {
 
     private:
 
+        Asset::UBlendSpace* CreateBlendSpace(const std::filesystem::path& Directory, const Core::FString& Name, std::unique_ptr<Asset::UBlendSpace> BlendSpace, std::filesystem::path& Path, Core::FString& Error);
         std::filesystem::path ResolveContentPath(const std::filesystem::path& Path, std::filesystem::path& ReferencePath, Core::FString& Error) const;
         std::filesystem::path ResolveAssetPath(const std::filesystem::path& Path, std::filesystem::path& ReferencePath, Core::FString& Error, Core::TArray<std::filesystem::path>* Redirectors = nullptr) const;
         std::filesystem::path ResolveAssetLoadPath(const std::filesystem::path& Path, Core::FString& Key, Core::FString& Error) const;
@@ -545,7 +548,7 @@ namespace Asset {
          * @param[out] Error 실패 원인을 기록할 문자열입니다.
          * @return 메시와 연결 에셋을 저장하면 true이며 가져오기·검증·저장 실패 시 false입니다.
          */
-        bool ImportMesh(const std::filesystem::path& Source, std::filesystem::path& Target, const Asset::FAssetImportOption& Option, Core::FString& Error);
+        bool ImportMesh(const std::filesystem::path& Source, std::filesystem::path& Target, const Asset::FAssetImportOption& Option, Core::FString& Error, Asset::FMeshImportResult* PreparedMesh);
 
     private:
 

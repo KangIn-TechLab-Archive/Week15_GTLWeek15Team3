@@ -122,6 +122,15 @@ namespace Engine {
         }
     }
 
+    bool UGameplayAbility::SetAnimationStateInt(const Core::FString& Variable, Int32 Value) {
+        if (!mActive || !mOwner || !mOwner->IsPlaying()) {
+            return false;
+        }
+
+        Engine::USkeletalMeshComponent* Mesh = FindMesh(GetAvatarActor());
+        return Mesh != nullptr && Mesh->SetAnimGraphInt(Variable, Value);
+    }
+
     bool UGameplayAbility::SetAnimationStateBool(const Core::FString& Variable, bool Value) {
         if (!mActive || !mOwner || !mOwner->IsPlaying()) return false;
         auto& Owners = mOwner->mAnimatingAbility;

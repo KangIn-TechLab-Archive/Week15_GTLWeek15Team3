@@ -10,6 +10,7 @@
 #include "Asset/FAssetManager.h"
 #include "Asset/Animation/UAnimSequence.h"
 #include "Asset/Animation/UBlendSpace1D.h"
+#include "Asset/Animation/UBlendSpace2D.h"
 #include "Core/FilePath.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Editor/FAssetDragDrop.h"
@@ -111,7 +112,11 @@ namespace Editor {
             return false;
         }
 
-        mEditing = CoreUObject::NewObject<Asset::UBlendSpace1D>();
+        if (Source->GetNumAxes() == 2) {
+            mEditing = CoreUObject::NewObject<Asset::UBlendSpace2D>();
+        } else {
+            mEditing = CoreUObject::NewObject<Asset::UBlendSpace1D>();
+        }
         mEditing->CopyFrom(*Source);
         mEditing->SetName(Source->GetName());
 
@@ -127,6 +132,8 @@ namespace Editor {
         const Asset::FBlendParameter& Parameter{mEditing->GetBlendParameter(Asset::EBlendSpaceAxis::X)};
 
         mPreviewInput = std::clamp(mPreviewInput, Parameter.mMin, Parameter.mMax);
+        const Asset::FBlendParameter& YParameter = mEditing->GetBlendParameter(Asset::EBlendSpaceAxis::Y);
+        mPreviewInputY = mEditing->GetNumAxes() == 2 ? std::clamp(0.0f, YParameter.mMin, YParameter.mMax) : 0.0f;
         ImGui::SetWindowFocus(mWindowId.c_str());
 
         return true;
@@ -202,10 +209,10 @@ namespace Editor {
         return std::clamp(Result, Parameter.mMin, Parameter.mMax);
     }
 
-    void FBlendSpaceEditor::AddSampleAt(const Core::FString& AnimationPath, float Value) {
+    void FBlendSpaceEditor::AddSampleAt(const Core::FString& AnimationPath, float X, float Y) {
         Core::FString Error{};
         const Asset::UAnimSequence* Animation{AnimationPath.empty() || mAssets == nullptr ? nullptr : mAssets->LoadAnimSequence(Core::FilePath::FromUtf8(AnimationPath), Error)};
-        const Index_t Index{mEditing->AddSample(Animation, {Value, 0.0f, 0.0f})};
+        const Index_t Index = mEditing->AddSample(Animation, {X, Y, 0.0f});
 
         if (Index == InvalidIndex) {
             mError = "샘플 수가 한도에 도달했습니다.";
@@ -260,33 +267,37 @@ namespace Editor {
     }
 
     void FBlendSpaceEditor::DrawAxis() {
-        ImGui::SeparatorText("Axis");
+        const auto DrawParameter = [this](Asset::EBlendSpaceAxis Axis, const char* Label, float& PreviewValue) {
+            ImGui::PushID(Label);
+            ImGui::SeparatorText(Label);
 
-        Asset::FBlendParameter Parameter{mEditing->GetBlendParameter(Asset::EBlendSpaceAxis::X)};
-        Core::TStaticArray<char, 64> Name{};
+            Asset::FBlendParameter Parameter = mEditing->GetBlendParameter(Axis);
+            Core::TStaticArray<char, 64> Name{};
+            std::copy_n(Parameter.mDisplayName.begin(), std::min(Parameter.mDisplayName.size(), Name.size() - 1), Name.begin());
 
-        std::copy_n(Parameter.mDisplayName.begin(), std::min(Parameter.mDisplayName.size(), Name.size() - 1), Name.begin());
+            bool Changed = ImGui::InputText("Name", Name.data(), Name.size());
+            Changed |= ImGui::DragFloat("Min", &Parameter.mMin, 0.05f, 0.0f, 0.0f, "%.2f");
+            Changed |= ImGui::DragFloat("Max", &Parameter.mMax, 0.05f, 0.0f, 0.0f, "%.2f");
+            Changed |= ImGui::SliderInt("Grid Divisions", &Parameter.mGridDivisions, 1, 100);
 
-        bool Changed{ImGui::InputText("이름", Name.data(), Name.size())};
-
-        Changed |= ImGui::DragFloat("최솟값", &Parameter.mMin, 0.05f, 0.0f, 0.0f, "%.2f");
-        Changed |= ImGui::DragFloat("최댓값", &Parameter.mMax, 0.05f, 0.0f, 0.0f, "%.2f");
-        Changed |= ImGui::SliderInt("격자 칸 수", &Parameter.mGridDivisions, 1, 32);
-
-        if (Changed) {
-            Parameter.mDisplayName = Name.data();
-
-            if (mEditing->SetBlendParameter(Asset::EBlendSpaceAxis::X, Parameter)) {
-                mDirty = true;
-                mError.clear();
-                mPreviewInput = std::clamp(mPreviewInput, Parameter.mMin, Parameter.mMax);
-            } else {
-                mError = "축 최솟값은 최댓값보다 작아야 합니다.";
+            if (Changed) {
+                Parameter.mDisplayName = Name.data();
+                if (mEditing->SetBlendParameter(Axis, Parameter)) {
+                    mDirty = true;
+                    mError.clear();
+                    PreviewValue = std::clamp(PreviewValue, Parameter.mMin, Parameter.mMax);
+                } else {
+                    mError = "Axis Min must be less than Max.";
+                }
             }
-        }
 
-        ImGui::Spacing();
-        ImGui::TextDisabled("격자 간격 %.3f", (Parameter.mMax - Parameter.mMin) / static_cast<float>(std::max(Parameter.mGridDivisions, 1)));
+            ImGui::PopID();
+        };
+
+        DrawParameter(Asset::EBlendSpaceAxis::X, "X Axis", mPreviewInput);
+        if (mEditing->GetNumAxes() == 2) {
+            DrawParameter(Asset::EBlendSpaceAxis::Y, "Y Axis", mPreviewInputY);
+        }
     }
 
     void FBlendSpaceEditor::DrawSamples() {
@@ -296,7 +307,7 @@ namespace Editor {
         ImGui::BeginDisabled(mEditing->GetSamples().size() >= Asset::UBlendSpace::MaxSamples);
 
         if (ImGui::Button("+ 빈 샘플")) {
-            AddSampleAt({}, Snap(mPreviewInput, false));
+            AddSampleAt({}, Snap(mPreviewInput, false), mPreviewInputY);
         }
 
         ImGui::EndDisabled();
@@ -307,9 +318,14 @@ namespace Editor {
         const float RowHeight{ImGui::GetFrameHeight() + 2.0f * ImGui::GetStyle().CellPadding.y};
         Index_t Remove{InvalidIndex};
 
-        if (ImGui::BeginTable("SampleList", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImGui::GetContentRegionAvail())) {
+        const bool TwoDimensional = mEditing->GetNumAxes() == 2;
+        const Asset::FBlendParameter& Y = mEditing->GetBlendParameter(Asset::EBlendSpaceAxis::Y);
+        if (ImGui::BeginTable("SampleList", TwoDimensional ? 4 : 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImGui::GetContentRegionAvail())) {
             ImGui::TableSetupColumn("Animation", ImGuiTableColumnFlags_WidthStretch, 3.0f);
             ImGui::TableSetupColumn(Parameter.mDisplayName.c_str(), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            if (TwoDimensional) {
+                ImGui::TableSetupColumn(Y.mDisplayName.c_str(), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            }
             ImGui::TableSetupColumn("##Remove", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableHeadersRow();
@@ -354,13 +370,23 @@ namespace Editor {
                     ImGui::SetNextItemWidth(-1.0f);
 
                     if (ImGui::DragFloat("##Value", &Value, 0.01f, Parameter.mMin, Parameter.mMax, "%.4g")) {
-                        mEditing->SetSampleValue(Index, {std::clamp(Value, Parameter.mMin, Parameter.mMax), 0.0f, 0.0f});
+                        mEditing->SetSampleValue(Index, {std::clamp(Value, Parameter.mMin, Parameter.mMax), Sample.mSampleValue.y, 0.0f});
                         mSelectedSample = Index;
                         mDirty = true;
                     }
                 }
 
-                if (ImGui::TableSetColumnIndex(2) && ImGui::Button("×")) {
+                if (TwoDimensional && ImGui::TableSetColumnIndex(2)) {
+                    float Value = Sample.mSampleValue.y;
+                    ImGui::SetNextItemWidth(-1.0f);
+                    if (ImGui::DragFloat("##ValueY", &Value, 0.01f, Y.mMin, Y.mMax, "%.4g")) {
+                        mEditing->SetSampleValue(Index, {Sample.mSampleValue.x, std::clamp(Value, Y.mMin, Y.mMax), 0.0f});
+                        mSelectedSample = Index;
+                        mDirty = true;
+                    }
+                }
+
+                if (ImGui::TableSetColumnIndex(TwoDimensional ? 3 : 2) && ImGui::Button("×")) {
                     Remove = Index;
                 }
 
@@ -383,6 +409,10 @@ namespace Editor {
     }
 
     void FBlendSpaceEditor::DrawCanvas() {
+        if (mEditing->GetNumAxes() == 2) {
+            DrawCanvas2D();
+            return;
+        }
         const Asset::FBlendParameter& Parameter{mEditing->GetBlendParameter(Asset::EBlendSpaceAxis::X)};
         const auto& Samples{mEditing->GetSamples()};
         const ImGuiIO& IO{ImGui::GetIO()};
@@ -463,7 +493,7 @@ namespace Editor {
             const float Value{Snap(ToValue(Mouse.x), IO.KeyCtrl)};
 
             if (Value != Samples[mDraggingSample].mSampleValue.x) {
-                mEditing->SetSampleValue(mDraggingSample, {Value, 0.0f, 0.0f});
+                mEditing->SetSampleValue(mDraggingSample, {Value, Samples[mDraggingSample].mSampleValue.y, 0.0f});
                 mDirty = true;
             }
         }
@@ -480,6 +510,7 @@ namespace Editor {
                 ImGui::OpenPopup("BlendSampleMenu");
             } else {
                 mAddValue = Snap(ToValue(Mouse.x), IO.KeyCtrl);
+                mAddValueY = 0.0f;
                 mAddSearch.fill('\0');
                 ImGui::OpenPopup("BlendAddSample");
             }
@@ -495,7 +526,7 @@ namespace Editor {
         const ImU32 SelectionColor{IM_COL32(111, 195, 255, 255)};
 
         Core::TArray<Asset::FBlendSampleWeight> Weights{};
-        mEditing->GetSamplesToBlend({mPreviewInput, 0.0f, 0.0f}, Weights);
+        mEditing->GetSamplesToBlend({mPreviewInput, mPreviewInputY, 0.0f}, Weights);
 
         DrawList->PushClipRect(Origin, End, true);
         DrawList->AddRectFilled(Origin, End, IM_COL32(19, 25, 34, 255), 6.0f);
@@ -653,12 +684,129 @@ namespace Editor {
         DrawSampleMenus();
     }
 
+    void FBlendSpaceEditor::DrawCanvas2D() {
+        const Asset::FBlendParameter& X = mEditing->GetBlendParameter(Asset::EBlendSpaceAxis::X);
+        const Asset::FBlendParameter& Y = mEditing->GetBlendParameter(Asset::EBlendSpaceAxis::Y);
+        const Core::TArray<Asset::FBlendSample>& Samples = mEditing->GetSamples();
+        const float TextHeight = ImGui::GetTextLineHeight();
+        const ImVec2 Origin = ImGui::GetCursorScreenPos();
+        const ImVec2 Size = {std::max(ImGui::GetContentRegionAvail().x, 64.0f), 16.0f * TextHeight};
+        const ImVec2 Min = {Origin.x + 20.0f, Origin.y + TextHeight};
+        const ImVec2 Max = {Origin.x + Size.x - 12.0f, Origin.y + Size.y - 2.0f * TextHeight};
+
+        const auto ToScreen = [&](float ValueX, float ValueY) -> ImVec2 {
+            const float U = (ValueX - X.mMin) / (X.mMax - X.mMin);
+            const float V = (ValueY - Y.mMin) / (Y.mMax - Y.mMin);
+            return {Min.x + U * (Max.x - Min.x), Max.y - V * (Max.y - Min.y)};
+        };
+        const auto ToValue = [&](const ImVec2& Point) -> FVector {
+            const float U = std::clamp((Point.x - Min.x) / (Max.x - Min.x), 0.0f, 1.0f);
+            const float V = std::clamp((Max.y - Point.y) / (Max.y - Min.y), 0.0f, 1.0f);
+            return {X.mMin + U * (X.mMax - X.mMin), Y.mMin + V * (Y.mMax - Y.mMin), 0.0f};
+        };
+
+        ImGui::InvisibleButton("BlendSpaceCanvas2D", Size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+        const bool Hovered = ImGui::IsItemHovered();
+        const ImVec2 Mouse = ImGui::GetIO().MousePos;
+        const FVector Point = ToValue(Mouse);
+
+        if (ImGui::BeginDragDropTarget()) {
+            const ImGuiPayload* Payload = ImGui::AcceptDragDropPayload(Editor::EditorAssetDragDrop::AnimSequencePayload);
+            if (Payload != nullptr && Payload->Data != nullptr && Payload->DataSize > 1 && static_cast<const char*>(Payload->Data)[Payload->DataSize - 1] == '\0') {
+                const Core::FString Path{static_cast<const char*>(Payload->Data), static_cast<std::size_t>(Payload->DataSize - 1)};
+                const auto* Entry = mCatalog != nullptr ? mCatalog->Find(Core::FilePath::FromUtf8(Path)) : nullptr;
+                if (Entry != nullptr && Entry->GetType() == Asset::EAssetType::AnimSequence) {
+                    AddSampleAt(Core::FilePath::ToGenericUtf8(Entry->GetPath()), Point.x, Point.y);
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
+
+        Index_t HoveredSample = InvalidIndex;
+        float BestDistance = 100.0f;
+        if (Hovered) {
+            for (Index_t Index = 0; Index < Samples.size(); ++Index) {
+                const ImVec2 Position = ToScreen(Samples[Index].mSampleValue.x, Samples[Index].mSampleValue.y);
+                const float DX = Position.x - Mouse.x;
+                const float DY = Position.y - Mouse.y;
+                const float Distance = DX * DX + DY * DY;
+                if (Distance < BestDistance) {
+                    BestDistance = Distance;
+                    HoveredSample = Index;
+                }
+            }
+        }
+
+        if (Hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            if (HoveredSample < Samples.size()) {
+                mSelectedSample = HoveredSample;
+                mDraggingSample = HoveredSample;
+                mRevealSample = true;
+            } else {
+                mDraggingPreview = true;
+            }
+        }
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            mDraggingSample = InvalidIndex;
+            mDraggingPreview = false;
+        }
+        if (mDraggingSample < Samples.size() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+            mEditing->SetSampleValue(mDraggingSample, Point);
+            mDirty = true;
+        }
+        if (mDraggingPreview || (Hovered && ImGui::GetIO().KeyCtrl && mDraggingSample == InvalidIndex)) {
+            mPreviewInput = Point.x;
+            mPreviewInputY = Point.y;
+        }
+        if (Hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+            if (HoveredSample < Samples.size()) {
+                mSelectedSample = HoveredSample;
+                ImGui::OpenPopup("BlendSampleMenu");
+            } else {
+                mAddValue = Point.x;
+                mAddValueY = Point.y;
+                mAddSearch.fill('\0');
+                ImGui::OpenPopup("BlendAddSample");
+            }
+        }
+
+        ImDrawList* Draw = ImGui::GetWindowDrawList();
+        const ImU32 Grid = ImGui::GetColorU32(ImGuiCol_Border);
+        const ImU32 Text = ImGui::GetColorU32(ImGuiCol_Text);
+        Draw->AddRectFilled(Min, Max, ImGui::GetColorU32(ImGuiCol_FrameBg));
+        for (Int32 Index = 0; Index <= X.mGridDivisions; ++Index) {
+            const float ScreenX = Min.x + (Max.x - Min.x) * static_cast<float>(Index) / static_cast<float>(X.mGridDivisions);
+            Draw->AddLine({ScreenX, Min.y}, {ScreenX, Max.y}, Grid);
+        }
+        for (Int32 Index = 0; Index <= Y.mGridDivisions; ++Index) {
+            const float ScreenY = Min.y + (Max.y - Min.y) * static_cast<float>(Index) / static_cast<float>(Y.mGridDivisions);
+            Draw->AddLine({Min.x, ScreenY}, {Max.x, ScreenY}, Grid);
+        }
+        Draw->AddText({Min.x, Origin.y}, Text, Y.mDisplayName.c_str());
+        Draw->AddText({Min.x, Max.y + 3.0f}, Text, X.mDisplayName.c_str());
+        Core::TArray<Asset::FBlendSampleWeight> Weights;
+        mEditing->GetSamplesToBlend({mPreviewInput, mPreviewInputY, 0.0f}, Weights);
+        for (Index_t Index = 0; Index < Samples.size(); ++Index) {
+            const ImVec2 Position = ToScreen(Samples[Index].mSampleValue.x, Samples[Index].mSampleValue.y);
+            const bool Contributing = std::any_of(Weights.begin(), Weights.end(), [Index](const Asset::FBlendSampleWeight& Weight) { return Weight.mSampleIndex == Index; });
+            const ImU32 Color = Index == mSelectedSample ? IM_COL32(111, 195, 255, 255) : Contributing ? IM_COL32(255, 193, 100, 255) : Text;
+            Draw->AddCircleFilled(Position, 5.0f, Color);
+        }
+        const ImVec2 Preview = ToScreen(mPreviewInput, mPreviewInputY);
+        Draw->AddCircle(Preview, 8.0f, IM_COL32(105, 235, 169, 255), 0, 2.0f);
+        if (HoveredSample < Samples.size()) {
+            ImGui::SetTooltip("%s", SampleName(Samples[HoveredSample]).c_str());
+        }
+        DrawSampleMenus();
+    }
+
     void FBlendSpaceEditor::DrawSampleMenus() {
         if (ImGui::BeginPopup("BlendSampleMenu")) {
             const bool Valid{mSelectedSample < mEditing->GetSamples().size()};
 
             if (ImGui::MenuItem("미리보기를 이 샘플로", nullptr, false, Valid)) {
                 mPreviewInput = mEditing->GetSamples()[mSelectedSample].mSampleValue.x;
+                mPreviewInputY = mEditing->GetSamples()[mSelectedSample].mSampleValue.y;
             }
 
             if (ImGui::MenuItem("샘플 삭제", nullptr, false, Valid)) {
@@ -691,7 +839,7 @@ namespace Editor {
                         }
 
                         if (ImGui::Selectable(Core::FilePath::ToUtf8(Entry.GetPath().stem()).c_str())) {
-                            AddSampleAt(Path, mAddValue);
+                            AddSampleAt(Path, mAddValue, mAddValueY);
                             ImGui::CloseCurrentPopup();
                         }
 

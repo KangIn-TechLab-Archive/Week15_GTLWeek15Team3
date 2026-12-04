@@ -261,7 +261,7 @@ namespace Editor {
         /**
          * @brief 현재 폴더에 새 블렌드 스페이스 에셋을 만듭니다.
          */
-        void CreateBlendSpace();
+        void CreateBlendSpace(bool TwoDimensional);
 
         /**
          * @brief 현재 폴더에 기본 에미터 하나를 가진 파티클 시스템 에셋을 만듭니다.

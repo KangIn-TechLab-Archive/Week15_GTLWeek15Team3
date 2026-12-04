@@ -202,6 +202,7 @@ namespace Engine {
          * @note 생명주기 상태는 월드의 전달 경로가 관리합니다.
          */
         virtual void BeginPlay();
+        virtual bool BlocksCameraCollision() const { return true; }
 
         /**
          * @brief 기본 액터 Tick 함수가 실행 차례에 호출하는 갱신 확장 지점입니다.

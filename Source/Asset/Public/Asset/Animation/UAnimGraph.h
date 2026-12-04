@@ -127,7 +127,9 @@ namespace Asset {
         /**
          * @brief 매 갱신마다 소유 컴포넌트의 수평 속력으로 채웁니다.
          */
-        OwnerSpeed
+        OwnerSpeed,
+        OwnerLocalVelocityX,
+        OwnerLocalVelocityY
     };
 
     /**
@@ -143,7 +145,8 @@ namespace Asset {
         /**
          * @brief 논리값 변수입니다.
          */
-        Bool
+        Bool,
+        Int
     };
 
     /**
@@ -177,6 +180,7 @@ namespace Asset {
          * @brief Bool 변수의 기본값입니다.
          */
         bool mBoolDefault{};
+        Int32 mIntDefault = 0;
     };
 
     /**
