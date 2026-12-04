@@ -25,6 +25,7 @@ namespace Engine {
     void FAnimNode_BlendSpacePlayer::Update(const Engine::FAnimationUpdateContext& Context) {
         SetRootMotionDelta({});
         mX = mXInput.Evaluate(Context, mX);
+        mY = mYInput.Evaluate(Context, mY);
 
         if (mBlendSpace == nullptr) {
             mSampleWeights.clear();
@@ -34,7 +35,7 @@ namespace Engine {
             return;
         }
 
-        mBlendSpace->GetSamplesToBlend({mX, 0.0f, 0.0f}, mSampleWeights);
+        mBlendSpace->GetSamplesToBlend({mX, mY, 0.0f}, mSampleWeights);
         mBlendedLength = mBlendSpace->GetBlendedPlayLength(mSampleWeights);
 
         // 정규화 위치를 초 단위로 바꿔 공용 진행 규칙을 적용한 뒤 다시 정규화합니다. 합성 길이가 바뀌어도 위상은 유지됩니다.
@@ -117,6 +118,7 @@ namespace Engine {
 
     void FAnimNode_BlendSpacePlayer::GetValueInputs(Core::TArray<Engine::FAnimNodeValueInput>& OutInputs) {
         OutInputs.push_back({"X", &mXInput});
+        OutInputs.push_back({"Y", &mYInput});
     }
 
     const Core::FString& FAnimNode_BlendSpacePlayer::GetNodeType() const {

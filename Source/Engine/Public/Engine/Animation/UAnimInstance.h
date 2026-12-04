@@ -291,6 +291,7 @@ namespace Engine {
          * @param Name 조회하거나 설정할 그래프 변수 이름입니다.
          * @return 현재 변수 값이며 유효한 변수가 없으면 0입니다.
          */
+        virtual bool TryGetNumericVariable(const Core::FString& Name, double& Value) const;
         virtual float GetFloatVariable(const Core::FString& Name) const;
 
         /**

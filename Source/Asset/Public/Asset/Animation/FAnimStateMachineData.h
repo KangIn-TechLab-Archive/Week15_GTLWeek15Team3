@@ -104,6 +104,8 @@ namespace Asset {
          * @brief 지정한 에셋 플레이어의 재생 종료 여부를 읽습니다.
          */
         Finished,
+        Int,
+        GetInt,
 
         /**
          * @brief 유효한 조건 노드 종류 수이며 실제 노드로 사용하지 않습니다.
@@ -147,6 +149,7 @@ namespace Asset {
          * @brief Float 상수 노드의 값입니다.
          */
         float mValue{};
+        Int32 mIntValue = 0;
 
         /**
          * @brief Bool 상수 또는 런타임 변수 값입니다.

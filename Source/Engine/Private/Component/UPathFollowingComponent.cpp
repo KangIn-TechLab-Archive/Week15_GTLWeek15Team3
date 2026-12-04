@@ -1,4 +1,5 @@
 #include "Engine/Component/UPathFollowingComponent.h"
+#include "Core/Log/Log.h"
 
 #include "Engine/ACharacter.h"
 #include "Engine/Component/UCapsuleComponent.h"
@@ -15,6 +16,7 @@
 namespace Engine {
 
 	namespace {
+		DEFINE_LOG_CATEGORY_STATIC(LogPathFollowing, Log, All);
 		constexpr float CornerRadius{0.08f};
 		constexpr float AcceptanceRadius{0.15f};
 		constexpr float HeightTolerance{0.45f};
@@ -40,6 +42,7 @@ namespace Engine {
 
 		Engine::FNavigationPath Path{Navigation->FindPath(GetFeetLocation(*Capsule), Goal)};
 		if (Path.mStatus != Engine::ENavigationPathStatus::Complete || Path.mPoints.empty()) {
+			MACAW_LOG(LogPathFollowing, Warning, "MoveTo path request failed: status={}, points={}", static_cast<Int32>(Path.mStatus), Path.mPoints.size());
 			return false;
 		}
 
@@ -74,14 +77,15 @@ namespace Engine {
 			const FVector Offset{mPoints[mPointIndex] - FeetLocation};
 			const FVector Direction{Offset.x, Offset.y, 0.0f};
 			const float Distance{Direction.Length()};
-			const float Radius{mPointIndex + 1 == mPoints.size() ? AcceptanceRadius : CornerRadius};
-			if (Distance <= Radius && std::abs(Offset.z) <= HeightTolerance) {
+			const bool IsGoal = mPointIndex + 1 == mPoints.size();
+			const float Radius = IsGoal ? AcceptanceRadius : CornerRadius;
+			if (Distance <= Radius && (IsGoal || std::abs(Offset.z) <= HeightTolerance)) {
 				mBestDistance = std::numeric_limits<float>::infinity();
 				mTimeWithoutProgress = 0.0f;
 				continue;
 			}
 
-			const float DistanceToPoint{Offset.Length()};
+			const float DistanceToPoint = IsGoal ? Distance : Offset.Length();
 			if (DistanceToPoint + ProgressDistance < mBestDistance) {
 				mBestDistance = DistanceToPoint;
 				mTimeWithoutProgress = 0.0f;
@@ -90,6 +94,7 @@ namespace Engine {
 			}
 
 			if (mTimeWithoutProgress >= BlockedTime) {
+				MACAW_LOG(LogPathFollowing, Warning, "MoveTo blocked at point {}/{}: XY={}, Z={}, radius={}", mPointIndex + 1, mPoints.size(), Distance, Offset.z, Radius);
 				CancelMove();
 				return Engine::EPathFollowingStatus::Blocked;
 			}
@@ -109,6 +114,7 @@ namespace Engine {
 			Movement->StopMovementImmediately();
 		}
 
+		MACAW_LOG(LogPathFollowing, Log, "MoveTo arrived.");
 		return Engine::EPathFollowingStatus::Arrived;
 	}
 

@@ -11,6 +11,7 @@
 #include "Core/Base/ErrorHandler.h"
 #include "CoreUObject/FObjectRegistry.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "Engine/AActor.h"
 #include "Engine/UWorld.h"
 #include "Engine/Animation/FAnimGraphNodeRegistry.h"
 #include "Engine/Animation/FAnimNode_AssetPlayerBase.h"
@@ -47,6 +48,28 @@ namespace Engine {
         mAnimGraph = Path;
 
         return true;
+    }
+
+    bool UAnimGraphInstance::SetIntVariable(const Core::FString& Name, Int32 Value) {
+        for (Engine::FAnimGraphRuntimeVariable& Variable : mVariables) {
+            if (Variable.mName == Name && Variable.mType == Asset::EAnimGraphVariableType::Int) {
+                Variable.mIntValue = Value;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    bool UAnimGraphInstance::TryGetNumericVariable(const Core::FString& Name, double& Value) const {
+        for (const Engine::FAnimGraphRuntimeVariable& Variable : mVariables) {
+            if (Variable.mName == Name && Variable.mType != Asset::EAnimGraphVariableType::Bool) {
+                Value = Variable.mType == Asset::EAnimGraphVariableType::Int ? static_cast<double>(Variable.mIntValue) : static_cast<double>(Variable.mValue);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     bool UAnimGraphInstance::SetFloatVariable(const Core::FString& Name, float Value) {
@@ -95,7 +118,7 @@ namespace Engine {
 
     bool UAnimGraphInstance::HasGraphVariable(const Core::FString& Name, bool IsBool) const {
         return std::any_of(mVariables.begin(), mVariables.end(), [&Name, IsBool](const auto& Variable) {
-            return Variable.mName == Name && (Variable.mType == Asset::EAnimGraphVariableType::Bool) == IsBool;
+            return Variable.mName == Name && Variable.mType == (IsBool ? Asset::EAnimGraphVariableType::Bool : Asset::EAnimGraphVariableType::Float);
         });
     }
 
@@ -140,6 +163,8 @@ namespace Engine {
             Value.mName = Variable.mName;
             if (Variable.mType == Asset::EAnimGraphVariableType::Bool) {
                 Value.mValue = &Variable.mBoolValue;
+            } else if (Variable.mType == Asset::EAnimGraphVariableType::Int) {
+                Value.mValue = &Variable.mIntValue;
             } else {
                 Value.mValue = Engine::FAnimNodeFloatValue{&Variable.mValue};
             }
@@ -268,7 +293,7 @@ namespace Engine {
         mVariables.reserve(Graph->GetVariables().size());
 
         for (const Asset::FAnimGraphVariable& Variable : Graph->GetVariables()) {
-            mVariables.push_back({Variable.mName, Variable.mDefault, Variable.mSource, Variable.mType, Variable.mBoolDefault});
+            mVariables.push_back({Variable.mName, Variable.mDefault, Variable.mSource, Variable.mType, Variable.mBoolDefault, Variable.mIntDefault});
         }
 
         Engine::FAnimGraphNodeBuildContext Context{};
@@ -431,10 +456,19 @@ namespace Engine {
 
         const FVector& Velocity{GetOwnerVelocity()};
         const float Speed{std::sqrt(Velocity.x * Velocity.x + Velocity.y * Velocity.y)};
+        const Engine::AActor* Actor = Owner != nullptr ? Owner->GetOwner() : nullptr;
+        const FRotator Facing = Actor != nullptr ? FRotator{Actor->GetActorTransform().mRotation} : FRotator{};
+        const FQuat Yaw = FQuat{FRotator{0.0f, Facing.yaw, 0.0f}};
+        const FVector LocalVelocity = Yaw.UnrotateVector({Velocity.x, Velocity.y, 0.0f});
 
         for (Engine::FAnimGraphRuntimeVariable& Variable : mVariables) {
-            if (Variable.mSource == Asset::EAnimGraphVariableSource::OwnerSpeed && Variable.mType == Asset::EAnimGraphVariableType::Float) {
-                Variable.mValue = Speed;
+            if (Variable.mType != Asset::EAnimGraphVariableType::Float) continue;
+
+            switch (Variable.mSource) {
+            case Asset::EAnimGraphVariableSource::OwnerSpeed: Variable.mValue = Speed; break;
+            case Asset::EAnimGraphVariableSource::OwnerLocalVelocityX: Variable.mValue = LocalVelocity.x; break;
+            case Asset::EAnimGraphVariableSource::OwnerLocalVelocityY: Variable.mValue = LocalVelocity.y; break;
+            case Asset::EAnimGraphVariableSource::Manual: break;
             }
         }
     }

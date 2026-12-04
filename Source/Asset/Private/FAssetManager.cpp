@@ -19,6 +19,7 @@
 #include "Asset/Sequence/ULevelSequence.h"
 #include "Asset/Animation/UAnimSequence.h"
 #include "Asset/Animation/UBlendSpace1D.h"
+#include "Asset/Animation/UBlendSpace2D.h"
 #include "Asset/Animation/UAnimGraph.h"
 #include "PhysicsRuntime/UPhysicsAsset.h"
 #include "Core/Base/ErrorHandler.h"
@@ -2085,7 +2086,7 @@ namespace Asset {
     /**
      * @brief 임포트 옵션을 따라 외부 에셋을 새 폴더에 가져오고 생성한 주 에셋 경로를 반환합니다.
      */
-    bool Asset::FAssetManager::ImportAsset(const std::filesystem::path& Source, const std::filesystem::path& Directory, const Asset::FAssetImportOption& Option, std::filesystem::path& ImportedPath, Core::FString& Error) {
+    bool Asset::FAssetManager::ImportAsset(const std::filesystem::path& Source, const std::filesystem::path& Directory, const Asset::FAssetImportOption& Option, std::filesystem::path& ImportedPath, Core::FString& Error, Asset::FMeshImportResult* PreparedMesh) {
         Error.clear();
         ImportedPath.clear();
 
@@ -2137,7 +2138,7 @@ namespace Asset {
 
             Target += L".masset";
 
-            if (!ImportMesh(Source, Target, Option, Error)) {
+            if (!ImportMesh(Source, Target, Option, Error, PreparedMesh)) {
                 return false;
             }
 
@@ -2168,7 +2169,7 @@ namespace Asset {
 
         Target += L".masset";
 
-        if (!(Texture ? ImportTexture(Source, Target, Error) : ImportMesh(Source, Target, Option, Error))) {
+        if (!(Texture ? ImportTexture(Source, Target, Error) : ImportMesh(Source, Target, Option, Error, PreparedMesh))) {
             RetireAssets(Folder);
 
             return false;
@@ -2239,7 +2240,7 @@ namespace Asset {
     /**
      * @brief 원본 메시와 재질·외부 텍스처를 임포트 옵션에 따라 프로젝트 에셋으로 가져와 메시 참조를 저장합니다.
      */
-    bool Asset::FAssetManager::ImportMesh(const std::filesystem::path& Source, std::filesystem::path& Target, const Asset::FAssetImportOption& Option, Core::FString& Error) {
+    bool Asset::FAssetManager::ImportMesh(const std::filesystem::path& Source, std::filesystem::path& Target, const Asset::FAssetImportOption& Option, Core::FString& Error, Asset::FMeshImportResult* PreparedMesh) {
         const Core::FScopedStatTimer StatTimer{Asset::AssetStats::MeshImport};
         const auto Destination{ResolveWritablePath(Target, Error)};
 
@@ -2249,7 +2250,9 @@ namespace Asset {
 
         Asset::FMeshImportResult Imported{};
 
-        {
+        if (PreparedMesh != nullptr) {
+            Imported = std::move(*PreparedMesh);
+        } else {
             auto Importer{Asset::IMeshImporter::CreateForSource(Source, Option)};
 
             if (!Importer->Import(Imported, Error)) {
@@ -2857,13 +2860,18 @@ namespace Asset {
 
         Archive.Serialize("Class", ClassName);
 
-        if (Archive.HasError() || ClassName != "BlendSpace1D") {
+        if (Archive.HasError() || (ClassName != "BlendSpace1D" && ClassName != "BlendSpace2D")) {
             Error = Archive.HasError() ? Archive.GetError() : "Unsupported blend space class: " + ClassName;
 
             return nullptr;
         }
 
-        std::unique_ptr<Asset::UBlendSpace> BlendSpace{CoreUObject::NewObject<Asset::UBlendSpace1D>()};
+        std::unique_ptr<Asset::UBlendSpace> BlendSpace;
+        if (ClassName == "BlendSpace2D") {
+            BlendSpace = CoreUObject::NewObject<Asset::UBlendSpace2D>();
+        } else {
+            BlendSpace = CoreUObject::NewObject<Asset::UBlendSpace1D>();
+        }
         BlendSpace->SetName(Core::FilePath::ToUtf8(ResolvedPath.stem()));
 
         BlendSpace->Serialize(Archive, *this);
@@ -2886,6 +2894,17 @@ namespace Asset {
     }
 
     Asset::UBlendSpace* Asset::FAssetManager::CreateBlendSpace1D(const std::filesystem::path& Directory, const Core::FString& Name, std::filesystem::path& Path, Core::FString& Error) {
+        return CreateBlendSpace(Directory, Name, CoreUObject::NewObject<Asset::UBlendSpace1D>(), Path, Error);
+    }
+
+    Asset::UBlendSpace* Asset::FAssetManager::CreateBlendSpace2D(const std::filesystem::path& Directory, const Core::FString& Name, std::filesystem::path& Path, Core::FString& Error) {
+        std::unique_ptr<Asset::UBlendSpace2D> BlendSpace = CoreUObject::NewObject<Asset::UBlendSpace2D>();
+        BlendSpace->SetBlendParameter(Asset::EBlendSpaceAxis::X, {"X", -1.0f, 1.0f, 4});
+        BlendSpace->SetBlendParameter(Asset::EBlendSpaceAxis::Y, {"Y", -1.0f, 1.0f, 4});
+        return CreateBlendSpace(Directory, Name, std::move(BlendSpace), Path, Error);
+    }
+
+    Asset::UBlendSpace* Asset::FAssetManager::CreateBlendSpace(const std::filesystem::path& Directory, const Core::FString& Name, std::unique_ptr<Asset::UBlendSpace> BlendSpace, std::filesystem::path& Path, Core::FString& Error) {
         // 콘텐츠 루트 자체는 ResolvePath가 에셋 경로로 받지 않으므로 직접 씁니다.
         const auto Folder{Directory.empty() || Directory == L"." ? mContentRoot : ResolveWritablePath(Directory, Error)};
 
@@ -2898,8 +2917,6 @@ namespace Asset {
         if (Target.empty()) {
             return nullptr;
         }
-
-        std::unique_ptr<Asset::UBlendSpace> BlendSpace{CoreUObject::NewObject<Asset::UBlendSpace1D>()};
 
         BlendSpace->SetName(Core::FilePath::ToUtf8(Target.stem()));
 
@@ -2940,7 +2957,7 @@ namespace Asset {
         }
 
         Serialization::FJsonArchive Archive{Core::EArchiveMode::Saving};
-        Core::FString ClassName{"BlendSpace1D"};
+        Core::FString ClassName = BlendSpace.GetNumAxes() == 2 ? "BlendSpace2D" : "BlendSpace1D";
 
         Archive.Serialize("Class", ClassName);
         BlendSpace.Serialize(Archive, *this);

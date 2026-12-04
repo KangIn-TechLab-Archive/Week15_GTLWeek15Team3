@@ -431,6 +431,7 @@ namespace Engine {
          * @param Value 표시·비교하거나 적용할 값입니다.
          * @return 지정한 변수를 설정했으면 true입니다.
          */
+        bool SetAnimGraphInt(const Core::FString& Name, Int32 Value);
         bool SetAnimGraphFloat(const Core::FString& Name, float Value);
 
         /**

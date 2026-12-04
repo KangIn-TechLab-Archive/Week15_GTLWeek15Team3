@@ -5,12 +5,15 @@
  */
 
 #include "FAssetImportController.h"
+#include "EditorStyle.h"
 #include "Core/Literals/UnitLiterals.h"
 #include "Core/FilePath.h"
 #include "Editor/FEditorContext.h"
 #include "Editor/FProjectDialog.h"
 #include "Engine/FProject.h"
 #include "Asset/Import/IMeshImporter.h"
+#include <chrono>
+#include <exception>
 #include "Platform/Window.h"
 #include "Core/Types.h"
 #include <commdlg.h>
@@ -49,6 +52,7 @@ void FAssetImportController::SetImportedHandler(std::function<void(const std::fi
 }
 
 void FAssetImportController::BeginFrame() {
+    TickImport();
     ImportDroppedFiles();
     mContentDropDirectories.clear();
     mContentDropBounds.clear();
@@ -174,6 +178,7 @@ void FAssetImportController::CollectImportFiles(FImportBatch& Batch, const std::
 }
 
 void FAssetImportController::DrawImportOptions() {
+    DrawImportProgress();
     static constexpr const char* PopupName{"Import Options"};
 
     if (mPendingImports.empty()) {
@@ -342,29 +347,149 @@ void FAssetImportController::ImportFiles(FImportBatch Batch, const Asset::FAsset
         return;
     }
 
-    Asset::FAssetManager* Assets{mContext->GetProject()->GetAssets()};
-    std::filesystem::path LastImported{};
-    Uint32 Imported{};
+    const bool RunImmediately = mImportJobs.empty() && std::none_of(Batch.mFiles.begin(), Batch.mFiles.end(), [](const FImportFile& File) {
+        return Core::FilePath::ToLowerExtension(File.mSource) == L".fbx";
+    });
+    const Index_t FileCount = Batch.mFiles.size();
+    FImportJob& Job = mImportJobs.emplace_back();
+    Job.mBatch = std::move(Batch);
+    Job.mOption = Option;
+    Job.mAssets = mContext->GetProject()->GetAssets();
 
-    for (const auto& File : Batch.mFiles) {
-        std::filesystem::path Target{};
-        Core::FString Error{};
+    if (RunImmediately) {
+        for (Index_t Step = 0; Step <= FileCount; ++Step) {
+            TickImport();
+        }
+    }
+}
 
-        if (!Assets->ImportAsset(File.mSource, File.mDirectory, Option, Target, Error)) {
-            AddImportFailure(Batch, File.mSource, Error);
+void FAssetImportController::TickImport() {
+    if (mImportJobs.empty() || !mContext->CanEditWorld()) {
+        return;
+    }
 
-            continue;
+    FImportJob& Job = mImportJobs.front();
+    if (Job.mReadResult.valid() && Job.mReadResult.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        return;
+    }
+
+    if (Job.mAssets != mContext->GetProject()->GetAssets()) {
+        mImportJobs.pop_front();
+        return;
+    }
+
+    if (Job.mFileIndex == Job.mBatch.mFiles.size()) {
+        FImportBatch Batch = std::move(Job.mBatch);
+        const Uint32 Imported = Job.mImportedCount;
+        std::filesystem::path LastImported = std::move(Job.mLastImported);
+        mImportJobs.pop_front();
+        if (mImported) {
+            mImported(Imported == 1 ? LastImported : Batch.mDirectory, Imported, Batch.mFailures);
+        }
+        return;
+    }
+
+    const FImportFile& File = Job.mBatch.mFiles[Job.mFileIndex];
+    FImportResult Result{};
+
+    if (Core::FilePath::ToLowerExtension(File.mSource) == L".fbx") {
+        if (!Job.mReadResult.valid()) {
+            Job.mProgress = "Opening FBX file";
+            Job.mProgressFraction = -1.0f;
+            Job.mReadStarted = std::chrono::steady_clock::now();
+            try {
+                Job.mReadResult = std::async(std::launch::async, [&Job, Source = File.mSource]() {
+                    FImportResult ReadResult{};
+                    try {
+                        std::unique_ptr<Asset::IMeshImporter> Importer = Asset::IMeshImporter::CreateForSource(Source, Job.mOption);
+                        ReadResult.mSucceeded = Importer->Import(ReadResult.mMesh, ReadResult.mError, [&Job](std::string_view Message, float Fraction) {
+                            const std::lock_guard<std::mutex> Lock(Job.mProgressMutex);
+                            Job.mProgress.assign(Message);
+                            Job.mProgressFraction = Fraction;
+                        });
+                    } catch (const std::exception& Error) {
+                        ReadResult.mError = Error.what();
+                    }
+                    return ReadResult;
+                });
+                return;
+            } catch (const std::exception& Error) {
+                Result.mError = Error.what();
+            }
+        } else if (!Job.mReadyToSave) {
+            Job.mReadyToSave = true;
+            return;
+        } else {
+            Result = Job.mReadResult.get();
+            Job.mReadyToSave = false;
         }
 
-        ++Imported;
-        LastImported = Target;
+        if (!Result.mSucceeded) {
+            AddImportFailure(Job.mBatch, File.mSource, Result.mError);
+            ++Job.mFileIndex;
+            return;
+        }
+    }
 
+    std::filesystem::path Target{};
+    Core::FString Error{};
+    if (Job.mAssets->ImportAsset(File.mSource, File.mDirectory, Job.mOption, Target, Error, Result.mSucceeded ? &Result.mMesh : nullptr)) {
+        ++Job.mImportedCount;
+        Job.mLastImported = Target;
         mContext->AddLog("Imported " + Core::FilePath::ToGenericUtf8(Target));
+    } else {
+        AddImportFailure(Job.mBatch, File.mSource, Error);
     }
 
-    if (mImported) {
-        mImported(Imported == 1 ? LastImported : Batch.mDirectory, Imported, Batch.mFailures);
+    ++Job.mFileIndex;
+}
+
+void FAssetImportController::DrawImportProgress() {
+    if (mImportJobs.empty()) {
+        return;
     }
+
+    FImportJob& Job = mImportJobs.front();
+    if (!Job.mReadResult.valid()) {
+        return;
+    }
+
+    Core::FString Progress{};
+    float Fraction = -1.0f;
+    if (!mContext->CanEditWorld() && Job.mReadResult.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        Progress = "Waiting to finalize import when editing resumes";
+    } else if (Job.mReadyToSave) {
+        Progress = "Finishing import and saving assets";
+    } else {
+        const std::lock_guard<std::mutex> Lock(Job.mProgressMutex);
+        Progress = Job.mProgress;
+        Fraction = Job.mProgressFraction;
+    }
+
+    const ImGuiViewport* Viewport = ImGui::GetMainViewport();
+    const ImGuiStyle& Style = ImGui::GetStyle();
+    const float Scale = Style.FontScaleMain * Style.FontScaleDpi;
+    const float Margin = 12.0f * Scale;
+    const float HeaderBottom = Viewport->WorkPos.y + EditorStyle::GetTopLevelTabHeight();
+    ImGui::SetNextWindowPos({Viewport->WorkPos.x + Margin, HeaderBottom + Margin});
+    ImGui::SetNextWindowSize({std::min(360.0f * Scale, Viewport->WorkSize.x - 2.0f * Margin), 0.0f});
+    ImGui::SetNextWindowBgAlpha(1.0f);
+    constexpr ImGuiWindowFlags Flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize;
+    if (ImGui::Begin("Import Progress###FBXImportProgress", nullptr, Flags)) {
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+        ImGui::Text("Importing FBX (%zu/%zu)", static_cast<std::size_t>(Job.mFileIndex + 1), Job.mBatch.mFiles.size());
+        const Core::FString FileName = Core::FilePath::ToUtf8(Job.mBatch.mFiles[Job.mFileIndex].mSource.filename());
+        ImGui::TextWrapped("%s", FileName.c_str());
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
+        const float BarValue = Fraction < 0.0f ? -static_cast<float>(ImGui::GetTime()) : Fraction;
+        ImGui::ProgressBar(BarValue, {-1.0f, ImGui::GetFrameHeight()}, Fraction < 0.0f ? "" : nullptr);
+        ImGui::PopStyleColor();
+        const double Seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - Job.mReadStarted).count();
+        ImGui::TextWrapped("%s", Progress.c_str());
+        ImGui::TextDisabled("Elapsed %.1f s", Seconds);
+    }
+    ImGui::End();
 }
 
 void FAssetImportController::QueueFileDrop(void* Handle) {

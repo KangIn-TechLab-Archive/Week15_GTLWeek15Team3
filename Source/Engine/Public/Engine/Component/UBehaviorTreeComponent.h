@@ -4,14 +4,22 @@
 #include "Engine/AI/FStateTreeInstance.h"
 #include "Engine/Component/UBrainComponent.h"
 
+#include <memory>
+
 #include "UBehaviorTreeComponent.generated.h"
 
 namespace Asset {
     class UBehaviorTree;
     class UBTTaskNode;
+    struct FBTTaskContext;
 }
 
 namespace Engine {
+
+    enum class EBTExecutionMode : Uint8 {
+        SingleRun,
+        Looped
+    };
 
     /** @brief 액터의 행동 트리 실행을 담당하는 컴포넌트입니다. */
     UCLASS()
@@ -23,7 +31,7 @@ namespace Engine {
         void StartLogic() override;
 
         /** @brief 루트와 필요한 Blackboard를 확인하고 트리 실행 상태를 준비합니다. */
-        bool StartTree(Asset::UBehaviorTree& Tree);
+        bool StartTree(Asset::UBehaviorTree& Tree, Engine::EBTExecutionMode Mode = Engine::EBTExecutionMode::SingleRun);
         void Tick(float DeltaTime) override;
         void StopLogic() override;
 
@@ -40,6 +48,7 @@ namespace Engine {
         };
 
         bool InitializeTree(Asset::UBehaviorTree& Tree);
+        Asset::FBTTaskContext MakeTaskContext();
         Asset::EBTNodeResult ExecuteTask(const Asset::UBTTaskNode& Task);
         Asset::EBTNodeResult TickTask(const Asset::UBTTaskNode& Task, float DeltaTime);
 
@@ -47,9 +56,11 @@ namespace Engine {
         CoreUObject::TObjectRef<Asset::UBehaviorTree> mDefaultBehaviorTreeAsset{};
         CoreUObject::TObjectRef<Asset::UBehaviorTree> mTreeToStart{};
         CoreUObject::TObjectRef<Asset::UBehaviorTree> mRootTree{};
+        Engine::EBTExecutionMode mExecutionMode = Engine::EBTExecutionMode::SingleRun;
 
         Core::TArray<FCompositeExecution> mExecutionStack{};
         float mTaskElapsedSeconds{};
+        std::shared_ptr<void> mTaskMemory;
         FStateTreeInstance mStateTreeInstance;
         Core::TArray<Core::FName> mPendingStateTreeEvents;
     };

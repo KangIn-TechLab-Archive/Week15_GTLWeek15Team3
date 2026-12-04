@@ -17,9 +17,13 @@ namespace Asset {
         bool AddBoolKey(const Core::FName& Key);
         bool HasBoolKey(const Core::FName& Key) const;
         const Core::TArray<Core::FName>& GetBoolKeys() const { return mBoolKeys; }
+        bool AddVectorKey(const Core::FName& Key);
+        bool HasVectorKey(const Core::FName& Key) const;
+        const Core::TArray<Core::FName>& GetVectorKeys() const { return mVectorKeys; }
 
     private:
         Core::TArray<Core::FName> mBoolKeys{};
+        Core::TArray<Core::FName> mVectorKeys{};
     };
 
 }
