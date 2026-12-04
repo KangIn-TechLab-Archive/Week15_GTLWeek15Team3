@@ -4,6 +4,7 @@
 #include "Core/Types.h"
 #include "Engine/ACharacter.h"
 #include "Engine/HunterPose.h"
+#include "Engine/HunterCombat.h"
 #include "ATestCharacter.generated.h"
 
 namespace Engine {
@@ -17,6 +18,7 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "GAS")
 		bool mEnableGASPlayerLab{false};
 		FHunterPose Hunter;
+		FHunterCombat Combat;
 
 		ATestCharacter();
 		~ATestCharacter() override;

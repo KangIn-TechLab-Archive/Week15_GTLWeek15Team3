@@ -63,6 +63,9 @@ function Tick(DeltaTime)
                     Wraith.Visible = true
                 end
                 Wraith.Done = T == 1
+                if Wraith.Done and World.ActivateOssuaryWraith then
+                    World.ActivateOssuaryWraith(Wraith.Actor)
+                end
             end
             if not Wraith.Done then Pending = true end
         end

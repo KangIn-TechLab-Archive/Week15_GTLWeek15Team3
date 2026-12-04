@@ -113,14 +113,15 @@ namespace Engine {
 		if (!ASC && AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>())) {
 			ASC = UAbilitySystemComponent::Find(this);
 		}
-		if (ASC && ASC->InitAttributeSet<UDemoAttributeSet>()) {
+		const bool Player = GetWorld() && GetWorld()->GetInputTarget() == this;
+		if (Player && !mEnableGASPlayerLab && !Hunter.BeginPreview(*this)) Combat.Init(*this);
+		if (ASC && !Combat.Ready() && ASC->InitAttributeSet<UDemoAttributeSet>()) {
 			ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
 			ASC->GiveAbility(GA_Demo_Death::StaticClass());
 			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
 		}
 
 		UpdateAnimationParameters();
-		if (GetWorld() && GetWorld()->GetInputTarget() == this) Hunter.BeginPreview(*this);
 	}
 
 	void ATestCharacter::Tick(float DeltaTime) {
@@ -137,12 +138,13 @@ namespace Engine {
 
 		UpdateAnimationParameters();
 		Hunter.TickPreview(DeltaTime);
+		Combat.Tick(DeltaTime);
 	}
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
 
-		if (auto* ASC = UAbilitySystemComponent::Find(this)) {
+		if (auto* ASC = UAbilitySystemComponent::Find(this); ASC && !Combat.Ready()) {
 			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
 			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
 				const auto Result = ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee);
@@ -216,19 +218,22 @@ namespace Engine {
 			Movement->SetMaxWalkSpeed(TargetSpeed);
 		}
 
+		FVector MoveDirection{};
 		if (HasMoveInput && !mDancing) {
 			const float CameraYaw{Boom != nullptr ? Boom->GetControlRotation().yaw : FRotator{GetActorTransform().mRotation}.yaw};
 			const float YawRadians{CameraYaw * DegreesToRadians};
 			const FVector Forward{std::cos(YawRadians), std::sin(YawRadians), 0.0f};
 			const FVector Right{-Forward.y, Forward.x, 0.0f};
-			FVector MoveDirection{Forward * ForwardInput + Right * RightInput};
+			MoveDirection = Forward * ForwardInput + Right * RightInput;
 
 			if (MoveDirection.LengthSquared() > 1.0f) {
 				MoveDirection = MoveDirection.Normalized();
 			}
 
-			AddMovementInput(MoveDirection, 1.0f);
 		}
+		Combat.Keyboard(Input, MoveDirection);
+		if (Combat.Locked()) { StopJumping(); return; }
+		if (HasMoveInput && !mDancing) AddMovementInput(MoveDirection, 1.0f);
 
 		if (Input.WasPressed(Core::EKey::Space, Core::EInputRoute::Game)) {
 			mCrouching = false;
@@ -242,6 +247,7 @@ namespace Engine {
 	}
 
 	void ATestCharacter::EndPlay() {
+		Combat.Stop();
 		mCrouching = false;
 		mDancing = false;
 		Engine::ACharacter::EndPlay();

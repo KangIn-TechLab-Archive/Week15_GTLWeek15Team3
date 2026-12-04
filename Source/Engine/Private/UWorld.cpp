@@ -6,6 +6,7 @@
 
 #include "Core/Types.h"
 #include "Engine/UWorld.h"
+#include "Engine/ATestCharacter.h"
 #include "FLuaRuntime.h"
 #include "Asset/FAssetManager.h"
 #include "Core/FilePath.h"
@@ -1451,6 +1452,14 @@ namespace Engine {
 
         if (mLuaRuntime != nullptr) {
             mLuaRuntime->SetFrameInput(Input);
+        }
+        // Disabled game routes cannot deliver key-up. Cancel the possessed
+        // hunter before the controller's normal input gate, including in PIE.
+        if (!Input.IsGameInputEnabled()) {
+            FDispatchScope Scope{this};
+            if (auto* Player = CoreUObject::Cast<ATestCharacter>(GetInputTarget()))
+                Player->Combat.Keyboard(Input, {});
+            return false;
         }
 
 		if (Engine::APlayerController* Controller{GetFirstPlayerController()}) {

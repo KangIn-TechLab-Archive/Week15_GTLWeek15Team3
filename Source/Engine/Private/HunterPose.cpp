@@ -34,19 +34,34 @@ namespace Engine {
 			return T*T*(3.f - 2.f*T);
 		}
 
-		// T084 is longer than the hunter. Pivot at the back strap to keep the
-		// curved tip above the capsule's floor plane in low recovery poses.
-		void LiftSaya(FTransform& Saya, float Floor) {
-			const auto P = Saya.TransformPosition({.04f, .72f, 0.f});
-			const auto V = Saya.TransformPosition({.413f, 2.506f, 0.f}) - P;
-			const float Z = Floor + .13f * Saya.mScale.z - P.z;
-			if (V.z >= Z || V.IsNearlyZero()) return;
+		const FVector SayaTip{.413f, 2.506f, 0.f}, SwordTip{.371f, 2.462f, 0.f};
+		const FVector Strap{.04f, .72f, 0.f}, Grip{.03f, .55f, 0.f};
+		constexpr float BlendFrames = 8.f;
+
+		FQuat Tilt(const FVector& V, float Z) {
+			if (V.z >= Z || V.IsNearlyZero()) return {};
 			auto Axis = V.Cross({0.f, 0.f, 1.f}).Normalized();
 			const float Angle = std::asin(std::clamp(Z / V.Length(), -1.f, 1.f))
 				- std::asin(std::clamp(V.z / V.Length(), -1.f, 1.f));
-			const FQuat Lift{Axis, Angle};
-			Saya.mLocation = P + Lift.RotateVector(Saya.mLocation - P);
-			Saya.mRotation = Lift * Saya.mRotation;
+			return FQuat{Axis, Angle};
+		}
+
+		void LiftProp(FTransform& Prop, const FVector& Pivot, const FVector& Tip, float Height) {
+			const auto P = Prop.TransformPosition(Pivot);
+			const auto Lift = Tilt(Prop.TransformPosition(Tip) - P, Height - P.z);
+			Prop.mLocation = P + Lift.RotateVector(Prop.mLocation - P);
+			Prop.mRotation = Lift * Prop.mRotation;
+		}
+
+		// Frame of contact with the left hand. Hold this socket relative to
+		// the spine during transfer so the subsequent swing cannot flip the saya.
+		int GripFrame(int Motion) {
+			switch (Motion) {
+			case 151: return 18;
+			case 154: return 13;
+			case 155: return 20;
+			default: return 0;
+			}
 		}
 	}
 
@@ -128,12 +143,22 @@ namespace Engine {
 			if (!mWeapon->SetMeshPath(Dir+(Hammer ? "Ham054.masset" : "LS_Swd015.masset"))) return false;
 			mSaya->SetHiddenInGame(Hammer);
 		}
+		mCaptureOffsets = !mPreview && mSequence && !Hammer && !mHammer;
+		if (mCaptureOffsets) mBlendFrom = mPose;
+		else mBlendFrom.clear();
 		mMotion = Motion;
 		mSequence = Sequence;
 		mHammer = Hammer;
 		auto* Mesh = mCharacter->GetMesh();
+		mPreviousFacing = Mesh->GetTransform().mRotation;
 		Mesh->PlayAnimation(Sequence, false);
 		Mesh->GetAnimInstance()->GetReferencePose(mPose);
+		if (!Hammer && GripFrame(Motion)) {
+			Mesh->GetAnimInstance()->EvaluateSequence(*Sequence, GripFrame(Motion) / 60., false, mPose);
+			auto Left = BonePose(mLeft), Spine = BonePose(mSpine);
+			Spine.mScale = Left.mScale = {1.f, 1.f, 1.f};
+			mGripAtTransfer = Left.GetRelativeTransform(Spine);
+		}
 		mTime = 0;
 		Sample(0, false); // New clips often have nonzero first-frame offsets.
 		return true;
@@ -141,6 +166,14 @@ namespace Engine {
 
 	float FHunterPose::Length() const { return mSequence ? float(mSequence->GetPlayLength()) : 0.f; }
 	const Asset::UAnimSequence* FHunterPose::Sequence() const { return mSequence.Get(); }
+
+	FTransform FHunterPose::BonePose(Index_t Bone) const {
+		const auto& Bones = mCharacter->GetMesh()->GetSkeleton()->GetBones();
+		FTransform Result = mPose[Bone];
+		for (int P = Bones[Bone].GetParentIndex(); P >= 0; P = Bones[P].GetParentIndex())
+			Result *= mPose[P];
+		return Result;
+	}
 
 	void FHunterPose::Sample(float Time, bool Move) {
 		if (!mSequence || !mWeapon || !mSaya) return;
@@ -160,16 +193,39 @@ namespace Engine {
 				if (Hit.mBlockingHit) mBlocked += Delta.Length() * (1.f - Hit.mTime);
 			}
 		}
+		const float Frame = Time * 60.f;
+		if (Time < mTime || Frame >= BlendFrames) mBlendFrom.clear();
 		mTime = Time;
 		mLastXY = XY;
+		mPose[0].mLocation -= XY;
+		// The partially inserted sword and saya must stay aligned in both
+		// hands. Tilt their common spine ancestor while leaving legs and Cog alone.
+		if (mMotion == 151 && Frame >= 18.f) {
+			auto Hand = BonePose(mLeft);
+			Hand.mScale = {1.f, 1.f, 1.f};
+			const auto Spine = BonePose(mSpine);
+			const auto Lift = Tilt(Hand.TransformPosition(SayaTip) - Spine.mLocation, .13f - Spine.mLocation.z);
+			mPose[mSpine].mRotation *= Spine.mRotation.Inverse() * Lift * Spine.mRotation;
+		}
+		// Blend only the stripped poses. Collision always sees the new clip's
+		// unblended trajectory; interruption never replays a previous root offset.
+		if (!mBlendFrom.empty()) {
+			const float Alpha = Ramp(Frame, 0, BlendFrames);
+			// Aim may turn the capsule immediately after Play. Keep the previous
+			// visual facing at f0, then reach the requested facing before contact.
+			auto Root = mBlendFrom.front();
+			const auto Turn = Mesh->GetTransform().mRotation.Inverse() * mPreviousFacing;
+			Root.mRotation = Turn * Root.mRotation;
+			Root.mLocation = Turn.RotateVector(Root.mLocation);
+			mPose[0] = Root.Blend(mPose[0], Alpha);
+			for (Index_t I = 1; I < mPose.size(); ++I)
+				mPose[I] = mBlendFrom[I].Blend(mPose[I], Alpha);
+		}
 		Core::TArray<FMatrix> Matrices;
 		Matrices.reserve(mPose.size());
-		auto Root = mPose[0];
-		Root.mLocation -= XY;
-		Matrices.push_back(Root.ToMatrix());
-		for (Index_t I = 1; I < mPose.size(); ++I) Matrices.push_back(mPose[I].ToMatrix());
+		for (const auto& Bone : mPose) Matrices.push_back(Bone.ToMatrix());
 		Mesh->SetAnimatedLocalPose(std::move(Matrices));
-		Attach(Time * 60.f);
+		Attach(Frame);
 	}
 
 	void FHunterPose::Attach(float Frame) {
@@ -192,29 +248,63 @@ namespace Engine {
 			return;
 		}
 
+		const auto Spine = Back;
+		const float Floor = Mesh->GetTransform().mLocation.z;
 		// Relative socket measured at LS003 frame 65. Add 9cm for shoulder armor.
 		Back.mLocation = Back.TransformPosition({-.46978f, -.33025f, .51016f});
 		Back.mRotation *= FQuat{-.664765f, -.272493f, -.221795f, .659273f}.Normalized();
-		LiftSaya(Back, Mesh->GetTransform().mLocation.z);
 		float Right = 0, HandSaya = 0;
+		const float Contact = float(GripFrame(mMotion));
 		switch (mMotion) {
-		case 151: Right = 1; HandSaya = Ramp(Frame, 12, 26); break;
+		case 151: Right = 1; HandSaya = Ramp(Frame, 5, Contact); break;
 		case 152: Right = HandSaya = 1; break;
-		case 153: Right = HandSaya = 1 - Ramp(Frame, 12, 35); break;
-		case 154: Right = 1 - Ramp(Frame, 35, 43); HandSaya = 1 - Ramp(Frame, 13, 21); break;
-		case 155: Right = 1 - Ramp(Frame, 46, 54); HandSaya = 1 - Ramp(Frame, 16, 24); break;
+		case 153: HandSaya = 1 - Ramp(Frame, 29, 36); break;
+		case 154: Right = 1 - Ramp(Frame, 37, 44); HandSaya = 1 - Ramp(Frame, Contact, 24); break;
+		case 155: Right = 1 - Ramp(Frame, 46, 54); HandSaya = 1 - Ramp(Frame, Contact, 31); break;
 		}
+		auto Saya = HandSaya >= 1 ? L : Back;
+		if (HandSaya > 0 && HandSaya < 1) {
+			const auto Held = Contact ? mGripAtTransfer * Spine : L;
+			Saya = Back.Blend(Held, HandSaya);
+			// Arc around the shoulder instead of pulling the grip through the torso.
+			auto P = Back.TransformPosition(Grip) * (1.f-HandSaya) + Held.TransformPosition(Grip) * HandSaya;
+			if (Contact) {
+				const FVector Arc = mMotion == 155 ? FVector{.24f, -.20f, 0.f} : FVector{.36f, -.32f, 0.f};
+				P += Spine.TransformVector(Arc) * (4.f * HandSaya * (1.f-HandSaya));
+			}
+			Saya.mLocation += P - Saya.TransformPosition(Grip);
+		}
+		LiftProp(Saya, Strap * (1.f-HandSaya) + Grip * HandSaya, SayaTip, Floor + .13f * Saya.mScale.z);
 		auto Sword = L.Blend(R, Right);
-		if (mMotion == 109) Sword = Sword.Blend(Back, Ramp(Frame, 109, 121));
+		if (mMotion == 151) LiftProp(Sword, {0.f,.02f,0.f}, SwordTip, Floor + .06f * Sword.mScale.z);
+		if (mMotion == 153 || mMotion == -1) Sword = Saya;
+		if (mMotion == 109) Sword = Sword.Blend(Saya, Ramp(Frame, 109, 121));
+		if (!mBlendFrom.empty()) {
+			// Preserve prop world transforms on the first frame, even when the
+			// previous clip was cancelled halfway through its own transfer.
+			if (mCaptureOffsets) {
+				mSwordOffset = mWeapon->GetTransform().GetRelativeTransform(Sword);
+				mSayaOffset = mSaya->GetTransform().GetRelativeTransform(Saya);
+			}
+			const float Alpha = Ramp(Frame, 0, BlendFrames);
+			Sword = mSwordOffset.Blend({}, Alpha) * Sword;
+			Saya = mSayaOffset.Blend({}, Alpha) * Saya;
+			if (mCaptureOffsets && Setting("MACAW_HUNTER_TRACE") == "1") {
+				MACAW_LOG(LogHunterPose, Log, "enter {} tip jumps sword={:.6f} saya={:.6f} m",
+					mMotion, (Sword.TransformPosition(SwordTip) - mWeapon->GetTransform().TransformPosition(SwordTip)).Length(),
+					(Saya.TransformPosition(SayaTip) - mSaya->GetTransform().TransformPosition(SayaTip)).Length());
+			}
+			mCaptureOffsets = false;
+		}
 		mWeapon->SetTransform(Sword);
-		mSaya->SetTransform(Back.Blend(L, HandSaya));
+		mSaya->SetTransform(Saya);
 	}
 
 	void FHunterPose::Blade(FVector& Base, FVector& Tip) const {
 		if (!mWeapon) { Base = Tip = {}; return; }
 		const auto& T = mWeapon->GetTransform();
 		Base = T.TransformPosition({0.f, .21f, 0.f});
-		Tip = T.TransformPosition({.371f, 2.462f, 0.f});
+		Tip = T.TransformPosition(SwordTip);
 	}
 
 	bool FHunterPose::BeginPreview(ACharacter& Character) {

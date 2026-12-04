@@ -6,6 +6,8 @@
 
 #include "FGameApplication.h"
 #include "LevelReplay.h"
+#include "Engine/ATestCharacter.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Core/Literals/UnitLiterals.h"
 #include "GameReflection.h"
 #include "PhysicsRuntimeReflection.h"
@@ -56,6 +58,7 @@ namespace Game {
         }
 
         FLevelReplay Replay;
+        Core::FString PreviousStatus;
         if (!Replay.Open(mProject.GetRootPath())) return 2;
         mTimer.Tick();
 
@@ -122,6 +125,15 @@ namespace Game {
 			}
 
             mEngine.SynchronizeWorld();
+            if (World && !Replay.Total) {
+                auto* Player = CoreUObject::Cast<Engine::ATestCharacter>(World->GetInputTarget());
+                Core::FString Status = Player ? Player->Combat.Status() : "";
+                if (Status != PreviousStatus) {
+                    auto Title = Core::FilePath::FromUtf8(mProject.GetName() + "  " + Status).wstring();
+                    SetWindowTextW(mPlatform.GetWindowHandle(), Title.c_str());
+                    PreviousStatus = Status;
+                }
+            }
             if (Replay.Total && !Replay.Capture && !LoadingScene && Replay.Frame < Replay.Total) continue;
             mViewport->Draw();
             if (!Replay.Save(*mViewport->GetRenderTarget(), mRenderer)) return 3;

@@ -9,6 +9,8 @@
 #include "CoreUObject/Reflection/FReflectionRegistry.h"
 #include "Engine/AActor.h"
 #include "Engine/ACharacter.h"
+#include "Engine/ATestCharacter.h"
+#include "Engine/AbilitySystem/EnemyCombat.h"
 #include "Engine/AGameMode.h"
 #include "Engine/AHUD.h"
 #include "Engine/APawn.h"
@@ -674,6 +676,17 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     };
 
     auto World{Lua.create_named_table("World")};
+    World["CaptureOssuaryCombatState"] = [](const FActorRef& Ref) -> Core::FString {
+        auto* Player = CoreUObject::Cast<ATestCharacter>(&Ref.Resolve());
+        return Player && Player->Combat.Ready() ? Player->Combat.Capture() : Core::FString{};
+    };
+    World["RestoreOssuaryCombatState"] = [](const FActorRef& Ref, const Core::FString& State) {
+        auto* Player = CoreUObject::Cast<ATestCharacter>(&Ref.Resolve());
+        return Player && Player->Combat.Ready() && Player->Combat.Restore(State);
+    };
+    World["ActivateOssuaryWraith"] = [](const FActorRef& Ref) {
+        FEnemyCombat::Enable(Ref.Resolve());
+    };
     World["FindActor"] = [this](const Core::FString& Name) -> sol::optional<FActorRef> {
         if (auto* Found{mWorld.FindActor(Name)}) {
             return FActorRef{CoreUObject::MakeObjectRef(Found)};

@@ -25,10 +25,14 @@ namespace Engine {
 
 	private:
 		void Attach(float Frame);
+		FTransform BonePose(Index_t Bone) const;
 		ACharacter* mCharacter{}; // containing character
 		CoreUObject::TObjectRef<UStaticMeshComponent> mWeapon, mSaya;
 		CoreUObject::TObjectRef<Asset::UAnimSequence> mSequence;
-		Core::TArray<FTransform> mPose;
+		Core::TArray<FTransform> mPose, mBlendFrom;
+		FTransform mGripAtTransfer, mSwordOffset, mSayaOffset;
+		FQuat mPreviousFacing;
+		bool mCaptureOffsets{};
 		Index_t mCog{}, mLeft{}, mRight{}, mSpine{}, mWrist{};
 		FVector mLastXY{};
 		float mTime{};
