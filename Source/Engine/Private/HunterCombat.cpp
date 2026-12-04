@@ -147,7 +147,7 @@ namespace {
             Normal=Normal.Normalized();
             const FVector Axis=B1-B0;
             auto* ASC = UAbilitySystemComponent::Find(Target);
-            auto* Stats = ASC->GetAttributeSet<UCharacterBaseAttributeSet>();
+            auto* Stats = static_cast<UCharacterBaseAttributeSet*>(ASC->FindAttributeSetFor(UCharacterBaseAttributeSet::GetHealthAttribute()));
             bool Applied = false;
             if (Stats && Stats->GetHealth()>0) {
                 auto Spec = Source->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
@@ -216,8 +216,8 @@ bool FHunterCombat::Init(ATestCharacter& Owner) {
     if (!S || !Owner.Hunter.Init(Owner)) return false;
     Player = &Owner;
     Asc = CoreUObject::MakeObjectRef(S);
-    if (!S->GetAttributeSet<UCharacterBaseAttributeSet>()) {
-        if (!S->InitAttributeSet<UCharacterBaseAttributeSet>()) return false;
+    if (!S->GetAttributeSet<UHunterAttributeSet>()) {
+        if (!S->InitAttributeSet<UHunterAttributeSet>()) return false;
         auto Init = S->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass());
         Init.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 150.f);
         bool Applied = false;
@@ -764,7 +764,7 @@ void FHunterCombat::TickAfterCuts(float Dt) {
                 Cut.Next=3; break;
             }
             auto* S=UAbilitySystemComponent::Find(Target);
-            auto* Stats=S->GetAttributeSet<UCharacterBaseAttributeSet>();
+            auto* Stats=static_cast<UCharacterBaseAttributeSet*>(S->FindAttributeSetFor(UCharacterBaseAttributeSet::GetHealthAttribute()));
             if (!Stats || Stats->GetHealth()<=0) { Cut.Next=3; break; }
             ++Cut.Next;
             auto Spec=Asc->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
@@ -841,7 +841,7 @@ Core::FString FHunterCombat::Status() const {
     if (!Ready()) return {};
     auto& S = *Asc.Get();
     if (Hammer) return std::format("Graji HP={:.0f} clip={} charge={} walking={} hit={}",
-        S.GetAttributeSet<UCharacterBaseAttributeSet>()->GetHealth(),Move%Bank,Move==Charging?ChargeLevel():0,Following,Landed);
+        S.GetAttributeSet<UHunterAttributeSet>()->GetHealth(),Move%Bank,Move==Charging?ChargeLevel():0,Following,Landed);
     constexpr const char* Colors[]{"None","White","Yellow","Red"};
     auto* Info = Attack(Move);
     const char* Hint = S.HasMatchingGameplayTag(TAG_State_Dead) ? "DEAD" :
@@ -855,7 +855,7 @@ Core::FString FHunterCombat::Status() const {
             Move!=155 ? "" : Countered() ? " #63" : Window ? "" : " #62");
     }
     return std::format("Yado HP={:.0f} Spirit={:.0f} {} QS={} | {} {} | {}",
-        S.GetAttributeSet<UCharacterBaseAttributeSet>()->GetHealth(),HunterEffects::Spirit(S),
+        S.GetAttributeSet<UHunterAttributeSet>()->GetHealth(),HunterEffects::Spirit(S),
         Colors[HunterEffects::Level(S)], Quick, Move, Hint, Result);
 }
 void FHunterCombat::Log(const char* Reason) const {
@@ -866,7 +866,7 @@ void FHunterCombat::Log(const char* Reason) const {
 Core::FString FHunterCombat::Capture() const {
     if (!Ready()) return {};
     auto& S = *Asc.Get();
-    return std::format("Yado1 {} {} {} {} {}",S.GetAttributeSet<UCharacterBaseAttributeSet>()->GetHealth(),
+    return std::format("Yado1 {} {} {} {} {}",S.GetAttributeSet<UHunterAttributeSet>()->GetHealth(),
         HunterEffects::Spirit(S),HunterEffects::Level(S),Quick,ColorTime);
 }
 bool FHunterCombat::Restore(const Core::FString& Value) {
@@ -880,7 +880,7 @@ bool FHunterCombat::Restore(const Core::FString& Value) {
           Skill>=0 && Skill<=3 && Remaining>=0 && Remaining<=LevelSeconds)) return false;
     Interrupt();
     auto& S = *Asc.Get();
-    S.GetAttributeSet<UCharacterBaseAttributeSet>()->SetHealth(Health);
+    S.GetAttributeSet<UHunterAttributeSet>()->SetHealth(Health);
     HunterEffects::Change(S,Gauge-HunterEffects::Spirit(S),Level-HunterEffects::Level(S));
     ColorTime = Remaining;
     Quick = S.GetAttributeSet<UHunterAttributeSet>()->Loadout.Quick = Skill;

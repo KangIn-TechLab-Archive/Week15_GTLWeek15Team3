@@ -26,6 +26,7 @@ namespace Engine {
     }
 
     void UHunterAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const {
+        UCharacterBaseAttributeSet::PreAttributeBaseChange(Attribute, Value);
         if (Attribute == GetSpiritAttribute()) Value = std::clamp(Value, 0.f, 100.f);
         if (Attribute == GetSpiritLevelAttribute()) Value = std::round(std::clamp(Value, 0.f, 3.f));
     }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Engine/AbilitySystem/UAttributeSet.h"
+#include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/UGameplayEffect.h"
 #include "Engine/AbilitySystem/UGameplayCueNotify_Burst.h"
 #include "HunterEffects.generated.h"
@@ -61,7 +61,7 @@ namespace Engine {
     };
     // Independent of Demo Focus, Mana and any future hammer charge.
     UCLASS()
-    class UHunterAttributeSet : public UAttributeSet {
+    class UHunterAttributeSet : public Engine::UCharacterBaseAttributeSet {
         GENERATED_BODY()
     public:
         FHunterLoadout Loadout;

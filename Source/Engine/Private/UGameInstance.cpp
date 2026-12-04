@@ -25,8 +25,7 @@ namespace Engine {
 
 	bool UGameInstance::CapturePlayerState(const APlayerState& Source) {
 		auto* ASC = Source.GetAbilitySystemComponent();
-		if (!ASC || !ASC->IsPlaying() || !ASC->GetAttributeSet<UCharacterBaseAttributeSet>() ||
-			!ASC->GetAttributeSet<UHunterAttributeSet>()) return false;
+		if (!ASC || !ASC->IsPlaying() || !ASC->GetAttributeSet<UHunterAttributeSet>()) return false;
 		auto Data = std::make_unique<FPlayerTravelData>();
 		Data->Loadout = ASC->GetAttributeSet<UHunterAttributeSet>()->Loadout;
 		Data->MaxHealth = ASC->GetNumericAttributeBase(UCharacterBaseAttributeSet::GetMaxHealthAttribute());
@@ -51,8 +50,8 @@ namespace Engine {
 	bool UGameInstance::RestorePlayerState(APlayerState& Target) {
 		auto* ASC = Target.GetAbilitySystemComponent();
 		if (!mPlayerTravel || !ASC || !ASC->IsPlaying() || !ASC->mActiveEffects.empty()) return false;
-		auto* Stats = ASC->InitAttributeSet<UCharacterBaseAttributeSet>();
 		auto* Hunter = ASC->InitAttributeSet<UHunterAttributeSet>();
+		auto* Stats = Hunter;
 		if (!Stats || !Hunter) return false;
 
 		UWorld::FDispatchScope Scope{Target.GetWorld()};

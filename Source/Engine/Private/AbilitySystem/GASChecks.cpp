@@ -496,7 +496,9 @@ namespace Engine {
             };
             auto* First = Initial ? Initial : Spawn();
             GAS_CHECK(First && PC->Possess(First) && UAbilitySystemComponent::Find(First) == ASC);
-            auto* Stats = ASC->InitAttributeSet<UCharacterBaseAttributeSet>();
+            auto* Stats = ASC->InitAttributeSet<UHunterAttributeSet>();
+            GAS_CHECK(!ASC->GetAttributeSet<UCharacterBaseAttributeSet>());
+            GAS_CHECK(ASC->FindAttributeSetFor(UCharacterBaseAttributeSet::GetHealthAttribute()) == Stats);
             auto* Resources = ASC->InitAttributeSet<UHunterAttributeSet>();
             GAS_CHECK(Stats && Resources);
             auto Attack = [&]() {
