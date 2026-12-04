@@ -268,14 +268,18 @@ bool FHunterCombat::Init(ATestCharacter& Owner) {
     if (!S || !Owner.Hunter.Init(Owner)) return false;
     Player = &Owner;
     Asc = CoreUObject::MakeObjectRef(S);
-    auto* Stats = S->InitAttributeSet<UCharacterBaseAttributeSet>();
-    if (!Stats) return false;
-    Stats->SetMaxHealth(150);
-    Stats->SetHealth(150);
+    if (!S->GetAttributeSet<UCharacterBaseAttributeSet>()) {
+        if (!S->InitAttributeSet<UCharacterBaseAttributeSet>()) return false;
+        auto Init = S->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass());
+        Init.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 150.f);
+        bool Applied = false;
+        S->ApplyGameplayEffectSpecToSelf(Init, &Applied);
+        if (!Applied) return false;
+    }
     if (!HunterEffects::Init(*S)) return false;
     Grant = S->GiveAbility(GA_Yado::StaticClass());
     if (!Grant.IsValid()) return false;
-    S->AddLooseGameplayTag(TAG_Character_Player);
+    if (!S->HasMatchingGameplayTag(TAG_Character_Player)) S->AddLooseGameplayTag(TAG_Character_Player);
     Owner.GetCapsuleComponent()->SetHiddenInGame(true);
     Log("equipped");
     return true;
@@ -309,8 +313,10 @@ void FHunterCombat::Interrupt() {
 void FHunterCombat::Stop() {
     if (!Ready()) return;
     Interrupt();
-    Asc->ClearAbility(Grant);
-    Asc->RemoveLooseGameplayTag(TAG_Character_Player);
+    if (Asc->GetOwner() == Player) {
+        Asc->ClearAbility(Grant);
+        Asc->RemoveLooseGameplayTag(TAG_Character_Player);
+    }
     *this = FHunterCombat{};
 }
 

@@ -1,4 +1,5 @@
 #include "Engine/ATestCharacter.h"
+#include "Asset/FAssetManager.h"
 #include "Core/Input.h"
 #include "Core/Log/Log.h"
 #include "Core/Math/FQuat.h"
@@ -109,6 +110,12 @@ namespace Engine {
 			}
 		}
 
+		if (GetPlayerState()) {
+			OnPlayerStateReady();
+			UpdateAnimationParameters();
+			return;
+		}
+
 		auto* ASC = UAbilitySystemComponent::Find(this);
 		if (!ASC && AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>())) {
 			ASC = UAbilitySystemComponent::Find(this);
@@ -122,6 +129,24 @@ namespace Engine {
 		}
 
 		UpdateAnimationParameters();
+	}
+
+	bool ATestCharacter::UsesPlayerState() const {
+		// The standalone ThirdPerson template has no Hunter loadout, even with Lab keys disabled.
+		const auto* Assets = GetWorld() ? GetWorld()->GetAssets() : nullptr;
+		std::error_code Error;
+		return !mEnableGASPlayerLab && Assets && std::filesystem::is_regular_file(
+			Assets->GetContentRoot() / FHunterPose::AssetFolder() / "Hunter_Skeleton.masset", Error);
+	}
+
+	void ATestCharacter::OnPlayerStateReady() {
+		auto* ASC = UAbilitySystemComponent::Find(this);
+		if (!ASC || !ASC->IsPlaying() || Combat.Ready()) return;
+		if (!Hunter.BeginPreview(*this)) Combat.Init(*this);
+	}
+
+	void ATestCharacter::OnPlayerStateDetached() {
+		Combat.Stop();
 	}
 
 	void ATestCharacter::Tick(float DeltaTime) {

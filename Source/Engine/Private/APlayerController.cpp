@@ -77,7 +77,8 @@ namespace Engine {
 		if (GetPawn() == InPawn) return true;
 		if (InPawn->mController.Get()) return false;
 		UWorld::FDispatchScope Scope{World};
-		if (InPawn->UsesPlayerState() && !GetPlayerState()) {
+		const bool UseState = InPawn->UsesPlayerState();
+		if (UseState && !GetPlayerState()) {
 			if (!World) return false;
 			auto* State = CoreUObject::Cast<APlayerState>(World->SpawnActor(APlayerState::StaticClass()));
 			if (!State || !State->GetAbilitySystemComponent()) return false;
@@ -86,6 +87,7 @@ namespace Engine {
 		UnPossess();
 		mPawn = InPawn;
 		InPawn->mController = this;
+		InPawn->mUsesState = UseState;
 		if (auto* State = InPawn->GetPlayerState()) {
 			auto* ASC = State->GetAbilitySystemComponent();
 			ASC->SetAvatarActor(InPawn);

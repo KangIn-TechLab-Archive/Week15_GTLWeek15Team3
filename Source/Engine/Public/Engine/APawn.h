@@ -20,6 +20,7 @@ namespace Engine {
         GENERATED_BODY()
         friend class APlayerController;
         CoreUObject::TObjectRef<APlayerController> mController;
+        bool mUsesState{};
 
     public:
         APlayerState* GetPlayerState() const;

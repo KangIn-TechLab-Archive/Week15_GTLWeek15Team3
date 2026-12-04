@@ -42,7 +42,7 @@ namespace Engine {
 
     APlayerState* APawn::GetPlayerState() const {
         auto* Controller = mController.Get();
-        return Controller && UsesPlayerState() ? Controller->GetPlayerState() : nullptr;
+        return Controller && mUsesState ? Controller->GetPlayerState() : nullptr;
     }
 
     void APawn::EndPlay() {
