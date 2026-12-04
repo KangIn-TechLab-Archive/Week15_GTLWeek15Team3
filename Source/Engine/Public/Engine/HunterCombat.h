@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Input.h"
+#include "Engine/AbilitySystem/FActiveGameplayEffect.h"
 #include "Core/Math/FVector.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
@@ -79,7 +80,11 @@ namespace Engine {
         FVector Cursor{}, Destination{}, Waypoint{};
         CoreUObject::TObjectRef<USphereComponent> Marker;
         int Requested{}, Move{}, Locomotion{}, Quick{}, Strike{-1};
-        bool CounterReady{}, Countered{}, Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
+        FActiveGameplayEffectHandle DefenseWindow, CounterBoost;
+        bool ParryAvailable() const;
+        bool Countered() const;
+        void ClearDefense();
+        bool Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
         ECombatAction Buffered{};
         FCombatBinding PendingClick{};
         float ClickAt{};

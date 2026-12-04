@@ -212,11 +212,31 @@ inline int CheckHunter() {
                 Step(73,K::J); Step(79,K::L); Expect("| 152 ");
                 Step(1,K::MouseX1); Expect("| 155 ");
             };
-            Draw();
+            static DEFINE_GAMEPLAY_TAG(OpenTag,"State.Yado.ParryOpen");
+            static DEFINE_GAMEPLAY_TAG(Boost,"State.Yado.CounterEmpowered");
+            auto Defense=[&](bool Open,bool Strong) {
+                Check(S->HasMatchingGameplayTag(OpenTag)==Open &&
+                    S->HasMatchingGameplayTag(Boost)==Strong,"defense tags");
+            };
+            Draw(); Defense(true,false);
             Check(P->Combat.TryDefend()&&!P->Combat.TryDefend(),"iai single parry");
-            Step(17); Place(1.25f); Step(26); Expect("155 COUNTER / HIT");
-            Step(1,K::B); Step(1,K::B); Draw(); Step(18);
+            Defense(false,true); Step(17); Place(1.25f); Step(26); Expect("155 COUNTER / HIT");
+            Defense(false,true);
+            Step(1,K::B); Defense(false,false); Step(1,K::B); Draw(); Step(18);
+            Defense(false,false);
             Check(!P->Combat.TryDefend(),"late iai");
+            Step(1,K::B); Step(1,K::B); Draw();
+            Step(1,K::B); Defense(false,false); Step(1,K::B);
+            for (int Gauge:{0,30}) {
+                Step(73,K::J);
+                S->GetAttributeSet<UHunterAttributeSet>()->SetSpirit(float(Gauge));
+                Step(1,K::U); Expect("| 147 ");
+                Defense(Gauge>0,false);
+                Check(P->Combat.TryDefend()==(Gauge>0),"foresight gauge");
+                Step(160); Defense(false,false);
+            }
+            Step(1,K::I); Check(P->Combat.TryDefend(),"evade");
+            Defense(false,false); Step(21); Check(!P->Combat.TryDefend(),"late evade");
             Step(1,K::B);
             auto* Attr=S->GetAttributeSet<UHunterAttributeSet>();
             Attr->SetSpirit(42); Attr->SetSpiritLevel(2); Attr->Loadout.ColorTime=33;

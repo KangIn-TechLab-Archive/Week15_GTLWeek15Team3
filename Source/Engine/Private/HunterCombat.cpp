@@ -39,6 +39,9 @@ namespace {
     DEFINE_GAMEPLAY_TAG(Yado, "Ability.Hunter.Yado");
     DEFINE_GAMEPLAY_TAG(Busy, "State.Hunter.Busy");
     DEFINE_GAMEPLAY_TAG(Graji,"Ability.Hunter.Graji");
+    DEFINE_GAMEPLAY_TAG(ParryOpen,"State.Yado.ParryOpen");
+    DEFINE_GAMEPLAY_TAG(Empowered,"State.Yado.CounterEmpowered");
+    DEFINE_GAMEPLAY_TAG(EvadeOpen,"State.Hunter.EvadeOpen");
     DEFINE_GAMEPLAY_TAG(HeadStrike,"Event.Hunter.Hammer.Head");
     DEFINE_GAMEPLAY_TAG(Buildup,"State.Hunter.Hammer.Buildup");
     DEFINE_GAMEPLAY_TAG(StunEligible,"Combat.Hammer.Stunnable");
@@ -252,6 +255,25 @@ namespace {
 
 GA_Yado::GA_Yado() { AbilityTags.AddTag(Yado); }
 GA_Graji::GA_Graji() { AbilityTags.AddTag(Graji); }
+GE_IaiParryWindow::GE_IaiParryWindow() {
+    DurationPolicy=EGameplayEffectDurationType::HasDuration;
+    DurationMagnitude=FGameplayEffectMagnitude::Constant(IaiFrames/60.f);
+    GrantedTags.AddTag(ParryOpen);
+}
+GE_ForesightWindow::GE_ForesightWindow() {
+    DurationPolicy=EGameplayEffectDurationType::HasDuration;
+    DurationMagnitude=FGameplayEffectMagnitude::Constant(ForesightFrames/60.f);
+    GrantedTags.AddTag(ParryOpen);
+}
+GE_HunterEvadeWindow::GE_HunterEvadeWindow() {
+    DurationPolicy=EGameplayEffectDurationType::HasDuration;
+    DurationMagnitude=FGameplayEffectMagnitude::Constant(EvadeFrames/60.f);
+    GrantedTags.AddTag(EvadeOpen);
+}
+GE_YadoCounterEmpowered::GE_YadoCounterEmpowered() {
+    DurationPolicy=EGameplayEffectDurationType::Infinite;
+    GrantedTags.AddTag(Empowered);
+}
 GE_GrajiBuildup::GE_GrajiBuildup() {
     DurationPolicy=EGameplayEffectDurationType::HasDuration;
     DurationMagnitude=FGameplayEffectMagnitude::Constant(12.f);
@@ -323,8 +345,11 @@ void GA_HunterMove::ActivateAbility(const FGameplayEventData*) {
     if (M==128) ASC.GetAttributeSet<UHunterAttributeSet>()->Loadout.WireCooldown=12.f;
     if (M==136) HunterEffects::Change(ASC,0,-1);
     const float Gauge = HunterEffects::Spirit(ASC);
-    C.CounterReady = M == 155 || (M == 147 && Gauge > Epsilon);
-    C.Countered = C.Landed = false;
+    auto* Window = M==155 ? GE_IaiParryWindow::StaticClass() :
+        M==147 && Gauge>Epsilon ? GE_ForesightWindow::StaticClass() :
+        Dodge(M) ? GE_HunterEvadeWindow::StaticClass() : nullptr;
+    if (Window) C.DefenseWindow=ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(Window));
+    C.Landed = false;
     C.Strike = -1;
     C.Victims.clear();
     HunterEffects::Change(ASC, M == 147 ? -Gauge : -Cost(M));
@@ -374,8 +399,8 @@ bool FHunterCombat::Locked() const { return Ready() && ((Active && Move!=Chargin
 void FHunterCombat::Finish(bool Cancelled) {
     PendingClick = {};
     if (Counter(Move)) {
-        LastResult = std::format("{} {} / {}{}", Move, Countered ? "COUNTER" : "FAIL",
-            Landed ? "HIT" : "MISS", Move != 155 ? "" : Countered ? " #63" : " #62");
+        LastResult = std::format("{} {} / {}{}", Move, Countered() ? "COUNTER" : "FAIL",
+            Landed ? "HIT" : "MISS", Move != 155 ? "" : Countered() ? " #63" : " #62");
     }
     Log(Cancelled ? "cancel" : "end");
     if (Cancelled) { Following=RepeatBasic=Whirlwind=false; NextBasic=1101; QueuedSwings=0; }
@@ -384,7 +409,8 @@ void FHunterCombat::Finish(bool Cancelled) {
     Move = Locomotion = 0;
     Age = 0;
     Victims.clear();
-    CounterReady = Countered = Landed = false;
+    ClearDefense();
+    Landed = false;
     Buffered = A::None;
 }
 void FHunterCombat::Interrupt() {
@@ -394,6 +420,7 @@ void FHunterCombat::Interrupt() {
     Following=RepeatBasic=false;
     PendingClick = {};
     if (Active) Active->CancelAbility();
+    ClearDefense();
     Buffered = A::None;
 }
 void FHunterCombat::Stop() {
@@ -528,8 +555,8 @@ int FHunterCombat::Resolve(A Button) const {
         return 101;
     case A::Weapon:
         if (Move==128) return Landed && HunterEffects::Level(*Asc.Get())>0 ? 136 : 0;
-        if (Move == 147 && Countered && Landed) return 109; // Roundslash loadout
-        if (Move == 155 && Countered) return 108;
+        if (Move == 147 && Countered() && Landed) return 109; // Roundslash loadout
+        if (Move == 155 && Countered()) return 108;
         if (Move >= 106 && Move <= 108) return Move+1;
         return 106;
     default: return 0;
@@ -744,11 +771,27 @@ void FHunterCombat::Upgrade() {
     HunterEffects::Change(*Asc.Get(),0,1);
     ColorTime = Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime = LevelSeconds;
 }
+bool FHunterCombat::Countered() const {
+    return CounterBoost.IsValid() && Asc && Asc->HasMatchingGameplayTag(Empowered);
+}
+bool FHunterCombat::ParryAvailable() const {
+    // Guard the exact motion boundary even if the ASC expires effects later this tick.
+    return Counter(Move) && DefenseWindow.IsValid() && Asc->HasMatchingGameplayTag(ParryOpen)
+        && Age*60 < (Move==147 ? ForesightFrames : IaiFrames);
+}
+void FHunterCombat::ClearDefense() {
+    if (Asc && DefenseWindow.IsValid()) Asc->RemoveActiveGameplayEffect(DefenseWindow);
+    if (Asc && CounterBoost.IsValid()) Asc->RemoveActiveGameplayEffect(CounterBoost);
+    DefenseWindow={};
+    CounterBoost={};
+}
 bool FHunterCombat::TryDefend() {
     if (!Ready() || !Active || Blocked()) return false;
-    if (Dodge(Move) && Age*60 < EvadeFrames) { Log("evade"); return true; }
-    if (!CounterReady || Countered || Age*60 >= (Move==147 ? ForesightFrames : IaiFrames)) return false;
-    Countered = true; // one incoming strike, other strikes remain live
+    if (Dodge(Move) && DefenseWindow.IsValid() && Asc->HasMatchingGameplayTag(EvadeOpen)
+        && Age*60 < EvadeFrames) { Log("evade"); return true; }
+    if (!ParryAvailable() || !Asc->RemoveActiveGameplayEffect(DefenseWindow)) return false;
+    DefenseWindow={};
+    CounterBoost=Asc->ApplyGameplayEffectSpecToSelf(Asc->MakeOutgoingSpec(GE_YadoCounterEmpowered::StaticClass()));
     if (Move==155) Upgrade();
     HunterEffects::Cue(*Asc.Get(),"Hunter.Counter",Player->GetActorLocation());
     Log("counter");
@@ -794,13 +837,13 @@ void FHunterCombat::Sweep(float From, float To) {
         const auto& Span = Info->Hits[I];
         if (!Span.End || To*60 < Span.Begin || From*60 >= Span.End) continue;
         if (Strike!=I) { Strike=I; Victims.clear(); }
-        const float Base = Move==155 && Countered ? 42.f : Span.Damage;
+        const float Base = Move==155 && Countered() ? 42.f : Span.Damage;
         const float Damage = Hammer ? Base : Base*(1.f + .1f*HunterEffects::Level(S));
         if (!StrikeTargets(*Player,A0,B0,A1,B1,Damage,Victims)) continue;
         if (!Landed) {
             if (Move>=101 && Move<=105) HunterEffects::Change(S,25);
-            if (Move==147 && Countered) HunterEffects::Change(S,100);
-            if (Move==155 && Countered) HunterEffects::Change(S,30);
+            if (Move==147 && Countered()) HunterEffects::Change(S,100);
+            if (Move==155 && Countered()) HunterEffects::Change(S,30);
             if (Move==109) Upgrade();
             if (Move==154) Regen = 10.f;
         }
@@ -908,10 +951,10 @@ Core::FString FHunterCombat::Status() const {
         Info && Age*60+.001f>=Info->Link ? "LINK" : !Active ? "Ready" : "";
     auto Result = LastResult;
     if (Counter(Move) && Active && Active->IsActive()) {
-        const bool Window = CounterReady && Age*60 < (Move==147 ? ForesightFrames : IaiFrames);
-        Result = std::format("{} {} / {}{}",Move,Countered ? "COUNTER" : Window ? "OPEN" : "FAIL",
+        const bool Window = ParryAvailable();
+        Result = std::format("{} {} / {}{}",Move,Countered() ? "COUNTER" : Window ? "OPEN" : "FAIL",
             Landed ? "HIT" : Age*60 >= Info->Hits[0].End ? "MISS" : "...",
-            Move!=155 ? "" : Countered ? " #63" : Window ? "" : " #62");
+            Move!=155 ? "" : Countered() ? " #63" : Window ? "" : " #62");
     }
     return std::format("Yado HP={:.0f} Spirit={:.0f} {} QS={} | {} {} | {}",
         S.GetAttributeSet<UCharacterBaseAttributeSet>()->GetHealth(),HunterEffects::Spirit(S),
@@ -920,7 +963,7 @@ Core::FString FHunterCombat::Status() const {
 void FHunterCombat::Log(const char* Reason) const {
     auto Pos = Player->GetActorLocation();
     MACAW_LOG(LogHunter,Log,"f={:.0f} {} move={} age={:.1f} counter={} hit={} strike={} xy=({:.3f},{:.3f}) {}",
-        Player->GetWorld()->GetTimeSeconds()*60,Reason,Move,Age*60,Countered,Landed,Strike,Pos.x,Pos.y,Status());
+        Player->GetWorld()->GetTimeSeconds()*60,Reason,Move,Age*60,Countered(),Landed,Strike,Pos.x,Pos.y,Status());
 }
 Core::FString FHunterCombat::Capture() const {
     if (!Ready()) return {};

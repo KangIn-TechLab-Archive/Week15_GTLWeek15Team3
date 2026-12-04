@@ -1,5 +1,13 @@
 # 야도·그라지 플레이어 연동 안내
 
+## 플레이어 방어 API
+
+플레이어의 방어 상태는 PlayerState ASC의 GameplayEffect와 Tag로 관리한다. GA_Yado가 발도 155에서 GE_IaiParryWindow(17/60초), 기인이 있는 간파 147에서 GE_ForesightWindow(34/60초)를 적용한다. 두 효과는 State.Yado.ParryOpen을 부여한다.
+- 적 담당자는 중복 명중을 걸러낸 뒤 피해 적용 전에 Player.Combat.TryDefend()를 타격당 한 번 호출한다. true이면 해당 피해·경직을 생략한다. false이면 기존 피해 적용 후 실제 피격 시 Combat.React()를 호출한다. 적 쪽 연결은 아직 없다.
+- 플레이어는 모션 시간과 태그를 검사하고 이번 방어 효과를 핸들로 제거한 경우에만 GE_YadoCounterEmpowered로 State.Yado.CounterEmpowered를 부여한다. 발도는 즉시 기인 승급, 반격 명중은 별도 궤적 판정이다. 시간 만료·취소는 성공이 아니다. 종료·교체 시 남은 효과를 정리한다.
+- 두 무기의 회피는 GE_HunterEvadeWindow와 State.Hunter.EvadeOpen으로 20/60초간 방어한다. 회피는 반격 강화를 부여하지 않는다.
+- 능력 발동·효과·태그·속성·큐는 GAS를 사용한다. 입력 예약, 콤보 분기, 모션·무기 궤적, 차징·후딜·벌레 재사용 시간 계산과 이동은 플레이어 C++ 로직이다.
+
 ## 해머 최신 조작
 
 - 해머 우클릭은 적 위에서도 클릭한 지면으로 이동한다. 적 선택·자동 추적·적 클릭 자동 공격은 제거했다. 이동 명령은 기본 공격·휠윈드와 예약 타격을 취소한다. 회피 중이면 회피가 끝난 뒤 이동한다.
