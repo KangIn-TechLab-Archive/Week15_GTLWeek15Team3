@@ -31,7 +31,7 @@ inline int CheckHunter() {
         Check(Physics.Initialize(),"physics runtime");
         Assets.SetPhysicsRuntime(&Physics);
         UGameInstance Session;
-        for (int Scene=0;Scene<2;++Scene) {
+        for (int Scene=-1;Scene<2;++Scene) {
             Core::FString Error;
             auto Ctx=FSceneSerializer::Load(Assets.GetContentRoot()/"Maps/DevLevel.masset",Error,&Assets,EWorldType::PIE);
             Check(bool(Ctx),Error.c_str());
@@ -61,10 +61,17 @@ inline int CheckHunter() {
                 if(P->Combat.Status().find(Text)==std::string::npos)
                     throw std::runtime_error(std::string("Expected ")+Text+" got "+P->Combat.Status());
             };
-            if(Scene) {
+            static DEFINE_GAMEPLAY_TAG(Wire,"Cooldown.Hunter.Yado.Wire");
+            static DEFINE_GAMEPLAY_TAG(WireSkill,"Ability.Hunter.Yado.Wire");
+            static DEFINE_GAMEPLAY_TAG(ChargeSkill,"Ability.Hunter.Graji.Charge");
+            FGameplayTagContainer Cooldowns; Cooldowns.AddTag(Wire);
+            auto Remaining=[&]() { return S->GetCooldownTimeRemaining(Cooldowns); };
+            if(Scene==1) {
                 Check(Session.RestorePlayerState(*State),"restore");
                 Step(); Expect("Graji"); Expect("charge=0");
                 Step(1,K::B); Expect("QS=1"); Expect("Spirit=42 Yellow");
+                Check(Remaining()>10 && Remaining()<=12,"travel cooldown");
+                Step(1,K::Y); Expect("| 0 ");
                 Step(1,K::J); Expect("101");
                 W->EndPlay(); break;
             }
@@ -72,7 +79,7 @@ inline int CheckHunter() {
             Step(1,K::B); Expect("Graji");
             auto Start=P->GetActorLocation();
             auto Goal=Start+FVector{0,3,0};
-            P->Combat.Point(Goal,false); Step(90,K::MouseLeft);
+            P->Combat.Point(Goal,false); Step(90,K::MouseRight);
             auto Delta=P->GetActorLocation()-Goal;
 
             Check(std::hypot(Delta.x,Delta.y)<.5,"ground click arrival");
@@ -80,15 +87,89 @@ inline int CheckHunter() {
             for(auto* L:W->GetActiveLevels()) for(auto& Obj:L->GetActors())
                 if(CoreUObject::Cast<AEnemyCharacter>(Obj.get())) Enemy=Obj.get();
             Check(Enemy!=nullptr,"DevLevel enemy");
-            for(int I=0;I<600 && (Enemy->GetActorLocation()-P->GetActorLocation()).Length()>6.9f;++I) Step();
+            auto Place=[&](float Distance) {
+                auto T=P->GetActorTransform();
+                T.mLocation=Enemy->GetActorLocation()-T.mRotation.ForwardVector()*Distance;
+                P->SetActorTransform(T);
+            };
+            if (Scene<0) {
+                // Isolate counter damage from the other skills' damage to this target.
+                Step(1,K::B);
+                auto Draw=[&]() {
+                    Step(73,K::J); Step(79,K::L); Expect("| 152 ");
+                    Step(1,K::MouseX1); Expect("| 155 ");
+                };
+                static DEFINE_GAMEPLAY_TAG(OpenTag,"State.Yado.ParryOpen");
+                static DEFINE_GAMEPLAY_TAG(Boost,"State.Yado.CounterEmpowered");
+                auto Defense=[&](bool Open,bool Strong) {
+                    Check(S->HasMatchingGameplayTag(OpenTag)==Open &&
+                        S->HasMatchingGameplayTag(Boost)==Strong,"defense tags");
+                };
+                Place(6.f); Draw(); Defense(true,false);
+                Check(P->Combat.View().ParryOpen,"UI window");
+                Check(P->Combat.TryDefend()&&!P->Combat.TryDefend(),"iai single parry");
+                auto* TargetASC=UAbilitySystemComponent::Find(Enemy);
+                auto* Health=TargetASC?TargetASC->GetAttributeSet<UCharacterBaseAttributeSet>():nullptr;
+                Check(Health && Health->GetHealth()>0,"live counter target");
+                const float Before=Health->GetHealth();
+                Defense(false,true);
+                Check(P->Combat.View().CounterEmpowered && !P->Combat.View().ParryOpen,"UI parry");
+                Step(16); Place(1.25f);
+                for(int I=0; I<26 && !P->Combat.View().Landed; ++I) Step();
+                Expect("155 COUNTER / HIT");
+                float Last=Health->GetHealth();
+                int Hits=0;
+                for(int Frame=1; Frame<=35; ++Frame) {
+                    Step();
+                    if(Health->GetHealth()<Last) {
+                        Check(Frame==12 || Frame==20 || Frame==27,"aftercut timing");
+                        ++Hits;
+                        Last=Health->GetHealth();
+                    }
+                }
+                Check(Hits==3,"three delayed cuts");
+                Check(Health->GetHealth()<Before,"counter damage");
+                Defense(false,true);
+                Step(1,K::B); Defense(false,false); Step(1,K::B); Draw(); Step(18);
+                Defense(false,false);
+                Check(!P->Combat.TryDefend(),"late iai");
+                Step(1,K::B); Step(1,K::B); Draw();
+                Step(1,K::B); Defense(false,false); Step(1,K::B);
+                Draw(); Check(P->Combat.TryDefend(),"parry without contact");
+                const float MissHealth=Health->GetHealth();
+                for(int I=0;I<80;++I) { Place(7.f); Step(); }
+                Check(!P->Combat.View().Landed && Health->GetHealth()==MissHealth,"miss has no cuts");
+                Step(1,K::B); Step(1,K::B);
+                for (int Gauge:{0,30}) {
+                    Step(73,K::J);
+                    S->GetAttributeSet<UHunterAttributeSet>()->SetSpirit(float(Gauge));
+                    Step(1,K::U); Expect("| 147 ");
+                    Defense(Gauge>0,false);
+                    Check(P->Combat.TryDefend()==(Gauge>0),"foresight gauge");
+                    Step(160); Defense(false,false);
+                }
+                Step(1,K::I); Check(P->Combat.TryDefend(),"evade");
+                Defense(false,false); Step(21); Check(!P->Combat.TryDefend(),"late evade");
+                W->EndPlay(); continue;
+            }
+            Place(2.f);
             P->Combat.Point(Enemy->GetActorLocation(),false);
-            Step(1,K::MouseLeft); Expect("tracking=true");
+            Step(1,K::MouseRight); Expect("walking=true"); Expect("charge=0");
+            Step(100); Expect("clip=0");
+            Place(1.4f);
+            P->Combat.Point(Enemy->GetActorLocation(),false);
+            Step(1,K::MouseLeft,1); Expect("walking=false"); Expect("clip=101");
             bool Contact=false;
-            for(int I=0;I<420&&!Contact;++I) { Step(); Contact=P->Combat.Status().find("hit=true")!=std::string::npos; }
-            Check(Contact,"target chase and contact");
+            for(int I=0;I<420&&!Contact;++I) {
+                if(I%24==0) Place(1.35f);
+                Step(); Contact=P->Combat.Status().find("hit=true")!=std::string::npos;
+            }
+            Check(Contact,"manual basic contact");
+            Step(105,K::MouseLeft,-1);
             Step(1,K::Q,1); Expect("clip=111");
             bool SpinHit=false;
             for (int I=0;I<600&&!SpinHit;++I) {
+                if (I%24==0) Place(1.4f);
                 P->Combat.Point(Enemy->GetActorLocation(),false);
                 Step();
                 SpinHit=P->Combat.Status().find("hit=true")!=std::string::npos;
@@ -98,6 +179,7 @@ inline int CheckHunter() {
             Step(1,K::B);
             S->GetAttributeSet<UHunterAttributeSet>()->SetSpiritLevel(2);
             Step(8,K::Y);
+            Check(Remaining()>11 && S->HasMatchingGameplayTag(WireSkill),"wire activation");
             // Place the test player in kick range independent of the enemy AI's random dash.
             auto Kick=P->GetActorTransform();
             Kick.mLocation=Enemy->GetActorLocation()-Kick.mRotation.ForwardVector()*.95f;
@@ -105,31 +187,39 @@ inline int CheckHunter() {
             Step(15); Expect("| 128 ");
             Step(4,K::K); Expect("| 136 "); Expect("White");
             Step(108); Expect("| 138 ");
+            Check(Remaining()<10 && S->HasMatchingGameplayTag(WireSkill),"single wire commit");
             Step(1,K::B);
+            Check(!S->HasMatchingGameplayTag(WireSkill)&&Remaining()>0,"swap preserves cooldown");
             auto Reset=[&](){ Step(1,K::B); Expect("Yado"); Step(1,K::B); Expect("Graji"); };
             Reset();
+            Step(3,K::K); Expect("clip=0");
+            Step(1,K::H); Expect("clip=134"); Reset();
+            Step(20,K::MouseLeft,1); Step(60,K::MouseX1,1); Expect("charge=1");
+            Step(1,K::MouseLeft,-1); Step(50); Step(1,K::MouseX1,-1); Expect("clip=108");
+            Reset(); Step(20,K::MouseLeft); Step(5,K::MouseX1,1); Step(65,K::MouseX1,-1);
+            Expect("clip=0"); Expect("charge=0"); Reset();
             for(int Stage=1;Stage<=3;++Stage) {
-                Step(Stage==1?10:Stage==2?53:103,K::MouseRight,1);
-                Step(1,K::MouseRight,-1);
+                Step(Stage==1?10:Stage==2?53:103,K::MouseX1,1);
+                Step(1,K::MouseX1,-1);
                 Expect(Stage==1?"clip=106":Stage==2?"clip=108":"clip=109");
                 Reset();
             }
-            Step(100,K::MouseRight,1); Step(3,K::W,1);
-            Step(1,K::MouseRight,-1); Expect("clip=110");
+            Step(100,K::MouseX1,1); Step(3,K::W,1);
+            Step(1,K::MouseX1,-1); Expect("clip=110");
             Step(1,K::W,-1); Step(76); Expect("clip=111");
             Step(1,K::MouseLeft); Expect("clip=114");
-            Reset(); Step(5,K::MouseRight,1); Step(1,K::Space); Step(1,K::MouseRight,-1);
+            Reset(); Step(5,K::MouseX1,1); Step(1,K::Space); Step(1,K::MouseX1,-1);
             Expect("clip=10"); Reset();
-            Step(4,K::MouseRight,1); Input.SetFocused(false); Step();
+            Step(4,K::MouseX1,1); Input.SetFocused(false); Step();
             Input.SetFocused(true); Step(2); Expect("charge=0"); Expect("clip=0");
-            Step(2,K::MouseRight,1); Reset(); Step(1,K::MouseRight,-1); Expect("clip=0");
+            Step(2,K::MouseX1,1); Reset(); Step(1,K::MouseX1,-1); Expect("clip=0");
             Step(1,K::W,1); Step(39,K::J); Expect("clip=104");
-            Step(1,K::W,-1); Step(1,K::J); Expect("clip=105"); Reset();
-            Step(4,K::MouseRight,1); Step(28,K::MouseRight,-1);
-            Step(1,K::J); Expect("clip=107"); Reset();
+            Step(1,K::W,-1); Step(33,K::J); Expect("clip=105"); Reset();
+            Step(4,K::MouseX1,1); Step(28,K::MouseX1,-1);
+            Step(36,K::J); Expect("clip=107"); Reset();
             for(int Branch:{0,1,2}) {
-                Step(100,K::MouseRight,1); Step(1,K::W,1);
-                Step(1,K::MouseRight,-1); Step(1,K::W,-1);
+                Step(100,K::MouseX1,1); Step(1,K::W,1);
+                Step(1,K::MouseX1,-1); Step(1,K::W,-1);
                 Step(Branch==0?53:Branch==1?125:145);
                 if (Branch!=2) Step(1,K::MouseLeft);
                 Expect(Branch==0?"clip=113":Branch==1?"clip=115":"clip=112");
@@ -168,45 +258,48 @@ inline int CheckHunter() {
             Input.SetFocused(false); Step(); Input.SetFocused(true); Step(); Expect("clip=0");
             S->RemoveLooseGameplayTag(Eligible);
             Reset();
-            Step(80,K::J); Expect("clip=0");
+            Step(72,K::J); Expect("clip=101"); Step(2); Expect("clip=0");
             Step(1,K::J); Expect("clip=102");
-            Step(54,K::J); Expect("clip=103");
+            Step(77,K::J); Expect("clip=103");
             Reset();
-            auto Place=[&](float Distance) {
-                auto T=P->GetActorTransform();
-                T.mLocation=Enemy->GetActorLocation()-T.mRotation.ForwardVector()*Distance;
-                P->SetActorTransform(T);
-            };
-            Place(1.4f);
-            P->Combat.Point(Enemy->GetActorLocation(),false);
             Step(1,K::MouseLeft); Expect("clip=101");
-            for(int Next:{102,103,101}) {
-                // Force the player out of reach through the entire recovery.
-                for(int I=0;I<92;++I) { Place(5.f); Step(); }
-                Expect("clip=0"); Expect("tracking=true");
-                Place(1.4f); Step(); Expect(("clip="+std::to_string(Next)).c_str());
-            }
+            Step(1,K::MouseLeft); Step(1,K::MouseLeft);
+            Step(69); Expect("clip=101"); Step(2); Expect("clip=102");
+            Step(76); Expect("clip=103");
+            Step(120); Expect("clip=0");
+            Step(1,K::MouseLeft,1); Expect("clip=101");
+            Step(73); Expect("clip=102");
+            Step(76); Expect("clip=103");
+            Step(68); Expect("clip=101");
+            Step(1,K::MouseRight); Expect("clip=0");
+            Step(90); Expect("clip=0");
+            Step(1,K::MouseLeft,-1);
             Step(1,K::B);
-            auto Draw=[&]() {
-                Step(73,K::J); Step(79,K::L); Expect("| 152 ");
-                Step(1,K::K); Expect("| 155 ");
-            };
-            Draw();
-            Check(P->Combat.TryDefend()&&!P->Combat.TryDefend(),"iai single parry");
-            Step(17); Place(1.25f); Step(26); Expect("155 COUNTER / HIT");
-            Step(1,K::B); Step(1,K::B); Draw(); Step(18);
-            Check(!P->Combat.TryDefend(),"late iai");
+            Step(72,K::J); Step(41,K::J); Expect("| 101 ");
+            Step(2); Expect("| 102 ");
+            Step(1,K::B); Step(1,K::B);
+            Step(60); Check(Remaining()==0,"cooldown expiry");
+            auto* Meter=S->GetAttributeSet<UHunterAttributeSet>();
+            Meter->SetSpirit(0);
+            static DEFINE_GAMEPLAY_TAG(Regen,"State.Yado.SpiritRegen");
+            S->ApplyGameplayEffectSpecToSelf(S->MakeOutgoingSpec(GE_YadoSpiritRegen::StaticClass()));
+            Check(S->HasMatchingGameplayTag(Regen),"regen active");
+            Step(610);
+            Check(!S->HasMatchingGameplayTag(Regen) && std::abs(Meter->GetSpirit()-50.f)<.01f,"regen total");
+            Step(1,K::Y); Check(Remaining()>11,"wire reactivation");
             Step(1,K::B);
             auto* Attr=S->GetAttributeSet<UHunterAttributeSet>();
             Attr->SetSpirit(42); Attr->SetSpiritLevel(2); Attr->Loadout.ColorTime=33;
-            Step(3,K::MouseRight,1);
+            Step(3,K::MouseX1,1);
+            Check(S->HasMatchingGameplayTag(ChargeSkill),"charge ability");
             auto* Next=CoreUObject::Cast<ATestCharacter>(W->SpawnActor(ATestCharacter::StaticClass()));
             Check(Next && PC->Possess(Next) && UAbilitySystemComponent::Find(Next)==S,"repossess");
-            P=Next; Step(1,K::MouseRight,-1); Expect("Graji"); Expect("charge=0");
+            P=Next; Step(1,K::MouseX1,-1); Expect("Graji"); Expect("charge=0");
+            Check(!S->HasMatchingGameplayTag(ChargeSkill),"possession cancels charge");
             Check(Session.CapturePlayerState(*State),"capture");
             W->EndPlay();
         }
-        std::cout<<"PASS DevLevel click movement, pursuit/contact, swap, charge/cancel, possession and travel\n";
+        std::cout<<"PASS DevLevel click movement, manual combo/contact, swap, charge/cancel, possession and travel\n";
         return 0;
     } catch(const std::exception& E) { std::cerr<<E.what()<<'\n'; return 1; }
 }

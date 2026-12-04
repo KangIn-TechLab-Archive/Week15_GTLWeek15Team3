@@ -1,6 +1,8 @@
 #pragma once
 
+#include <map>
 #include "Core/Input.h"
+#include "Engine/AbilitySystem/FActiveGameplayEffect.h"
 #include "Core/Math/FVector.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
@@ -27,12 +29,19 @@ namespace Engine {
         {ECombatAction::Secondary, Core::EKey::H}
     };
 
+    struct FHunterCombatView {
+        bool Ready{}, Hammer{}, ParryOpen{}, CounterEmpowered{}, Landed{}, Whirlwind{};
+        int Motion{}, ChargeStage{}, SpiritLevel{}, QuickSheath{};
+        float Spirit{}, ColorSeconds{}, WireSeconds{}, ChargeSeconds{};
+    };
+
     // Owned by the possessed character. Only the active ability drives attack time.
     class FHunterCombat {
     public:
         bool Init(ATestCharacter& Owner);
         bool Ready() const;
         bool Locked() const;
+        FHunterCombatView View() const;
         bool HammerEquipped() const { return Hammer; }
         void Point(FVector WorldPoint, bool Select);
         void Keyboard(const Core::FInput& Input, FVector Direction);
@@ -66,26 +75,40 @@ namespace Engine {
 
         ATestCharacter* Player{};
         CoreUObject::TObjectRef<UAbilitySystemComponent> Asc;
-        FGameplayAbilitySpecHandle Grant, HammerGrant;
+        std::map<const CoreUObject::UClass*, FGameplayAbilitySpecHandle> Skills;
         GA_HunterMove* Active{};
-        bool Hammer{}, Following{}, Tracking{}, SavedCursor{};
-        float Charge{}, SavedPitch{}, SavedLength{}, Repath{};
+        bool Hammer{}, Following{}, RepeatBasic{}, SavedCursor{};
+        float SavedPitch{}, SavedLength{}, Repath{};
         int ChargePose{}, Turns{};
         int NextBasic{1101};
+        int QueuedSwings{};
         float ComboGrace{};
         Core::EKey SpinKey{Core::EKey::None};
         bool Whirlwind{};
         FVector Cursor{}, Destination{}, Waypoint{};
-        CoreUObject::TObjectRef<AActor> Target;
         CoreUObject::TObjectRef<USphereComponent> Marker;
         int Requested{}, Move{}, Locomotion{}, Quick{}, Strike{-1};
-        bool CounterReady{}, Countered{}, Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
+        FActiveGameplayEffectHandle DefenseWindow, CounterBoost;
+        bool ParryAvailable() const;
+        bool Countered() const;
+        FActiveGameplayEffectHandle RegenEffect;
+        void ClearRegen();
+        void ClearDefense();
+        bool Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
         ECombatAction Buffered{};
         FCombatBinding PendingClick{};
         float ClickAt{};
         FVector ClickDirection{};
         FVector Aim{};
-        float Age{}, Rate{1}, BufferTime{}, Regen{}, ColorTime{};
+        float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};
+        struct FAfterCut {
+            CoreUObject::TObjectRef<AActor> Target;
+            FVector Offset;
+            float Damage, Elapsed{};
+            int Next{};
+        };
+        Core::TArray<FAfterCut> AfterCuts;
+        void TickAfterCuts(float Dt);
         Core::FString LastResult;
         Core::TArray<CoreUObject::TObjectRef<AActor>> Victims;
     };
