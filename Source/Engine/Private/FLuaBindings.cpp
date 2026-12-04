@@ -286,9 +286,23 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         Engine::ACharacter* Character{PathFollowing != nullptr ? CoreUObject::Cast<Engine::ACharacter>(PathFollowing->GetOwner()) : nullptr};
         return Character != nullptr ? PathFollowing->Advance(*Character, DeltaTime) : Engine::EPathFollowingStatus::Idle;
     };
-    Component["CancelPathMove"] = [](const FLuaComponentRef& Ref) {
-        if (Engine::UPathFollowingComponent* PathFollowing{CoreUObject::Cast<Engine::UPathFollowingComponent>(&Ref.Resolve())}) {
-            PathFollowing->CancelMove();
+    Component["CancelPathMove"] = [](const FLuaComponentRef& Ref, sol::optional<bool> StopCharacter) {
+        auto* PathFollowing{CoreUObject::Cast<Engine::UPathFollowingComponent>(&Ref.Resolve())};
+        if (PathFollowing == nullptr) {
+            return;
+        }
+        // 경로 재탐색 시 기존 경유점과 진행도만 해제. 새 경로로 이어 걸을 수 있도록 현재 속도 유지
+        PathFollowing->CancelMove();
+        if (!StopCharacter.value_or(false)) {
+            return;
+        }
+        // 추적 종료 시 이미 누적된 이동 입력까지 소비한 뒤 감속 대기 없이 정지
+        // 입력을 남겨 두면 속도를 0으로 만들어도 다음 이동 틱에서 다시 가속할 가능성
+        if (auto* Character{CoreUObject::Cast<Engine::ACharacter>(PathFollowing->GetOwner())}) {
+            Character->ConsumeMovementInputVector();
+            if (auto* Movement{Character->GetCharacterMovement()}) {
+                Movement->StopMovementImmediately();
+            }
         }
     };
     Component["SetAnimGraphFloat"] =[](const FLuaComponentRef& Ref, const Core::FString& Name, float Value) {

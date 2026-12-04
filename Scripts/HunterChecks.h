@@ -1,0 +1,183 @@
+#pragma once
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "PhysicsRuntime/FPhysicsRuntime.h"
+#include "PhysicsRuntimeReflection.h"
+#include "Engine/SceneSerializer.h"
+#include "Engine/FWorldContext.h"
+#include "Engine/UWorld.h"
+#include "Engine/ULevel.h"
+#include "Engine/UGameInstance.h"
+#include "Engine/APlayerController.h"
+#include "Engine/APlayerState.h"
+#include "Engine/ATestCharacter.h"
+#include "Engine/AEnemyCharacter.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
+
+namespace Game {
+inline int CheckHunter() {
+    using namespace Engine;
+    using K=Core::EKey;
+    auto Check=[](bool Ok,const char* Message) {
+        if (!Ok) throw std::runtime_error(Message);
+    };
+    try {
+        Engine::ReflectionModules::RegisterEngine();
+        Asset::FAssetManager Assets{"GTLWeek15Team3Game/Content"};
+        Engine::RegisterParticleAssetTypes(Assets);
+        PhysicsRuntime::ReflectionModules::RegisterPhysicsRuntimeTypes();
+        static PhysicsRuntime::FPhysicsRuntime Physics;
+        Check(Physics.Initialize(),"physics runtime");
+        Assets.SetPhysicsRuntime(&Physics);
+        UGameInstance Session;
+        for (int Scene=0;Scene<2;++Scene) {
+            Core::FString Error;
+            auto Ctx=FSceneSerializer::Load(Assets.GetContentRoot()/"Maps/DevLevel.masset",Error,&Assets,EWorldType::PIE);
+            Check(bool(Ctx),Error.c_str());
+            auto* W=Ctx->GetWorld();
+            W->SetPhysicsRuntime(&Physics);
+            Check(W->BeginPlay(),"world start");
+            auto* PC=W->GetFirstPlayerController();
+            auto* P=CoreUObject::Cast<ATestCharacter>(W->GetInputTarget());
+            Check(PC && P && P->Combat.Ready(),"possessed Hunter");
+            auto* State=PC->GetPlayerState();
+            auto* S=UAbilitySystemComponent::Find(P);
+            Check(State && S==State->GetAbilitySystemComponent(),"PlayerState owns ASC");
+            Core::FInput Input;
+            Input.SetFocused(true); Input.SetGameInputEnabled(true);
+            auto Step=[&](int Frames=1,K Key=K::None,int Edge=0) {
+                for(int I=0;I<Frames;++I) {
+                    Input.BeginFrame();
+                    if (!I && Key!=K::None) {
+                        Input.SetKey(Key,Edge>=0);
+                        if (!Edge) Input.SetKey(Key,false);
+                    }
+                    W->Input(Input,1.f/60);
+                    W->Tick(Core::FTime::FromBase(1.f/60));
+                }
+            };
+            auto Expect=[&](const char* Text) {
+                if(P->Combat.Status().find(Text)==std::string::npos)
+                    throw std::runtime_error(std::string("Expected ")+Text+" got "+P->Combat.Status());
+            };
+            if(Scene) {
+                Check(Session.RestorePlayerState(*State),"restore");
+                Step(); Expect("Graji"); Expect("charge=0");
+                Step(1,K::B); Expect("QS=1"); Expect("Spirit=42 Yellow");
+                Step(1,K::J); Expect("101");
+                W->EndPlay(); break;
+            }
+            Step(1,K::O); Step(1,K::J); Expect("101");
+            Step(1,K::B); Expect("Graji");
+            auto Start=P->GetActorLocation();
+            auto Goal=Start+FVector{0,3,0};
+            P->Combat.Point(Goal,false); Step(90,K::MouseLeft);
+            auto Delta=P->GetActorLocation()-Goal;
+
+            Check(std::hypot(Delta.x,Delta.y)<.5,"ground click arrival");
+            AActor* Enemy=nullptr;
+            for(auto* L:W->GetActiveLevels()) for(auto& Obj:L->GetActors())
+                if(CoreUObject::Cast<AEnemyCharacter>(Obj.get())) Enemy=Obj.get();
+            Check(Enemy!=nullptr,"DevLevel enemy");
+            for(int I=0;I<600 && (Enemy->GetActorLocation()-P->GetActorLocation()).Length()>6.9f;++I) Step();
+            P->Combat.Point(Enemy->GetActorLocation(),false);
+            Step(1,K::MouseLeft); Expect("tracking=true");
+            bool Contact=false;
+            for(int I=0;I<420&&!Contact;++I) { Step(); Contact=P->Combat.Status().find("hit=true")!=std::string::npos; }
+            Check(Contact,"target chase and contact");
+            Step(1,K::Q,1); Expect("clip=111");
+            bool SpinHit=false;
+            for (int I=0;I<600&&!SpinHit;++I) {
+                P->Combat.Point(Enemy->GetActorLocation(),false);
+                Step();
+                SpinHit=P->Combat.Status().find("hit=true")!=std::string::npos;
+            }
+            Check(SpinHit,"whirlwind contact");
+            Step(1,K::Q,-1);
+            Step(1,K::B);
+            S->GetAttributeSet<UHunterAttributeSet>()->SetSpiritLevel(2);
+            Step(8,K::Y);
+            // Place the test player in kick range independent of the enemy AI's random dash.
+            auto Kick=P->GetActorTransform();
+            Kick.mLocation=Enemy->GetActorLocation()-Kick.mRotation.ForwardVector()*.95f;
+            P->SetActorTransform(Kick);
+            Step(15); Expect("| 128 ");
+            Step(4,K::K); Expect("| 136 "); Expect("White");
+            Step(108); Expect("| 138 ");
+            Step(1,K::B);
+            auto Reset=[&](){ Step(1,K::B); Expect("Yado"); Step(1,K::B); Expect("Graji"); };
+            Reset();
+            for(int Stage=1;Stage<=3;++Stage) {
+                Step(Stage==1?10:Stage==2?53:103,K::MouseRight,1);
+                Step(1,K::MouseRight,-1);
+                Expect(Stage==1?"clip=106":Stage==2?"clip=108":"clip=109");
+                Reset();
+            }
+            Step(100,K::MouseRight,1); Step(3,K::W,1);
+            Step(1,K::MouseRight,-1); Expect("clip=110");
+            Step(1,K::W,-1); Step(76); Expect("clip=111");
+            Step(1,K::MouseLeft); Expect("clip=114");
+            Reset(); Step(5,K::MouseRight,1); Step(1,K::Space); Step(1,K::MouseRight,-1);
+            Expect("clip=10"); Reset();
+            Step(4,K::MouseRight,1); Input.SetFocused(false); Step();
+            Input.SetFocused(true); Step(2); Expect("charge=0"); Expect("clip=0");
+            Step(2,K::MouseRight,1); Reset(); Step(1,K::MouseRight,-1); Expect("clip=0");
+            Step(1,K::W,1); Step(39,K::J); Expect("clip=104");
+            Step(1,K::W,-1); Step(1,K::J); Expect("clip=105"); Reset();
+            Step(4,K::MouseRight,1); Step(28,K::MouseRight,-1);
+            Step(1,K::J); Expect("clip=107"); Reset();
+            for(int Branch:{0,1,2}) {
+                Step(100,K::MouseRight,1); Step(1,K::W,1);
+                Step(1,K::MouseRight,-1); Step(1,K::W,-1);
+                Step(Branch==0?53:Branch==1?125:145);
+                if (Branch!=2) Step(1,K::MouseLeft);
+                Expect(Branch==0?"clip=113":Branch==1?"clip=115":"clip=112");
+                Reset();
+            }
+            auto Open=P->GetActorTransform();
+            Open.mLocation=Start;
+            P->SetActorTransform(Open);
+            auto Pivot=P->GetActorLocation();
+            P->Combat.Point(Pivot+FVector{0,5,0},false);
+            Step(125,K::Q,1); Expect("clip=111");
+            Check(P->GetActorLocation().y>Pivot.y+1,"whirlwind forward");
+            Pivot=P->GetActorLocation();
+            P->Combat.Point(Pivot+FVector{0,-5,0},false);
+            Step(100); Expect("clip=111");
+            Check(P->GetActorTransform().mRotation.ForwardVector().y<-.9f,"whirlwind steering");
+            Step(25,K::Q,-1); Expect("clip=112"); Reset();
+            Step(80,K::MouseX2,1); Step(6,K::MouseLeft); Expect("clip=115");
+            Reset(); Step(30); Expect("clip=0"); Step(1,K::MouseX2,-1);
+            Step(8,K::Q,1); Step(1,K::Space); Step(90); Expect("clip=0");
+            Step(1,K::Q,-1);
+            // Exercise the same buildup path on the player ASC, without modifying enemies.
+            static DEFINE_GAMEPLAY_TAG(Eligible,"Combat.Hammer.Stunnable");
+            static DEFINE_GAMEPLAY_TAG(Stacks,"State.Hunter.Hammer.Buildup");
+            auto Head=[&](){ HunterEffects::AddHeadStrike(*S,*S); };
+            Head(); Check(!S->GetTagCount(Stacks),"immune");
+            S->AddLooseGameplayTag(Eligible);
+            Head(); Step(730); Check(!S->GetTagCount(Stacks),"expiry");
+            Step(8,K::Q,1); Head(); Head();
+            Check(S->GetTagCount(Stacks)==2,"two stacks");
+            Head(); Step(); Expect("clip=0");
+            Check(!S->GetTagCount(Stacks)&&S->HasMatchingGameplayTag(TAG_Character_State_Stunned),"stun");
+            Head(); Step(160); Expect("clip=0");
+            Check(!S->GetTagCount(Stacks)&&!S->HasMatchingGameplayTag(TAG_Character_State_Stunned),"recovery");
+            Step(1,K::Q,-1); Step(8,K::Q,1); Expect("clip=111");
+            Input.SetFocused(false); Step(); Input.SetFocused(true); Step(); Expect("clip=0");
+            S->RemoveLooseGameplayTag(Eligible);
+            auto* Attr=S->GetAttributeSet<UHunterAttributeSet>();
+            Attr->SetSpirit(42); Attr->SetSpiritLevel(2); Attr->Loadout.ColorTime=33;
+            Step(3,K::MouseRight,1);
+            auto* Next=CoreUObject::Cast<ATestCharacter>(W->SpawnActor(ATestCharacter::StaticClass()));
+            Check(Next && PC->Possess(Next) && UAbilitySystemComponent::Find(Next)==S,"repossess");
+            P=Next; Step(1,K::MouseRight,-1); Expect("Graji"); Expect("charge=0");
+            Check(Session.CapturePlayerState(*State),"capture");
+            W->EndPlay();
+        }
+        std::cout<<"PASS DevLevel click movement, pursuit/contact, swap, charge/cancel, possession and travel\n";
+        return 0;
+    } catch(const std::exception& E) { std::cerr<<E.what()<<'\n'; return 1; }
+}
+}

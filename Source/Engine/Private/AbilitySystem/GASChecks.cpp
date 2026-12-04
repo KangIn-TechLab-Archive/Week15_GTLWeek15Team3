@@ -12,6 +12,12 @@
 #include "CoreUObject/Reflection/UClass.h"
 #include "Asset/FAssetManager.h"
 #include "Engine/ATestCharacter.h"
+#include "Engine/APlayerController.h"
+#include "Engine/APlayerState.h"
+#include "Engine/UGameInstance.h"
+#include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"
+#include "Core/Input.h"
 #include "Engine/AActor.h"
 #include "Engine/Particles/ParticleAssets.h"
 #include "Engine/FWorldContext.h"
@@ -455,6 +461,112 @@ namespace Engine {
         return true;
     }
 
+    static bool CheckPlayerTravel(bool Hunter) {
+        Asset::FAssetManager Assets{"GTLWeek15Team3Game/Content"};
+        if (Hunter && !std::filesystem::exists(Assets.GetContentRoot() / FHunterPose::AssetFolder() / "Hunter_Skeleton.masset")) {
+            std::puts("[GAS] Hunter travel SKIP local Hunter assets unavailable");
+            return true;
+        }
+        UGameInstance Session;
+        FGameplayTagContainer Cooldown;
+        Cooldown.AddTag(TAG_Demo_Cooldown_Attack_Slash);
+        const auto Yado = FGameplayTag::Find("Ability.Hunter.Yado");
+        FGameplayAbilitySpecHandle Original;
+        for (int Scene = 0; Scene < 3; ++Scene) {
+            FWorldContext Context{EWorldType::PIE};
+            auto* World = Context.GetWorld();
+            if (Hunter) World->SetAssets(&Assets);
+            auto* PC = static_cast<APlayerController*>(World->SpawnActor(APlayerController::StaticClass()));
+            APawn* Initial = nullptr;
+            if (Scene != 1) {
+                Initial = static_cast<APawn*>(World->SpawnActor(Hunter ? ATestCharacter::StaticClass() : APawn::StaticClass()));
+                GAS_CHECK(PC && Initial && PC->Possess(Initial));
+            }
+            GAS_CHECK(PC && World->BeginPlay());
+            auto* State = PC->EnsurePlayerState();
+            GAS_CHECK(State);
+            auto* ASC = State->GetAbilitySystemComponent();
+            GAS_CHECK(ASC && ASC->IsPlaying());
+            if (Scene) {
+                GAS_CHECK(Session.RestorePlayerState(*State));
+                GAS_CHECK(!Session.RestorePlayerState(*State));
+            }
+            auto Spawn = [&]() {
+                return static_cast<APawn*>(World->SpawnActor(Hunter ? ATestCharacter::StaticClass() : APawn::StaticClass()));
+            };
+            auto* First = Initial ? Initial : Spawn();
+            GAS_CHECK(First && PC->Possess(First) && UAbilitySystemComponent::Find(First) == ASC);
+            auto* Stats = ASC->InitAttributeSet<UCharacterBaseAttributeSet>();
+            auto* Resources = ASC->InitAttributeSet<UHunterAttributeSet>();
+            GAS_CHECK(Stats && Resources);
+            auto Attack = [&]() {
+                Core::FInput Input;
+                Input.SetFocused(true);
+                Input.SetGameInputEnabled(true);
+                Input.BeginFrame();
+                Input.SetKey(Core::EKey::J, true);
+                World->Input(Input, 1.f / 60.f);
+                return ASC->IsAbilityActive(Yado);
+            };
+            if (Scene == 2) {
+                GAS_CHECK(Stats->GetHealth() == 0 && ASC->HasMatchingGameplayTag(TAG_State_Dead));
+                GAS_CHECK(!Hunter || !Attack());
+                World->EndPlay();
+                break;
+            }
+            if (!Scene) {
+                GAS_CHECK(!Hunter || Stats->GetHealth() == 150.f);
+                Stats->SetMaxHealth(180.f);
+                Stats->SetHealth(75.f);
+                GAS_CHECK(ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass()).IsValid());
+                GAS_CHECK(ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_Demo_SlashCooldown::StaticClass())).IsValid());
+                World->Tick(Core::FTime::FromBase(1.f));
+                Resources->SetSpirit(42.f);
+                Resources->SetSpiritLevel(2.f);
+                if (Hunter) {
+                    GAS_CHECK(Attack());
+                    Original = ASC->FindAbilitySpecByTag(Yado)->Handle;
+                }
+                auto* Second = Spawn();
+                GAS_CHECK(Second && PC->Possess(Second));
+                GAS_CHECK(!First->GetPlayerState() && ASC->GetAvatarActor() == Second && !ASC->IsAbilityActive(Yado));
+                GAS_CHECK(!Hunter || ASC->FindAbilitySpecByTag(Yado)->Handle == Original);
+                GAS_CHECK(Session.CapturePlayerState(*State));
+                Session.DiscardPlayerState();
+                GAS_CHECK(!Session.RestorePlayerState(*State));
+            }
+            GAS_CHECK(Stats->GetHealth() == 75 && Stats->GetMaxHealth() == 180);
+            GAS_CHECK(Resources->GetSpirit() == 42 && Resources->GetSpiritLevel() == 2);
+            GAS_CHECK(std::abs(ASC->GetCooldownTimeRemaining(Cooldown) - 2.f) < 0.001f);
+            GAS_CHECK(ASC->HasMatchingGameplayTag(TAG_Demo_Cooldown_Attack_Slash));
+            const auto Probe = ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
+            GAS_CHECK(ASC->TryActivateAbility(Probe) == EAbilityActivationResult::OnCooldown);
+            if (Hunter) {
+                GAS_CHECK(ASC->GetTagCount(TAG_Character_Player) == 1 && Attack());
+                GAS_CHECK(!Scene || ASC->FindAbilitySpecByTag(Yado)->Handle != Original);
+            }
+            if (Scene) {
+                World->Tick(Core::FTime::FromBase(2.f));
+                GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Demo_Cooldown_Attack_Slash));
+                auto Damage = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+                Damage.SetSetByCallerMagnitude(TAG_Data_Damage, 100.f);
+                bool AvatarDeath = false;
+                auto& Events = ASC->GetGameplayEventDelegate(TAG_Event_Death);
+                const auto Listener = Events.Add([&](const FGameplayEventData& Event) {
+                    AvatarDeath = Event.Target.Get() == First && Event.Instigator.Get() == First;
+                });
+                ASC->ApplyGameplayEffectSpecToSelf(Damage);
+                Events.Remove(Listener);
+                GAS_CHECK(AvatarDeath);
+            }
+            GAS_CHECK(Session.CapturePlayerState(*State));
+            World->EndPlay();
+        }
+        std::puts(Hunter ? "[GAS] Hunter travel PASS J -> GA_Yado on replacement and restored pawn"
+                         : "[GAS] Player travel PASS HP 75/180 Spirit 42/2 cooldown 3->2->0 dead HP 0");
+        return true;
+    }
+
     bool RunGASGraphChecks();
     bool RunGASLifetimeChecks();
     bool RunGASCueChecks();
@@ -462,7 +574,7 @@ namespace Engine {
 
     bool RunGASSelfTests() {
         return RunGameplayTagSelfTest() && CheckAttributeChanges() && CheckInstant() && CheckInstant() &&
-               CheckCharacterBase() && FLuaRuntime::CheckGASBindings() && CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
+               CheckPlayerTravel(false) && CheckPlayerTravel(true) && CheckCharacterBase() && FLuaRuntime::CheckGASBindings() && CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
                CheckAbility(60) && CheckAbility(64) && CheckDeath() && RunGASGraphChecks() &&
                RunGASLifetimeChecks() && RunGASCueChecks() && RunGASAudioChecks();
     }

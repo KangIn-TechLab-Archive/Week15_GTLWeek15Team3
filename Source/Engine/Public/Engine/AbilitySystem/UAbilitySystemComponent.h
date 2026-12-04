@@ -23,6 +23,15 @@ namespace Engine {
         void EndPlay() override;
         void Tick(float DeltaTime) override;
         bool IsPlaying() const;
+        AActor* GetAvatarActor() const;
+        void SetAvatarActor(AActor* Avatar);
+        Uint64 AvatarRevision() const { return mAvatarRevision; }
+        CoreUObject::TDelegate<> OnAvatarDetached;
+    private:
+        Uint64 mAvatarRevision{};
+        bool mExplicitAvatar{};
+        CoreUObject::TObjectRef<AActor> mAvatar;
+    public:
         static UAbilitySystemComponent* Find(const AActor* Actor);
 
         template<class T> T* GetAttributeSet() const {
@@ -88,6 +97,7 @@ namespace Engine {
 
     private:
         friend class UGameplayAbility;
+        friend class UGameInstance;
         Core::TArray<FGameplayAbilitySpec> mAbilitySpecs;
         std::unordered_map<FGameplayTag, Core::TArray<FGameplayAbilitySpecHandle>> mEventTriggeredAbilities;
         std::unordered_map<Core::FString, FGameplayAbilitySpecHandle> mAnimatingAbility;

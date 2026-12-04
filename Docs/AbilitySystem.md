@@ -1734,7 +1734,7 @@ Ability는 그래프 변수 `WantsAttack`으로 공격 동작을 요청한다. �
         const auto Tag = FGameplayTag::Find(NotifyName);
         if (!Tag.IsValid()) return;
         FGameplayEventData Data;
-        Data.Instigator = CoreUObject::MakeObjectRef(GetOwner());
+        Data.Instigator = CoreUObject::MakeObjectRef(GetAvatarActor());
         Data.Target = Data.Instigator;
         HandleGameplayEvent(Tag, Data);
     }
@@ -2073,7 +2073,7 @@ namespace Engine {
             !Data.Target.HasMatchingGameplayTag(TAG_State_Dead)) {
             FGameplayEventData Event;
             Event.Instigator = Data.EffectSpec.Instigator;
-            Event.Target = CoreUObject::MakeObjectRef(GetOwningActor());
+            Event.Target = CoreUObject::MakeObjectRef(Data.Target.GetAvatarActor());
             Event.EventMagnitude = Damage;
             Data.Target.AddLooseGameplayTag(TAG_State_Dead);
             Data.Target.HandleGameplayEvent(TAG_Event_Death, Event);
@@ -2206,6 +2206,25 @@ namespace Engine {
 6. **사망 후처리**　전투 시작 전에 대상 ASC의 `GetGameplayEventDelegate(TAG_Event_Death)`에 콜백을 등록한다. 이때 이미 State.Dead가 붙어 있으므로 보스는 클리어, 잡몹은 제거를 처리한다. 공격 취소와 늦은 Notify 무시도 각 파트가 연결한다.
 
 7. **판단과 패턴**　Ability는 C++로 만들고 보스·몬스터의 요청 시점과 패턴은 Lua로 작성한다. [05 · Lua에서 GAS 사용하기](#lua-gas)를 참고한다.
+
+<a id="player-travel"></a>
+
+## Hunter 플레이어의 Pawn 교체와 씬 전환
+
+Controller는 기존대로 입력을 Pawn에 전달한다. Hunter의 ASC는 PlayerState가 소유하고 빙의한 Pawn이 Avatar가 된다. 캐릭터 코드에서는 `UAbilitySystemComponent::Find(Pawn)`, 상태 코드에서는 `State->GetAbilitySystemComponent()`로 접근한다. Player Lab과 Hunter 에셋이 없는 ThirdPerson 템플릿은 로컬 ASC를 사용한다.
+
+**같은 월드**에서는 `Controller->Possess(NewPawn)`만 호출한다. 이전 공격을 취소하고 Notify와 지속 Cue를 새 Pawn에 연결한다. 기존 ASC와 GA_Yado 핸들은 유지한다. 이전 Avatar에서 얻은 Lua ASC 핸들과 구독은 새 Pawn에서 다시 얻는다.
+
+**다른 월드**로 이동할 때는 씬 로더가 아래 순서를 연결해야 한다. API는 세션의 GameInstance 하나를 공유하는 로컬 플레이어 한 명을 대상으로 한다.
+
+1. 입력을 멈추고 기존 월드 EndPlay 전에 `Session->CapturePlayerState(*OldController->GetPlayerState())`를 호출한다. Controller와 State가 유효한지 먼저 확인한다. 실패하면 이동을 중단한다.
+2. 새 월드 BeginPlay 후 `NewController->EnsurePlayerState()`로 상태를 얻는다. 새 ASC가 플레이 중이고 활성 GE가 없는 시점에 `Session->RestorePlayerState(*State)`를 호출한다. 복원 성공은 스냅샷을 한 번 소비한다.
+3. 새 Pawn을 빙의하고 입력과 UI를 연결한다. 이미 자동 빙의했다면 첫 전투·입력 전에 복원한다. 복원 후 초기화 GE를 다시 적용하지 않는다.
+4. 로딩을 취소하면 `Session->DiscardPlayerState()`로 임시 데이터를 버린다. 복원 성공 전까지 기존 월드를 유지하고 실패 시 기존 입력을 재개하는 것은 로더의 책임이다.
+
+저장 대상은 Health·MaxHealth·Spirit·SpiritLevel의 Base, 사망 Tag, 부여한 Ability의 Cooldown GE 남은 시간이다. Cooldown은 클래스 기본 정의를 쓰는 비주기 유한 GE만 넘기며 로딩 중에는 시간이 줄지 않는다. 일반 버프·입력 버퍼·Actor 참조·구독·핸들은 넘기지 않는다. Health 0도 복원한다. 새 ASC에서 GA_Yado와 Character.Player를 다시 연결한다.
+
+검사 예시는 `Source/Engine/Private/AbilitySystem/GASChecks.cpp`의 `CheckPlayerTravel`에 있다. 로컬 Hunter 에셋이 없으면 기본 상태 전환 검사만 실행한다.
 
 ## 첫 통합에서 함께 확인할 것
 

@@ -830,8 +830,6 @@ namespace Engine {
 		}
 
 		NextWorld->mIncomingPlayerStartTag = PlayerStartTag;
-		TransitionState.mLastScenePath = PreviousScenePath;
-		TransitionState.mCurrentScenePath = ScenePath;
 		++mWorldGeneration;
 
 		if (GameInstance != nullptr) {
@@ -850,6 +848,10 @@ namespace Engine {
 			return false;
 		}
 
+		// 목적지 월드를 붙인 뒤에도 BeginPlay 또는 요청된 활성 카메라 검사에서 실패 가능
+		// Playing 상태와 카메라 조건을 통과한 뒤 경로를 확정해 실패 시 출발 씬 경로 보존
+		TransitionState.mLastScenePath = PreviousScenePath;
+		TransitionState.mCurrentScenePath = ScenePath;
 		MACAW_LOG(LogEngine, Log, "[SceneTransition] Destination BeginPlay");
 
 		if (RestorePaused) {
@@ -1152,6 +1154,16 @@ namespace Engine {
 					LoadingScreen->HideLoadingImmediate();
 				}
 
+				// 목적지 월드가 이미 붙었다면 비어 있는 컨텍스트를 사용하는 출발 씬 복구 전에 먼저 분리
+				// 복구 경로가 있고 엔진이 종료 중이 아닐 때만 실패한 월드를 종료한 뒤 같은 컨텍스트에서 출발 씬 재로딩
+				if (Context->GetWorld() != nullptr && !PreviousScenePath.empty() && !mShutdownRequested) {
+					auto FailedWorld{Context->DetachWorld()};
+					// 분리된 월드의 종료 콜백도 엔진이 처리 중임을 IsDispatching에 알리기 위한 갱신 상태 유지
+					mUpdating = true;
+					FailedWorld->Shutdown();
+					FailedWorld.reset();
+					mUpdating = false;
+				}
 				if (Context->GetWorld() == nullptr) {
 					TryRestorePreviousScene(*Context, TargetWorldType, PreviousScenePath);
 				}

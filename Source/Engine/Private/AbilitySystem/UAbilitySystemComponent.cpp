@@ -1,6 +1,8 @@
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 
-#include "Engine/AActor.h"
+#include "Engine/APawn.h"
+#include "Engine/APlayerState.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
 #include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/UWorld.h"
@@ -15,10 +17,45 @@ namespace Engine {
 
     UAbilitySystemComponent* UAbilitySystemComponent::Find(const AActor* Actor) {
         if (!Actor || Actor->IsPendingDestroy()) return nullptr;
+        // Spatial queries must not hit the state actor as a second combatant.
+        if (Actor->IsA<APlayerState>()) return nullptr;
+        if (auto* Pawn = CoreUObject::Cast<APawn>(Actor))
+            if (auto* State = Pawn->GetPlayerState()) return State->GetAbilitySystemComponent();
         for (const auto& Component : Actor->GetComponents()) {
             if (Component->IsA<UAbilitySystemComponent>()) return static_cast<UAbilitySystemComponent*>(Component.get());
         }
         return nullptr;
+    }
+
+    AActor* UAbilitySystemComponent::GetAvatarActor() const {
+        return mExplicitAvatar ? mAvatar.Get() : GetOwner();
+    }
+
+    void UAbilitySystemComponent::SetAvatarActor(AActor* Avatar) {
+        if (Avatar && (Avatar->IsPendingDestroy() || Avatar->GetWorld() != GetWorld())) return;
+        auto* Old = GetAvatarActor();
+        if (Old == Avatar && mExplicitAvatar) return;
+        UWorld::FDispatchScope Scope{GetWorld()};
+        FScopedEffectLock Lock{*this};
+        auto Relay = [&](EGameplayCueEvent Event) {
+            const auto Snapshot = mActiveEffects;
+            for (const auto& Effect : Snapshot)
+                if (!Effect.bPendingRemove && FindActiveEffect(Effect.Handle))
+                    InvokeGameplayCues(Effect.Spec, Effect.Handle, Event);
+        };
+        if (Old && IsPlaying()) {
+            CancelAbilities();
+            Old->GetOnAnimNotify().RemoveAll(this);
+            Relay(EGameplayCueEvent::Removed);
+        }
+        ++mAvatarRevision;
+        OnAvatarDetached.Broadcast();
+        mExplicitAvatar = true;
+        mAvatar = CoreUObject::MakeObjectRef(Avatar);
+        if (Avatar && IsPlaying()) {
+            Avatar->GetOnAnimNotify().AddDynamic(this, &UAbilitySystemComponent::HandleAnimNotify);
+            Relay(EGameplayCueEvent::WhileActive);
+        }
     }
 
     bool UAbilitySystemComponent::IsPlaying() const {
@@ -28,13 +65,16 @@ namespace Engine {
     void UAbilitySystemComponent::BeginPlay() {
         if (mState == EState::Playing) return;
         mState = EState::Playing;
-        GetOwner()->GetOnAnimNotify().AddDynamic(this, &UAbilitySystemComponent::HandleAnimNotify);
+        if (auto* Avatar = GetAvatarActor()) Avatar->GetOnAnimNotify().AddDynamic(this, &UAbilitySystemComponent::HandleAnimNotify);
         for (auto& Set : mAttributeSets) InitializeSet(*Set);
     }
 
     void UAbilitySystemComponent::EndPlay() {
         if (mState != EState::Playing) return;
         mState = EState::EndingPlay;
+        ++mAvatarRevision;
+        OnAvatarDetached.Broadcast();
+        OnAvatarDetached.Clear();
         CancelAbilities();
         {
             FScopedEffectLock Lock{*this};
@@ -42,7 +82,7 @@ namespace Engine {
                 RemoveActiveGameplayEffect(mActiveEffects[I].Handle);
             }
         }
-        GetOwner()->GetOnAnimNotify().RemoveAll(this);
+        if (auto* Avatar = GetAvatarActor()) Avatar->GetOnAnimNotify().RemoveAll(this);
         mEventTriggeredAbilities.clear();
         mAbilitySpecs.clear();
         mAnimatingAbility.clear();

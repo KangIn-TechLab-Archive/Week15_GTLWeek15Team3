@@ -1,4 +1,5 @@
 #include "Engine/ATestCharacter.h"
+#include "Asset/FAssetManager.h"
 #include "Core/Input.h"
 #include "Core/Log/Log.h"
 #include "Core/Math/FQuat.h"
@@ -12,6 +13,7 @@
 #include "Engine/AbilitySystem/Examples/DemoPlayerLab.h"
 #include "Engine/AbilitySystem/Examples/GA_Demo_Death.h"
 #include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"
+#include "Engine/AbilitySystem/Examples/GA_FieldJab.h"
 #include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
@@ -109,17 +111,50 @@ namespace Engine {
 			}
 		}
 
+		if (GetPlayerState()) {
+			OnPlayerStateReady();
+			UpdateAnimationParameters();
+			return;
+		}
+
 		auto* ASC = UAbilitySystemComponent::Find(this);
 		if (!ASC && AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>())) {
 			ASC = UAbilitySystemComponent::Find(this);
 		}
-		if (ASC && ASC->InitAttributeSet<UDemoAttributeSet>()) {
-			ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
-			ASC->GiveAbility(GA_Demo_Death::StaticClass());
-			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
+		const bool Player = GetWorld() && GetWorld()->GetInputTarget() == this;
+		if (Player && !mEnableFieldJab && !mEnableGASPlayerLab && !Hunter.BeginPreview(*this)) {
+			Combat.Init(*this);
 		}
 
+		if (ASC && !Combat.Ready() && ASC->InitAttributeSet<UDemoAttributeSet>()) {
+			ASC->GiveAbility(mEnableFieldJab
+				? GA_FieldJab::StaticClass()
+				: GA_Demo_MeleeSlash::StaticClass());
+			ASC->GiveAbility(GA_Demo_Death::StaticClass());
+
+			if (mEnableGASPlayerLab) {
+				SetupDemoPlayerLab(*ASC);
+			}
+		}
 		UpdateAnimationParameters();
+	}
+
+	bool ATestCharacter::UsesPlayerState() const {
+		// The standalone ThirdPerson template has no Hunter loadout, even with Lab keys disabled.
+		const auto* Assets = GetWorld() ? GetWorld()->GetAssets() : nullptr;
+		std::error_code Error;
+		return !mEnableGASPlayerLab && Assets && std::filesystem::is_regular_file(
+			Assets->GetContentRoot() / FHunterPose::AssetFolder() / "Hunter_Skeleton.masset", Error);
+	}
+
+	void ATestCharacter::OnPlayerStateReady() {
+		auto* ASC = UAbilitySystemComponent::Find(this);
+		if (!ASC || !ASC->IsPlaying() || Combat.Ready()) return;
+		if (!Hunter.BeginPreview(*this)) Combat.Init(*this);
+	}
+
+	void ATestCharacter::OnPlayerStateDetached() {
+		Combat.Stop();
 	}
 
 	void ATestCharacter::Tick(float DeltaTime) {
@@ -135,19 +170,22 @@ namespace Engine {
 		}
 
 		UpdateAnimationParameters();
+		Hunter.TickPreview(DeltaTime);
+		Combat.Tick(DeltaTime);
 	}
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
 
-		if (auto* ASC = UAbilitySystemComponent::Find(this)) {
+		if (auto* ASC = UAbilitySystemComponent::Find(this); ASC && !Combat.Ready()) {
 			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
 			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
+				// 입력 시점에는 능력만 시작. 빗맞음과 명중은 손이 뻗는 타격 알림 시점에 판정하므로 아래 로그는 활성화 결과
 				const auto Result = ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee);
 				if (Result == EAbilityActivationResult::CannotAffordCost) {
 					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: CannotAffordCost (insufficient mana)");
 				} else {
-					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: {}", ToString(Result));
+					MACAW_LOG(LogCharacterAbilities, Log, "{}: {}", mEnableFieldJab ? "GA_FieldJab" : "GA_Demo_MeleeSlash", ToString(Result));
 				}
 				if (mEnableGASPlayerLab) LogDemoPlayerLabStats(ASC, "F");
 			}
@@ -156,7 +194,7 @@ namespace Engine {
 		Engine::USpringArmComponent* Boom{GetCameraBoom()};
 		const FVector2 MouseDelta{Input.GetMouseDelta(Core::EInputRoute::Game)};
 
-		if (Boom != nullptr) {
+		if (Boom != nullptr && !Combat.HammerEquipped()) {
 			if (std::fabs(MouseDelta.x) > 0.0001f) {
 				Boom->AddControlYawInput(MouseDelta.x * mLookSensitivity);
 			}
@@ -214,32 +252,37 @@ namespace Engine {
 			Movement->SetMaxWalkSpeed(TargetSpeed);
 		}
 
+		FVector MoveDirection{};
 		if (HasMoveInput && !mDancing) {
 			const float CameraYaw{Boom != nullptr ? Boom->GetControlRotation().yaw : FRotator{GetActorTransform().mRotation}.yaw};
 			const float YawRadians{CameraYaw * DegreesToRadians};
 			const FVector Forward{std::cos(YawRadians), std::sin(YawRadians), 0.0f};
 			const FVector Right{-Forward.y, Forward.x, 0.0f};
-			FVector MoveDirection{Forward * ForwardInput + Right * RightInput};
+			MoveDirection = Forward * ForwardInput + Right * RightInput;
 
 			if (MoveDirection.LengthSquared() > 1.0f) {
 				MoveDirection = MoveDirection.Normalized();
 			}
 
-			AddMovementInput(MoveDirection, 1.0f);
 		}
+		Combat.Keyboard(Input, MoveDirection);
+		if (Combat.Locked()) { StopJumping(); return; }
+		if (HasMoveInput && !mDancing) AddMovementInput(MoveDirection, 1.0f);
 
-		if (Input.WasPressed(Core::EKey::Space, Core::EInputRoute::Game)) {
+		const auto JumpKey = Combat.Ready() ? Core::EKey::V : Core::EKey::Space;
+		if (Input.WasPressed(JumpKey, Core::EInputRoute::Game)) {
 			mCrouching = false;
 			mDancing = false;
 			Jump();
 		}
 
-		if (Input.WasReleased(Core::EKey::Space, Core::EInputRoute::Game)) {
+		if (Input.WasReleased(JumpKey, Core::EInputRoute::Game)) {
 			StopJumping();
 		}
 	}
 
 	void ATestCharacter::EndPlay() {
+		Combat.Stop();
 		mCrouching = false;
 		mDancing = false;
 		Engine::ACharacter::EndPlay();
