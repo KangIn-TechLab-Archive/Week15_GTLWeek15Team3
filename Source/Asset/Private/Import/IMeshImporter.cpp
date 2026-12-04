@@ -157,7 +157,13 @@ namespace Asset {
     /**
      * @brief 원본 메시 파일을 읽어 정점·삼각형·재질 슬롯과 텍스처 참조를 수집하고 스킨 가중치 수를 정리합니다.
      */
-    bool Asset::IMeshImporter::Import(Asset::FMeshImportResult& Result, Core::FString& Error) {
+    void Asset::IMeshImporter::ReportProgress(std::string_view Message, float Fraction) const {
+        if (mProgress) {
+            mProgress(Message, Fraction);
+        }
+    }
+
+    bool Asset::IMeshImporter::Import(Asset::FMeshImportResult& Result, Core::FString& Error, std::function<void(std::string_view, float)> Progress) {
         Error.clear();
 
         if (mImportStarted) {
@@ -167,6 +173,7 @@ namespace Asset {
         }
 
         mImportStarted = true;
+        mProgress = std::move(Progress);
 
         if (mSourcePath.empty()) {
             Error = "A mesh source path is required";
@@ -198,6 +205,7 @@ namespace Asset {
             return false;
         }
 
+        ReportProgress("Validating imported data");
         auto& Meshes{mResult.GetMeshes()};
         std::erase_if(Meshes, [](const Asset::FMeshImportMesh& Mesh) {
             return Mesh.GetMeshData().GetPositions().empty();

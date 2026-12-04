@@ -617,7 +617,11 @@ namespace Asset {
                 Archive.Serialize("Type", Type);
                 Archive.Serialize("BoolDefault", Variable.mBoolDefault);
 
-                if (Type > static_cast<Uint32>(Asset::EAnimGraphVariableType::Bool)) {
+                if (Type == static_cast<Uint32>(Asset::EAnimGraphVariableType::Int)) {
+                    Archive.Serialize("IntDefault", Variable.mIntDefault);
+                }
+
+                if (Type > static_cast<Uint32>(Asset::EAnimGraphVariableType::Int)) {
                     Archive.SetError("Invalid anim graph variable type");
                 } else {
                     Variable.mType = static_cast<Asset::EAnimGraphVariableType>(Type);
@@ -637,7 +641,7 @@ namespace Asset {
             }
 
             if (Archive.IsLoading()) {
-                Variable.mSource = Source == static_cast<Uint32>(Asset::EAnimGraphVariableSource::OwnerSpeed) ? Asset::EAnimGraphVariableSource::OwnerSpeed : Asset::EAnimGraphVariableSource::Manual;
+                Variable.mSource = Source <= static_cast<Uint32>(Asset::EAnimGraphVariableSource::OwnerLocalVelocityY) ? static_cast<Asset::EAnimGraphVariableSource>(Source) : Asset::EAnimGraphVariableSource::Manual;
             }
 
             Archive.EndObject();

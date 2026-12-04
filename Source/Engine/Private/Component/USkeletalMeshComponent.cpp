@@ -1475,6 +1475,11 @@ namespace Engine {
         return mAnimInstance.get();
     }
 
+    bool USkeletalMeshComponent::SetAnimGraphInt(const Core::FString& Name, Int32 Value) {
+        Engine::UAnimGraphInstance* Instance = CoreUObject::Cast<Engine::UAnimGraphInstance>(mAnimInstance.get());
+        return Instance != nullptr && Instance->SetIntVariable(Name, Value);
+    }
+
     bool USkeletalMeshComponent::SetAnimGraphFloat(const Core::FString& Name, float Value) {
         auto* Instance{CoreUObject::Cast<Engine::UAnimGraphInstance>(mAnimInstance.get())};
 

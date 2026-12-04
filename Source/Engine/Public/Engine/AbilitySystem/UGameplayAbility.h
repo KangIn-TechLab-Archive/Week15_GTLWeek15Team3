@@ -53,6 +53,7 @@ namespace Engine {
             auto& Delegate = TagDelegate(Tag, Type);
             if (Delegate.AddDynamic(static_cast<T*>(this), Fn)) mTagSubscriptions.push_back(&Delegate);
         }
+        bool SetAnimationStateInt(const Core::FString& Variable, Int32 Value);
         bool SetAnimationStateBool(const Core::FString& Variable, bool Value);
         FGameplayEffectSpec MakeOutgoingGameplayEffectSpec(const CoreUObject::UClass* Class, float Level = 1) const;
         FActiveGameplayEffectHandle ApplyGameplayEffectToOwner(const CoreUObject::UClass* Class, float Level = 1);

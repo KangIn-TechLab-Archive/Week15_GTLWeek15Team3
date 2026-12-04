@@ -27,7 +27,7 @@ namespace Engine {
         /**
          * @brief 전이 조건의 평가 실패·Float·Bool 결과를 구분하는 값 형식입니다.
          */
-        using FRuleValue = std::variant<std::monostate, float, bool>;
+        using FRuleValue = std::variant<std::monostate, double, bool>;
 
         /**
          * @brief 상태 포즈 그래프에서 지정 이름의 에셋 플레이어를 찾습니다.
@@ -100,10 +100,13 @@ namespace Engine {
 
             switch (Node->mType) {
                 case Asset::EAnimRuleNodeType::Float: Value = Node->mValue; break;
+                case Asset::EAnimRuleNodeType::Int: Value = static_cast<double>(Node->mIntValue); break;
                 case Asset::EAnimRuleNodeType::Bool: Value = Node->mBoolValue; break;
+                case Asset::EAnimRuleNodeType::GetInt:
                 case Asset::EAnimRuleNodeType::GetFloat: {
-                    if (Instance.HasGraphVariable(Node->mName, false)) {
-                        Value = Instance.GetFloatVariable(Node->mName);
+                    double NumericValue = 0.0;
+                    if (Instance.TryGetNumericVariable(Node->mName, NumericValue)) {
+                        Value = NumericValue;
                     }
 
                     break;
@@ -147,8 +150,8 @@ namespace Engine {
                             }
                         }
                     } else {
-                        const auto* Left{std::get_if<float>(&A)};
-                        const auto* Right{std::get_if<float>(&B)};
+                        const auto* Left{std::get_if<double>(&A)};
+                        const auto* Right{std::get_if<double>(&B)};
 
                         if (Left != nullptr && Right != nullptr && std::isfinite(*Left) && std::isfinite(*Right)) {
                             switch (Node->mType) {
