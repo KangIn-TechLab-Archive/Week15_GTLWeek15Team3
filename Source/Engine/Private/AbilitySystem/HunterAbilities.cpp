@@ -232,7 +232,14 @@ void GA_HunterMove::OnEndAbility(bool Cancelled) {
         P->Combat.Finish(Cancelled);
 }
 
-int GA_HunterMove::Resolve(const FHunterCombat& C,A Button) {
+int FHunterActionSelector::Evade(bool Hammer, float YawDegrees, FVector Direction) {
+    const float Yaw = YawDegrees * .0174532925f;
+    const float X = Direction.x*std::cos(Yaw) + Direction.y*std::sin(Yaw);
+    const float Y = Direction.y*std::cos(Yaw) - Direction.x*std::sin(Yaw);
+    return (Hammer?Bank:0)+(std::abs(X)>=std::abs(Y) ? (X>=0 ? 10:13) : (Y>0 ? 12:11));
+}
+
+int FHunterActionSelector::Resolve(const FHunterCombat& C,A Button) {
     if (C.Hammer) return HammerNext(C,Button);
     if (HoldsEnd(C.Move) && Button!=A::Counter && Button!=A::Special &&
         C.EndHold+Epsilon<AttackEndHold) return 0;
@@ -259,7 +266,7 @@ int GA_HunterMove::Resolve(const FHunterCombat& C,A Button) {
     default: return 0;
     }
 }
-int GA_HunterMove::HammerNext(const FHunterCombat& C,A Button) {
+int FHunterActionSelector::HammerNext(const FHunterCombat& C,A Button) {
     if (HoldsEnd(C.Move) && C.EndHold+Epsilon<AttackEndHold) return 0;
     const auto* Info=Attack(C.Move);
     if (C.Active && (!Info || C.Age*60+.001f<Info->Link)) return 0;

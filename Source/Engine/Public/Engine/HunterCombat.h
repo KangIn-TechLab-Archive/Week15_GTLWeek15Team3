@@ -1,7 +1,7 @@
 #pragma once
 
 #include <map>
-#include "Core/Input.h"
+#include "Engine/HunterInput.h"
 #include "Engine/AbilitySystem/FActiveGameplayEffect.h"
 #include "Core/Math/FVector.h"
 #include "CoreUObject/TObjectRef.h"
@@ -14,21 +14,6 @@ namespace Engine {
     class GA_HunterMove;
     class UHunterVfx;
     class USphereComponent;
-
-    enum class ECombatAction { None, Equip, Evade, Counter, Special, Weapon, Primary, Secondary, QuickSheath, Inspect, Face, Fade, Kick };
-    enum class ECombatEdge { Press, Hold, Release, Cancel };
-    struct FCombatBinding { ECombatAction Action; Core::EKey Key; };
-    inline constexpr FCombatBinding CombatBindings[]{
-        {ECombatAction::QuickSheath, Core::EKey::O}, {ECombatAction::Inspect, Core::EKey::P},
-        {ECombatAction::Face, Core::EKey::T}, {ECombatAction::Kick, Core::EKey::Y},
-        {ECombatAction::Equip, Core::EKey::B}, {ECombatAction::Evade, Core::EKey::I},
-        {ECombatAction::Counter, Core::EKey::U}, {ECombatAction::Special, Core::EKey::L},
-        {ECombatAction::Evade, Core::EKey::Space},
-        {ECombatAction::Secondary, Core::EKey::MouseRight},
-        {ECombatAction::Weapon, Core::EKey::MouseX1}, {ECombatAction::Weapon, Core::EKey::K},
-        {ECombatAction::Primary, Core::EKey::MouseLeft}, {ECombatAction::Primary, Core::EKey::J},
-        {ECombatAction::Secondary, Core::EKey::H}
-    };
 
     struct FHunterCombatView {
         bool Ready{}, Hammer{}, ParryOpen{}, CounterEmpowered{}, Landed{}, Whirlwind{};
@@ -45,7 +30,6 @@ namespace Engine {
         FHunterCombatView View() const;
         bool HammerEquipped() const { return Hammer; }
         void Point(FVector WorldPoint, bool Select);
-        void Keyboard(const Core::FInput& Input, FVector Direction);
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
         void Tick(float Dt);
         void Stop();
@@ -61,8 +45,10 @@ namespace Engine {
 
     private:
         friend class GA_HunterMove;
+        friend class FHunterInput;
+        friend class FHunterActionSelector;
         void Equip(bool NewHammer);
-        void Pointer(const Core::FInput& Input, FVector Direction);
+        void HandlePointer(const FHunterPointerCommand& Command, FVector Direction);
         void ChargeTick(float Dt);
         int ChargeLevel() const;
         int HammerNext(ECombatAction Button) const;
@@ -100,9 +86,6 @@ namespace Engine {
         void ClearDefense();
         bool Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
         ECombatAction Buffered{};
-        FCombatBinding PendingClick{};
-        float ClickAt{};
-        FVector ClickDirection{};
         FVector Aim{};
         float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};
         CoreUObject::TObjectRef<UHunterVfx> Visual;

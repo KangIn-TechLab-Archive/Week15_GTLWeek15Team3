@@ -1,0 +1,45 @@
+#pragma once
+#include "Core/Input.h"
+#include "Core/Math/FVector.h"
+
+namespace Engine {
+    class FHunterCombat;
+    enum class ECombatAction { None, Equip, Evade, Counter, Special, Weapon, Primary, Secondary, QuickSheath, Inspect, Face, Fade, Kick };
+    enum class ECombatEdge { Press, Hold, Release, Cancel };
+    struct FCombatBinding { ECombatAction Action; Core::EKey Key; };
+    inline constexpr FCombatBinding CombatBindings[]{
+        {ECombatAction::QuickSheath, Core::EKey::O}, {ECombatAction::Inspect, Core::EKey::P},
+        {ECombatAction::Face, Core::EKey::T}, {ECombatAction::Kick, Core::EKey::Y},
+        {ECombatAction::Equip, Core::EKey::B}, {ECombatAction::Evade, Core::EKey::I},
+        {ECombatAction::Counter, Core::EKey::U}, {ECombatAction::Special, Core::EKey::L},
+        {ECombatAction::Evade, Core::EKey::Space},
+        {ECombatAction::Secondary, Core::EKey::MouseRight},
+        {ECombatAction::Weapon, Core::EKey::MouseX1}, {ECombatAction::Weapon, Core::EKey::K},
+        {ECombatAction::Primary, Core::EKey::MouseLeft}, {ECombatAction::Primary, Core::EKey::J},
+        {ECombatAction::Secondary, Core::EKey::H}
+    };
+
+    struct FHunterPointerCommand {
+        bool Walk, RepeatHeld, Spin, SpinReleased, Charge, ChargeHeld, ChargeReleased;
+        bool PrimaryKey, PrimaryClick, Secondary;
+    };
+
+    class FHunterInput {
+    public:
+        void Keyboard(FHunterCombat&, const Core::FInput&, FVector Direction);
+        void ClearClick() { PendingClick = {}; }
+    private:
+        void Pointer(FHunterCombat&, const Core::FInput&, FVector Direction);
+        FCombatBinding PendingClick{};
+        float ClickAt{};
+        FVector ClickDirection{};
+        Core::EKey SpinKey{Core::EKey::None};
+    };
+
+    class FHunterActionSelector {
+    public:
+        static int Resolve(const FHunterCombat&, ECombatAction);
+        static int HammerNext(const FHunterCombat&, ECombatAction);
+        static int Evade(bool Hammer, float YawDegrees, FVector Direction);
+    };
+}

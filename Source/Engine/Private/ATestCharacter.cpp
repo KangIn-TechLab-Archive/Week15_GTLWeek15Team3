@@ -265,7 +265,7 @@ namespace Engine {
 			}
 
 		}
-		Combat.Keyboard(Input, MoveDirection);
+		HunterInput.Keyboard(Combat, Input, MoveDirection);
 		if (Combat.Locked()) { StopJumping(); return; }
 		if (HasMoveInput && !mDancing) AddMovementInput(MoveDirection, 1.0f);
 

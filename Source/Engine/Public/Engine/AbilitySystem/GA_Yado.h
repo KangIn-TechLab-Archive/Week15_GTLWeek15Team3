@@ -11,8 +11,6 @@ namespace Engine {
         GENERATED_BODY()
     public:
         GA_HunterMove();
-        static int Resolve(const FHunterCombat&, ECombatAction);
-        static int HammerNext(const FHunterCombat&, ECombatAction);
         int FollowUp(const FHunterCombat&) const;
         int ReleaseCharge(const FHunterCombat&, bool Moving) const;
         float Damage(const FHunterCombat&, float Base) const;

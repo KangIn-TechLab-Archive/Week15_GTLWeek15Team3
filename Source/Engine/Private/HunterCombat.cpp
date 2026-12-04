@@ -258,7 +258,7 @@ bool FHunterCombat::Locked() const { return Ready() && ((Active && Move!=Chargin
 
 void FHunterCombat::Finish(bool Cancelled) {
     if (Visual) Visual->Break();
-    PendingClick = {};
+    Player->HunterInput.ClearClick();
     if (Counter(Move)) {
         LastResult = std::format("{} {} / {}{}", Move, Countered() ? "COUNTER" : "FAIL",
             Landed ? "HIT" : "MISS", Move != 155 ? "" : Countered() ? " #63" : " #62");
@@ -278,7 +278,7 @@ void FHunterCombat::Interrupt() {
     NextBasic=1101;
     Whirlwind=false;
     Following=RepeatBasic=false;
-    PendingClick = {};
+    Player->HunterInput.ClearClick();
     if (Active) Active->CancelAbility();
     ClearDefense();
     Buffered = A::None;
@@ -300,60 +300,6 @@ void FHunterCombat::Stop() {
     *this = FHunterCombat{};
 }
 
-void FHunterCombat::Keyboard(const Core::FInput& Input, FVector Direction) {
-    if (!Ready()) return;
-    if (Input.LostFocusThisFrame() || !Input.IsFocused() || !Input.IsGameInputEnabled()) {
-        Action(A::None, ECombatEdge::Cancel, {});
-        Unfocused = true;
-        return;
-    }
-    Unfocused = false;
-    ReceivedInput = true;
-    constexpr auto Route = Core::EInputRoute::Game;
-    auto& Loadout=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout;
-    Quick=Loadout.Quick;
-    ColorTime=Loadout.ColorTime;
-    if (Hammer!=Loadout.Hammer) Equip(Loadout.Hammer);
-    if (Hammer) { Pointer(Input,Direction); return; }
-    using Key = Core::EKey;
-    auto Press = [&](Key K) { return Input.WasPressed(K,Route); };
-    auto Down = [&](Key K) { return Input.IsDown(K,Route) || Press(K); };
-    auto Pair = [&](Key X, Key Y) { return Down(X) && Down(Y) && (Press(X) || Press(Y)); };
-    A Chord = A::None;
-    if (Attack(Move) && Pair(Key::MouseX1,Key::Space)) Chord = A::Special;
-    else if (Attack(Move) && Pair(Key::MouseX1,Key::MouseRight)) Chord = A::Counter;
-    else if ((!Active || Attack(Move)) && Pair(Key::MouseLeft,Key::MouseRight)) Chord = A::Fade;
-    if (Chord != A::None && !Press(Key::B) && !Press(Key::I)) {
-        PendingClick = {};
-        Action(Chord,ECombatEdge::Press,Direction);
-        return;
-    }
-    // Allow adjacent-frame clicks to form a chord before committing a single.
-    // Draw counters are always immediate. Never carry a click across a move.
-    float Now = Player->GetWorld()->GetTimeSeconds();
-    if (PendingClick.Action != A::None &&
-        (!Down(PendingClick.Key) || Now-ClickAt >= .055f)) {
-        auto Pending = PendingClick.Action;
-        PendingClick = {};
-        if (!Press(Key::B) && !Press(Key::I)) Action(Pending,ECombatEdge::Press,ClickDirection);
-    }
-    bool Consumed = false;
-    for (auto Bind : CombatBindings) {
-        if (Input.WasPressed(Bind.Key, Route)) {
-            if (!Consumed) {
-                bool Wait = ((Bind.Key==Key::MouseLeft || Bind.Key==Key::MouseRight) && (!Active || Attack(Move))) ||
-                    ((Bind.Key==Key::MouseX1 || Bind.Key==Key::Space) && Attack(Move));
-                if (Wait && Input.IsDown(Bind.Key,Route) && !Blocked()) {
-                    PendingClick = Bind;
-                    ClickAt = Now;
-                    ClickDirection = Direction;
-                } else Action(Bind.Action,ECombatEdge::Press,Direction);
-            }
-            if (Bind.Action != A::Inspect && Bind.Action != A::QuickSheath && Bind.Action != A::Face) Consumed = true;
-        } else if (Input.IsDown(Bind.Key, Route)) Action(Bind.Action,ECombatEdge::Hold,Direction);
-        if (Input.WasReleased(Bind.Key, Route)) Action(Bind.Action,ECombatEdge::Release,Direction);
-    }
-}
 void FHunterCombat::Action(A Button, ECombatEdge Edge, FVector Direction) {
     if (!Ready()) return;
     if (Edge == ECombatEdge::Cancel) { Interrupt(); return; }
@@ -372,11 +318,9 @@ void FHunterCombat::Action(A Button, ECombatEdge Edge, FVector Direction) {
     Aim = Direction;
     if (Button == A::Equip) { Equip(!Hammer); return; }
     if (Button == A::Evade && !Dodge(Move)) {
-        const float Yaw = Player->GetActorTransform().GetRotator().yaw * .0174532925f;
-        float X = Aim.x*std::cos(Yaw) + Aim.y*std::sin(Yaw);
-        float Y = Aim.y*std::cos(Yaw) - Aim.x*std::sin(Yaw);
+        const int Motion = FHunterActionSelector::Evade(Hammer, Player->GetActorTransform().GetRotator().yaw, Direction);
         Interrupt();
-        Request((Hammer?Bank:0)+(std::abs(X)>=std::abs(Y) ? (X>=0 ? 10:13) : (Y>0 ? 12:11)));
+        Request(Motion);
         return;
     }
     Buffered = A::None;
@@ -396,7 +340,7 @@ void FHunterCombat::Action(A Button, ECombatEdge Edge, FVector Direction) {
 }
 
 int FHunterCombat::Resolve(A Button) const {
-    return GA_HunterMove::Resolve(*this,Button);
+    return FHunterActionSelector::Resolve(*this,Button);
 }
 void FHunterCombat::Request(int M) {
     Buffered = A::None;
@@ -481,7 +425,7 @@ void FHunterCombat::ChargeTick(float Dt) {
     }
 }
 int FHunterCombat::HammerNext(A Button) const {
-    return GA_HunterMove::HammerNext(*this,Button);
+    return FHunterActionSelector::HammerNext(*this,Button);
 }
 void FHunterCombat::Point(FVector WorldPoint, bool Select) {
     if (!Ready() || !Hammer || Blocked()) return;
@@ -526,49 +470,23 @@ void FHunterCombat::Follow(FVector Manual) {
     if (D.Length()>.08f) Player->AddMovementInput(D.Normalized(),1.f);
 }
 
-void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
+void FHunterCombat::HandlePointer(const FHunterPointerCommand& Command, FVector Direction) {
     using K=Core::EKey;
-    constexpr auto Route=Core::EInputRoute::Game;
-    auto Press=[&](K Key){ return Input.WasPressed(Key,Route); };
-    if (Press(K::P)) Log("inspect");
-    if (Blocked()) return;
-    if (Press(K::B)) { Action(A::Equip,ECombatEdge::Press,{}); return; }
-    if (Press(K::Space) || Press(K::I)) { Action(A::Evade,ECombatEdge::Press,Direction); return; }
-    auto* Camera=Player->GetWorld()->GetActiveCamera();
-    float Angle=(Camera?Camera->GetTransform().GetRotator().yaw:0)*.0174532925f;
-    FVector Forward{std::cos(Angle),std::sin(Angle),0}, Right{-Forward.y,Forward.x,0};
-    auto Delta=Input.GetMouseDelta(Route);
-    Cursor+=Right*(Delta.x*.014f)-Forward*(Delta.y*.018f);
-    if (Cursor.Length()>7) Cursor=Cursor.Normalized()*7;
-    // Standalone coordinates are client pixels. Embedded PIE captures relative
-    // motion instead; there the ground marker is the authoritative cursor.
-    RECT Client{};
-    FSceneView View;
-    FRay Ray;
-    if (Camera && Player->GetWorld()->GetWorldType()==EWorldType::Game &&
-        GetClientRect(GetActiveWindow(),&Client) &&
-        Camera->GetCameraView({float(Client.right),float(Client.bottom)},View) &&
-        View.Deproject(Input.GetMousePosition(Route),Ray) && Ray.mDirection.z<-.04f) {
-        auto Origin=Player->GetActorLocation();
-        float Z=Origin.z-Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight().GetBase();
-        auto Pos=Ray.mOrigin+Ray.mDirection*((Z-Ray.mOrigin.z)/Ray.mDirection.z);
-        Cursor=Pos-Origin; Cursor.z=0;
-    }
-    if (Buffered==A::Weapon && (!Input.IsDown(K::MouseX1,Route) || Input.WasReleased(K::MouseX1,Route)))
+    if (Buffered==A::Weapon && (!Command.ChargeHeld || Command.ChargeReleased))
         Buffered=A::None;
-    const bool Walk=Press(K::MouseRight);
+    const bool Walk=Command.Walk;
     Point(Player->GetActorLocation()+Cursor,Walk);
     if (Walk) {
-        if (Move==Charging && Input.WasReleased(K::MouseX1,Route)) Interrupt();
+        if (Move==Charging && Command.ChargeReleased) Interrupt();
         Following=true;
         Follow({});
         return;
     }
-    if (!Input.IsDown(K::MouseLeft,Route)) RepeatBasic=false;
+    if (!Command.RepeatHeld) RepeatBasic=false;
     // A fresh edge starts a channel. The original key owns its release.
-    if (!Active && (Press(K::MouseX2) || Press(K::Q))) {
+    if (!Active && (Command.Spin)) {
         Following=RepeatBasic=false;
-        SpinKey=Press(K::MouseX2)?K::MouseX2:K::Q;
+        SpinKey=K::Q;
         Aim=Direction.LengthSquared()>.01f ? Direction : Cursor;
         Turns=0;
         Request(1111);
@@ -576,23 +494,23 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
         return;
     }
     if (Whirlwind) {
-        if (!Input.IsDown(SpinKey,Route) || Input.WasReleased(SpinKey,Route)) SpinKey=K::None;
+        if (Command.SpinReleased) SpinKey=K::None;
         Aim=Direction.LengthSquared()>.01f ? Direction : Cursor;
-        if (Press(K::MouseLeft) || Press(K::J)) Action(A::Primary,ECombatEdge::Press,Aim);
+        if (Command.PrimaryClick || Command.PrimaryKey) Action(A::Primary,ECombatEdge::Press,Aim);
         return;
     }
-    if (Press(K::MouseX1)) Action(A::Weapon,ECombatEdge::Press,Cursor);
-    if (Input.WasReleased(K::MouseX1,Route)) {
+    if (Command.Charge) Action(A::Weapon,ECombatEdge::Press,Cursor);
+    if (Command.ChargeReleased) {
         if (Buffered==A::Weapon) Buffered=A::None;
         Action(A::Weapon,ECombatEdge::Release,Direction);
     }
-    if (!Active && NextBasic==1101 && Press(K::J) && Direction.LengthSquared()>.01f) {
+    if (!Active && NextBasic==1101 && Command.PrimaryKey && Direction.LengthSquared()>.01f) {
         Following=RepeatBasic=false;
         Aim=Direction;
         Request(1104);
-    } else if (Press(K::J) || Press(K::MouseLeft)) {
+    } else if (Command.PrimaryKey || Command.PrimaryClick) {
         Following=false;
-        RepeatBasic=Press(K::MouseLeft) && (!Active || (Move>=1101 && Move<=1103));
+        RepeatBasic=Command.PrimaryClick && (!Active || (Move>=1101 && Move<=1103));
         if (RepeatBasic && Active) QueuedSwings=std::min(2,QueuedSwings+1);
         else Action(A::Primary,ECombatEdge::Press,Cursor);
     }
@@ -600,7 +518,7 @@ void FHunterCombat::Pointer(const Core::FInput& Input,FVector Direction) {
         if (QueuedSwings) --QueuedSwings;
         Action(A::Primary,ECombatEdge::Press,Cursor);
     }
-    if (Press(K::H)) {
+    if (Command.Secondary) {
         RepeatBasic=Following=false;
         Action(A::Secondary,ECombatEdge::Press,Cursor);
     }
