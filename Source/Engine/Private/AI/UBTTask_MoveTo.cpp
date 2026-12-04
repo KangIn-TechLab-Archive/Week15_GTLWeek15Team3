@@ -50,6 +50,15 @@ namespace Engine {
             const float StopDistance = std::max(ApproachDistance - ApproachMargin, 0.0f);
             return TargetFeet + Offset * (StopDistance / Distance);
         }
+
+        void FinishPlayerApproach(Engine::ACharacter& Character, Engine::UPathFollowingComponent& PathFollowing, float Distance, float ApproachDistance) {
+            PathFollowing.CancelMove();
+            Character.ConsumeMovementInputVector();
+            if (Character.GetCharacterMovement()->IsMovingOnGround()) {
+                Character.GetCharacterMovement()->StopMovementImmediately();
+            }
+            MACAW_LOG(LogBTMoveTo, Log, "Player approach complete: distance={}, attack range={}", Distance, ApproachDistance);
+        }
     }
 
     Asset::EBTNodeResult UBTTask_MoveTo::ExecuteTask(const Asset::FBTTaskContext& Context) const {
@@ -72,12 +81,19 @@ namespace Engine {
 
             const FVector Offset = GetHorizontalOffset(*Character, *Player);
             const float Distance = Offset.Length();
-            const float ApproachDistance = mPlayerApproachDistanceProvider ? mPlayerApproachDistanceProvider(mPlayerApproachDistance) : mPlayerApproachDistance;
+            float ApproachDistance = mPlayerApproachDistance;
+            if (mPlayerApproachDistanceProvider) {
+                ApproachDistance = mPlayerApproachDistanceProvider(mPlayerApproachDistance, true);
+                if (ApproachDistance <= 0.0f) {
+                    ApproachDistance = mPlayerApproachDistanceProvider(mPlayerApproachDistance, false);
+                }
+            }
             if (ApproachDistance <= 0.0f) {
                 return Asset::EBTNodeResult::Failed;
             }
 
             if (Distance <= ApproachDistance) {
+                FinishPlayerApproach(*Character, *PathFollowing, Distance, ApproachDistance);
                 return Asset::EBTNodeResult::Succeeded;
             }
 
@@ -120,14 +136,17 @@ namespace Engine {
             }
 
             FMoveToTaskMemory& State = *std::static_pointer_cast<FMoveToTaskMemory>(Context.TaskMemory);
-            const float ApproachDistance = State.ApproachDistance;
+            float ApproachDistance = State.ApproachDistance;
             const FVector Offset = GetHorizontalOffset(*Character, *Player);
             const float Distance = Offset.Length();
-            if (Distance <= ApproachDistance) {
-                PathFollowing->CancelMove();
-                if (Character->GetCharacterMovement()->IsMovingOnGround()) {
-                    Character->GetCharacterMovement()->StopMovementImmediately();
+            if (Distance > ApproachDistance && mPlayerApproachDistanceProvider) {
+                const float ReadyAttackDistance = mPlayerApproachDistanceProvider(mPlayerApproachDistance, true);
+                if (ReadyAttackDistance > 0.0f) {
+                    ApproachDistance = ReadyAttackDistance;
                 }
+            }
+            if (Distance <= ApproachDistance) {
+                FinishPlayerApproach(*Character, *PathFollowing, Distance, ApproachDistance);
                 return Asset::EBTNodeResult::Succeeded;
             }
 

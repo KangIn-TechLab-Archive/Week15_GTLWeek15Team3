@@ -18,6 +18,7 @@ namespace Engine {
     void FAnimNode_BlendSpacePlayer::Initialize(Engine::UAnimInstance& AnimInstance) {
         mSampleWeights.clear();
         mBlendedLength = 0.0;
+        mHasFilteredInput = false;
         Engine::FAnimNode_AssetPlayerBase::Initialize(AnimInstance);
         mNormalizedTime = mPlayRate < 0.0f ? 1.0 : 0.0;
     }
@@ -35,7 +36,17 @@ namespace Engine {
             return;
         }
 
-        mBlendSpace->GetSamplesToBlend({mX, mY, 0.0f}, mSampleWeights);
+        const FVector Input = FVector{mX, mY, 0.0f};
+        if (!mHasFilteredInput || mInputSmoothingTime <= 0.0f) {
+            mFilteredInput = Input;
+            mHasFilteredInput = true;
+        } else {
+            const float DeltaTime = std::max(Context.GetDeltaTime(), 0.0f);
+            const float Alpha = -std::expm1(-DeltaTime / mInputSmoothingTime);
+            mFilteredInput += (Input - mFilteredInput) * Alpha;
+        }
+
+        mBlendSpace->GetSamplesToBlend(mFilteredInput, mSampleWeights);
         mBlendedLength = mBlendSpace->GetBlendedPlayLength(mSampleWeights);
 
         // 정규화 위치를 초 단위로 바꿔 공용 진행 규칙을 적용한 뒤 다시 정규화합니다. 합성 길이가 바뀌어도 위상은 유지됩니다.

@@ -16,10 +16,17 @@ namespace Engine {
     DECLARE_GAMEPLAY_TAG(TAG_Character_State_Dead);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Ability_Attack);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Ability_Attack_Melee);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Ability_Attack_WaterfowlDance);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Ability_Approach);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Approach_End);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Event_WaterfowlDance_End);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Attack_Start);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Attack_Hit);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Attack_End);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Backstep_End);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Ability_Dodge);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_State_Dodging);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Dodge_End);
 
     DECLARE_GAMEPLAY_TAG(TAG_Demo_Ability_Attack_Melee);
     DECLARE_GAMEPLAY_TAG(TAG_Demo_Ability_Death);

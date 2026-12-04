@@ -2,10 +2,16 @@
 
 #include "Asset/AI/UBehaviorTree.h"
 #include "Asset/AI/UBTComposite_Sequence.h"
+#include "Asset/AI/UBTComposite_Selector.h"
 #include "Core/Log/Log.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
+#include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
+#include "Engine/AbilitySystem/GA_Dodge.h"
+#include "Engine/AbilitySystem/GA_Approach.h"
 #include "Engine/AbilitySystem/GA_MeleeAttack.h"
+#include "Engine/AbilitySystem/GA_WaterfowlDance.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AI/UBTTask_ActivateAbility.h"
@@ -16,6 +22,11 @@
 #include "Engine/Component/UPathFollowingComponent.h"
 #include "Engine/Navigation/UNavigationSystem.h"
 #include "Engine/UWorld.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <random>
 
 namespace Engine {
 
@@ -34,9 +45,36 @@ namespace Engine {
 
     void AEnemyCharacter::BeginPlay() {
         Engine::ACharacter::BeginPlay();
+        mNextDodgeCheckTime = 0.0f;
+        mBehaviorPausedForDodge = false;
+
+        if (Engine::USkeletalMeshComponent* Mesh = GetMesh()) {
+            Mesh->GetPrimaryComponentTick().AddPrerequisite(GetPrimaryActorTick());
+        }
 
         if (Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>()) {
             AbilitySystem->GiveAbility(Engine::GA_MeleeAttack::StaticClass());
+            AbilitySystem->GiveAbility(Engine::GA_WaterfowlDance::StaticClass());
+            AbilitySystem->GiveAbility(Engine::GA_Approach::StaticClass());
+            const Engine::FGameplayAbilitySpecHandle DodgeHandle = AbilitySystem->GiveAbility(Engine::GA_Dodge::StaticClass());
+            const Engine::UCharacterBaseAttributeSet* Attributes = AbilitySystem->InitAttributeSet<Engine::UCharacterBaseAttributeSet>();
+            if (Attributes != nullptr && Attributes->GetMaxHealth() <= 0.0f) {
+                Engine::FGameplayEffectSpec InitialHealth = AbilitySystem->MakeOutgoingSpec(Engine::GE_CharacterBase_Init::StaticClass());
+                InitialHealth.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 100.0f);
+                AbilitySystem->ApplyGameplayEffectSpecToSelf(InitialHealth);
+            }
+
+            if (DodgeHandle.IsValid() && Attributes != nullptr) {
+                AbilitySystem->GetGameplayAttributeValueChangeDelegate(Engine::UCharacterBaseAttributeSet::GetHealthAttribute()).Add(
+                    [AbilitySystem, DodgeHandle](const Engine::FGameplayAttribute&, float Previous, float Current) {
+                        if (Current >= Previous) {
+                            return;
+                        }
+                        if (Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecFromHandle(DodgeHandle)) {
+                            static_cast<Engine::GA_Dodge*>(Spec->Instance.get())->RecordDamage(Previous - Current);
+                        }
+                    });
+            }
         }
 
         if (mInitialApproachDistance <= 0.0f) {
@@ -61,24 +99,33 @@ namespace Engine {
         }
 
         mInitialTree = CoreUObject::NewObject<Asset::UBehaviorTree>();
+        mCombatSelector = CoreUObject::NewObject<Asset::UBTComposite_Selector>();
+        mInitialTree->SetRootNode(mCombatSelector.get());
+        mWaterfowlDance = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
+        mWaterfowlDance->SetAbilityTag(TAG_Character_Ability_Attack_WaterfowlDance);
+        mCombatSelector->AddChild(*mWaterfowlDance);
+        mApproach = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
+        mApproach->SetAbilityTag(TAG_Character_Ability_Approach);
+        mCombatSelector->AddChild(*mApproach);
         mInitialSequence = CoreUObject::NewObject<Asset::UBTComposite_Sequence>();
-        mInitialTree->SetRootNode(mInitialSequence.get());
+        mCombatSelector->AddChild(*mInitialSequence);
 
         mInitialStrafe = CoreUObject::NewObject<Engine::UBTTask_Strafe>();
         mInitialSequence->AddChild(*mInitialStrafe);
 
         mInitialMoveTo = CoreUObject::NewObject<Engine::UBTTask_MoveTo>();
         mInitialMoveTo->SetPlayerApproachDistance(mInitialApproachDistance);
-        mInitialMoveTo->SetPlayerApproachDistanceProvider([this](float DefaultDistance) {
+        mInitialMoveTo->SetPlayerApproachDistanceProvider([this](float DefaultDistance, bool InRangeOnly) {
             Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
             Engine::FGameplayAbilitySpec* Spec = AbilitySystem != nullptr ? AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee) : nullptr;
             Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr;
             if (Attack == nullptr) {
-                return DefaultDistance;
+                return InRangeOnly ? 0.0f : DefaultDistance;
             }
 
             Attack->SetTrackSlashMinimumDistances(mTrackSlashMinimumDistance, mTrackSlash1MinimumDistance);
-            return Attack->PrepareAttack(DefaultDistance);
+            Attack->SetAttackChainLimits(mMaxAttackChainCount, mMaxAttackChainTime, mAttackRestTime);
+            return Attack->PrepareAttack(DefaultDistance, InRangeOnly);
         });
         mInitialSequence->AddChild(*mInitialMoveTo);
 
@@ -87,6 +134,118 @@ namespace Engine {
         mInitialSequence->AddChild(*mInitialAttack);
 
         BehaviorTree->StartTree(*mInitialTree, Engine::EBTExecutionMode::Looped);
+    }
+
+    void AEnemyCharacter::Tick(float DeltaTime) {
+        Engine::ACharacter::Tick(DeltaTime);
+        if (mInitialTree == nullptr || !HasBegunPlay()) {
+            return;
+        }
+
+        Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
+        Engine::UBehaviorTreeComponent* BehaviorTree = GetComponentByClass<Engine::UBehaviorTreeComponent>();
+        if (AbilitySystem == nullptr || BehaviorTree == nullptr || !AbilitySystem->IsPlaying()) {
+            return;
+        }
+
+        constexpr float WaterfowlDanceYawRate = 300.0f;
+        constexpr float DodgeYawRate = 150.0f;
+        if (AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_WaterfowlDance) || AbilitySystem->IsAbilityActive(TAG_Character_Ability_Approach)) {
+            UpdateFacingTowardsTarget(DeltaTime, WaterfowlDanceYawRate);
+            return;
+        }
+        if (AbilitySystem->IsAbilityActive(TAG_Character_Ability_Dodge)) {
+            UpdateFacingTowardsTarget(DeltaTime, DodgeYawRate);
+            return;
+        }
+        if (AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_Melee)) {
+            const Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee);
+            if (Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr) {
+                Attack->TickAttackFacing(DeltaTime);
+            }
+            return;
+        }
+        if (mBehaviorPausedForDodge) {
+            mBehaviorPausedForDodge = false;
+            if (!AbilitySystem->HasMatchingGameplayTag(TAG_State_Dead) && !AbilitySystem->HasMatchingGameplayTag(TAG_Character_State_Dead)) {
+                BehaviorTree->StartLogic();
+            }
+            return;
+        }
+
+        const float Now = GetWorld()->GetTimeSeconds();
+        if (!BehaviorTree->IsRunning() || Now < mNextDodgeCheckTime) {
+            return;
+        }
+
+        constexpr float DodgeCheckInterval = 0.35f;
+        mNextDodgeCheckTime = Now + DodgeCheckInterval;
+        static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
+        std::bernoulli_distribution TryDodge{0.45};
+        if (TryDodge(Random) && AbilitySystem->TryActivateAbilityByTag(TAG_Character_Ability_Dodge) == Engine::EAbilityActivationResult::Success
+            && AbilitySystem->IsAbilityActive(TAG_Character_Ability_Dodge)) {
+            BehaviorTree->StopLogic();
+            ConsumeMovementInputVector();
+            GetCharacterMovement()->StopMovementImmediately();
+            mBehaviorPausedForDodge = true;
+            UpdateFacingTowardsTarget(DeltaTime, DodgeYawRate);
+        }
+    }
+
+    void AEnemyCharacter::ConstrainRootMotionTransform(FTransform& Transform) const {
+        const Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
+        if (AbilitySystem == nullptr) {
+            return;
+        }
+
+        const bool Approaching = AbilitySystem->IsAbilityActive(TAG_Character_Ability_Approach);
+        if (!Approaching && !AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_WaterfowlDance)) {
+            return;
+        }
+
+        const Engine::AActor* Target = GetWorld()->GetInputTarget();
+        if (Target == nullptr || Target == this || Target->IsPendingDestroy()) {
+            return;
+        }
+
+        const FVector Origin = GetActorLocation();
+        const FVector Offset = Target->GetActorLocation() - Origin;
+        const FVector HorizontalOffset = FVector{Offset.x, Offset.y, 0.0f};
+        const float Distance = HorizontalOffset.Length();
+        if (Distance <= 0.0001f) {
+            Transform.mLocation.x = Origin.x;
+            Transform.mLocation.y = Origin.y;
+            return;
+        }
+
+        const float StopDistance = Approaching ? 2.0f : 1.0f;
+        const FVector Direction = HorizontalOffset / Distance;
+        const float Advance = (Transform.mLocation - Origin).Dot(Direction);
+        const float AllowedAdvance = std::max(Distance - StopDistance, 0.0f);
+        Transform.mLocation -= Direction * std::max(Advance - AllowedAdvance, 0.0f);
+    }
+
+    void AEnemyCharacter::UpdateFacingTowardsTarget(float DeltaTime, float YawRate) {
+        const Engine::AActor* Target = GetWorld()->GetInputTarget();
+        if (Target == nullptr || Target == this || DeltaTime <= 0.0f) {
+            return;
+        }
+
+        FTransform Transform = GetActorTransform();
+        const FVector Offset = Target->GetActorLocation() - Transform.mLocation;
+        if (Offset.x * Offset.x + Offset.y * Offset.y <= 0.0001f) {
+            return;
+        }
+
+        constexpr float RadiansToDegrees = 180.0f / std::numbers::pi_v<float>;
+        const FRotator Facing = FRotator{Transform.mRotation};
+        const float TargetYaw = std::atan2(Offset.y, Offset.x) * RadiansToDegrees;
+        const float YawError = std::remainder(TargetYaw - Facing.yaw, 360.0f);
+        const float MaxTurn = YawRate * DeltaTime;
+        if (std::abs(YawError) > 0.01f) {
+            Transform.mRotation = FQuat{FRotator{Facing.pitch, Facing.yaw + std::clamp(YawError, -MaxTurn, MaxTurn), Facing.roll}};
+            SetActorTransform(Transform);
+        }
     }
 
 }

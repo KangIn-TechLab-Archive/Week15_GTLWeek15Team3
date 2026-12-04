@@ -9,6 +9,7 @@
 namespace Asset {
     class UBehaviorTree;
     class UBTComposite_Sequence;
+    class UBTComposite_Selector;
 }
 
 namespace Engine {
@@ -27,9 +28,13 @@ namespace Engine {
 
         bool InitializeDefaultComponents() override;
         void BeginPlay() override;
+        void Tick(float DeltaTime) override;
+        void ConstrainRootMotionTransform(FTransform& Transform) const override;
         bool BlocksCameraCollision() const override { return false; }
 
     private:
+        void UpdateFacingTowardsTarget(float DeltaTime, float YawRate);
+
         UPROPERTY(Edit, Serialize, Category = "AI", Name = "InitialApproachDistance")
         float mInitialApproachDistance = 0.0f;
 
@@ -39,7 +44,22 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "AI", Name = "TrackSlash1MinimumDistance")
         float mTrackSlash1MinimumDistance = 9.0f;
 
+        UPROPERTY(Edit, Serialize, Category = "AI", Name = "MaxAttackChainCount")
+        Int32 mMaxAttackChainCount = 3;
+
+        UPROPERTY(Edit, Serialize, Category = "AI", Name = "MaxAttackChainTime")
+        float mMaxAttackChainTime = 7.0f;
+
+        UPROPERTY(Edit, Serialize, Category = "AI", Name = "AttackRestTime")
+        float mAttackRestTime = 1.25f;
+
+        float mNextDodgeCheckTime = 0.0f;
+        bool mBehaviorPausedForDodge = false;
+
         std::unique_ptr<Asset::UBehaviorTree> mInitialTree;
+        std::unique_ptr<Asset::UBTComposite_Selector> mCombatSelector;
+        std::unique_ptr<Engine::UBTTask_ActivateAbility> mWaterfowlDance;
+        std::unique_ptr<Engine::UBTTask_ActivateAbility> mApproach;
         std::unique_ptr<Asset::UBTComposite_Sequence> mInitialSequence;
         std::unique_ptr<Engine::UBTTask_Strafe> mInitialStrafe;
         std::unique_ptr<Engine::UBTTask_MoveTo> mInitialMoveTo;
