@@ -3,6 +3,7 @@
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/UGameplayEffect.h"
 #include "Engine/AbilitySystem/UGameplayCueNotify_Burst.h"
+#include "Engine/AbilitySystem/UGameplayEffectExecutionCalculation.h"
 #include "HunterEffects.generated.h"
 
 namespace Engine {
@@ -65,15 +66,50 @@ namespace Engine {
         GENERATED_BODY()
     public:
         FHunterLoadout Loadout;
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, MaxStamina)
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, Stamina)
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, Spirit)
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, SpiritLevel)
         void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const override;
         void PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) override;
     private:
         UPROPERTY(Transient)
+        FGameplayAttributeData mMaxStamina{100.f};
+        UPROPERTY(Transient)
+        FGameplayAttributeData mStamina{100.f};
+        UPROPERTY(Transient)
         FGameplayAttributeData mSpirit{0.f};
         UPROPERTY(Transient)
         FGameplayAttributeData mSpiritLevel{0.f};
+    };
+
+    UCLASS()
+    class UHunterStaminaExecution : public UGameplayEffectExecutionCalculation {
+        GENERATED_BODY()
+    public:
+        void Execute(const FGameplayEffectSpec&, UAbilitySystemComponent*,
+                     UAbilitySystemComponent& Target, FOutput& Out) const override;
+    };
+
+    UCLASS()
+    class GE_HunterEvadeCost : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterEvadeCost();
+    };
+
+    UCLASS()
+    class GE_HunterStaminaRegenDelay : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterStaminaRegenDelay();
+    };
+
+    UCLASS()
+    class GE_HunterStaminaRegen : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterStaminaRegen();
     };
 
     UCLASS()

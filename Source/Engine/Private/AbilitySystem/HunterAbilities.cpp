@@ -112,6 +112,7 @@ GA_GrajiSlam::GA_GrajiSlam() {
 }
 namespace { DEFINE_GAMEPLAY_TAG(HunterEvadeActive,"Ability.Hunter.Evade"); }
 GA_HunterEvade::GA_HunterEvade() {
+    CostGameplayEffectClass = GE_HunterEvadeCost::StaticClass();
     CancelAbilitiesWithTag.AddTag(Yado);
     CancelAbilitiesWithTag.AddTag(Graji);
     AbilityTags.AddTag(HunterEvadeActive);
@@ -175,7 +176,7 @@ EAbilityActivationResult GA_HunterMove::CanActivateForRequest(const FGameplayEve
     int M=Request->Variant;
     if ((M>=Bank)!=P->Stance()->Hammer ||
         SkillFor(M)!=GetClass() || M==136 || M==138) return EAbilityActivationResult::Failed;
-    if (HunterEffects::Spirit(*GetAbilitySystemComponent()) + Epsilon < Cost(Request->Variant))
+    if (!Dodge(M) && HunterEffects::Spirit(*GetAbilitySystemComponent()) + Epsilon < Cost(Request->Variant))
         return EAbilityActivationResult::CannotAffordCost;
     return R;
 }
@@ -187,6 +188,7 @@ void GA_HunterMove::ActivateAbility(const FGameplayEventData* Request) {
     if (C.Active) C.Active->EndAbility();
     C.Aim = Request->Direction;
     if (!CommitAbility()) { CancelAbility(); return; }
+    if (Dodge(M)) ApplyGameplayEffectToOwner(GE_HunterStaminaRegenDelay::StaticClass());
     ContinuePhase(M);
 }
 
@@ -194,7 +196,7 @@ void GA_HunterMove::ContinuePhase(int M) {
     auto& P = *CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
     auto& C = *P.Stance();
     if (!IsActive() || SkillFor(M)!=GetClass() || C.Blocked() ||
-        HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Cost(M) ||
+        (!Dodge(M) && HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Cost(M)) ||
         (M==136 && (C.Move!=128 || !C.Landed || !HunterEffects::Level(*C.Asc.Get())))) return;
     if (!P.Hunter.Play(M%Bank,C.Hammer)) { CancelAbility(); return; }
     if (C.Active==this) C.Finish(false); // Reset the phase, keep the ASC activation and cooldown.
@@ -226,7 +228,7 @@ void GA_HunterMove::ContinuePhase(int M) {
     C.Landed = false;
     C.Strike = -1;
     C.Victims.clear();
-    HunterEffects::Change(ASC, M == 147 ? -Gauge : -Cost(M));
+    if (!Dodge(M)) HunterEffects::Change(ASC, M == 147 ? -Gauge : -Cost(M));
     P.Hunter.Sample(0,false);
     C.Log("begin");
 }

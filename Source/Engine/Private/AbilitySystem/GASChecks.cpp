@@ -501,18 +501,20 @@ namespace Engine {
             GAS_CHECK(ASC->FindAttributeSetFor(UCharacterBaseAttributeSet::GetHealthAttribute()) == Stats);
             auto* Resources = ASC->InitAttributeSet<UHunterAttributeSet>();
             GAS_CHECK(Stats && Resources);
-            auto Attack = [&]() {
+            auto Attack = [&](Core::EKey Key = Core::EKey::J) {
                 Core::FInput Input;
                 Input.SetFocused(true);
                 Input.SetGameInputEnabled(true);
                 Input.BeginFrame();
-                Input.SetKey(Core::EKey::J, true);
+                Input.SetKey(Key, true);
                 World->Input(Input, 1.f / 60.f);
                 return ASC->IsAbilityActive(Yado);
             };
             if (Scene == 2) {
                 GAS_CHECK(Stats->GetHealth() == 0 && ASC->HasMatchingGameplayTag(TAG_State_Dead));
                 GAS_CHECK(!Hunter || !Attack());
+                World->Tick(Core::FTime::FromBase(.5f));
+                GAS_CHECK(!Hunter || Resources->GetStamina()==90);
                 World->EndPlay();
                 break;
             }
@@ -526,7 +528,17 @@ namespace Engine {
                 Resources->SetSpirit(42.f);
                 Resources->SetSpiritLevel(2.f);
                 if (Hunter) {
+                    Resources->SetStamina(0);
                     GAS_CHECK(Attack());
+                    GAS_CHECK(Attack(Core::EKey::I)); // Rejection must preserve the attack.
+                    GAS_CHECK(Resources->GetStamina()==0 &&
+                        !ASC->HasMatchingGameplayTag(FGameplayTag::Find("State.Hunter.StaminaRegenBlocked")));
+                    Resources->SetStamina(100);
+                    Resources->SetSpirit(0);
+                    GAS_CHECK(!Attack(Core::EKey::I));
+                    GAS_CHECK(ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Evade")));
+                    GAS_CHECK(Resources->GetStamina()==70 && Resources->GetSpirit()==0);
+                    Resources->SetSpirit(42);
                     Original = ASC->FindAbilitySpecByTag(Yado)->Handle;
                 }
                 auto* Second = Spawn();
@@ -544,12 +556,16 @@ namespace Engine {
             const auto Probe = ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
             GAS_CHECK(ASC->TryActivateAbility(Probe) == EAbilityActivationResult::OnCooldown);
             if (Hunter) {
+                GAS_CHECK(Resources->GetStamina()==70 && Resources->GetMaxStamina()==100);
+                GAS_CHECK(ASC->GetTagCount(FGameplayTag::Find("State.Hunter.StaminaRegen"))==1);
+                GAS_CHECK(ASC->HasMatchingGameplayTag(FGameplayTag::Find("State.Hunter.StaminaRegenBlocked")));
                 GAS_CHECK(ASC->GetTagCount(TAG_Character_Player) == 1 && Attack());
                 GAS_CHECK(!Scene || ASC->FindAbilitySpecByTag(Yado)->Handle != Original);
             }
             if (Scene) {
                 World->Tick(Core::FTime::FromBase(2.f));
                 GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Demo_Cooldown_Attack_Slash));
+                GAS_CHECK(!Hunter || Resources->GetStamina()==90);
                 auto Damage = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
                 Damage.SetSetByCallerMagnitude(TAG_Data_Damage, 100.f);
                 bool AvatarDeath = false;
@@ -564,6 +580,7 @@ namespace Engine {
             GAS_CHECK(Session.CapturePlayerState(*State));
             World->EndPlay();
         }
+        if (Hunter) std::puts("[GAS] Hunter stamina PASS rejected evade preserves attack, 100->70->90, dead stops regen");
         std::puts(Hunter ? "[GAS] Hunter travel PASS J -> GA_Yado on replacement and restored pawn"
                          : "[GAS] Player travel PASS HP 75/180 Spirit 42/2 cooldown 3->2->0 dead HP 0");
         return true;

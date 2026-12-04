@@ -72,30 +72,38 @@ namespace Engine {
                 Handles.push_back(Effect.Handle);
             }
         }
-        for (const auto Handle : Handles) {
-            while (IsPlaying()) {
-                auto* Effect = FindActiveEffect(Handle);
-                if (!Effect) break;
-
-                const float Period = Effect->Spec.Def->Period;
-                const float Due = Effect->NextPeriodTime;
-                // Catch up after a long frame, excluding the expiry instant itself.
-                if (Period > 0.f && Due <= Deadline && !Effect->IsExpired(Due)) {
-                    const float Next = Due + Period;
-                    if (Next <= Due) {
-                        MACAW_LOG(LogActiveEffect, Warning, "Effect {} period cannot advance world time.", Handle.mId);
-                        Effect->NextPeriodTime = std::numeric_limits<float>::infinity();
-                    } else {
-                        Effect->NextPeriodTime = Next;
-                    }
-                    // A callback may remove this effect or grow the active array.
-                    const FGameplayEffectSpec Spec = Effect->Spec;
-                    ExecuteSpec(Spec, Handle);
-                    continue;
+        // Interleave catch-up ticks with expirations. A long frame crossing a
+        // regen gate must neither suppress nor grant an entire frame of ticks.
+        while (IsPlaying()) {
+            FActiveGameplayEffectHandle Handle;
+            float Earliest = std::numeric_limits<float>::infinity();
+            bool Execute = false;
+            for (const auto Candidate : Handles) {
+                const auto* Effect = FindActiveEffect(Candidate);
+                if (!Effect) continue;
+                const bool Tick = Effect->Spec.Def->Period > 0.f &&
+                    Effect->NextPeriodTime <= Deadline && !Effect->IsExpired(Effect->NextPeriodTime);
+                if (!Tick && !Effect->IsExpired(Now)) continue;
+                const float Due = Tick ? Effect->NextPeriodTime : Effect->GetEndTime();
+                // At the gate boundary process the preceding interval first.
+                const bool Tie = std::abs(Due - Earliest) <= FActiveGameplayEffect::TimeEpsilon;
+                if ((!Tie && Due < Earliest) || (Tie && Tick && !Execute)) {
+                    Earliest = Due;
+                    Handle = Candidate;
+                    Execute = Tick;
                 }
-                if (Effect->IsExpired(Now)) RemoveActiveGameplayEffect(Handle);
-                break;
             }
+            if (!Handle.IsValid()) break;
+            if (!Execute) {
+                RemoveActiveGameplayEffect(Handle);
+                continue;
+            }
+            auto* Effect = FindActiveEffect(Handle);
+            const float Next = Earliest + Effect->Spec.Def->Period;
+            Effect->NextPeriodTime = Next > Earliest ? Next : std::numeric_limits<float>::infinity();
+            // Callbacks can remove effects or reallocate the active array.
+            const FGameplayEffectSpec Spec = Effect->Spec;
+            ExecuteSpec(Spec, Handle);
         }
         mProcessingTime = false;
     }

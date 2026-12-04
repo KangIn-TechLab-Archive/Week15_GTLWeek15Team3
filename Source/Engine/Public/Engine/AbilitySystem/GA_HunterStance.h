@@ -21,7 +21,7 @@ namespace Engine {
     struct FHunterView {
         bool Ready{}, Hammer{}, ParryOpen{}, CounterEmpowered{}, Landed{}, Whirlwind{};
         int Motion{}, ChargeStage{}, SpiritLevel{}, QuickSheath{};
-        float Spirit{}, ColorSeconds{}, WireSeconds{}, ChargeSeconds{};
+        float Spirit{}, ColorSeconds{}, WireSeconds{}, ChargeSeconds{}, Stamina{}, MaxStamina{};
     };
 
     // One activation spans a possession. Motion abilities may end without

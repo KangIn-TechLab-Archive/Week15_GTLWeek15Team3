@@ -712,7 +712,8 @@ FHunterView GA_HunterStance::View() const {
     return {true,Hammer,ParryAvailable(),Countered(),Landed,Whirlwind,
         Move%Bank,ChargeLevel(),HunterEffects::Level(S),Quick,
         HunterEffects::Spirit(S),ColorTime,S.GetCooldownTimeRemaining(Tags),
-        Move==Charging && Active ? static_cast<GA_GrajiCharge*>(Active)->Elapsed : 0.f};
+        Move==Charging && Active ? static_cast<GA_GrajiCharge*>(Active)->Elapsed : 0.f,
+        S.GetAttributeSet<UHunterAttributeSet>()->GetStamina(), S.GetAttributeSet<UHunterAttributeSet>()->GetMaxStamina()};
 }
 
 void GA_HunterStance::Tick(float Dt) {
