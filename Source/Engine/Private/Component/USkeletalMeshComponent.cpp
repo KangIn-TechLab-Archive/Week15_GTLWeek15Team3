@@ -1651,7 +1651,9 @@ namespace Engine {
             return;
         }
 
-        Owner->SetActorTransform(Engine::FAnimationRuntime::ApplyRootMotionToTransform(Delta, GetTransform(), Owner->GetActorTransform()));
+        FTransform Transform = Engine::FAnimationRuntime::ApplyRootMotionToTransform(Delta, GetTransform(), Owner->GetActorTransform());
+        Owner->ConstrainRootMotionTransform(Transform);
+        Owner->SetActorTransform(Transform);
     }
 
     /**
