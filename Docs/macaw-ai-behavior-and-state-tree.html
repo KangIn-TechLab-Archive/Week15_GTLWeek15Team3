@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Macaw AI · 행동 트리와 StateTree</title>
+<style>
+  :root { color-scheme: light; --ink:#162338; --muted:#526176; --paper:#f3f6fa; --white:#fff; --line:#d5deea; --navy:#111e32; --mint:#a8f0de; --teal:#0c675b; --active:#e2f7f0; --violet:#49408d; --lavender:#f0edff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.65 system-ui,"Malgun Gothic",sans-serif; }
+  a { color:var(--teal); }
+  button,select { font:inherit; }
+  button,select { border:1px solid var(--line); border-radius:8px; background:var(--white); color:var(--ink); padding:.55rem .8rem; }
+  button { cursor:pointer; }
+  button.primary { background:var(--teal); color:var(--white); border-color:var(--teal); }
+  button:disabled { opacity:.45; cursor:default; }
+  :focus-visible { outline:3px solid #635ab4; outline-offset:3px; }
+  .shell { width:min(1120px, calc(100% - 2rem)); margin-inline:auto; }
+  header { background:var(--navy); color:var(--white); padding:3rem 0 2.6rem; }
+  header strong { color:var(--mint); letter-spacing:.09em; }
+  h1,h2,h3,p { margin:0; }
+  h1 { line-height:1.15; font-size:clamp(2rem,6vw,4rem); margin:.65rem 0 .9rem; letter-spacing:-.045em; }
+  h2 { font-size:clamp(1.5rem,4vw,2.3rem); letter-spacing:-.035em; margin-bottom:.55rem; }
+  h3 { line-height:1.35; font-size:1.12rem; margin-bottom:.45rem; }
+  header p { max-width:46rem; color:#d1dbea; }
+  nav { border-bottom:1px solid var(--line); background:var(--white); }
+  nav .shell { display:flex; flex-wrap:wrap; gap: .45rem 1.35rem; padding:.75rem 0; }
+  nav a { font-weight:650; text-decoration:none; }
+  nav a:hover { text-decoration:underline; }
+  main { padding:0 0 3rem; }
+  section { margin-top:3.15rem; scroll-margin-top:1rem; }
+  .lead,.note { color:var(--muted); }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-top:1rem; }
+  .card { background:var(--white); border:1px solid var(--line); border-radius:14px; padding:1.1rem 1.25rem; min-width:0; }
+  .card p + p { margin-top:.65rem; }
+  .diagram { margin:.7rem 0 0; padding:0; list-style:none; }
+  .diagram ul { list-style:none; margin:.25rem 0 .35rem .45rem; padding-left:.85rem; border-left:1px solid var(--line); }
+  .diagram li { padding:.14rem 0; }
+  code,pre { font-family:Consolas,"D2Coding",monospace; }
+  code { font-size:.92em; overflow-wrap:anywhere; color:var(--violet); }
+  pre { background:var(--navy); color:#e1effe; overflow:auto; padding:1rem 1.15rem; border-radius:9px; line-height:1.55; font-size:.86rem; tab-size:4; }
+  pre code { color:inherit; overflow-wrap:normal; }
+  .links { margin-top:1rem; display:flex; flex-wrap:wrap; gap:.45rem 1rem; }
+  .links a { font-size:.9rem; }
+  .facts { margin-top:1rem; border-left:4px solid var(--teal); padding:.7rem 1rem; background:var(--active); border-radius:0 8px 8px 0; }
+  .controls { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; margin:.95rem 0; }
+  .controls label { font-weight:650; }
+  .trace { margin-top:1rem; padding:1rem; background:var(--lavender); border-radius:9px; }
+  .trace p { margin-top:.35rem; }
+  .step-label { font-weight:750; color:var(--violet); }
+  .node { display:block; padding:.2rem .45rem; border-radius:6px; }
+  .node[data-active="true"] { font-weight:750; color:var(--teal); background:var(--active); }
+  .node[data-active="true"]::before { content:"▶ "; }
+  .result { display:flex; flex-wrap:wrap; gap:.5rem 1.2rem; margin-top:.65rem; }
+  .result span { font-size:.93rem; }
+  .result output { font-weight:700; }
+  details { margin-top:.8rem; border:1px solid var(--line); border-radius:9px; padding:.75rem 1rem; background:var(--white); }
+  summary { cursor:pointer; font-weight:700; }
+  details p { margin-top:.55rem; }
+  table { width:100%; border-collapse:collapse; }
+  th,td { text-align:left; vertical-align:top; padding:.65rem .75rem; border-bottom:1px solid var(--line); }
+  th { background:var(--lavender); }
+  td:last-child { width:63%; }
+  .scroll { overflow:auto; }
+  .legend { margin-top:.6rem; font-size:.9rem; color:var(--muted); }
+  @media (max-width:720px) { .grid { grid-template-columns:1fr; } header { padding:2rem 0; } section { margin-top:2.3rem; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="shell">
+    <strong>MACAW ENGINE</strong>
+    <h1>행동 트리와 StateTree</h1>
+    <p>경비병 AI를 예로 들어 행동 선택, 계층형 상태 전환, 게임 이벤트를 연결하는 방법을 살펴봅니다.</p>
+  </div>
+</header>
+<nav aria-label="문서 목차"><div class="shell">
+  <a href="#architecture">클래스 구조</a><a href="#why">설계 선택</a><a href="#trace">실행 따라가기</a><a href="#usage">C++ 사용 예시</a><a href="#limits">현재 범위와 한계</a>
+</div></nav>
+<main class="shell">
+  <section id="architecture">
+    <h2>클래스 구조</h2>
+    <p class="lead">여러 NPC가 Asset의 정의를 공유하고, Engine의 컴포넌트와 실행 인스턴스가 NPC별 진행 상태를 보관합니다.</p>
+    <div class="grid">
+      <article class="card">
+        <h3>Asset 모듈 · 공유 정의</h3>
+        <ul class="diagram">
+          <li><code>UBehaviorTree</code> → 루트 <code>UBTCompositeNode</code>, 선택적 <code>UBlackboardData</code></li>
+          <li><code>UBTNode</code>
+            <ul>
+              <li><code>UBTCompositeNode</code>
+                <ul><li><code>UBTComposite_Selector</code></li><li><code>UBTComposite_Sequence</code></li></ul>
+              </li>
+              <li><code>UBTTaskNode</code>
+                <ul><li><code>UBTTask_Wait</code></li><li><code>UBTTask_RunStateTree</code> → <code>UStateTree</code></li></ul>
+              </li>
+            </ul>
+          </li>
+          <li><code>UStateTree</code> → 상태, 부모, 기본 자식, 전환, 상태별 <code>UStateTreeTask</code></li>
+          <li><code>UBlackboardData</code> → 트리가 사용할 키 정의</li>
+        </ul>
+        <p class="legend">들여쓰기된 노드 타입은 상속을, 화살표는 참조 또는 구성 관계를 나타냅니다.</p>
+      </article>
+      <article class="card">
+        <h3>Engine 모듈 · NPC별 실행</h3>
+        <ul class="diagram">
+          <li><code>AActor</code> → 두 컴포넌트를 소유</li>
+          <li><code>UActorComponent</code>
+            <ul>
+              <li><code>UBrainComponent</code> → 실행 상태와 Blackboard 참조
+                <ul><li><code>UBehaviorTreeComponent</code> → 트리 실행 스택, Task 경과 시간, 이벤트 대기열, <code>FStateTreeInstance</code></li></ul>
+              </li>
+              <li><code>UBlackboardComponent</code> → NPC별 키 값</li>
+            </ul>
+          </li>
+          <li><code>FStateTreeInstance</code> → 활성 상태, 실행 중인 상태 Task, 전체 실행 결과</li>
+        </ul>
+        <div class="facts"><code>Selector</code>는 자식이 실패하면 다음 후보를 고르고, <code>Sequence</code>는 자식이 성공하면 다음 단계로 넘어갑니다. 컴포넌트가 선택된 Task를 실행하고 결과를 부모에 돌려줍니다.</div>
+      </article>
+    </div>
+    <div class="links">
+      <a href="../Source/Asset/Public/Asset/AI/UBehaviorTree.h">UBehaviorTree</a>
+      <a href="../Source/Engine/Private/Component/UBehaviorTreeComponent.cpp">Behavior Tree 실행기</a>
+      <a href="../Source/Engine/Private/AI/FStateTreeInstance.cpp">StateTree 실행 인스턴스</a>
+    </div>
+  </section>
+  <section id="why">
+    <h2>왜 계층형 StateTree인가</h2>
+    <p class="lead">경비병이 접근·공격·후딜레이 중 어느 단계에 있든 체력이 낮아지면 후퇴한다고 가정합니다.</p>
+    <div class="grid">
+      <article class="card">
+        <h3>평면 FSM에서 상태별로 전환을 정의할 때</h3>
+        <pre>Approach ── LowHealth ──▶ Retreat
+Attack   ── LowHealth ──▶ Retreat
+Recover  ── LowHealth ──▶ Retreat</pre>
+        <p>각 상태에 후퇴 규칙을 연결합니다. 교전 단계가 늘어나면 해당 단계에 같은 규칙을 연결해야 합니다.</p>
+      </article>
+      <article class="card">
+        <h3>계층형 StateTree에서 부모 규칙을 공유할 때</h3>
+        <pre>Combat ── LowHealth ──▶ Retreat
+├─ Approach
+├─ Attack
+└─ Recover</pre>
+        <p><code>Attack</code>에 <code>LowHealth</code> 규칙이 없으면 <code>Combat</code>에서 찾습니다. <code>Approach → Attack</code>에서는 <code>Combat</code>이 유지되므로 전투 타깃 설정이나 정리를 반복할 필요가 없습니다.</p>
+      </article>
+    </div>
+    <details><summary>구현하면서 정한 실행 규칙</summary>
+      <p><strong>언리얼에서 참고한 구조</strong>는 Composite의 다음 자식 선택 함수와, Behavior Tree 안의 <code>Run State Tree</code>가 별도의 StateTree를 실행하고 결과를 부모에 보고하는 방식입니다.</p>
+      <p><strong>다음 자식 선택</strong>은 Composite의 <code>GetNextChildHandler()</code>가 맡습니다. 컴포넌트가 실행 스택을 관리하므로, 중첩 Sequence가 실패하면 바깥 Selector가 그 결과를 받고 대체 가지로 넘어갈 수 있습니다. 순환 연결은 <code>AddChild()</code>에서 거부합니다.</p>
+      <p><strong>상태 전환</strong>은 현재 상태에서 부모 방향으로 탐색합니다. 전환 시 공통 조상은 유지하고, 이탈 Task는 자식부터, 진입 Task는 부모부터 호출합니다.</p>
+      <p><strong>실행 시간</strong>은 Task 종류에 맞춰 전달합니다. Behavior Tree의 일반 Task는 시작 이후 누적 시간을 받고, StateTree Task는 프레임의 <code>DeltaTime</code>을 받습니다.</p>
+      <p><strong>Blackboard 초기화</strong>는 구현을 단순하게 유지하기 위해 정의가 있는 트리를 시작할 때마다 수행합니다. 기존 값은 다시 <code>false</code>로 초기화됩니다.</p>
+    </details>
+    <div class="links">
+      <a href="../Source/Asset/Private/AI/UBTCompositeNode.cpp">순환 연결 검사</a>
+      <a href="../Source/Asset/Private/AI/UStateTree.cpp">조상 전환 탐색</a>
+      <a href="../Source/Engine/Private/Component/UBlackboardComponent.cpp">Blackboard 초기화</a>
+    </div>
+  </section>
+  <section id="trace">
+    <h2>경비병 실행 따라가기</h2>
+    <p class="lead">경로를 골라 단계 버튼을 눌러 보세요. 표시된 노드는 현재 단계에 관여하는 노드입니다. 이동·공격은 사용 방법을 설명하는 예시입니다.</p>
+    <div class="controls">
+      <label for="scenario">경로</label>
+      <select id="scenario">
+        <option value="success">교전 성공</option>
+        <option value="retreat">부모 규칙으로 후퇴</option>
+        <option value="patrol">교전 조건 실패 → 순찰</option>
+      </select>
+      <button id="previous" type="button">이전 단계</button>
+      <button id="next" type="button" class="primary">다음 단계</button>
+    </div>
+    <div class="grid">
+      <article class="card">
+        <h3>Behavior Tree</h3>
+        <ul class="diagram"><li><span class="node" id="selector">Selector</span>
+          <ul><li><span class="node" id="engage">Sequence · 교전</span>
+            <ul><li><span class="node" id="check">CanEngage</span></li><li><span class="node" id="run">RunStateTree</span></li></ul>
+          </li><li><span class="node" id="patrol">Wait · 순찰 대기 예시</span></li></ul>
+        </li></ul>
+      </article>
+      <article class="card">
+        <h3>교전 StateTree</h3>
+        <ul class="diagram"><li><span class="node" id="combat">Combat · 교전</span>
+          <ul><li><span class="node" id="approach">Approach · 접근</span></li><li><span class="node" id="attack">Attack · 공격</span></li><li><span class="node" id="recover">Recover · 후딜레이</span></li></ul>
+        </li><li><span class="node" id="retreat">Retreat · 후퇴</span></li></ul>
+      </article>
+    </div>
+    <div class="trace" aria-live="polite" aria-atomic="true">
+      <div class="step-label" id="step-label">1 / 5 · 교전 조건 확인</div>
+      <p id="step-detail">Selector가 교전 Sequence의 첫 Task를 실행합니다.</p>
+      <div class="result">
+        <span>행동 트리 결과 <output id="bt-result">탐색 중</output></span>
+        <span>StateTree 활성 상태 <output id="active-state">없음</output></span>
+      </div>
+    </div>
+    <noscript><p class="note">단계 탐색은 JavaScript를 켜면 사용할 수 있습니다. 나머지 문서는 그대로 읽을 수 있습니다.</p></noscript>
+  </section>
+  <section id="usage">
+    <h2>C++에서 사용하는 방법</h2>
+    <p class="lead">이미 있는 Composite와 RunStateTree는 그대로 조립합니다. 프로젝트 고유의 행동은 Task 파생 타입으로 정의합니다.</p>
+    <details open><summary>1. 상태, 전환, 행동을 설정</summary>
+      <p>아래 코드는 유효한 StateTree와 프로젝트에서 만든 진입 Task가 준비됐다고 가정한 구성 예시입니다. <code>ApproachTask</code>는 이동을 한 번 요청하고 <code>Running</code>을 반환할 수 있습니다. <code>AttackTask</code>는 공격이 끝나는 Tick에 <code>Succeeded</code>를 반환하도록 작성합니다.</p>
+      <pre><code>const Core::FName Combat = Core::FName("Combat");
+const Core::FName Approach = Core::FName("Approach");
+const Core::FName Attack = Core::FName("Attack");
+const Core::FName InRange = Core::FName("InRange");
+
+CombatTree.AddState(Combat);
+CombatTree.AddState(Approach, Combat);
+CombatTree.AddState(Attack, Combat);
+CombatTree.SetInitialState(Combat);
+CombatTree.SetInitialChild(Combat, Approach);
+CombatTree.SetEnterTask(Approach, &amp;ApproachTask);
+CombatTree.SetEnterTask(Attack, &amp;AttackTask);
+CombatTree.AddTransition(Approach, InRange, Attack);
+CombatTree.AddCompletionTransition(Attack, Asset::EStateTreeRunStatus::Succeeded);</code></pre>
+      <p>이 구성에서는 공격 성공이 트리 전체 성공입니다. 중간에 후딜레이가 필요하면 성공 전환의 목적지를 <code>Recover</code>로 지정하고, <code>Recover</code>에 전체 완료 규칙을 둡니다.</p>
+    </details>
+    <details><summary>2. 행동 트리에 붙이고 시작</summary>
+      <pre><code>RunCombat.SetStateTree(&amp;CombatTree);
+RootSequence.AddChild(RunCombat);
+BehaviorTree.SetRootNode(&amp;RootSequence);
+
+// Blackboard 키를 사용하는 트리라면 같은 액터에 Blackboard 컴포넌트를 붙입니다.
+// BehaviorTree.SetBlackboardAsset(&amp;BlackboardData);
+const bool Started = BehaviorTreeComponent.StartTree(BehaviorTree);</code></pre>
+      <p><code>BehaviorTreeComponent</code>는 제어할 NPC 액터에 붙입니다. 트리, 노드, Task 참조는 비소유이므로 참조 대상의 수명은 구성 코드나 에셋 관리 쪽에서 유지해야 합니다. 등록 함수의 반환값은 실제 초기화 코드에서 확인하세요.</p>
+    </details>
+    <details><summary>3. 감지·이동 시스템에서 이벤트 전달</summary>
+      <pre><code>// 접근 중인 NPC가 사거리에 들어온 시점에 호출
+const bool Queued = BehaviorTreeComponent.SendStateTreeEvent(InRange);</code></pre>
+      <p><code>Queued</code>는 대기열 등록 성공을 뜻합니다. 다음 StateTree Tick에 이벤트를 처리하며, 현재 상태나 조상에 해당 규칙이 있으면 전환합니다. 상태가 바뀌면 이전 상태의 <code>ExitState()</code>에서 진행 중인 이동 요청을 취소할 수 있습니다.</p>
+    </details>
+    <details><summary>4. 프로젝트에 맞는 상태 Task 구현</summary>
+      <p>아래는 호출 순서를 확인할 수 있는 테스트용 Task입니다. <code>AttackTask</code> 자리에 이 타입의 객체를 연결하면 진입 시 메시지를 한 번 출력하고 완료 전환을 요청합니다. 실제 공격처럼 시간이 걸리는 행동은 진입에서 시작하고 <code>Tick()</code>에서 완료를 반환합니다.</p>
+      <pre><code>#include "Asset/AI/UStateTreeTask.h"
+#include &lt;cstdio&gt;
+
+class FDebugAttackTask final : public Asset::UStateTreeTask {
+public:
+    Asset::EStateTreeRunStatus EnterState(Engine::AActor&amp;) const override {
+        std::puts("Attack entered");
+        return Asset::EStateTreeRunStatus::Succeeded;
+    }
+};</code></pre>
+    </details>
+  </section>
+  <section id="limits">
+    <h2>현재 범위와 한계</h2>
+    <div class="card scroll">
+      <table>
+        <thead><tr><th scope="col">항목</th><th scope="col">현재 동작</th></tr></thead>
+        <tbody>
+          <tr><td>작성과 저장</td><td>C++에서 구성합니다. 행동 트리와 StateTree 전용 에디터, 에셋 파일 저장·로드 흐름은 아직 없습니다.</td></tr>
+          <tr><td>StateTree 내부 구성</td><td>상태마다 부모 하나, 기본 자식 하나, 상태 Task 하나를 지원합니다. 상태 밑에 별도 StateTree 에셋을 실행하는 링크는 아직 없습니다.</td></tr>
+          <tr><td>Behavior Tree 실행</td><td>중첩 Selector·Sequence를 순차 실행하고 루트가 끝나면 정지합니다. Blackboard 값 변경으로 진행 중인 가지를 자동 중단하거나 우선순위를 재평가하는 기능은 없습니다.</td></tr>
+          <tr><td>Blackboard</td><td><code>FName</code> 키와 <code>bool</code> 값만 지원합니다. 트리에 정의가 있으면 시작 시 등록된 값을 초기화합니다.</td></tr>
+          <tr><td>완료와 이벤트</td><td>상태 Task가 끝나면 등록된 완료 전환을 찾습니다. 해당 규칙이 없으면 트리는 활성 상태를 유지합니다. 게임 이벤트는 <code>FName</code>으로 다음 Tick에 전달합니다.</td></tr>
+          <tr><td>검증 범위</td><td>Debug x64 엔진 빌드와 컴포넌트 Tick을 직접 호출한 테스트에서 중첩 실행, 전환, 진입·이탈, 성공·실패 전달을 확인했습니다. 실제 NPC의 이동·공격 및 월드 Tick 통합 검증은 남아 있습니다.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+  const shared = [
+    { title:"교전 조건 확인", detail:"Selector가 교전 Sequence의 첫 Task를 실행합니다.", nodes:["selector","engage","check"], bt:"탐색 중", state:"없음" },
+    { title:"StateTree 시작", detail:"조건 Task가 성공합니다. RunStateTree가 Combat에 진입하고 기본 자식 Approach의 이동 요청을 시작합니다.", nodes:["selector","engage","run","combat","approach"], bt:"InProgress", state:"Combat → Approach" },
+    { title:"사거리 진입", detail:"InRange 이벤트가 다음 Tick에 처리됩니다. Approach는 이탈하고 Attack이 진입합니다. 공통 부모 Combat은 유지됩니다.", nodes:["selector","engage","run","combat","attack"], bt:"InProgress", state:"Combat → Attack" }
+  ];
+  const scenarios = {
+    success: [...shared,
+      { title:"공격 완료", detail:"Attack Task가 Succeeded를 반환합니다. 완료 전환의 목적지가 Recover이므로 StateTree는 계속 실행됩니다.", nodes:["selector","engage","run","combat","recover"], bt:"InProgress", state:"Combat → Recover" },
+      { title:"전체 성공", detail:"Recover가 성공하고 목적지가 비어 있는 완료 규칙이 적용됩니다. RunStateTree의 성공이 Sequence와 Selector에 전달됩니다.", nodes:["selector","engage","run"], bt:"Succeeded", state:"없음" }],
+    retreat: [...shared,
+      { title:"부모 규칙으로 후퇴", detail:"Attack에 LowHealth 규칙이 없어 Combat까지 올라가 찾습니다. Attack, Combat 순서로 이탈한 뒤 Retreat에 진입합니다.", nodes:["selector","engage","run","retreat"], bt:"InProgress", state:"Retreat" },
+      { title:"교전 실패 후 순찰 대기", detail:"이 예시에서는 후퇴를 마친 Task가 교전 결과로 Failed를 반환하도록 구성합니다. 전체 실패 전환이 적용되면 Selector가 다음 자식인 Wait를 시작합니다.", nodes:["selector","patrol"], bt:"InProgress · Wait", state:"없음" },
+      { title:"대체 가지 완료", detail:"Wait가 성공하면 Selector도 성공하고 이번 행동 트리 실행을 종료합니다.", nodes:["selector","patrol"], bt:"Succeeded", state:"없음" }],
+    patrol: [shared[0],
+      { title:"조건 실패 후 대체 가지 선택", detail:"CanEngage가 Failed를 반환해 교전 Sequence가 끝납니다. Selector가 다음 자식인 Wait를 시작합니다.", nodes:["selector","patrol"], bt:"InProgress · Wait", state:"없음" },
+      { title:"대체 가지 완료", detail:"Wait가 성공하면 Selector도 성공하고 이번 행동 트리 실행을 종료합니다.", nodes:["selector","patrol"], bt:"Succeeded", state:"없음" }]
+  };
+  const scenario = document.getElementById("scenario");
+  const previous = document.getElementById("previous");
+  const next = document.getElementById("next");
+  const nodes = document.querySelectorAll(".node");
+  let index = 0;
+
+  function render() {
+    const steps = scenarios[scenario.value];
+    const step = steps[index];
+    for (const node of nodes) {
+      node.dataset.active = String(step.nodes.includes(node.id));
+    }
+    document.getElementById("step-label").textContent = (index + 1) + " / " + steps.length + " · " + step.title;
+    document.getElementById("step-detail").textContent = step.detail;
+    document.getElementById("bt-result").textContent = step.bt;
+    document.getElementById("active-state").textContent = step.state;
+    previous.disabled = index === 0;
+    next.disabled = index === steps.length - 1;
+  }
+
+  scenario.addEventListener("change", () => { index = 0; render(); });
+  previous.addEventListener("click", () => { if (index > 0) { index--; render(); } });
+  next.addEventListener("click", () => { if (index < scenarios[scenario.value].length - 1) { index++; render(); } });
+  render();
+</script>
+</body>
+</html>

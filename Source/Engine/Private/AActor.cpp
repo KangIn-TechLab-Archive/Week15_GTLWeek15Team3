@@ -196,6 +196,20 @@ namespace Engine {
         return mComponents;
     }
 
+    Engine::UActorComponent* Engine::AActor::GetComponentByClass(const CoreUObject::UClass* ComponentClass) const {
+        if (ComponentClass == nullptr) {
+            return nullptr;
+        }
+
+        for (const auto& Component : mComponents) {
+            if (Component->IsA(ComponentClass)) {
+                return Component.get();
+            }
+        }
+
+        return nullptr;
+    }
+
     Engine::UActorComponent* Engine::AActor::FindDefaultComponent(const CoreUObject::UClass* Class, const Core::FName& Name) const {
         Engine::UActorComponent* Match{mRootComponent != nullptr && mRootComponent->IsA(Class) ? mRootComponent : nullptr};
 

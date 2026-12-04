@@ -490,3 +490,110 @@ function Input.WasPressed(KeyCode) end
 ---@return number X
 ---@return number Y
 function Input.GetMouseDelta() end
+
+---@class AbilityHandle
+---@class EffectHandle
+---@class GASPayload
+---@field Instigator MacawActor
+---@field Target MacawActor
+---@field EventMagnitude number
+
+---@class GASSubscription
+local GASSubscription = {}
+function GASSubscription:Disconnect() end
+
+---@class AbilitySystem
+local AbilitySystem = {}
+
+---@return AbilitySystem
+function Actor:GetAbilitySystem() end
+
+---하위 Tag도 포함해 검사
+---@param tag string
+---@return boolean
+function AbilitySystem:HasTag(tag) end
+
+---현재 Count
+---@param tag string
+---@return integer
+function AbilitySystem:GetTagCount(tag) end
+
+---Loose Count 추가
+---@param tag string
+function AbilitySystem:AddLooseTag(tag) end
+
+---Loose Count 하나 제거
+---@param tag string
+function AbilitySystem:RemoveLooseTag(tag) end
+
+---Base Value
+---@param attribute string
+---@return number
+function AbilitySystem:GetBase(attribute) end
+
+---Current Value
+---@param attribute string
+---@return number
+function AbilitySystem:GetCurrent(attribute) end
+
+---C++ Ability 부여
+---@param className string
+---@return AbilityHandle
+function AbilitySystem:GiveAbility(className) end
+
+---부여한 ASC에서 회수
+---@param handle AbilityHandle
+---@return boolean
+function AbilitySystem:RemoveAbility(handle) end
+
+---Success, OnCooldown, TagsBlocked, NotGranted 등
+---@param tag string
+---@return string
+function AbilitySystem:TryActivateAbilityByTag(tag) end
+
+---일치하는 활성 Ability 취소
+---@param tag string
+function AbilitySystem:CancelAbilitiesWithTag(tag) end
+
+---일치하는 Ability 중 하나라도 활성인지 검사
+---@param tag string
+---@return boolean
+function AbilitySystem:IsAbilityActive(tag) end
+
+---자신에게 적용
+---@param className string
+---@param values? table<string,number>
+---@return boolean
+---@return EffectHandle?
+function AbilitySystem:ApplyEffectToSelf(className, values) end
+
+---대상 Actor에 적용
+---@param target MacawActor
+---@param className string
+---@param values? table<string,number>
+---@return boolean
+---@return EffectHandle?
+function AbilitySystem:ApplyEffectToTarget(target, className, values) end
+
+---대상 ASC에서 지속 GE 제거
+---@param handle EffectHandle
+---@return boolean
+function AbilitySystem:RemoveEffect(handle) end
+
+---Count가 바뀔 때마다 호출
+---@param tag string
+---@param callback fun(count:integer)
+---@return GASSubscription
+function AbilitySystem:OnTagChanged(tag, callback) end
+
+---Current 변경 전후 값
+---@param attribute string
+---@param callback fun(old:number,new:number)
+---@return GASSubscription
+function AbilitySystem:OnAttributeChanged(attribute, callback) end
+
+---Gameplay Event 수신
+---@param tag string
+---@param callback fun(payload:GASPayload)
+---@return GASSubscription
+function AbilitySystem:OnGameplayEvent(tag, callback) end

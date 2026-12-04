@@ -3,20 +3,36 @@
 #include "Engine/AbilitySystem/FGameplayTag.h"
 
 namespace Engine {
-    DECLARE_GAMEPLAY_TAG(TAG_Ability_Attack_Melee);
-    DECLARE_GAMEPLAY_TAG(TAG_Ability_Death);
-    DECLARE_GAMEPLAY_TAG(TAG_State_Attacking);
-    DECLARE_GAMEPLAY_TAG(TAG_State_AttackWindow);
-    DECLARE_GAMEPLAY_TAG(TAG_State_Stunned);
-    DECLARE_GAMEPLAY_TAG(TAG_State_Dead);
-    DECLARE_GAMEPLAY_TAG(TAG_Cooldown_Attack_Slash);
-    DECLARE_GAMEPLAY_TAG(TAG_Event_Attack_Start);
-    DECLARE_GAMEPLAY_TAG(TAG_Event_Attack_Hit);
-    DECLARE_GAMEPLAY_TAG(TAG_Event_Attack_End);
-    DECLARE_GAMEPLAY_TAG(TAG_Event_Hit_Received);
-    DECLARE_GAMEPLAY_TAG(TAG_Event_Death);
     DECLARE_GAMEPLAY_TAG(TAG_Data_Damage);
-    DECLARE_GAMEPLAY_TAG(TAG_GameplayCue_Hit_Slash);
-    DECLARE_GAMEPLAY_TAG(TAG_GameplayCue_Status_Stun);
-    DECLARE_GAMEPLAY_TAG(TAG_Ability_Attack);
+    DECLARE_GAMEPLAY_TAG(TAG_Data_MaxHealth);
+    DECLARE_GAMEPLAY_TAG(TAG_State_Dead);
+    DECLARE_GAMEPLAY_TAG(TAG_Event_Death);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Player);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Boss);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Monster);
+
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Ability_Attack_Melee);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Ability_Death);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_State_Attacking);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_State_AttackWindow);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_State_Stunned);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_State_Dead);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Cooldown_Attack_Slash);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_Start);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_Hit);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_End);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Attack_Resolved);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Hit_Received);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Event_Death);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Data_Damage);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_GameplayCue_Hit_Slash);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_GameplayCue_Status_Stun);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Ability_Attack);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_State_Focus);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_State_Recovering);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_State_Sealed);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_State_Inspecting);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Ability_Recover);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_Effect_Recovery);
+    DECLARE_GAMEPLAY_TAG(TAG_Demo_GameplayCue_Recovery);
 }

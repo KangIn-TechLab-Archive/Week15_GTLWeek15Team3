@@ -67,12 +67,7 @@ namespace {
     }
 
     Engine::UActorComponent* FindComponent(const Engine::AActor& Actor, const CoreUObject::UClass* Class) {
-        for (const auto& Component : Actor.GetComponents()) {
-            if (Component->IsA(Class)) {
-                return Component.get();
-            }
-        }
-        return nullptr;
+        return Actor.GetComponentByClass(Class);
     }
 
     Engine::UProjectileMovementComponent& ResolveMovement(const Engine::AActor& Actor) {
@@ -576,6 +571,7 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     Lua["CameraComponent"] = Lua.get<sol::table>("Component");
 
     auto Actor{Lua.new_usertype<FActorRef>("Actor", sol::no_constructor)};
+    RegisterGASBindings(Lua, Actor);
     Actor["IsValid"] = [](const FActorRef& Ref) {
         const auto* Target{Ref.mActor.Get()};
         return Target != nullptr && !Target->IsPendingDestroy();

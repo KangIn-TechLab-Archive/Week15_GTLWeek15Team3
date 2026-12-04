@@ -1,23 +1,25 @@
 #pragma once
 
 #include "Engine/AbilitySystem/UAttributeSet.h"
-#include "UCombatAttributeSet.generated.h"
+#include "UDemoAttributeSet.generated.h"
 
 namespace Engine {
     UCLASS()
-    class UCombatAttributeSet : public Engine::UAttributeSet {
+    class UDemoAttributeSet : public Engine::UAttributeSet {
         GENERATED_BODY()
 
     public:
-        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, Health)
-        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, MaxHealth)
-        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, Mana)
-        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, MaxMana)
-        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, AttackPower)
-        ATTRIBUTE_ACCESSORS(UCombatAttributeSet, Damage)
+        ATTRIBUTE_ACCESSORS(UDemoAttributeSet, Health)
+        ATTRIBUTE_ACCESSORS(UDemoAttributeSet, MaxHealth)
+        ATTRIBUTE_ACCESSORS(UDemoAttributeSet, Mana)
+        ATTRIBUTE_ACCESSORS(UDemoAttributeSet, MaxMana)
+        ATTRIBUTE_ACCESSORS(UDemoAttributeSet, AttackPower)
+        ATTRIBUTE_ACCESSORS(UDemoAttributeSet, Damage)
 
         void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
         void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
+        void PostAttributeBaseChange(const FGameplayAttribute& Attribute, float Old, float Value) const override;
+        void PostAttributeChange(const FGameplayAttribute& Attribute, float Old, float Value) override;
         void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 
 #ifdef _DEBUG
