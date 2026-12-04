@@ -27,6 +27,7 @@
 #include <Windows.h>
 #include <shellapi.h>
 #include <objbase.h>
+#include "HunterChecks.h"
 
 namespace Game { int HunterAssets(int, wchar_t**); }
 
@@ -34,7 +35,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
     int Count{};
     auto Args = CommandLineToArgvW(GetCommandLineW(), &Count);
-    int Result = Args ? Game::HunterAssets(Count, Args) : 1;
+    int Result = !Args ? 1 : Count==2 && std::wstring_view(Args[1])==L"--check-combat" ? Game::CheckHunter() : Game::HunterAssets(Count, Args);
     if (Args) LocalFree(Args);
     CoUninitialize();
     return Result;
@@ -222,7 +223,8 @@ int HunterAssets(int Count, wchar_t** Args) {
     // Scripts/HunterAssets.py supplies the selected motion_setup rows over stdin.
     if (Count != 5) return 2;
     const bool Import = std::wstring_view(Args[2]) == L"import";
-    if (!Import && std::wstring_view(Args[2]) != L"verify") return 2;
+    const bool Extend = std::wstring_view(Args[2]) == L"extend";
+    if (!Import && !Extend && std::wstring_view(Args[2]) != L"verify") return 2;
     std::string Line;
     try {
         Engine::ReflectionModules::RegisterEngine();
@@ -246,7 +248,8 @@ int HunterAssets(int Count, wchar_t** Args) {
             } else {
                 Require((Type == "model" || Type == "clip") &&
                     Id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos, "Invalid ID");
-                if (Import) {
+                if (Extend && (Type != "clip" || fs::exists(Run.Assets.GetContentRoot() / Run.Path(Id)))) continue;
+                if (Import || Extend) {
                     Require(!fs::exists(Run.Assets.GetContentRoot() / Run.Path(Id)), "Duplicate entry");
                     Run.Import(Id, Value, Type == "clip");
                 } else Run.Verify(Id, Type == "clip");

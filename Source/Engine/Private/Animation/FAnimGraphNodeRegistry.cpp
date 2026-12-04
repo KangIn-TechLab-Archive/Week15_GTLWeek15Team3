@@ -71,12 +71,13 @@ namespace Engine {
                 return std::unique_ptr<Engine::FAnimNode_Base>{std::move(Node)};
             }});
 
-            Types.push_back({"BlendSpacePlayer", "Blend Space Player", {}, {{"BlendSpace", Engine::EAnimGraphParameterType::BlendSpace}, {"X", Engine::EAnimGraphParameterType::Float, "0", true}, {"Y", Engine::EAnimGraphParameterType::Float, "0", true}, PlayRate, Loop}, [](const Engine::FAnimGraphNodeBuildContext& Context) {
+            Types.push_back({"BlendSpacePlayer", "Blend Space Player", {}, {{"BlendSpace", Engine::EAnimGraphParameterType::BlendSpace}, {"X", Engine::EAnimGraphParameterType::Float, "0", true}, {"Y", Engine::EAnimGraphParameterType::Float, "0", true}, {"InputSmoothingTime", Engine::EAnimGraphParameterType::Float, "0", false, 0.0f, 1.0f}, PlayRate, Loop}, [](const Engine::FAnimGraphNodeBuildContext& Context) {
                 auto Node{std::make_unique<Engine::FAnimNode_BlendSpacePlayer>()};
 
                 Node->mBlendSpace = Context.mLoadBlendSpace ? Context.mLoadBlendSpace(Context.GetString("BlendSpace")) : nullptr;
                 Node->mX = Context.GetFloat("X");
                 Node->mY = Context.GetFloat("Y");
+                Node->mInputSmoothingTime = std::clamp(Context.GetFloat("InputSmoothingTime"), 0.0f, 1.0f);
                 Node->mPlayRate = Context.GetFloat("PlayRate");
                 Node->mLoop = Context.GetBool("Loop");
 

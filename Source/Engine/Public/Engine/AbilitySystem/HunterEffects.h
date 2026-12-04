@@ -6,11 +6,29 @@
 #include "HunterEffects.generated.h"
 
 namespace Engine {
+    UCLASS()
+    class GE_GrajiBuildup final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_GrajiBuildup();
+    };
+    UCLASS()
+    class GE_GrajiStun final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_GrajiStun();
+    };
+    struct FHunterLoadout {
+        bool Hammer{};
+        int Quick{};
+        float ColorTime{}, WireCooldown{};
+    };
     // Independent of Demo Focus, Mana and any future hammer charge.
     UCLASS()
     class UHunterAttributeSet : public UAttributeSet {
         GENERATED_BODY()
     public:
+        FHunterLoadout Loadout;
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, Spirit)
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, SpiritLevel)
         void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const override;
@@ -72,6 +90,7 @@ namespace Engine {
     };
 
     namespace HunterEffects {
+        void AddHeadStrike(UAbilitySystemComponent& Source,UAbilitySystemComponent& Target);
         bool Init(UAbilitySystemComponent& ASC);
         float Spirit(const UAbilitySystemComponent& ASC);
         int Level(const UAbilitySystemComponent& ASC);

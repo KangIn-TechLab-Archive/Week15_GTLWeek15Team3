@@ -2,6 +2,7 @@
 #include "Asset/FAssetManager.h"
 #include "Asset/Animation/UAnimSequence.h"
 #include "Asset/USkeleton.h"
+#include "Asset/UStaticMesh.h"
 #include "Core/Log/Log.h"
 #include "Core/Math/FRotator.h"
 #include "CoreUObject/Reflection/NewObject.h"
@@ -182,6 +183,12 @@ namespace Engine {
 		Mesh->GetAnimInstance()->EvaluateSequence(*mSequence, Time, false, mPose);
 		// Accept both original Cog motion and a cache with XY already moved to RiseRoot.
 		FVector XY = mCog == 0 ? mPose[0].mLocation : mPose[0].TransformPosition(mPose[mCog].mLocation);
+        // The exported falling loop drops 32m. Keep the capsule grounded
+        // and author a bounded leap instead of consuming that vertical track.
+        if (!mHammer && mMotion==136) {
+            float T=std::clamp(Time/.92f,0.f,1.f);
+            mPose[0].mLocation.z+=.92f+8.f*T*(1.f-T)-XY.z;
+        }
 		XY.z = 0;
 		if (Move && Time > mTime) {
 			auto* Movement = mCharacter->GetCharacterMovement();
@@ -303,6 +310,14 @@ namespace Engine {
 	void FHunterPose::Blade(FVector& Base, FVector& Tip) const {
 		if (!mWeapon) { Base = Tip = {}; return; }
 		const auto& T = mWeapon->GetTransform();
+		if (mHammer && mWeapon->GetStaticMesh()) {
+            const auto& Bounds=mWeapon->GetStaticMesh()->GetBounds();
+            auto Center=(Bounds.mMinimum+Bounds.mMaximum)*.5f;
+            Center.y=Bounds.mMaximum.y-.36f;
+            Base=T.TransformPosition(Center-FVector{.44f,0,0});
+            Tip=T.TransformPosition(Center+FVector{.44f,0,0});
+            return;
+        }
 		Base = T.TransformPosition({0.f, .21f, 0.f});
 		Tip = T.TransformPosition(SwordTip);
 	}

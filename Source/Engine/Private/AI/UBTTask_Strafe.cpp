@@ -77,7 +77,7 @@ namespace Engine {
         }
 
         Engine::UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
-        std::uniform_real_distribution<float> ApproachDelay{0.8f, 3.2f};
+        std::uniform_real_distribution<float> ApproachDelay{0.55f, 1.5f};
         std::shared_ptr<FStrafeTaskMemory> State = std::make_shared<FStrafeTaskMemory>();
         State->Distance = Distance;
         State->OrientToMovement = Movement->ShouldOrientRotationToMovement();
@@ -101,7 +101,7 @@ namespace Engine {
         if (ElapsedSeconds >= State->ApproachTime || Distance <= CloseAttackDistance) {
             Context.Blackboard->SetValueAsVector(Core::FName("TargetLocation"), GetFeetLocation(*Target));
 
-            AbortTask(Context);
+            Character->GetCharacterMovement()->SetOrientRotationToMovement(State->OrientToMovement);
             return Asset::EBTNodeResult::Succeeded;
         }
 

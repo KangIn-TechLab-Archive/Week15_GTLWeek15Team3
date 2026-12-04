@@ -9,14 +9,15 @@ namespace Engine {
     class AActor;
     class ATestCharacter;
     class UAbilitySystemComponent;
-    class GA_Yado;
+    class GA_HunterMove;
+    class USphereComponent;
 
-    enum class ECombatAction { None, Equip, Evade, Counter, Special, Weapon, Primary, Secondary, QuickSheath, Inspect, Face, Fade };
+    enum class ECombatAction { None, Equip, Evade, Counter, Special, Weapon, Primary, Secondary, QuickSheath, Inspect, Face, Fade, Kick };
     enum class ECombatEdge { Press, Hold, Release, Cancel };
     struct FCombatBinding { ECombatAction Action; Core::EKey Key; };
     inline constexpr FCombatBinding CombatBindings[]{
         {ECombatAction::QuickSheath, Core::EKey::O}, {ECombatAction::Inspect, Core::EKey::P},
-        {ECombatAction::Face, Core::EKey::T},
+        {ECombatAction::Face, Core::EKey::T}, {ECombatAction::Kick, Core::EKey::Y},
         {ECombatAction::Equip, Core::EKey::B}, {ECombatAction::Evade, Core::EKey::I},
         {ECombatAction::Counter, Core::EKey::U}, {ECombatAction::Special, Core::EKey::L},
         {ECombatAction::Evade, Core::EKey::Space},
@@ -32,6 +33,8 @@ namespace Engine {
         bool Init(ATestCharacter& Owner);
         bool Ready() const;
         bool Locked() const;
+        bool HammerEquipped() const { return Hammer; }
+        void Point(FVector WorldPoint, bool Select);
         void Keyboard(const Core::FInput& Input, FVector Direction);
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
         void Tick(float Dt);
@@ -44,7 +47,13 @@ namespace Engine {
         bool Restore(const Core::FString& Value);
 
     private:
-        friend class GA_Yado;
+        friend class GA_HunterMove;
+        void Equip(bool NewHammer);
+        void Pointer(const Core::FInput& Input, FVector Direction);
+        void ChargeTick(float Dt);
+        int ChargeLevel() const;
+        int HammerNext(ECombatAction Button) const;
+        void Follow(FVector Manual);
         bool Blocked() const;
         void Interrupt();
         void Request(int Motion);
@@ -57,8 +66,18 @@ namespace Engine {
 
         ATestCharacter* Player{};
         CoreUObject::TObjectRef<UAbilitySystemComponent> Asc;
-        FGameplayAbilitySpecHandle Grant;
-        GA_Yado* Active{}; // cleared synchronously in OnEndAbility
+        FGameplayAbilitySpecHandle Grant, HammerGrant;
+        GA_HunterMove* Active{};
+        bool Hammer{}, Following{}, Tracking{}, SavedCursor{};
+        float Charge{}, SavedPitch{}, SavedLength{}, Repath{};
+        int ChargePose{}, Turns{};
+        int NextBasic{1101};
+        float ComboGrace{};
+        Core::EKey SpinKey{Core::EKey::None};
+        bool Whirlwind{};
+        FVector Cursor{}, Destination{}, Waypoint{};
+        CoreUObject::TObjectRef<AActor> Target;
+        CoreUObject::TObjectRef<USphereComponent> Marker;
         int Requested{}, Move{}, Locomotion{}, Quick{}, Strike{-1};
         bool CounterReady{}, Countered{}, Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
         ECombatAction Buffered{};

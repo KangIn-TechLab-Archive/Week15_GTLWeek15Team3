@@ -27,10 +27,11 @@ namespace {
 
     struct FASCRef {
         CoreUObject::TObjectRef<UAbilitySystemComponent> Component;
+        Uint64 Revision;
 
         UAbilitySystemComponent& Get() const {
             auto* asc = Component.Get();
-            if (!asc || !asc->GetOwner() || asc->GetOwner()->IsPendingDestroy() || !asc->IsPlaying())
+            if (!asc || asc->AvatarRevision() != Revision || !asc->GetAvatarActor() || asc->GetAvatarActor()->IsPendingDestroy() || !asc->GetOwner() || asc->GetOwner()->IsPendingDestroy() || !asc->IsPlaying())
                 throw sol::error("AbilitySystem is unavailable or not playing");
             return *asc;
         }
@@ -123,7 +124,13 @@ struct FLuaGASSubscription {
         auto handle = delegate.Add([connection, forward](auto&&... args) {
             if (connection->Instance) forward(*connection, args...);
         });
-        connection->Remove = [lookup, handle](UAbilitySystemComponent& asc) { lookup(asc).Remove(handle); };
+        auto detached = ref.Get().OnAvatarDetached.Add([weak = std::weak_ptr(connection)] {
+            if (auto live = weak.lock()) live->Disconnect();
+        });
+        connection->Remove = [lookup, handle, detached](UAbilitySystemComponent& asc) {
+            asc.OnAvatarDetached.Remove(detached);
+            lookup(asc).Remove(handle);
+        };
         std::erase_if(instance->mGAS, [](const auto& weak) { return weak.expired(); });
         instance->mGAS.emplace_back(connection);
         return std::weak_ptr<FLuaGASSubscription>(connection);
@@ -154,7 +161,7 @@ void FLuaRuntime::RegisterGASBindings(sol::state_view Lua, sol::usertype<FActorR
     auto get = [](const FActorRef& actor) {
         auto* asc = UAbilitySystemComponent::Find(&actor.Resolve());
         if (!asc) throw sol::error("Actor has no AbilitySystem");
-        return FASCRef{CoreUObject::MakeObjectRef(asc)};
+        return FASCRef{CoreUObject::MakeObjectRef(asc), asc->AvatarRevision()};
     };
     Actor["GetAbilitySystem"] = get;
     Lua.new_usertype<FGameplayAbilitySpecHandle>("AbilityHandle", sol::no_constructor);

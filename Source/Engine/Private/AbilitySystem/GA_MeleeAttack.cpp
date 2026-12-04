@@ -1,6 +1,7 @@
 #include "Engine/AbilitySystem/GA_MeleeAttack.h"
 #include "Core/Log/Log.h"
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
+#include "Engine/AbilitySystem/GA_Dodge.h"
 #include "Engine/AActor.h"
 #include "Engine/ACharacter.h"
 #include "CoreUObject/Reflection/Cast.h"
@@ -9,9 +10,11 @@
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <random>
 
 namespace Engine {
     DEFINE_LOG_CATEGORY_STATIC(LogMeleeAttack, Log, All);
@@ -19,6 +22,12 @@ namespace Engine {
     void GA_MeleeAttack::SetTrackSlashMinimumDistances(float TrackSlashDistance, float TrackSlash1Distance) {
         mTrackSlashMinimumDistance = TrackSlashDistance;
         mTrackSlash1MinimumDistance = TrackSlash1Distance;
+    }
+
+    void GA_MeleeAttack::SetAttackChainLimits(Int32 MaxAttacks, float MaxSeconds, float RestTime) {
+        mMaxChainAttacks = std::max(MaxAttacks, 1);
+        mMaxChainSeconds = std::max(MaxSeconds, 0.0f);
+        mRestTime = std::max(RestTime, 0.0f);
     }
 
     float GA_MeleeAttack::GetTargetDistance() const {
@@ -33,7 +42,7 @@ namespace Engine {
         return FVector{Offset.x, Offset.y, 0.0f}.Length();
     }
 
-    float GA_MeleeAttack::PrepareAttack(float DefaultApproachDistance) {
+    float GA_MeleeAttack::PrepareAttack(float DefaultApproachDistance, bool InRangeOnly, bool ExcludeLastAttack) {
         enum class ETargetMovement {
             Neutral,
             Approaching,
@@ -60,14 +69,22 @@ namespace Engine {
             {12.8f, 11.5f, 11.0f, ETargetMovement::Retreating, mTrackSlash1MinimumDistance},
             {3.9f, 3.4f, 6.0f, ETargetMovement::Strafing}, // RightSpinningSlash
             {2.1f, 1.5f, 4.0f, ETargetMovement::Approaching}, // UpwardSlash
+            {8.2f, 7.0f, 9.0f, ETargetMovement::Retreating, 4.5f}, // MultiSlash_Short
         };
         static_assert(std::size(Attacks) == std::tuple_size_v<decltype(mAttackReadyTimes)>);
 
-        mPreparedAttackIndex = -1;
+        if (!InRangeOnly) {
+            mPreparedAttackIndex = -1;
+        }
         const Engine::AActor* Avatar = GetAvatarActor();
         const Engine::UWorld* World = Avatar != nullptr ? Avatar->GetWorld() : nullptr;
         const Engine::AActor* Target = World != nullptr ? World->GetInputTarget() : nullptr;
         if (Target == nullptr || Target == Avatar) {
+            return 0.0f;
+        }
+
+        const float Now = World->GetTimeSeconds();
+        if (Now < mRestUntil) {
             return 0.0f;
         }
 
@@ -91,11 +108,14 @@ namespace Engine {
             }
         }
 
-        const float Now = World->GetTimeSeconds();
         float BestScore = -std::numeric_limits<float>::infinity();
+        Int32 BestAttackIndex = -1;
         for (Int32 Index = 0; Index < static_cast<Int32>(std::size(Attacks)); ++Index) {
             const FAttackDefinition& Attack = Attacks[Index];
             if (Now < mAttackReadyTimes[Index] || Distance < Attack.MinimumDistance || Attack.MinimumDistance > Attack.ApproachDistance) {
+                continue;
+            }
+            if ((InRangeOnly && Distance > Attack.ApproachDistance) || (ExcludeLastAttack && Index == mLastAttackIndex)) {
                 continue;
             }
 
@@ -109,18 +129,20 @@ namespace Engine {
 
             if (Score > BestScore) {
                 BestScore = Score;
-                mPreparedAttackIndex = Index;
+                BestAttackIndex = Index;
             }
         }
 
-        if (mPreparedAttackIndex < 0) {
+        if (BestAttackIndex < 0) {
             return 0.0f;
         }
 
-        const FAttackDefinition& Attack = Attacks[mPreparedAttackIndex];
+        mPreparedAttackIndex = BestAttackIndex;
+        const FAttackDefinition& Attack = Attacks[BestAttackIndex];
         mPreparedMinimumDistance = Attack.MinimumDistance;
         mPreparedCooldown = Attack.Cooldown;
-        return Attack.ApproachDistance > 0.0f ? Attack.ApproachDistance : DefaultApproachDistance;
+        mPreparedApproachDistance = Attack.ApproachDistance > 0.0f ? Attack.ApproachDistance : DefaultApproachDistance;
+        return mPreparedApproachDistance;
     }
 
 
@@ -141,15 +163,15 @@ namespace Engine {
             }
         }
 
-        const Int32 AttackIndex = mPreparedAttackIndex;
-        mPreparedAttackIndex = -1;
         if (GetTargetDistance() < mPreparedMinimumDistance) {
-            MACAW_LOG(LogMeleeAttack, Log, "Attack cancelled: index={}, target inside minimum distance={}", AttackIndex, mPreparedMinimumDistance);
+            MACAW_LOG(LogMeleeAttack, Log, "Attack cancelled: index={}, target inside minimum distance={}", mPreparedAttackIndex, mPreparedMinimumDistance);
+            mPreparedAttackIndex = -1;
             CancelAbility();
             return;
         }
 
         if (!CommitAbility()) {
+            mPreparedAttackIndex = -1;
             MACAW_LOG(LogMeleeAttack, Warning, "Melee attack commit failed.");
             CancelAbility();
             return;
@@ -159,17 +181,86 @@ namespace Engine {
         ListenForGameplayEvent(TAG_Character_Event_Attack_End, &GA_MeleeAttack::OnAttackEnd);
         ListenForGameplayEvent(TAG_Character_Event_Backstep_End, &GA_MeleeAttack::OnBackstepEnd);
 
-        const bool IndexSet = SetAnimationStateInt("AttackIndex", AttackIndex);
+        mChainAttackCount = 0;
+        mUsedComboDodge = false;
+        mChainStartTime = GetAvatarActor()->GetWorld()->GetTimeSeconds();
+        if (!QueuePreparedAttack()) {
+            CancelAbility();
+        }
+    }
 
-        if (!SetAnimationStateBool("Attacking", true)) {
-            MACAW_LOG(LogMeleeAttack, Warning, "Melee attack could not set the Attacking animation variable.");
+    bool GA_MeleeAttack::QueuePreparedAttack() {
+        if (mPreparedAttackIndex < 0) {
+            return false;
+        }
+
+        SetAnimationStateBool("Attacking", false);
+        mAimElapsed = 0.0f;
+        mWaitingForAim = true;
+        return true;
+    }
+
+    void GA_MeleeAttack::TickAttackFacing(float DeltaTime) {
+        if (!mWaitingForAim || DeltaTime <= 0.0f) {
+            return;
+        }
+
+        Engine::AActor* Avatar = GetAvatarActor();
+        const Engine::AActor* Target = Avatar->GetWorld()->GetInputTarget();
+        const Engine::UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponent();
+        if (Target == nullptr || Target == Avatar || AbilitySystem->HasMatchingGameplayTag(TAG_Character_State_Stunned)
+            || AbilitySystem->HasMatchingGameplayTag(TAG_Character_State_Dead) || AbilitySystem->HasMatchingGameplayTag(TAG_State_Dead)) {
             CancelAbility();
             return;
         }
 
+        constexpr float AttackYawRate = 300.0f;
+        constexpr float AttackYawTolerance = 8.0f;
+        constexpr float MaxAimSeconds = 0.75f;
+        FTransform Transform = Avatar->GetActorTransform();
+        const FVector Offset = Target->GetActorLocation() - Transform.mLocation;
+        const FVector HorizontalOffset = FVector{Offset.x, Offset.y, 0.0f};
+        const FRotator Facing = FRotator{Transform.mRotation};
+        const float TargetYaw = HorizontalOffset.LengthSquared() > 0.0001f ? HorizontalOffset.Rotation().yaw : Facing.yaw;
+        const float YawError = std::remainder(TargetYaw - Facing.yaw, 360.0f);
+        const float MaxTurn = AttackYawRate * DeltaTime;
+        const float Turn = std::clamp(YawError, -MaxTurn, MaxTurn);
+        if (std::abs(Turn) > 0.01f) {
+            Transform.mRotation = FQuat{FRotator{Facing.pitch, Facing.yaw + Turn, Facing.roll}};
+            Avatar->SetActorTransform(Transform);
+        }
+
+        mAimElapsed += DeltaTime;
+        if (std::abs(YawError - Turn) > AttackYawTolerance && mAimElapsed < MaxAimSeconds) {
+            return;
+        }
+
+        const float Distance = HorizontalOffset.Length();
+        if (std::abs(YawError - Turn) > AttackYawTolerance || Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance) {
+            FinishAttackChain();
+            return;
+        }
+
+        mWaitingForAim = false;
+        if (!PlayPreparedAttack()) {
+            CancelAbility();
+        }
+    }
+
+    bool GA_MeleeAttack::PlayPreparedAttack() {
+        const Int32 AttackIndex = mPreparedAttackIndex;
+        mPreparedAttackIndex = -1;
+        const bool IndexSet = SetAnimationStateInt("AttackIndex", AttackIndex);
+        if (!IndexSet || !SetAnimationStateBool("Attacking", true)) {
+            MACAW_LOG(LogMeleeAttack, Warning, "Melee attack could not set its animation variables: index={}", AttackIndex);
+            return false;
+        }
+
         mAttackReadyTimes[AttackIndex] = GetAvatarActor()->GetWorld()->GetTimeSeconds() + mPreparedCooldown;
         mLastAttackIndex = AttackIndex;
-        MACAW_LOG(LogMeleeAttack, Log, "Melee attack requested: serial={}, index={}, index set={}", GetActivationSerial(), AttackIndex, IndexSet);
+        ++mChainAttackCount;
+        MACAW_LOG(LogMeleeAttack, Log, "Melee attack requested: serial={}, index={}, chain count={}", GetActivationSerial(), AttackIndex, mChainAttackCount);
+        return true;
     }
 
     Core::TArray<CoreUObject::TObjectRef<AActor>> GA_MeleeAttack::FindMeleeTargets(float Range, float HalfAngleDegrees) const {
@@ -242,16 +333,89 @@ namespace Engine {
         }
     }
 
+    bool GA_MeleeAttack::HasReachedChainLimit() const {
+        const float Now = GetAvatarActor()->GetWorld()->GetTimeSeconds();
+        return mChainAttackCount >= mMaxChainAttacks || Now - mChainStartTime >= mMaxChainSeconds;
+    }
+
+    bool GA_MeleeAttack::TryComboDodge() {
+        constexpr float ComboDodgeChance = 0.20f;
+        static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
+        std::bernoulli_distribution ShouldDodge{ComboDodgeChance};
+        if (mUsedComboDodge || !ShouldDodge(Random)) {
+            return false;
+        }
+
+        Engine::UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponent();
+        const Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Dodge);
+        Engine::GA_Dodge* Dodge = Spec != nullptr ? CoreUObject::Cast<Engine::GA_Dodge>(Spec->Instance.get()) : nullptr;
+        if (Dodge == nullptr) {
+            return false;
+        }
+
+        const Engine::FGameplayAbilitySpecHandle DodgeHandle = Spec->Handle;
+        if (!Dodge->TryActivateForCombo()) {
+            return false;
+        }
+
+        mUsedComboDodge = true;
+        mPreparedAttackIndex = -1;
+        SetAnimationStateBool("Attacking", false);
+        mComboDodgeEndedHandle = AbilitySystem->mOnAbilityEnded.Add([this, DodgeHandle](Engine::FGameplayAbilitySpecHandle Handle, bool Cancelled) {
+            if (Handle == DodgeHandle) {
+                OnComboDodgeEnded(Cancelled);
+            }
+        });
+        return true;
+    }
+
+    void GA_MeleeAttack::OnComboDodgeEnded(bool Cancelled) {
+        GetAbilitySystemComponent()->mOnAbilityEnded.Remove(mComboDodgeEndedHandle);
+        mComboDodgeEndedHandle = 0;
+        if (IsActive() && GetAbilitySystemComponent()->IsPlaying()
+            && !Cancelled && !HasReachedChainLimit() && PrepareAttack(0.0f, true, true) > 0.0f && QueuePreparedAttack()) {
+            return;
+        }
+
+        if (IsActive()) {
+            FinishAttackChain();
+        }
+    }
+
+    void GA_MeleeAttack::OnEndAbility(bool) {
+        mWaitingForAim = false;
+        mPreparedAttackIndex = -1;
+        if (mComboDodgeEndedHandle != 0) {
+            GetAbilitySystemComponent()->mOnAbilityEnded.Remove(mComboDodgeEndedHandle);
+            mComboDodgeEndedHandle = 0;
+        }
+    }
+
     void GA_MeleeAttack::OnAttackEnd(const FGameplayEventData&) {
         MACAW_LOG(LogMeleeAttack, Log, "Melee attack end notify received: serial={}", GetActivationSerial());
-        SetAnimationStateBool("Attacking", false);
-        if (!SetAnimationStateBool("Backstepping", true)) {
-            EndAbility();
+        const bool ReachedLimit = HasReachedChainLimit();
+        if (!ReachedLimit && PrepareAttack(0.0f, true, true) > 0.0f) {
+            if (TryComboDodge() || QueuePreparedAttack()) {
+                return;
+            }
         }
+
+        SetAnimationStateBool("Attacking", false);
+        constexpr float BackstepDistance = 1.8f;
+        if (ReachedLimit && GetTargetDistance() <= BackstepDistance && SetAnimationStateBool("Backstepping", true)) {
+            return;
+        }
+        FinishAttackChain();
     }
 
     void GA_MeleeAttack::OnBackstepEnd(const FGameplayEventData&) {
         SetAnimationStateBool("Backstepping", false);
+        FinishAttackChain();
+    }
+
+    void GA_MeleeAttack::FinishAttackChain() {
+        mRestUntil = GetAvatarActor()->GetWorld()->GetTimeSeconds() + mRestTime;
+        MACAW_LOG(LogMeleeAttack, Log, "Melee rest started: seconds={}, attacks={}", mRestTime, mChainAttackCount);
         EndAbility();
     }
 
