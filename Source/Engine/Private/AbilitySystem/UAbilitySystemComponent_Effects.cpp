@@ -12,7 +12,7 @@ namespace Engine {
         FGameplayEffectSpec Spec;
         Spec.Def = UGameplayEffect::GetDefault(Class);
         Spec.Level = Level;
-        Spec.Instigator = CoreUObject::MakeObjectRef(GetOwner());
+        Spec.Instigator = CoreUObject::MakeObjectRef(GetAvatarActor());
         Spec.EffectCauser = Spec.Instigator;
         return Spec;
     }

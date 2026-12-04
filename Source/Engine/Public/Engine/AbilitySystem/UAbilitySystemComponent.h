@@ -23,6 +23,12 @@ namespace Engine {
         void EndPlay() override;
         void Tick(float DeltaTime) override;
         bool IsPlaying() const;
+        AActor* GetAvatarActor() const;
+        void SetAvatarActor(AActor* Avatar);
+    private:
+        bool mExplicitAvatar{};
+        CoreUObject::TObjectRef<AActor> mAvatar;
+    public:
         static UAbilitySystemComponent* Find(const AActor* Actor);
 
         template<class T> T* GetAttributeSet() const {

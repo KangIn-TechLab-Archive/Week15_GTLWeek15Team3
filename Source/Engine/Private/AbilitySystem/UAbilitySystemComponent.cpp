@@ -21,6 +21,35 @@ namespace Engine {
         return nullptr;
     }
 
+    AActor* UAbilitySystemComponent::GetAvatarActor() const {
+        return mExplicitAvatar ? mAvatar.Get() : GetOwner();
+    }
+
+    void UAbilitySystemComponent::SetAvatarActor(AActor* Avatar) {
+        if (Avatar && (Avatar->IsPendingDestroy() || Avatar->GetWorld() != GetWorld())) return;
+        auto* Old = GetAvatarActor();
+        if (Old == Avatar && mExplicitAvatar) return;
+        UWorld::FDispatchScope Scope{GetWorld()};
+        FScopedEffectLock Lock{*this};
+        auto Relay = [&](EGameplayCueEvent Event) {
+            const auto Snapshot = mActiveEffects;
+            for (const auto& Effect : Snapshot)
+                if (!Effect.bPendingRemove && FindActiveEffect(Effect.Handle))
+                    InvokeGameplayCues(Effect.Spec, Effect.Handle, Event);
+        };
+        if (Old && IsPlaying()) {
+            CancelAbilities();
+            Old->GetOnAnimNotify().RemoveAll(this);
+            Relay(EGameplayCueEvent::Removed);
+        }
+        mExplicitAvatar = true;
+        mAvatar = CoreUObject::MakeObjectRef(Avatar);
+        if (Avatar && IsPlaying()) {
+            Avatar->GetOnAnimNotify().AddDynamic(this, &UAbilitySystemComponent::HandleAnimNotify);
+            Relay(EGameplayCueEvent::WhileActive);
+        }
+    }
+
     bool UAbilitySystemComponent::IsPlaying() const {
         return mState == EState::Playing && GetOwner() && !GetOwner()->IsPendingDestroy();
     }
@@ -28,7 +57,7 @@ namespace Engine {
     void UAbilitySystemComponent::BeginPlay() {
         if (mState == EState::Playing) return;
         mState = EState::Playing;
-        GetOwner()->GetOnAnimNotify().AddDynamic(this, &UAbilitySystemComponent::HandleAnimNotify);
+        if (auto* Avatar = GetAvatarActor()) Avatar->GetOnAnimNotify().AddDynamic(this, &UAbilitySystemComponent::HandleAnimNotify);
         for (auto& Set : mAttributeSets) InitializeSet(*Set);
     }
 
@@ -42,7 +71,7 @@ namespace Engine {
                 RemoveActiveGameplayEffect(mActiveEffects[I].Handle);
             }
         }
-        GetOwner()->GetOnAnimNotify().RemoveAll(this);
+        if (auto* Avatar = GetAvatarActor()) Avatar->GetOnAnimNotify().RemoveAll(this);
         mEventTriggeredAbilities.clear();
         mAbilitySpecs.clear();
         mAnimatingAbility.clear();
