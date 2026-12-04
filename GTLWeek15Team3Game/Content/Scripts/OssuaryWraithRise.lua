@@ -16,7 +16,7 @@ function BeginPlay()
     -- 에디터에서 지정한 도착 위치 보존과 지하 은폐
     for Index = 1, 6 do
         local Wraith = World.FindActor(string.format("OssuaryWraith%02d", Index))
-        local Mesh = Wraith and Wraith:GetComponentByClass("UStaticMeshComponent")
+        local Mesh = Wraith and Wraith:GetSkeletalMeshComponent()
         if Mesh then
             local Grave = Wraith:GetActorLocation()
             local Depth = 1.85 * math.abs(Wraith:GetActorTransform().Scale.z) + 0.06
@@ -59,6 +59,8 @@ function Tick(DeltaTime)
                 local Rise = T * T * (3 - 2 * T)
                 Wraith.Actor:SetActorLocation(Wraith.Grave - Vector.new(0, 0, (1 - Rise) * Wraith.Depth))
                 if not Wraith.Visible then
+                    -- 각 망령의 노출 시점에 등장 모션 시작, 이후 대기 루프 전환은 애니메이션 그래프에서 담당
+                    Wraith.Mesh:SetAnimGraphBool("Rising", true)
                     Wraith.Mesh:SetHiddenInGame(false)
                     Wraith.Visible = true
                 end
