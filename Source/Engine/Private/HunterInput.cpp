@@ -14,7 +14,7 @@
 namespace Engine {
 using namespace HunterRules;
 using A = ECombatAction;
-void FHunterInput::Keyboard(FHunterCombat& C, const Core::FInput& Input, FVector Direction) {
+void FHunterInput::Keyboard(GA_HunterStance& C, const Core::FInput& Input, FVector Direction) {
     if (!C.Ready()) return;
     if (Input.LostFocusThisFrame() || !Input.IsFocused() || !Input.IsGameInputEnabled()) {
         C.Action(A::None, ECombatEdge::Cancel, {});
@@ -68,7 +68,7 @@ void FHunterInput::Keyboard(FHunterCombat& C, const Core::FInput& Input, FVector
         if (Input.WasReleased(Bind.Key, Route)) C.Action(Bind.Action,ECombatEdge::Release,Direction);
     }
 }
-void FHunterInput::Pointer(FHunterCombat& C, const Core::FInput& Input,FVector Direction) {
+void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input,FVector Direction) {
     using K=Core::EKey;
     constexpr auto Route=Core::EInputRoute::Game;
     auto Press=[&](K Key){ return Input.WasPressed(Key,Route); };

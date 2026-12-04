@@ -4,22 +4,22 @@
 #include "GA_Yado.generated.h"
 
 namespace Engine {
-    class FHunterCombat;
+    class GA_HunterStance;
     enum class ECombatAction;
     UCLASS(Abstract)
     class GA_HunterMove : public UGameplayAbility {
         GENERATED_BODY()
     public:
         GA_HunterMove();
-        int FollowUp(const FHunterCombat&) const;
-        int ReleaseCharge(const FHunterCombat&, bool Moving) const;
-        float Damage(const FHunterCombat&, float Base) const;
-        void FirstHit(FHunterCombat&);
+        int FollowUp(const GA_HunterStance&) const;
+        int ReleaseCharge(const GA_HunterStance&, bool Moving) const;
+        float Damage(const GA_HunterStance&, float Base) const;
+        void FirstHit(GA_HunterStance&);
     private:
-        friend class FHunterCombat;
+        friend class GA_HunterStance;
         void ContinuePhase(int Motion);
     public:
-        EAbilityActivationResult CanActivateAbility() const override;
+        EAbilityActivationResult CanActivateForRequest(const FGameplayEventData*) const override;
         void ActivateAbility(const FGameplayEventData*) override;
         void OnEndAbility(bool Cancelled) override;
     };
@@ -66,7 +66,7 @@ namespace Engine {
         GA_GrajiCharge();
         int Stage() const { return Elapsed>=1.6f ? 3 : Elapsed>=.8f ? 2 : 1; }
     private:
-        friend class FHunterCombat;
+        friend class GA_HunterStance;
         friend class GA_HunterMove;
         float Elapsed{};
     };

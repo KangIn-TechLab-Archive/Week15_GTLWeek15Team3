@@ -140,7 +140,7 @@ namespace {
         auto* Manager=World?World->GetSubsystem<UGameplayCueManager>():nullptr;
         if (!Manager) return;
         auto* Player=CoreUObject::Cast<ATestCharacter>(&Target);
-        if (!Player || !Player->Combat.RenderCue(Kind,Params.Location)) {
+        if (!Player || !Player->Stance() || !Player->Stance()->RenderCue(Kind,Params.Location)) {
             Manager->PlayBurst(Legacy,Target,Params);
             return;
         }

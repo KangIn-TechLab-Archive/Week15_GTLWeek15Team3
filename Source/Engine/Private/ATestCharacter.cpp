@@ -123,10 +123,10 @@ namespace Engine {
 		}
 		const bool Player = GetWorld() && GetWorld()->GetInputTarget() == this;
 		if (Player && !mEnableFieldJab && !mEnableGASPlayerLab && !Hunter.BeginPreview(*this)) {
-			Combat.Init(*this);
+			BindHunter();
 		}
 
-		if (ASC && !Combat.Ready() && ASC->InitAttributeSet<UDemoAttributeSet>()) {
+		if (ASC && !(Stance() && Stance()->Ready()) && ASC->InitAttributeSet<UDemoAttributeSet>()) {
 			ASC->GiveAbility(mEnableFieldJab
 				? GA_FieldJab::StaticClass()
 				: GA_Demo_MeleeSlash::StaticClass());
@@ -147,14 +147,39 @@ namespace Engine {
 			Assets->GetContentRoot() / FHunterPose::AssetFolder() / "Hunter_Skeleton.masset", Error);
 	}
 
+	GA_HunterStance* ATestCharacter::Stance() const {
+		auto* ASC = mHunterASC.Get();
+		auto* Spec = ASC ? ASC->FindAbilitySpecFromHandle(mStance) : nullptr;
+		return Spec ? static_cast<GA_HunterStance*>(Spec->Instance.get()) : nullptr;
+	}
+
+	void ATestCharacter::BindHunter() {
+		auto* ASC = UAbilitySystemComponent::Find(this);
+		if (!ASC || !ASC->IsPlaying()) return;
+		mHunterASC = CoreUObject::MakeObjectRef(ASC);
+		mStance = ASC->GiveAbility(GA_HunterStance::StaticClass());
+		ASC->TryActivateAbility(mStance);
+		if (!Stance() || !Stance()->Ready()) UnbindHunter();
+	}
+
+	void ATestCharacter::UnbindHunter() {
+		if (auto* ASC = mHunterASC.Get()) {
+			if (auto* Ability = Stance()) Ability->CancelAbility();
+			ASC->ClearAbility(mStance);
+		}
+		mStance = {};
+		mHunterASC = {};
+		HunterInput = {};
+	}
+
 	void ATestCharacter::OnPlayerStateReady() {
 		auto* ASC = UAbilitySystemComponent::Find(this);
-		if (!ASC || !ASC->IsPlaying() || Combat.Ready()) return;
-		if (!Hunter.BeginPreview(*this)) Combat.Init(*this);
+		if (!ASC || !ASC->IsPlaying() || (Stance() && Stance()->Ready())) return;
+		if (!Hunter.BeginPreview(*this)) BindHunter();
 	}
 
 	void ATestCharacter::OnPlayerStateDetached() {
-		Combat.Stop();
+		UnbindHunter();
 	}
 
 	void ATestCharacter::Tick(float DeltaTime) {
@@ -171,13 +196,13 @@ namespace Engine {
 
 		UpdateAnimationParameters();
 		Hunter.TickPreview(DeltaTime);
-		Combat.Tick(DeltaTime);
+		if (auto* Ability = Stance()) Ability->Tick(DeltaTime);
 	}
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
 
-		if (auto* ASC = UAbilitySystemComponent::Find(this); ASC && !Combat.Ready()) {
+		if (auto* ASC = UAbilitySystemComponent::Find(this); ASC && !(Stance() && Stance()->Ready())) {
 			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
 			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
 				// 입력 시점에는 능력만 시작. 빗맞음과 명중은 손이 뻗는 타격 알림 시점에 판정하므로 아래 로그는 활성화 결과
@@ -194,7 +219,7 @@ namespace Engine {
 		Engine::USpringArmComponent* Boom{GetCameraBoom()};
 		const FVector2 MouseDelta{Input.GetMouseDelta(Core::EInputRoute::Game)};
 
-		if (Boom != nullptr && !Combat.HammerEquipped()) {
+		if (Boom != nullptr && (!Stance() || !Stance()->HammerEquipped())) {
 			if (std::fabs(MouseDelta.x) > 0.0001f) {
 				Boom->AddControlYawInput(MouseDelta.x * mLookSensitivity);
 			}
@@ -265,11 +290,11 @@ namespace Engine {
 			}
 
 		}
-		HunterInput.Keyboard(Combat, Input, MoveDirection);
-		if (Combat.Locked()) { StopJumping(); return; }
+		if (auto* Ability = Stance()) HunterInput.Keyboard(*Ability, Input, MoveDirection);
+		if (Stance() && Stance()->Locked()) { StopJumping(); return; }
 		if (HasMoveInput && !mDancing) AddMovementInput(MoveDirection, 1.0f);
 
-		const auto JumpKey = Combat.Ready() ? Core::EKey::V : Core::EKey::Space;
+		const auto JumpKey = (Stance() && Stance()->Ready()) ? Core::EKey::V : Core::EKey::Space;
 		if (Input.WasPressed(JumpKey, Core::EInputRoute::Game)) {
 			mCrouching = false;
 			mDancing = false;
@@ -282,7 +307,7 @@ namespace Engine {
 	}
 
 	void ATestCharacter::EndPlay() {
-		Combat.Stop();
+		UnbindHunter();
 		mCrouching = false;
 		mDancing = false;
 		Engine::ACharacter::EndPlay();

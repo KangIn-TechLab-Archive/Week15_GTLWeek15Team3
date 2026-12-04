@@ -41,7 +41,7 @@ inline int CheckHunter(int FxHz=0) {
             Check(W->BeginPlay(),"world start");
             auto* PC=W->GetFirstPlayerController();
             auto* P=CoreUObject::Cast<ATestCharacter>(W->GetInputTarget());
-            Check(PC && P && P->Combat.Ready(),"possessed Hunter");
+            Check(PC && P && P->Stance() && P->Stance()->Ready(),"possessed Hunter");
             auto* State=PC->GetPlayerState();
             auto* S=UAbilitySystemComponent::Find(P);
             Check(State && S==State->GetAbilitySystemComponent(),"PlayerState owns ASC");
@@ -59,8 +59,8 @@ inline int CheckHunter(int FxHz=0) {
                 }
             };
             auto Expect=[&](const char* Text) {
-                if(P->Combat.Status().find(Text)==std::string::npos)
-                    throw std::runtime_error(std::string("Expected ")+Text+" got "+P->Combat.Status());
+                if(P->Stance()->Status().find(Text)==std::string::npos)
+                    throw std::runtime_error(std::string("Expected ")+Text+" got "+P->Stance()->Status());
             };
             static DEFINE_GAMEPLAY_TAG(Wire,"Cooldown.Hunter.Yado.Wire");
             static DEFINE_GAMEPLAY_TAG(WireSkill,"Ability.Hunter.Yado.Wire");
@@ -80,7 +80,7 @@ inline int CheckHunter(int FxHz=0) {
             Step(1,K::B); Expect("Graji");
             auto Start=P->GetActorLocation();
             auto Goal=Start+FVector{0,3,0};
-            P->Combat.Point(Goal,false); Step(90,K::MouseRight);
+            P->Stance()->Point(Goal,false); Step(90,K::MouseRight);
             auto Delta=P->GetActorLocation()-Goal;
 
             Check(std::hypot(Delta.x,Delta.y)<.5,"ground click arrival");
@@ -96,7 +96,7 @@ inline int CheckHunter(int FxHz=0) {
             if (FxHz) {
                 // Two transient targets in this throwaway world, never saved to the map.
                 auto* Second=W->SpawnActor(Enemy->GetClass());
-                auto Fx=P->Combat.Effects();
+                auto Fx=P->Stance()->Effects();
                 Check(Second && Fx,"multi-target setup");
                 auto Health=[](AActor* Actor) {
                     auto ASC=UAbilitySystemComponent::Find(Actor);
@@ -146,18 +146,18 @@ inline int CheckHunter(int FxHz=0) {
                         S->HasMatchingGameplayTag(Boost)==Strong,"defense tags");
                 };
                 Place(6.f); Draw(); Defense(true,false);
-                Check(P->Combat.View().ParryOpen,"UI window");
-                Check(P->Combat.TryDefend()&&!P->Combat.TryDefend(),"iai single parry");
+                Check(P->Stance()->View().ParryOpen,"UI window");
+                Check(P->Stance()->TryDefend()&&!P->Stance()->TryDefend(),"iai single parry");
                 auto* TargetASC=UAbilitySystemComponent::Find(Enemy);
                 auto* Health=TargetASC?TargetASC->GetAttributeSet<UCharacterBaseAttributeSet>():nullptr;
                 Check(Health && Health->GetHealth()>0,"live counter target");
                 const float Before=Health->GetHealth();
-                auto Fx=P->Combat.Effects();
+                auto Fx=P->Stance()->Effects();
                 const auto Initial=Fx?Fx->Impacts:0;
                 Defense(false,true);
-                Check(P->Combat.View().CounterEmpowered && !P->Combat.View().ParryOpen,"UI parry");
+                Check(P->Stance()->View().CounterEmpowered && !P->Stance()->View().ParryOpen,"UI parry");
                 Step(16); Place(1.25f);
-                for(int I=0; I<26 && !P->Combat.View().Landed; ++I) Step();
+                for(int I=0; I<26 && !P->Stance()->View().Landed; ++I) Step();
                 Expect("155 COUNTER / HIT");
                 float Last=Health->GetHealth();
                 int Hits=0;
@@ -175,37 +175,37 @@ inline int CheckHunter(int FxHz=0) {
                 Defense(false,true);
                 Step(1,K::B); Defense(false,false); Step(1,K::B); Draw(); Step(18);
                 Defense(false,false);
-                Check(!P->Combat.TryDefend(),"late iai");
+                Check(!P->Stance()->TryDefend(),"late iai");
                 Step(1,K::B); Step(1,K::B); Draw();
                 Step(1,K::B); Defense(false,false); Step(1,K::B);
-                Draw(); Check(P->Combat.TryDefend(),"parry without contact");
+                Draw(); Check(P->Stance()->TryDefend(),"parry without contact");
                 const float MissHealth=Health->GetHealth();
                 for(int I=0;I<80;++I) { Place(7.f); Step(); }
-                Check(!P->Combat.View().Landed && Health->GetHealth()==MissHealth,"miss has no cuts");
+                Check(!P->Stance()->View().Landed && Health->GetHealth()==MissHealth,"miss has no cuts");
                 Step(1,K::B); Step(1,K::B);
                 for (int Gauge:{0,30}) {
                     Step(73,K::J);
                     S->GetAttributeSet<UHunterAttributeSet>()->SetSpirit(float(Gauge));
                     Step(1,K::U); Expect("| 147 ");
                     Defense(Gauge>0,false);
-                    Check(P->Combat.TryDefend()==(Gauge>0),"foresight gauge");
+                    Check(P->Stance()->TryDefend()==(Gauge>0),"foresight gauge");
                     Step(160); Defense(false,false);
                 }
-                Step(1,K::I); Check(P->Combat.TryDefend(),"evade");
-                Defense(false,false); Step(21); Check(!P->Combat.TryDefend(),"late evade");
+                Step(1,K::I); Check(P->Stance()->TryDefend(),"evade");
+                Defense(false,false); Step(21); Check(!P->Stance()->TryDefend(),"late evade");
                 W->EndPlay(); continue;
             }
             Place(2.f);
-            P->Combat.Point(Enemy->GetActorLocation(),false);
+            P->Stance()->Point(Enemy->GetActorLocation(),false);
             Step(1,K::MouseRight); Expect("walking=true"); Expect("charge=0");
             Step(100); Expect("clip=0");
             Place(1.4f);
-            P->Combat.Point(Enemy->GetActorLocation(),false);
+            P->Stance()->Point(Enemy->GetActorLocation(),false);
             Step(1,K::MouseLeft,1); Expect("walking=false"); Expect("clip=101");
             bool Contact=false;
             for(int I=0;I<420&&!Contact;++I) {
                 if(I%24==0) Place(1.35f);
-                Step(); Contact=P->Combat.Status().find("hit=true")!=std::string::npos;
+                Step(); Contact=P->Stance()->Status().find("hit=true")!=std::string::npos;
             }
             Check(Contact,"manual basic contact");
             Step(105,K::MouseLeft,-1);
@@ -213,9 +213,9 @@ inline int CheckHunter(int FxHz=0) {
             bool SpinHit=false;
             for (int I=0;I<600&&!SpinHit;++I) {
                 if (I%24==0) Place(1.4f);
-                P->Combat.Point(Enemy->GetActorLocation(),false);
+                P->Stance()->Point(Enemy->GetActorLocation(),false);
                 Step();
-                SpinHit=P->Combat.Status().find("hit=true")!=std::string::npos;
+                SpinHit=P->Stance()->Status().find("hit=true")!=std::string::npos;
             }
             Check(SpinHit,"whirlwind contact");
             Step(1,K::Q,-1);
@@ -272,11 +272,11 @@ inline int CheckHunter(int FxHz=0) {
             Open.mLocation=Start;
             P->SetActorTransform(Open);
             auto Pivot=P->GetActorLocation();
-            P->Combat.Point(Pivot+FVector{0,5,0},false);
+            P->Stance()->Point(Pivot+FVector{0,5,0},false);
             Step(125,K::Q,1); Expect("clip=111");
             Check(P->GetActorLocation().y>Pivot.y+1,"whirlwind forward");
             Pivot=P->GetActorLocation();
-            P->Combat.Point(Pivot+FVector{0,-5,0},false);
+            P->Stance()->Point(Pivot+FVector{0,-5,0},false);
             Step(100); Expect("clip=111");
             Check(P->GetActorTransform().mRotation.ForwardVector().y<-.9f,"whirlwind steering");
             Step(25,K::Q,-1); Expect("clip=112"); Reset();

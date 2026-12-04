@@ -7,6 +7,9 @@
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
 
+#include "Engine/AbilitySystem/UGameplayAbility.h"
+#include "GA_HunterStance.generated.h"
+
 namespace Engine {
     class AActor;
     class ATestCharacter;
@@ -15,24 +18,29 @@ namespace Engine {
     class UHunterVfx;
     class USphereComponent;
 
-    struct FHunterCombatView {
+    struct FHunterView {
         bool Ready{}, Hammer{}, ParryOpen{}, CounterEmpowered{}, Landed{}, Whirlwind{};
         int Motion{}, ChargeStage{}, SpiritLevel{}, QuickSheath{};
         float Spirit{}, ColorSeconds{}, WireSeconds{}, ChargeSeconds{};
     };
 
-    // Owned by the possessed character. Only the active ability drives attack time.
-    class FHunterCombat {
-    public:
+    // One activation spans a possession. Motion abilities may end without
+    // losing weapon stance or queued input. Resources live in the AttributeSet.
+    UCLASS()
+    class GA_HunterStance final : public UGameplayAbility {
+        GENERATED_BODY()
+        void ActivateAbility(const FGameplayEventData*) override;
+        void OnEndAbility(bool) override;
         bool Init(ATestCharacter& Owner);
+        void Stop();
+    public:
         bool Ready() const;
         bool Locked() const;
-        FHunterCombatView View() const;
+        FHunterView View() const;
         bool HammerEquipped() const { return Hammer; }
         void Point(FVector WorldPoint, bool Select);
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
         void Tick(float Dt);
-        void Stop();
         bool TryDefend();
         void React();
         void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0);
@@ -73,11 +81,11 @@ namespace Engine {
         int NextBasic{1101};
         int QueuedSwings{};
         float ComboGrace{};
-        Core::EKey SpinKey{Core::EKey::None};
+        bool SpinHeld{};
         bool Whirlwind{};
         FVector Cursor{}, Destination{}, Waypoint{};
         CoreUObject::TObjectRef<USphereComponent> Marker;
-        int Requested{}, Move{}, Locomotion{}, Quick{}, Strike{-1};
+        int Move{}, Locomotion{}, Quick{}, Strike{-1};
         FActiveGameplayEffectHandle DefenseWindow, CounterBoost;
         bool ParryAvailable() const;
         bool Countered() const;

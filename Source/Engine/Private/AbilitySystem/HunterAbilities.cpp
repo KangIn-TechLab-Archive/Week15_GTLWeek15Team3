@@ -46,7 +46,7 @@ GE_YadoSpiritRegen::GE_YadoSpiritRegen() {
     Modifiers.push_back({UHunterAttributeSet::GetSpiritAttribute(),EGameplayModOp::AddBase,
         FGameplayEffectMagnitude::Constant(.5f)});
 }
-void FHunterCombat::ClearRegen() {
+void GA_HunterStance::ClearRegen() {
     if (Asc && RegenEffect.IsValid()) Asc->RemoveActiveGameplayEffect(RegenEffect);
     RegenEffect={};
 }
@@ -112,6 +112,8 @@ GA_GrajiSlam::GA_GrajiSlam() {
 }
 namespace { DEFINE_GAMEPLAY_TAG(HunterEvadeActive,"Ability.Hunter.Evade"); }
 GA_HunterEvade::GA_HunterEvade() {
+    CancelAbilitiesWithTag.AddTag(Yado);
+    CancelAbilitiesWithTag.AddTag(Graji);
     AbilityTags.AddTag(HunterEvadeActive);
     ActivationOwnedTags.AddTag(HunterEvadeActive);
 }
@@ -164,31 +166,33 @@ GA_HunterMove::GA_HunterMove() {
     ActivationBlockedTags.AddTag(TAG_Character_State_Dead);
 }
 
-EAbilityActivationResult GA_HunterMove::CanActivateAbility() const {
+EAbilityActivationResult GA_HunterMove::CanActivateForRequest(const FGameplayEventData* Request) const {
     auto R = UGameplayAbility::CanActivateAbility();
     if (R != EAbilityActivationResult::Success) return R;
     auto* P = CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
-    if (!P || !P->Combat.Ready() || !P->Combat.Requested || P->Combat.Blocked())
+    if (!P || !P->Stance() || !P->Stance()->Ready() || !Request || !Request->Variant || P->Stance()->Blocked())
         return EAbilityActivationResult::Failed;
-    int M=P->Combat.Requested;
-    if ((M>=Bank)!=P->Combat.Hammer ||
+    int M=Request->Variant;
+    if ((M>=Bank)!=P->Stance()->Hammer ||
         SkillFor(M)!=GetClass() || M==136 || M==138) return EAbilityActivationResult::Failed;
-    if (HunterEffects::Spirit(*GetAbilitySystemComponent()) + Epsilon < Cost(P->Combat.Requested))
+    if (HunterEffects::Spirit(*GetAbilitySystemComponent()) + Epsilon < Cost(Request->Variant))
         return EAbilityActivationResult::CannotAffordCost;
     return R;
 }
 
-void GA_HunterMove::ActivateAbility(const FGameplayEventData*) {
+void GA_HunterMove::ActivateAbility(const FGameplayEventData* Request) {
     auto& P = *CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
-    auto& C = P.Combat;
-    int M = C.Requested;
+    auto& C = *P.Stance();
+    const int M = Request->Variant;
+    if (C.Active) C.Active->EndAbility();
+    C.Aim = Request->Direction;
     if (!CommitAbility()) { CancelAbility(); return; }
     ContinuePhase(M);
 }
 
 void GA_HunterMove::ContinuePhase(int M) {
     auto& P = *CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
-    auto& C = P.Combat;
+    auto& C = *P.Stance();
     if (!IsActive() || SkillFor(M)!=GetClass() || C.Blocked() ||
         HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Cost(M) ||
         (M==136 && (C.Move!=128 || !C.Landed || !HunterEffects::Level(*C.Asc.Get())))) return;
@@ -228,8 +232,8 @@ void GA_HunterMove::ContinuePhase(int M) {
 }
 
 void GA_HunterMove::OnEndAbility(bool Cancelled) {
-    if (auto* P = CoreUObject::Cast<ATestCharacter>(GetAvatarActor()); P && P->Combat.Active == this)
-        P->Combat.Finish(Cancelled);
+    if (auto* P = CoreUObject::Cast<ATestCharacter>(GetAvatarActor()); P && P->Stance() && P->Stance()->Active == this)
+        P->Stance()->Finish(Cancelled);
 }
 
 int FHunterActionSelector::Evade(bool Hammer, float YawDegrees, FVector Direction) {
@@ -239,7 +243,7 @@ int FHunterActionSelector::Evade(bool Hammer, float YawDegrees, FVector Directio
     return (Hammer?Bank:0)+(std::abs(X)>=std::abs(Y) ? (X>=0 ? 10:13) : (Y>0 ? 12:11));
 }
 
-int FHunterActionSelector::Resolve(const FHunterCombat& C,A Button) {
+int FHunterActionSelector::Resolve(const GA_HunterStance& C,A Button) {
     if (C.Hammer) return HammerNext(C,Button);
     if (HoldsEnd(C.Move) && Button!=A::Counter && Button!=A::Special &&
         C.EndHold+Epsilon<AttackEndHold) return 0;
@@ -266,7 +270,7 @@ int FHunterActionSelector::Resolve(const FHunterCombat& C,A Button) {
     default: return 0;
     }
 }
-int FHunterActionSelector::HammerNext(const FHunterCombat& C,A Button) {
+int FHunterActionSelector::HammerNext(const GA_HunterStance& C,A Button) {
     if (HoldsEnd(C.Move) && C.EndHold+Epsilon<AttackEndHold) return 0;
     const auto* Info=Attack(C.Move);
     if (C.Active && (!Info || C.Age*60+.001f<Info->Link)) return 0;
@@ -280,12 +284,12 @@ int FHunterActionSelector::HammerNext(const FHunterCombat& C,A Button) {
     return C.NextBasic;
 }
 
-float GA_HunterMove::Damage(const FHunterCombat& C,float Base) const {
+float GA_HunterMove::Damage(const GA_HunterStance& C,float Base) const {
     if (C.Hammer) return Base;
     if (C.Move==155 && C.Countered()) Base=42.f;
     return Base*(1.f+.1f*HunterEffects::Level(*C.Asc.Get()));
 }
-void GA_HunterMove::FirstHit(FHunterCombat& C) {
+void GA_HunterMove::FirstHit(GA_HunterStance& C) {
     auto& S=*C.Asc.Get();
     if (C.Move>=101 && C.Move<=105) HunterEffects::Change(S,25);
     if (C.Move==147 && C.Countered()) HunterEffects::Change(S,100);
@@ -296,14 +300,14 @@ void GA_HunterMove::FirstHit(FHunterCombat& C) {
         C.RegenEffect=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_YadoSpiritRegen::StaticClass()));
     }
 }
-int GA_HunterMove::ReleaseCharge(const FHunterCombat& C,bool Moving) const {
+int GA_HunterMove::ReleaseCharge(const GA_HunterStance& C,bool Moving) const {
     int Stage=C.ChargeLevel();
     return Stage==1 ? 1106 : Stage==2 ? 1108 : Moving ? 1110 : 1109;
 }
-int GA_HunterMove::FollowUp(const FHunterCombat& C) const {
+int GA_HunterMove::FollowUp(const GA_HunterStance& C) const {
     switch (C.Move) {
     case 1110: case 1111:
-        return (C.Whirlwind ? C.SpinKey!=Core::EKey::None : C.Turns<3) ? 1111 : 1112;
+        return (C.Whirlwind ? C.SpinHeld : C.Turns<3) ? 1111 : 1112;
     case 128: case 136: return 138;
     case 151: return 152;
     case 152: return 153;

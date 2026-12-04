@@ -42,7 +42,8 @@ inline int ReviewFx(int Hz,bool Dark,bool Old) {
         W->SetPhysicsRuntime(&Physics);
         Require(W->AttachScene(R.AllocateScene()) && W->BeginPlay(),"scene");
         auto P=CoreUObject::Cast<ATestCharacter>(W->GetInputTarget());
-        auto& C=P->Combat;
+        if (!P->Stance()) throw std::runtime_error("Hunter stance unavailable");
+        auto& C=*P->Stance();
         auto Fx=C.Effects();
         Require(bool(Fx)!=Old,"mask selection");
         if(Dark) for(auto L:W->GetActiveLevels()) for(auto& Obj:L->GetActors())

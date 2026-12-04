@@ -3,7 +3,7 @@
 #include "Core/Math/FVector.h"
 
 namespace Engine {
-    class FHunterCombat;
+    class GA_HunterStance;
     enum class ECombatAction { None, Equip, Evade, Counter, Special, Weapon, Primary, Secondary, QuickSheath, Inspect, Face, Fade, Kick };
     enum class ECombatEdge { Press, Hold, Release, Cancel };
     struct FCombatBinding { ECombatAction Action; Core::EKey Key; };
@@ -26,10 +26,10 @@ namespace Engine {
 
     class FHunterInput {
     public:
-        void Keyboard(FHunterCombat&, const Core::FInput&, FVector Direction);
+        void Keyboard(GA_HunterStance&, const Core::FInput&, FVector Direction);
         void ClearClick() { PendingClick = {}; }
     private:
-        void Pointer(FHunterCombat&, const Core::FInput&, FVector Direction);
+        void Pointer(GA_HunterStance&, const Core::FInput&, FVector Direction);
         FCombatBinding PendingClick{};
         float ClickAt{};
         FVector ClickDirection{};
@@ -38,8 +38,8 @@ namespace Engine {
 
     class FHunterActionSelector {
     public:
-        static int Resolve(const FHunterCombat&, ECombatAction);
-        static int HammerNext(const FHunterCombat&, ECombatAction);
+        static int Resolve(const GA_HunterStance&, ECombatAction);
+        static int HammerNext(const GA_HunterStance&, ECombatAction);
         static int Evade(bool Hammer, float YawDegrees, FVector Direction);
     };
 }
