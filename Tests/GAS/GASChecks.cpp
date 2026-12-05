@@ -509,6 +509,10 @@ namespace Engine {
     }
 
     static bool CheckSwordWindows(UWorld* World, ATestCharacter* Pawn, UAbilitySystemComponent* ASC) {
+        auto* Gauge=ASC->GetAttributeSet<UHunterAttributeSet>();
+        const auto SavedLoadout=Gauge->Loadout;
+        const float SavedLevel=Gauge->GetSpiritLevel(), SavedGauge=Gauge->GetSpirit();
+
         auto* Spec=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado"));
         GAS_CHECK(Spec && Pawn->Stance() && !Pawn->Stance()->HammerEquipped());
         GAS_CHECK(Spec->Instance->GetClass()==GA_YadoBasic::StaticClass());
@@ -658,9 +662,6 @@ namespace Engine {
         Restored.mLocation=(Base+Tip)*.5f;
         GAS_CHECK(Box->SetTransform(Restored));
         Move->CancelAbility();
-        auto* Gauge=ASC->GetAttributeSet<UHunterAttributeSet>();
-        const auto SavedLoadout=Gauge->Loadout;
-        const float SavedLevel=Gauge->GetSpiritLevel(), SavedGauge=Gauge->GetSpirit();
         struct Case { int Motion; const char* Tag; int Edges[6]; float Base; };
         const Case Skills[]={
             {106,"Ability.Hunter.Yado.Spirit",{44,64},16},
@@ -698,6 +699,7 @@ namespace Engine {
             std::vector<int>{101,106,107,108,109,151,154,107}}) {
             Pawn->SetActorTransform(Start);
             Gauge->SetSpirit(100);
+            Gauge->SetSpiritLevel(3); // test timing with capped stacks
             ComboInput(101);
             for(size_t i=1;i<Chain.size();++i) {
                 int From=Chain[i-1], To=Chain[i];
@@ -792,6 +794,18 @@ namespace Engine {
             Cleanup.AddTag(FGameplayTag::Find("State.Yado.SpiritRegen"));
             ASC->RemoveActiveEffectsWithGrantedTags(Cleanup);
         }
+        Gauge->SetSpirit(10);
+        Gauge->SetSpiritLevel(0);
+        for(int i=0;i<4;++i) {
+            Pawn->SetActorTransform(Start);
+            for(auto* H:Health) H->SetHealth(100);
+            Miss.Variant=101;
+            GAS_CHECK(ASC->TryActivateAbility(Basic,&Miss)==EAbilityActivationResult::Success);
+            Step(1.2f);
+            GAS_CHECK(Gauge->GetSpirit()==(10+25*(i+1))%100);
+            GAS_CHECK(Gauge->GetSpiritLevel()==(i==3?1:0));
+            ASC->FindAbilitySpecFromHandle(Basic)->Instance->CancelAbility();
+        }
         // Exercise the same melee entry point as an enemy attack Notify.
         struct MeleeAccess : GA_WeaponAttack {
             static auto Hit() { return &MeleeAccess::TryHitPlayer; }
@@ -853,17 +867,21 @@ namespace Engine {
                 GAS_CHECK((Melee->*MeleeAccess::Hit())(""));
                 GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
                 Pawn->SetActorTransform(Backstep);
-                GAS_CHECK(Gauge->GetHealth()==HP && Gauge->GetSpirit()==Initial);
+                GAS_CHECK(Gauge->GetHealth()==HP && Gauge->GetSpirit()==Initial && Gauge->GetSpiritLevel()==1);
                 GAS_CHECK(!Pawn->Stance()->View().ParryOpen && Pawn->Stance()->View().CounterEmpowered);
                 auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
                 if(Case==1) for(int j=0;j<2;++j) UAbilitySystemComponent::Find(Targets[j])->AddLooseGameplayTag(Guard);
                 Step(75.f/60);
-                GAS_CHECK(Gauge->GetSpirit()==(Case!=1?100:Initial));
+                GAS_CHECK(Gauge->GetSpirit()==Initial && Gauge->GetSpiritLevel()==1);
                 Pawn->Stance()->Action(ECombatAction::Weapon,ECombatEdge::Press,{1,0,0});
                 Step(1.f/60);
                 GAS_CHECK(Pawn->Hunter.Sequence()==ClipFor(Case!=1?109:147));
                 if(Case!=1) {
-                    GAS_CHECK(Gauge->GetSpirit()==85);
+                    Pawn->SetActorTransform(Start);
+                    const auto BeforeSlash=Health[0]->GetHealth();
+                    Step(.85f);
+                    GAS_CHECK(Health[0]->GetHealth()<BeforeSlash);
+                    GAS_CHECK(Gauge->GetSpirit()==Initial && Gauge->GetSpiritLevel()==1);
                     ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Spirit"))->Instance->CancelAbility();
                 } else for(int j=0;j<2;++j) UAbilitySystemComponent::Find(Targets[j])->RemoveLooseGameplayTag(Guard);
             }

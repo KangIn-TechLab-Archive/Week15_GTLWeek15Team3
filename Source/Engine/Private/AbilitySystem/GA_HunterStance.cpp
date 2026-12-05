@@ -398,6 +398,22 @@ void GA_HunterStance::HandlePointer(const FHunterPointerCommand& Command) {
     Follow({});
 }
 
+bool GA_HunterStance::FreeRoundslash(int Motion) const {
+    return Motion==109 && Active && Move==147 && Countered() && Landed &&
+           Age*60+.001f>=Attack(147)->Link;
+}
+
+void GA_HunterStance::EarnSpirit(float Amount) {
+    auto& S=*Asc.Get();
+    const float Before=HunterEffects::Spirit(S);
+    const float Total=Before+Amount;
+    const int Steps=std::min(int(Total/100.f),3-int(HunterEffects::Level(S)));
+    // At red retain up to one full gauge. Apply overflow before the attribute clamp.
+    HunterEffects::Change(S,std::min(100.f,Total-100.f*Steps)-Before,Steps);
+    if (Steps>0)
+        ColorTime=S.GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime=LevelSeconds;
+}
+
 void GA_HunterStance::Upgrade() {
     HunterEffects::Change(*Asc.Get(),0,1);
     ColorTime = Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime = LevelSeconds;
@@ -496,7 +512,7 @@ FHunterView GA_HunterStance::View() const {
     const int WeaponMove = Hammer ? 0 : Resolve(A::Weapon);
     if (!Hammer) {
         const int SpiritSlash = WeaponMove >= 106 && WeaponMove <= 109 ? WeaponMove : 106;
-        Snapshot.HasSpiritSlashResource = Snapshot.Spirit + Epsilon >= HunterRules::Cost(SpiritSlash);
+        Snapshot.HasSpiritSlashResource = FreeRoundslash(SpiritSlash) || Snapshot.Spirit + Epsilon >= HunterRules::Cost(SpiritSlash);
     }
     if (!Blocked()) {
         if (Hammer) {

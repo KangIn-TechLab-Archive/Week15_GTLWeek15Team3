@@ -62,6 +62,11 @@ namespace Engine {
             Data.Target.RemoveActiveGameplayEffect(Handle);
             return;
         }
+        if (Data.EvaluatedAttribute==GetSpiritAttribute() && GetSpirit()>=100.f &&
+            GetSpiritLevel()<3 && Data.EffectSpec.Def->IsA(GE_YadoSpiritRegen::StaticClass())) {
+            auto* P=CoreUObject::Cast<ATestCharacter>(Data.Target.GetAvatarActor());
+            if (P && P->Stance() && P->Stance()->Ready()) P->Stance()->EarnSpirit(0);
+        }
         if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f
             || Data.EffectSpec.Def->IsA(GE_CharacterBase_BleedDamage::StaticClass())) {
             UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);

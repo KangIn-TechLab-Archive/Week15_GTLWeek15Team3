@@ -76,8 +76,8 @@ void GA_YadoBase::ActivateAbility(const FGameplayEventData* Request) {
     if (!Request || SkillFor(Request->Variant)!=GetClass() || !HitBox()) { CancelAbility(); return; }
     StartMotion(Request->Variant,*Request);
 }
-void GA_YadoBasic::FirstHit(GA_HunterStance&) {
-    HunterEffects::Change(*GetAbilitySystemComponent(),25);
+void GA_YadoBasic::FirstHit(GA_HunterStance& C) {
+    C.EarnSpirit(25);
 }
 
 namespace { DEFINE_GAMEPLAY_TAG(YadoThrustActive,"Ability.Hunter.Yado.Thrust"); }
@@ -87,7 +87,7 @@ GA_YadoThrust::GA_YadoThrust() {
     ActivationOwnedTags.AddTag(YadoThrustActive);
 }
 FGameplayTag GA_YadoThrust::BladeTag() const { return YadoThrustActive; }
-void GA_YadoThrust::FirstHit(GA_HunterStance&) { HunterEffects::Change(*GetAbilitySystemComponent(),25); }
+void GA_YadoThrust::FirstHit(GA_HunterStance& C) { C.EarnSpirit(25); }
 namespace { DEFINE_GAMEPLAY_TAG(YadoFadeSlashActive,"Ability.Hunter.Yado.FadeSlash"); }
 GA_YadoFadeSlash::GA_YadoFadeSlash() {
     AbilityTags.AddTag(Yado);
@@ -95,7 +95,7 @@ GA_YadoFadeSlash::GA_YadoFadeSlash() {
     ActivationOwnedTags.AddTag(YadoFadeSlashActive);
 }
 FGameplayTag GA_YadoFadeSlash::BladeTag() const { return YadoFadeSlashActive; }
-void GA_YadoFadeSlash::FirstHit(GA_HunterStance&) { HunterEffects::Change(*GetAbilitySystemComponent(),25); }
+void GA_YadoFadeSlash::FirstHit(GA_HunterStance& C) { C.EarnSpirit(25); }
 namespace { DEFINE_GAMEPLAY_TAG(GrajiActive,"Ability.Hunter.Graji.Basic"); }
 GA_Graji::GA_Graji() {
     AbilityTags.AddTag(GrajiActive);
@@ -212,7 +212,7 @@ EAbilityActivationResult GA_HunterMove::CanActivateForRequest(const FGameplayEve
     int M=Request->Variant;
     if ((M>=Bank)!=P->Stance()->Hammer ||
         SkillFor(M)!=GetClass() || M==136 || M==138) return EAbilityActivationResult::Failed;
-    if (!Dodge(M) && HunterEffects::Spirit(*GetAbilitySystemComponent()) + Epsilon < Cost(Request->Variant))
+    if (!Dodge(M) && !P->Stance()->FreeRoundslash(M) && HunterEffects::Spirit(*GetAbilitySystemComponent()) + Epsilon < Cost(Request->Variant))
         return EAbilityActivationResult::CannotAffordCost;
     return R;
 }
@@ -233,19 +233,20 @@ void GA_HunterMove::StartMotion(int M,const FGameplayEventData& Request) {
         Attacks.AddTag(Graji);
         GetAbilitySystemComponent()->CancelAbilities(&Attacks,this);
     }
+    const bool FromForesight=C.FreeRoundslash(M);
     if (C.Active) C.Active->EndAbility();
     C.Aim = Request.Direction;
     if (!CommitAbility()) { CancelAbility(); return; }
     if (Dodge(M)) ApplyGameplayEffectToOwner(GE_HunterStaminaRegenDelay::StaticClass());
     if (BladeTag().IsValid()) ListenForBlade();
-    ContinuePhase(M);
+    ContinuePhase(M,FromForesight);
 }
 
-void GA_HunterMove::ContinuePhase(int M) {
+void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
     auto& P = *CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
     auto& C = *P.Stance();
     if (!IsActive() || SkillFor(M)!=GetClass() || C.Blocked() ||
-        (!Dodge(M) && HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Cost(M)) ||
+        (!Dodge(M) && !FromForesight && HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Cost(M)) ||
         (M==136 && (C.Move!=128 || !C.Landed || !HunterEffects::Level(*C.Asc.Get())))) return;
     // Evades start only through ActivateAbility, never as a free repeated phase.
     if (Dodge(M) && C.Active==this) return;
@@ -274,6 +275,7 @@ void GA_HunterMove::ContinuePhase(int M) {
     Windows = {};
     Strike = -1;
     Victims.clear();
+    ForesightRoundslash=FromForesight;
     BeginPhase(C,M);
     P.Hunter.Sample(0,false);
     C.Log("begin");
@@ -286,7 +288,7 @@ void GA_HunterMove::BeginPhase(GA_HunterStance& C,int M) {
     else HunterEffects::Change(S,-Cost(M));
 }
 void GA_YadoSpirit::BeginPhase(GA_HunterStance&,int M) {
-    HunterEffects::Change(*GetAbilitySystemComponent(),-Cost(M));
+    if (!ForesightRoundslash) HunterEffects::Change(*GetAbilitySystemComponent(),-Cost(M));
 }
 void GA_YadoForesight::BeginPhase(GA_HunterStance& C,int) {
     auto& S=*GetAbilitySystemComponent();
@@ -316,10 +318,10 @@ float GA_HunterMove::Damage(const GA_HunterStance& C,float Base) const {
 }
 void GA_HunterMove::FirstHit(GA_HunterStance&) {}
 void GA_YadoSpirit::FirstHit(GA_HunterStance& C) {
-    if(C.Move==109) C.Upgrade();
+    if(C.Move==109 && !ForesightRoundslash) C.Upgrade();
 }
-void GA_YadoForesight::FirstHit(GA_HunterStance& C) {
-    if(C.Countered()) HunterEffects::Change(*GetAbilitySystemComponent(),100);
+void GA_YadoForesight::OnCounter(GA_HunterStance& C) {
+    C.EarnSpirit(100);
 }
 float GA_YadoDraw::Damage(const GA_HunterStance& C,float Base) const {
     return GA_YadoBase::Damage(C,C.Move==155 && C.Countered()?42.f:Base);
@@ -329,7 +331,7 @@ int GA_YadoDraw::FollowUp(const GA_HunterStance& C) const {
 }
 void GA_YadoDraw::FirstHit(GA_HunterStance& C) {
     auto& S=*GetAbilitySystemComponent();
-    if (C.Move==155 && C.Countered()) HunterEffects::Change(S,30);
+    if (C.Move==155 && C.Countered()) C.EarnSpirit(30);
     if (C.Move==154) {
         C.ClearRegen();
         C.RegenEffect=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_YadoSpiritRegen::StaticClass()));

@@ -73,6 +73,7 @@ namespace Engine {
             FVector Normal, Axis;
         };
         FCueSnapshot CueSnapshot() const;
+        void EarnSpirit(float Amount);
 
         Core::FString Status() const;
         void React();
@@ -95,6 +96,7 @@ namespace Engine {
         int Resolve(ECombatAction Button) const;
         void Log(const char* Reason) const;
         void Upgrade();
+        bool FreeRoundslash(int Motion) const;
         void Finish(bool Cancelled);
 
         ATestCharacter* Player{};

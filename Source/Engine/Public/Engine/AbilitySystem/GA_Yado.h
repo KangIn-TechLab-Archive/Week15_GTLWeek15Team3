@@ -20,6 +20,7 @@ namespace Engine {
         virtual float Damage(const GA_HunterStance&, float Base) const;
         virtual void FirstHit(GA_HunterStance&);
     protected:
+        bool ForesightRoundslash{};
         virtual void BeginPhase(GA_HunterStance&,int Motion);
         virtual void PlayCounterCue(GA_HunterStance&);
         virtual void OnCounter(GA_HunterStance&) {}
@@ -30,7 +31,7 @@ namespace Engine {
         virtual void TrailFrames(int,float&,float&) const {}
     private:
         friend class GA_HunterStance;
-        void ContinuePhase(int Motion);
+        void ContinuePhase(int Motion, bool FromForesight=false);
         void Advance(GA_HunterStance& C, float Dt);
         void Sweep(GA_HunterStance& C, float From, float To);
         void ChargeTick(GA_HunterStance& C, float Dt);
@@ -111,7 +112,7 @@ namespace Engine {
         void PlayCounterCue(GA_HunterStance&) override;
         void BeginPhase(GA_HunterStance&,int) override;
         FGameplayTag BladeTag() const override;
-        void FirstHit(GA_HunterStance&) override;
+        void OnCounter(GA_HunterStance&) override;
     };
     UCLASS()
     class GA_YadoDraw final : public GA_YadoBase {
