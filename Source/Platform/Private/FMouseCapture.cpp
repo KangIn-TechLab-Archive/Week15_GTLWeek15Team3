@@ -54,11 +54,10 @@ bool FMouseCapture::Capture(HWND Window, const RECT& Bounds) {
     }
 
     const RECT ScreenBounds{Minimum.x, Minimum.y, Maximum.x, Maximum.y};
-    const POINT Center{Minimum.x + (Maximum.x - Minimum.x) / 2, Minimum.y + (Maximum.y - Minimum.y) / 2};
 
     // Hunter input can switch pointer modes without releasing PIE capture.
     const HCURSOR Absolute = static_cast<HCURSOR>(GetPropW(Window, L"Macaw.AbsolutePointer"));
-    if (!ClipCursor(&ScreenBounds) || (!Absolute && !SetCursorPos(Center.x, Center.y))) {
+    if (!ClipCursor(&ScreenBounds)) {
         Release();
         return false;
     }
