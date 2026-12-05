@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "CoreUObject/TDelegate.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AGameMode.h"
@@ -58,6 +60,9 @@ namespace Engine {
 
     protected:
         void ResolveUpdate(bool PlayerDead) override;
+
+    private:
+        std::optional<float> mRespawnTime;
     };
 
     UCLASS()

@@ -242,12 +242,23 @@ namespace Engine {
         }
 
         Controller->SetControlRotation(FRotator{Spawn.mRotation});
+        mRespawnTime.reset();
         SetPhase(EPhase::Field);
         SetGameplayInputLocked(false);
         return true;
     }
 
     void AFieldGameMode::ResolveUpdate(bool PlayerDead) {
+        if (mPhase == EPhase::Defeated) {
+            if (mRespawnTime && GetWorld()->GetTimeSeconds() >= *mRespawnTime) {
+                mRespawnTime.reset();
+                if (!TryRespawnPlayer()) {
+                    MACAW_LOG(LogProjectGameMode, Warning, "Could not respawn the Hunter at the configured Field PlayerStart");
+                }
+            }
+            return;
+        }
+
         if (mPhase == EPhase::Title) {
             // Portal rollback recreates Field with the title already dismissed.
             Core::FString Phase;
@@ -260,6 +271,7 @@ namespace Engine {
         }
         if (PlayerDead && (mPhase == EPhase::Field || mPhase == EPhase::FieldIntro)) {
             SetPhase(EPhase::Defeated);
+            mRespawnTime = GetWorld()->GetTimeSeconds() + DefeatDisplaySeconds;
         } else if (mPhase == EPhase::FieldIntro && mSequenceFinished) {
             SetGameplayInputLocked(false);
             SetPhase(EPhase::Field);
