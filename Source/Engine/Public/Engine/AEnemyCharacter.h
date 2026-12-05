@@ -32,6 +32,7 @@ namespace Engine {
         void BeginPlay() override;
         void Tick(float DeltaTime) override;
         void ConstrainRootMotionTransform(FTransform& Transform) const override;
+        void ApplyRootMotionTransform(const FTransform& Transform) override;
         void OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent& Mesh) override;
         bool BlocksCameraCollision() const override { return false; }
 

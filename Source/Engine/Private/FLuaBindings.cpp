@@ -756,6 +756,15 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     World["DestroyActor"] = [this](const FActorRef& Ref) {
         return mWorld.DestroyActor(Ref.mActor);
     };
+    // 점프나 경사면의 목표 위치를 각 게임의 수직 탐색 범위로 투영. 보행면을 찾지 못하면 Lua에 nil 반환
+    World["ProjectPointToNavigation"] = [this](const FVector& Point, float VerticalHalfExtent) -> sol::optional<FVector> {
+        const auto* Navigation{mWorld.GetSubsystem<Engine::UNavigationSystem>()};
+        FVector Projected{};
+        if (Navigation != nullptr && Navigation->ProjectPointToNavigation(Point, VerticalHalfExtent, Projected)) {
+            return Projected;
+        }
+        return sol::nullopt;
+    };
     World["FindReachableNavigationPoint"] = [this](const FVector& Start, const FVector& Goal) -> sol::optional<FVector> {
         const auto* Navigation{mWorld.GetSubsystem<Engine::UNavigationSystem>()};
         if (Navigation == nullptr) {

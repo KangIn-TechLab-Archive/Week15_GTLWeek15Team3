@@ -86,6 +86,11 @@ namespace Engine {
         return NavData != nullptr ? NavData->FindPath(Start, Goal) : Engine::FNavigationPath{};
     }
 
+    bool UNavigationSystem::ProjectPointToNavigation(const FVector& Point, float VerticalHalfExtent, FVector& OutPoint) const {
+        const auto* NavData{GetDefaultNavData()};
+        return NavData != nullptr && NavData->ProjectPointToNavigation(Point, VerticalHalfExtent, OutPoint);
+    }
+
     void UNavigationSystem::DrawNavigation(Engine::FPrimitiveDrawInterface& DrawInterface) const {
         if (const auto* NavData{GetDefaultNavData()}; NavData != nullptr) {
             NavData->DrawNavigation(DrawInterface);

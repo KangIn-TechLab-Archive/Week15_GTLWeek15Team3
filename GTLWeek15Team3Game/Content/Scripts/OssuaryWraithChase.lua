@@ -3,6 +3,8 @@ local InnerCount, OuterCount = 8, 16
 local InnerRadius, OuterRadius = 1.60, 3.10
 local FullTurn = 2 * math.pi
 local CheckPeriod, RepathDistance = 0.42, 0.40
+-- 필드의 보행 단차 0.45m 우선. 그 범위에 바닥이 없을 때만 일반 점프 정점(약 1.2m)을 포함하는 발아래 2.5m 탐색
+local StepHeight, JumpFloorDepth = 0.45, 2.5
 -- Agents는 월드에서 공유하는 예약 목록, Agent는 이 망령의 표적 UUID·포위 자리·대기 자리를 담는 항목
 local Capsule, Path, Agents, Agent, AgentIndex, Side
 local Approach, TimeToCheck, Failures, StalledChecks
@@ -28,17 +30,13 @@ local function SlotAngle(Slot)
     return (Slot - InnerCount - 0.5) * FullTurn / OuterCount
 end
 
-local function RingPoint(Foot, Angle, Radius)
-    -- 플레이어 발밑을 원점으로 한 수평 목표 좌표. 실제 발 디딜 높이는 NavMesh 경로 끝점에서 결정
-    return Foot + Vector.new(Radius * math.cos(Angle), Radius * math.sin(Angle), 0)
-end
-
-local function ReachablePoint(Foot, Goal)
-    -- 플레이어 발밑에서 후보까지 완주 가능한 경로의 끝점 조회. 망령 자신의 현재 위치에서 출발하는 이동 요청은 UpdateGoal에서 처리
-    -- 벽 안쪽 여러 후보가 동일한 가장자리로 밀리는 경우를 걸러내기 위해 수평 오차 0.38m 미만만 허용. 계단의 높이 차는 제외
-    local Point = World.FindReachableNavigationPoint(Foot, Goal)
+local function ReachablePoint(Foot, Angle, Radius)
+    -- 필드의 최대 보행 경사 45도에서는 슬롯 반경만큼 높이가 달라질 수 있으므로, 계단 위·아래의 각 슬롯을 자기 XY에서 투영
+    local Goal = Foot + Vector.new(Radius * math.cos(Angle), Radius * math.sin(Angle), 0)
+    local Point = World.ProjectPointToNavigation(Goal, Radius)
     if Point and (Point.x - Goal.x) ^ 2 + (Point.y - Goal.y) ^ 2 < 0.38 ^ 2 then
-        return Point
+        -- 벽 모서리로 밀린 후보는 위의 수평 오차로 제외하고, 별도 단이나 끊긴 표면은 플레이어 발밑과의 경로 연결로 제외
+        return World.FindReachableNavigationPoint(Foot, Point)
     end
 end
 
@@ -57,7 +55,7 @@ local function FindWaitingPoint(Foot, Bearing)
         local Shift = math.ceil(Index / 2) * (Index % 2 == 0 and -Side or Side)
         local Slot = (First + Shift) % Count
         if not Occupied[Slot] then
-            local Goal = ReachablePoint(Foot, RingPoint(Foot, Slot * FullTurn / Count, OuterRadius + 1.1))
+            local Goal = ReachablePoint(Foot, Slot * FullTurn / Count, OuterRadius + 1.1)
             if Goal then
                 Agent.WaitSlot = Slot
                 return Goal
@@ -113,11 +111,19 @@ end
 
 local function UpdateGoal(Pawn)
     local Position = Actor:GetActorLocation()
-    local Foot = Pawn:GetActorLocation()
+    local Feet = Pawn:GetActorLocation()
     local PlayerCapsule = Pawn:GetComponentByClass("UCapsuleComponent")
     if PlayerCapsule then
-        local Ground = PlayerCapsule:GetWorldBounds()
-        Foot.z = Ground.z
+        local Min = PlayerCapsule:GetWorldBounds()
+        Feet.z = Min.z
+    end
+    -- 서 있거나 계단을 걷는 동안에는 현재 발에 가장 가까운 보행면 우선. 점프 중에는 같은 XY 아래의 바닥을 포위 중심으로 사용
+    local Foot = World.ProjectPointToNavigation(Feet, StepHeight)
+    if not Foot then
+        local HalfDepth = JumpFloorDepth * 0.5
+        Foot = World.ProjectPointToNavigation(Feet - Vector.new(0, 0, HalfDepth), HalfDepth)
+        -- 허공이나 내비메시 밖에서 잠시 표적을 잃어도 이전 경로와 슬롯을 유지하고, 다음 검사 주기에 다시 투영
+        if not Foot then return end
     end
     local Offset = Position - Foot
     local Bearing = math.atan2(Offset.y, Offset.x)
@@ -171,7 +177,7 @@ local function UpdateGoal(Pawn)
         local Radius = Agent.Slot <= InnerCount and InnerRadius or OuterRadius
         local Turn = (Angle - Bearing + math.pi) % FullTurn - math.pi
         NextApproach = "Following"
-        Goal = ReachablePoint(Foot, RingPoint(Foot, Angle, Radius))
+        Goal = ReachablePoint(Foot, Angle, Radius)
         if not Goal then
             local PreviousSlot = Agent.Slot
             ChangeApproach("NeedsPath")
@@ -187,7 +193,7 @@ local function UpdateGoal(Pawn)
             -- 막힌 이력이 없고 자리까지 55도 넘게 돌아야 하면 바깥쪽 45도 경유점을 먼저 탐색. 앞줄을 가로지르는 동선 감소
             if Failures == 0 and math.abs(Turn) > math.rad(55) then
                 local ArcAngle = Bearing + (Turn > 0 and 1 or -1) * math.rad(45)
-                local Waypoint = ReachablePoint(Foot, RingPoint(Foot, ArcAngle, Radius + 0.95))
+                local Waypoint = ReachablePoint(Foot, ArcAngle, Radius + 0.95)
                 if Waypoint then
                     Goal, NextApproach = Waypoint, "Circling"
                 end

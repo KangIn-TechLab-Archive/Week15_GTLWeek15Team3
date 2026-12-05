@@ -25,6 +25,7 @@ namespace Engine {
 
         bool BuildNavigation(Core::FString& Error);
         Engine::FNavigationPath FindPath(const FVector& Start, const FVector& Goal) const;
+        bool ProjectPointToNavigation(const FVector& Point, float VerticalHalfExtent, FVector& OutPoint) const;
 
         void DrawNavigation(Engine::FPrimitiveDrawInterface& DrawInterface) const;
         void DrawMovementPaths(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const;
