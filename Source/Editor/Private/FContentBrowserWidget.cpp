@@ -1545,6 +1545,8 @@ void FContentBrowserWidget::FixUpRedirectors(const std::filesystem::path& Direct
             return;
         }
 
+        // 제거한 리디렉터를 거쳐 해석된 메시 재질이 옛 경로로 계속 조회되는 것을 방지
+        Assets.InvalidateMeshMaterialPaths();
         if (EmptyRedirectorDirectory) {
             std::filesystem::remove(Writable.parent_path(), Code);
         }

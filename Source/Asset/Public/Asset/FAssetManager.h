@@ -278,6 +278,17 @@ namespace Asset {
         Asset::UMaterial* LoadMaterial(const std::filesystem::path& Path, Core::FString& Error);
 
         /**
+         * @brief 메시가 저장한 재질 경로를 해석하고, 반복되는 프록시 갱신에서 같은 재질을 재사용
+         * @param[in] Path 메시 기본 슬롯 또는 컴포넌트가 덮어쓴 원본 경로
+         * @param[out] Error 처음 해석할 때 발생한 로드 오류
+         * @return 이 관리자가 소유하는 재질의 비소유 주소. 실패하면 nullptr
+         */
+        Asset::UMaterial* LoadMeshMaterial(const Core::FString& Path, Core::FString& Error);
+
+        /** @brief 경로 이동·콘텐츠 새로고침 이후 메시가 재질 경로를 다시 확인하도록 비소유 참조만 해제 */
+        void InvalidateMeshMaterialPaths();
+
+        /**
          * @brief 시퀀스 에셋을 로드하여 캐시에 보관합니다.
          * @param[in] Path 프로젝트 시퀀스 경로입니다.
          * @param[out] Error 실패 원인입니다.
@@ -612,6 +623,9 @@ namespace Asset {
          * @brief 경로별로 캐시한 머티리얼의 소유 저장소입니다.
          */
         Core::TMap<Core::FString, std::unique_ptr<Asset::UMaterial>> mMaterials{};
+
+        /** @brief 메시의 원본 경로(리디렉터 포함)에서 mMaterials가 소유한 재질로의 비소유 참조 */
+        Core::TMap<Core::FString, Asset::UMaterial*> mMeshMaterialsByPath{};
 
         /**
          * @brief 경로별로 캐시한 시퀀스의 소유 저장소입니다.
