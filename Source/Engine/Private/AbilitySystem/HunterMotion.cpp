@@ -314,6 +314,17 @@ void GA_HunterMove::OnBladeEvent(const FGameplayEventData& E) {
         BladeWindowId=E.HitWindowId;
         OpenWindow=PendingWindow;
         ++Windows.Begins;
+        // 154 has a swing key only for its second cut (29f). 136 is a
+        // single downward swing spanning three damage windows.
+        const int Move=P->Stance()->Move;
+        if ((Move==104 || Move==154 || Move==136) && Windows.Begins==1) {
+            const auto& Keys=P->Hunter.Sequence()->GetNotifies();
+            if (std::none_of(Keys.begin(),Keys.end(),[Move](const auto& Key) {
+                return (Move!=154 || Key.mTime<22.f/60.f) &&
+                    (Key.mName=="Hunter.Swing" || Key.mName=="Hunter.SpiritSwing");
+            })) HunterEffects::Cue(*GetAbilitySystemComponent(),
+                Move==136?"Hunter.SpiritSwing":"Hunter.Swing",P->GetActorLocation());
+        }
         HitBox()->SetShapeColor({1.f,.16f,.02f,1.f});
         MACAW_LOG(LogHunter,Log,"Blade NotifyBegin id={}",BladeWindowId);
     } else if (E.HitWindowId==BladeWindowId) {

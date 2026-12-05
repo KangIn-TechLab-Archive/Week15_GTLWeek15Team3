@@ -292,7 +292,10 @@ void GA_YadoSpirit::BeginPhase(GA_HunterStance&,int M) {
 }
 void GA_YadoDraw::BeginPhase(GA_HunterStance& C,int M) {
     auto& S=*GetAbilitySystemComponent();
-    if (M==155) C.DefenseWindow=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_IaiParryWindow::StaticClass()));
+    if (M==155) {
+        C.DefenseWindow=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_IaiParryWindow::StaticClass()));
+        HunterEffects::Cue(S,"Hunter.IaiDraw",C.Player->GetActorLocation());
+    }
 }
 void GA_HunterMove::OnEndAbility(bool Cancelled) {
     CloseHitWindow();

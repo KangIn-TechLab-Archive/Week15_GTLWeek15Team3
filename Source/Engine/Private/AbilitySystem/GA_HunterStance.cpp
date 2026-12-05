@@ -457,12 +457,15 @@ void GA_HunterStance::React() {
 }
 UHunterVfx* GA_HunterStance::Effects() const { return Visual.Get(); }
 GA_HunterStance::FCueSnapshot GA_HunterStance::CueSnapshot() const {
-    return {Move,HunterEffects::Level(*Asc.Get()),EchoContact,Hammer,Countered(),ContactNormal,ContactAxis};
+    return {Move,HunterEffects::Level(*Asc.Get()),EchoContact,Active?Active->HitWindows().Begins:0,Hammer,Countered(),ContactNormal,ContactAxis};
 }
 void GA_HunterStance::Contact(FVector Point,FVector Normal,FVector Direction,int Echo,bool ViaEffect) {
     ContactNormal=Normal;
     ContactAxis=Direction;
     EchoContact=Echo;
+    // Contacts counts unique victims across the phase, before this callback.
+    if (!Echo && Move==155 && Active && Active->HitWindows().Contacts==1)
+        HunterEffects::Cue(*Asc.Get(),"Hunter.IaiCut",Point);
     if (ViaEffect) {
         auto Contact=Asc->MakeOutgoingSpec(GE_HunterBladeContact::StaticClass());
         Contact.bHasHitLocation=true;

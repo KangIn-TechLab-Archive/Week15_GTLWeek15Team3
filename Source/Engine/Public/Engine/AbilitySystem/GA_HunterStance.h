@@ -67,7 +67,7 @@ namespace Engine {
         void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0,bool ViaEffect=false);
         UHunterVfx* Effects() const;
         struct FCueSnapshot {
-            int Motion, Level, Echo;
+            int Motion, Level, Echo, Window;
             bool Hammer, Counter;
             FVector Normal, Axis;
         };

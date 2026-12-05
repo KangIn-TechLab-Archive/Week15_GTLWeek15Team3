@@ -195,6 +195,20 @@ namespace Engine {
     };
 
     UCLASS()
+    class GC_YadoIaiDraw final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiDraw();
+    };
+
+    UCLASS()
+    class GC_YadoIaiCut final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiCut();
+    };
+
+    UCLASS()
     class GC_HunterSheathe : public UGameplayCueNotify_Burst {
         GENERATED_BODY()
     public:
