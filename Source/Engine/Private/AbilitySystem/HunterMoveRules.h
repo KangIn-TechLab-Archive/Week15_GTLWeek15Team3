@@ -17,6 +17,7 @@ namespace Engine::HunterRules {
     extern FNativeGameplayTag StunEligible;
     extern FNativeGameplayTag WireCooldown;
     extern FNativeGameplayTag WireSuperArmor;
+    extern FNativeGameplayTag GrajiSuperArmor;
     using A = ECombatAction;
     // Offset keeps plw_Hammer_100_NNN distinct from plw_LongSword_100_NNN.
     inline constexpr int Bank=1000, Charging=1116;

@@ -46,11 +46,13 @@ namespace {
     bool Embedded{};
     HCURSOR Previous{};
     LRESULT CALLBACK PointerProc(HWND Window, UINT Msg, WPARAM W, LPARAM L, UINT_PTR, DWORD_PTR) {
-        if (Msg==WM_SETCURSOR && LOWORD(L)==HTCLIENT && GetFocus()==Window) {
+        if (Msg==WM_SETCURSOR && LOWORD(L)==HTCLIENT && GetFocus()==Window && (!Embedded || GetCapture()==Window)) {
             SetCursor(Triangle());
             return TRUE;
         }
-        if (Msg==WM_KILLFOCUS || Msg==WM_NCDESTROY || (Embedded && Msg==WM_CAPTURECHANGED))
+        // Button-up can transiently drop capture before PIE reacquires it.
+        // Keep absolute mode until gameplay or window focus actually ends.
+        if (Msg==WM_KILLFOCUS || Msg==WM_NCDESTROY)
             FHunterInput::ReleasePointer(Owner);
         return DefSubclassProc(Window,Msg,W,L);
     }
@@ -73,7 +75,7 @@ namespace {
             PointerWindow=Window;
             Embedded=PIE;
             Previous=GetCursor();
-            if (PIE) SetPropW(Window,L"Macaw.AbsolutePointer",Triangle());
+            SetPropW(Window,L"Macaw.AbsolutePointer",Triangle());
         }
         SetCursor(Triangle());
         return true;
@@ -83,7 +85,7 @@ namespace {
 void FHunterInput::ReleasePointer(const GA_HunterStance* C) {
     if (!Owner || Owner!=C) return;
     RemoveWindowSubclass(PointerWindow,PointerProc,1);
-    if (Embedded) RemovePropW(PointerWindow,L"Macaw.AbsolutePointer");
+    RemovePropW(PointerWindow,L"Macaw.AbsolutePointer");
     if (GetCursor()==Triangle()) SetCursor(Previous);
     PointerWindow=nullptr;
     Owner=nullptr;
@@ -148,7 +150,7 @@ void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input) {
     auto* Camera=C.Player->GetWorld()->GetActiveCamera();
     FVector2 Pixel{}, Size{};
     const bool Sample=SamplePointer(C,C.Player->GetWorld()->GetWorldType()!=EWorldType::Game,Pixel,Size);
-    if (!Sample) ReleasePointer(&C);
+    if (!Sample && GetFocus()!=PointerWindow) ReleasePointer(&C);
     if (C.Blocked()) return;
     bool Valid=false;
     FSceneView View;

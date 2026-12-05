@@ -367,6 +367,24 @@ namespace {
     };
 }
 
+// Keep imported clips untouched. Author the hammer states from the same
+// frame table as damage, retaining the clip's swing and other cue keys.
+void GA_HunterMove::PrepareHammerWindows(int Motion,const Asset::UAnimSequence& Sequence) {
+    HammerKeys=Sequence.GetNotifies();
+    std::erase_if(HammerKeys,[](const auto& K){ return K.mName=="Hunter.HitWindow"; });
+    for (const auto& Span : Attack(Motion)->Hits) {
+        if (!Span.End) continue;
+        Asset::FAnimNotifyEvent Key{};
+        Key.mTime=Span.Begin/60.;
+        Key.mDuration=(Span.End-Span.Begin)/60.;
+        Key.mName="Hunter.HitWindow";
+        Key.mStateClass="UAnimNotifyState_MeleeHit";
+        Key.mSourceAbilityTag="Ability.Hunter.Graji";
+        Key.mHitComponentName="HunterHammerBox";
+        HammerKeys.push_back(std::move(Key));
+    }
+}
+
 void GA_HunterMove::ListenForBlade() {
     for(auto Tag : std::initializer_list<FGameplayTag>{TAG_Character_Event_Attack_HitWindow_Begin,TAG_Character_Event_Attack_HitWindow_Tick,
                     TAG_Character_Event_Attack_HitWindow_End})
@@ -454,7 +472,7 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
     }
     int Index=0;
     bool Closing=false, BladeTick=false;
-    for (const auto& Key : Pose.Sequence()->GetNotifies()) {
+    for (const auto& Key : HammerKeys.empty()?Pose.Sequence()->GetNotifies():HammerKeys) {
         if (Key.mName=="Hunter.HitWindow") {
             if (!Blade || !IsHitWindow(Key)) continue;
             const int Slot=Index++;
@@ -556,7 +574,7 @@ void GA_HunterMove::Advance(GA_HunterStance& C, float Dt) {
         C.Age = std::min(End,C.Age+1.f/120.f);
         // Split the blade path at authored boundaries, including on a long tick.
         if (BladeTag().IsValid()) {
-            for (const auto& Key : Pose.Sequence()->GetNotifies()) {
+            for (const auto& Key : HammerKeys.empty()?Pose.Sequence()->GetNotifies():HammerKeys) {
                 if (!IsHitWindow(Key)) continue;
                 for (float Edge : {float(Key.mTime),float(Key.mTime+Key.mDuration)})
                     if (Prev<Edge && Edge<C.Age) C.Age=Edge;

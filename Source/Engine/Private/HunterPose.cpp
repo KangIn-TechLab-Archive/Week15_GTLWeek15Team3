@@ -159,6 +159,14 @@ namespace Engine {
 			K.mLocation+=K.mRotation.ForwardVector()*.6f;
 			Foot->SetTransform(K);
 			mKickBox=Foot;
+			auto Hammer=CoreUObject::NewObject<UBoxComponent>();
+			auto* Head=Hammer.get();
+			Head->SetName("HunterHammerBox");
+			Head->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
+			Head->SetDrawOnlyIfSelected(true);
+			Head->SetShapeColor({0.f,.8f,1.f,1.f});
+			if (!Character.AddComponent(std::move(Hammer)) || !Head->SetAttachParent(mWeapon.Get())) return false;
+			mHammerBox=Head;
 		}
 		mCharacter = &Character;
 		auto* Death = Assets->LoadAnimSequence(Dir+"plc_Damage_001_134.masset", Error);
@@ -284,6 +292,21 @@ namespace Engine {
 		if (mCaptureOffsets) mBlendFrom = mPose;
 		else mBlendFrom.clear();
 		mMotion = Motion;
+		if (mHammerBox) {
+			mHammerBox->SetDrawOnlyIfSelected(!Hammer);
+			if (Hammer && mWeapon->GetStaticMesh()) {
+				auto* Pawn=CoreUObject::Cast<ATestCharacter>(mCharacter);
+				const auto& Bounds=mWeapon->GetStaticMesh()->GetBounds();
+				auto Center=(Bounds.mMinimum+Bounds.mMaximum)*.5f;
+				Center.y=Bounds.mMaximum.y-.36f;
+				auto T=mWeapon->GetTransform();
+				T.mLocation=T.TransformPosition(Center+Pawn->HammerOffset);
+				const auto R=Pawn->HammerPitchYawRoll;
+				T.mRotation*=FQuat{FRotator{R.x,R.y,R.z}};
+				mHammerBox->SetBoxExtent(Pawn->HammerHalfExtent);
+				mHammerBox->SetTransform(T);
+			}
+		}
 		if (Motion==128) mKickTarget={};
 		if (mBladeBox) mBladeBox->SetDrawOnlyIfSelected(Hammer || Motion==128);
 		if (mKickBox) mKickBox->SetDrawOnlyIfSelected(Hammer || Motion!=128);
@@ -563,6 +586,7 @@ namespace Engine {
 		mSaya->SetTransform(Saya);
 	}
 
+	UBoxComponent* FHunterPose::HammerBox() const { return mHammerBox.Get(); }
 	UBoxComponent* FHunterPose::KickBox() const { return mKickBox.Get(); }
 	UBoxComponent* FHunterPose::BladeBox() const { return mBladeBox.Get(); }
 

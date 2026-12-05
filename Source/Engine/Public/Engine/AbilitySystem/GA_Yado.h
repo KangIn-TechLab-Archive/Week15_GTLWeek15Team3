@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/AbilitySystem/UGameplayAbility.h"
+#include "Asset/Animation/UAnimSequence.h"
 #include "GA_Yado.generated.h"
 
 namespace Engine {
@@ -46,6 +47,8 @@ namespace Engine {
         void ChargeTick(GA_HunterStance& C, float Dt);
         bool TryDefend(GA_HunterStance& C);
         FWindowStats Windows;
+        void PrepareHammerWindows(int Motion,const Asset::UAnimSequence& Sequence);
+        Core::TArray<Asset::FAnimNotifyEvent> HammerKeys;
         std::shared_ptr<UAnimNotifyState_MeleeHit> BladeState;
         Uint64 BladeWindowId{};
         void OnBladeEvent(const FGameplayEventData& Event);
@@ -98,8 +101,39 @@ namespace Engine {
         FGameplayTag BladeTag() const override;
         void FirstHit(GA_HunterStance&) override;
     };
+    UCLASS(Abstract)
+    class GA_GrajiBase : public GA_HunterMove {
+        GENERATED_BODY()
+    public:
+        FGameplayTag BladeTag() const override;
+        UBoxComponent* HitBox() const override;
+    };
     UCLASS()
-    class GA_Graji final : public GA_HunterMove {
+    class GA_GrajiSide final : public GA_GrajiBase {
+        GENERATED_BODY()
+    public:
+        GA_GrajiSide();
+    };
+    UCLASS()
+    class GA_GrajiChargedSwing final : public GA_GrajiBase {
+        GENERATED_BODY()
+    public:
+        GA_GrajiChargedSwing();
+    };
+    UCLASS()
+    class GA_GrajiUppercut final : public GA_GrajiBase {
+        GENERATED_BODY()
+    public:
+        GA_GrajiUppercut();
+    };
+    UCLASS()
+    class GA_GrajiChargedSlam final : public GA_GrajiBase {
+        GENERATED_BODY()
+    public:
+        GA_GrajiChargedSlam();
+    };
+    UCLASS()
+    class GA_Graji final : public GA_GrajiBase {
         GENERATED_BODY()
     public:
         GA_Graji();
@@ -149,7 +183,7 @@ namespace Engine {
         UBoxComponent* HitBox() const override;
     };
     UCLASS()
-    class GA_GrajiCharge final : public GA_HunterMove {
+    class GA_GrajiCharge final : public GA_GrajiBase {
         GENERATED_BODY()
     public:
         GA_GrajiCharge();
@@ -160,13 +194,13 @@ namespace Engine {
         float Elapsed{};
     };
     UCLASS()
-    class GA_GrajiSpin final : public GA_HunterMove {
+    class GA_GrajiSpin final : public GA_GrajiBase {
         GENERATED_BODY()
     public:
         GA_GrajiSpin();
     };
     UCLASS()
-    class GA_GrajiSlam final : public GA_HunterMove {
+    class GA_GrajiSlam final : public GA_GrajiBase {
         GENERATED_BODY()
     public:
         GA_GrajiSlam();

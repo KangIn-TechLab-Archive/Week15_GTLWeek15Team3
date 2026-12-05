@@ -5,6 +5,7 @@
 #include "Engine/Component/UBoxComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/AbilitySystem/GA_Yado.h"
+#include "Engine/HunterVfx.h"
 #include "Asset/Animation/UAnimSequence.h"
 #include "Engine/AbilitySystem/FGameplayTagCountContainer.h"
 #include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
@@ -760,6 +761,108 @@ namespace Engine {
             ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Spirit"))->Instance->CancelAbility();
         }
         std::puts("[GAS] Spirit progression PASS empty to 75 to 15; only damaging roundslash upgrades");
+        {
+            auto Swap=[&] {
+                for(bool Down:{true,false}) {
+                    Input.BeginFrame();
+                    Input.SetKey(Core::EKey::B,Down);
+                    World->Input(Input,1.f/60);
+                }
+            };
+            Swap();
+            GAS_CHECK(Pawn->Stance()->HammerEquipped() && Pawn->Hunter.HammerBox());
+            struct HammerCase { int Motion,End,Count,Damage; const char* Tag; };
+            const HammerCase Cases[]={
+                {1101,65,1,18,"Basic"},{1102,64,1,20,"Basic"},{1103,51,1,34,"Basic"},
+                {1104,46,1,16,"Side"},{1105,41,1,18,"Side"},
+                {1106,32,1,22,"ChargedSwing"},{1107,32,1,18,"ChargedSwing"},
+                {1108,38,1,32,"Uppercut"},{1109,89,2,60,"ChargedSlam"},
+                {1110,79,1,14,"Spin"},{1111,31,1,12,"Spin"},{1112,47,1,15,"Spin"},
+                {1113,41,1,22,"Spin"},{1114,42,1,28,"Spin"},{1115,52,1,45,"Spin"},
+                {1134,87,1,18,"Slam"},{1136,41,1,22,"Slam"},{1138,42,1,28,"Slam"},
+                {1140,123,3,74,"Slam"},{1101,65,1,0,"Basic"}
+            };
+            const auto Offset=Pawn->HammerOffset;
+            const auto Armor=FGameplayTag::Find("State.Hunter.Graji.SuperArmor");
+            GAS_CHECK(Armor.IsValid());
+            auto ArmoredHit=[&]() {
+                FGameplayTagContainer Protection;
+                Protection.AddTag(FGameplayTag::Find("State.Hunter.HitProtected"));
+                ASC->RemoveActiveEffectsWithGrantedTags(Protection);
+                auto* Enemy=UAbilitySystemComponent::Find(Targets[0]);
+                const float HP=Gauge->GetHealth();
+                auto Damage=Enemy->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+                Damage.SetSetByCallerMagnitude(TAG_Data_Damage,10);
+                Enemy->ApplyGameplayEffectSpecToTarget(Damage,ASC);
+                const bool Kept=Gauge->GetHealth()==HP-10 && ASC->HasMatchingGameplayTag(Armor)
+                    && !ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned);
+                Gauge->SetHealth(HP);
+                ASC->RemoveActiveEffectsWithGrantedTags(Protection);
+                return Kept;
+            };
+            for(auto Test:Cases) {
+                Pawn->SetActorTransform(Start);
+                for(auto* H:Health) H->SetHealth(100);
+                if(!Test.Damage) Pawn->HammerOffset.z+=200;
+                auto* Spec=ASC->FindAbilitySpecByTag(FGameplayTag::Find((std::string("Ability.Hunter.Graji.")+Test.Tag).c_str()));
+                FGameplayEventData Request;
+                Request.Variant=Test.Motion;
+                GAS_CHECK(!ASC->HasMatchingGameplayTag(Armor));
+                GAS_CHECK(Spec && ASC->TryActivateAbility(Spec->Handle,&Request)==EAbilityActivationResult::Success);
+                Step((Test.End+.1f)/(60.f*1.35f));
+                GAS_CHECK(ASC->HasMatchingGameplayTag(Armor)==(Test.Motion>=1106 && Test.Motion<=1115));
+                auto& W=static_cast<GA_HunterMove*>(Spec->Instance.get())->HitWindows();
+                std::printf("[GAS] hammer %d windows=%d/%d contacts=%d HP=%.1f\n",Test.Motion,W.Begins,W.Ends,W.Contacts,Health[0]->GetHealth());
+                GAS_CHECK(W.Begins==Test.Count && W.NotifyEnds==Test.Count && W.Ticks>0);
+                GAS_CHECK(W.Contacts==(Test.Damage?2*Test.Count:0));
+                GAS_CHECK(Health[0]->GetHealth()==100-Test.Damage && Health[1]->GetHealth()==100-Test.Damage && Health[2]->GetHealth()==100);
+                Spec->Instance->CancelAbility();
+            }
+            Pawn->HammerOffset=Offset;
+            for(int Stage=1;Stage<=3;++Stage) {
+                Input.BeginFrame(); Input.SetKey(Core::EKey::W,true);
+                World->Input(Input,1.f/60);
+                GAS_CHECK(ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Graji.Charge")));
+                Step(.1f+.8f*(Stage-1));
+                GAS_CHECK(ArmoredHit());
+                Input.BeginFrame(); Input.SetKey(Core::EKey::W,false);
+                World->Input(Input,1.f/60);
+                const char* Name=Stage==1?"ChargedSwing":Stage==2?"Uppercut":"ChargedSlam";
+                auto* Released=ASC->FindAbilitySpecByTag(FGameplayTag::Find((std::string("Ability.Hunter.Graji.")+Name).c_str()));
+                GAS_CHECK(Released && Released->Instance->IsActive());
+                GAS_CHECK(ArmoredHit() && Released->Instance->IsActive());
+                GAS_CHECK(!ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Graji.Charge")));
+                Released->Instance->CancelAbility();
+                GAS_CHECK(!ASC->HasMatchingGameplayTag(Armor));
+            }
+            Input.BeginFrame(); Input.SetKey(Core::EKey::E,true);
+            World->Input(Input,1.f/60);
+            GAS_CHECK(ArmoredHit());
+            Input.BeginFrame(); Input.SetKey(Core::EKey::E,false);
+            World->Input(Input,1.f/60);
+            Step(.45f);
+            GAS_CHECK(ArmoredHit());
+            for(int n=0;n<240 && ASC->HasMatchingGameplayTag(Armor);++n) Step(1.f/60);
+            GAS_CHECK(!ASC->HasMatchingGameplayTag(Armor));
+            std::puts("[GAS] Hammer armor PASS W charge and releases, E spin and finish, damage, cancel and expiry");
+            auto* Fx=Pawn->Stance()->Effects();
+            GAS_CHECK(Fx);
+            const float OriginalScale=Pawn->HammerImpactScale;
+            auto BurstCount=[&](float Scale) {
+                Fx->AgeBy(10.f); Fx->Break(true);
+                Pawn->HammerImpactScale=Scale;
+                Fx->Style(1101,0,false);
+                Fx->Burst(1,Start.mLocation,{0,0,1},{1,0,0});
+                return Fx->Count();
+            };
+            const auto Small=BurstCount(.5f);
+            GAS_CHECK(Small>0 && BurstCount(1.5f)>Small);
+            Pawn->HammerImpactScale=OriginalScale;
+            std::puts("[GAS] Hammer PASS three charge releases and impact scale");
+            Swap();
+            GAS_CHECK(!Pawn->Stance()->HammerEquipped());
+            std::puts("[GAS] Hammer PASS 19 motions, notify counts, target damage, adjustable box miss");
+        }
         auto Kick=[&]() {
             Input.BeginFrame();
             Input.SetKey(Core::EKey::Y,true);

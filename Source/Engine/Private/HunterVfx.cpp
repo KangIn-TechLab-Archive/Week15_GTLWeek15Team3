@@ -1,3 +1,5 @@
+#include "Engine/ATestCharacter.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Engine/HunterVfx.h"
 #include "Engine/HunterPose.h"
 #include "Engine/UWorld.h"
@@ -50,6 +52,11 @@ void UHunterVfx::Style(int M,int Spirit,bool Empowered,int Echo) {
     Strength=Spin?.54f:M>=1000?.36f:Empowered || SpiritBlade || M==138?.85f:.58f;
     Scale=Echo? (Echo==3?1.12f:.82f) : Heavy || Empowered?1.2f :
           Spin || M==138 || M==104 || M==128?.78f:1.f;
+    if (M>=1000) if (auto* Pawn=CoreUObject::Cast<ATestCharacter>(GetOwner())) {
+        Tint=Spin?Pawn->HammerSpinTint:Pawn->HammerTint;
+        Width*=std::clamp(Pawn->HammerTrailWidthScale,0.f,5.f);
+        Scale*=std::clamp(Pawn->HammerImpactScale,0.f,5.f);
+    }
 }
 void UHunterVfx::ChargeGlow(FVector P,int Stage) {
     Head=P;

@@ -34,6 +34,7 @@ namespace Engine {
 		void EndKickLift();
 		UBoxComponent* BladeBox() const;
 		UBoxComponent* KickBox() const;
+		UBoxComponent* HammerBox() const;
 		void Blade(FVector& Base, FVector& Tip) const;
 		bool BeginPreview(ACharacter& Character);
 		void TickPreview(float DeltaTime);
@@ -52,7 +53,7 @@ namespace Engine {
 		void Attach(float Frame);
 		FTransform BonePose(Index_t Bone) const;
 		ACharacter* mCharacter{}; // containing character
-		CoreUObject::TObjectRef<UBoxComponent> mBladeBox, mKickBox;
+		CoreUObject::TObjectRef<UBoxComponent> mBladeBox, mKickBox, mHammerBox;
 		CoreUObject::TObjectRef<UStaticMeshComponent> mWeapon, mSaya;
 		CoreUObject::TObjectRef<Asset::UAnimSequence> mSequence;
 		Core::TArray<FTransform> mPose, mBlendFrom;

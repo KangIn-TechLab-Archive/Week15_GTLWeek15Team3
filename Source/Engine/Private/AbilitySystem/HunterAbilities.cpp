@@ -24,6 +24,7 @@ namespace HunterRules {
     DEFINE_GAMEPLAY_TAG(Buildup,"State.Hunter.Hammer.Buildup");
     DEFINE_GAMEPLAY_TAG(StunEligible,"Combat.Hammer.Stunnable");
     DEFINE_GAMEPLAY_TAG(WireSuperArmor,"State.Hunter.Yado.Wire.SuperArmor");
+    DEFINE_GAMEPLAY_TAG(GrajiSuperArmor,"State.Hunter.Graji.SuperArmor");
     DEFINE_GAMEPLAY_TAG(WireCooldown,"Cooldown.Hunter.Yado.Wire");
     const CoreUObject::UClass* SkillFor(int M) {
         if (Dodge(M)) return GA_HunterEvade::StaticClass();
@@ -34,8 +35,12 @@ namespace HunterRules {
         if (M==147) return GA_YadoForesight::StaticClass();
         if (M>=151 && M<=155) return GA_YadoDraw::StaticClass();
         if (M==128 || M==138) return GA_YadoWire::StaticClass();
-        if (M>=1101 && M<=1105) return GA_Graji::StaticClass();
-        if (M==Charging || (M>=1106 && M<=1109)) return GA_GrajiCharge::StaticClass();
+        if (M>=1101 && M<=1103) return GA_Graji::StaticClass();
+        if (M==1104 || M==1105) return GA_GrajiSide::StaticClass();
+        if (M==1106 || M==1107) return GA_GrajiChargedSwing::StaticClass();
+        if (M==1108) return GA_GrajiUppercut::StaticClass();
+        if (M==1109) return GA_GrajiChargedSlam::StaticClass();
+        if (M==Charging) return GA_GrajiCharge::StaticClass();
         if (M>=1110 && M<=1115) return GA_GrajiSpin::StaticClass();
         if (M>=1134 && M<=1140 && Attack(M)) return GA_GrajiSlam::StaticClass();
         return nullptr;
@@ -98,6 +103,38 @@ GA_YadoFadeSlash::GA_YadoFadeSlash() {
 FGameplayTag GA_YadoFadeSlash::BladeTag() const { return YadoFadeSlashActive; }
 void GA_YadoFadeSlash::FirstHit(GA_HunterStance& C) { C.EarnSpirit(25); }
 namespace { DEFINE_GAMEPLAY_TAG(GrajiActive,"Ability.Hunter.Graji.Basic"); }
+FGameplayTag GA_GrajiBase::BladeTag() const { return Graji; }
+UBoxComponent* GA_GrajiBase::HitBox() const {
+    auto* P=CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
+    return P ? P->Hunter.HammerBox() : nullptr;
+}
+namespace { DEFINE_GAMEPLAY_TAG(GrajiSideActive,"Ability.Hunter.Graji.Side"); }
+GA_GrajiSide::GA_GrajiSide() {
+    AbilityTags.AddTag(Graji);
+    AbilityTags.AddTag(GrajiSideActive);
+    ActivationOwnedTags.AddTag(GrajiSideActive);
+}
+namespace { DEFINE_GAMEPLAY_TAG(GrajiChargedSwingActive,"Ability.Hunter.Graji.ChargedSwing"); }
+GA_GrajiChargedSwing::GA_GrajiChargedSwing() {
+    AbilityTags.AddTag(Graji);
+    AbilityTags.AddTag(GrajiChargedSwingActive);
+    ActivationOwnedTags.AddTag(GrajiChargedSwingActive);
+    ActivationOwnedTags.AddTag(GrajiSuperArmor);
+}
+namespace { DEFINE_GAMEPLAY_TAG(GrajiUppercutActive,"Ability.Hunter.Graji.Uppercut"); }
+GA_GrajiUppercut::GA_GrajiUppercut() {
+    AbilityTags.AddTag(Graji);
+    AbilityTags.AddTag(GrajiUppercutActive);
+    ActivationOwnedTags.AddTag(GrajiUppercutActive);
+    ActivationOwnedTags.AddTag(GrajiSuperArmor);
+}
+namespace { DEFINE_GAMEPLAY_TAG(GrajiChargedSlamActive,"Ability.Hunter.Graji.ChargedSlam"); }
+GA_GrajiChargedSlam::GA_GrajiChargedSlam() {
+    AbilityTags.AddTag(Graji);
+    AbilityTags.AddTag(GrajiChargedSlamActive);
+    ActivationOwnedTags.AddTag(GrajiChargedSlamActive);
+    ActivationOwnedTags.AddTag(GrajiSuperArmor);
+}
 GA_Graji::GA_Graji() {
     AbilityTags.AddTag(GrajiActive);
     ActivationOwnedTags.AddTag(GrajiActive);
@@ -136,12 +173,14 @@ namespace { DEFINE_GAMEPLAY_TAG(GrajiChargeActive,"Ability.Hunter.Graji.Charge")
 GA_GrajiCharge::GA_GrajiCharge() {
     AbilityTags.AddTag(GrajiChargeActive);
     ActivationOwnedTags.AddTag(GrajiChargeActive);
+    ActivationOwnedTags.AddTag(GrajiSuperArmor);
     AbilityTags.AddTag(Graji);
 }
 namespace { DEFINE_GAMEPLAY_TAG(GrajiSpinActive,"Ability.Hunter.Graji.Spin"); }
 GA_GrajiSpin::GA_GrajiSpin() {
     AbilityTags.AddTag(GrajiSpinActive);
     ActivationOwnedTags.AddTag(GrajiSpinActive);
+    ActivationOwnedTags.AddTag(GrajiSuperArmor);
     AbilityTags.AddTag(Graji);
 }
 namespace { DEFINE_GAMEPLAY_TAG(GrajiSlamActive,"Ability.Hunter.Graji.Slam"); }
@@ -282,6 +321,8 @@ void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
     Strike = -1;
     Victims.clear();
     ForesightRoundslash=FromForesight;
+    if (C.Hammer && Attack(M)) PrepareHammerWindows(M,*P.Hunter.Sequence());
+    else HammerKeys.clear();
     BeginPhase(C,M);
     P.Hunter.Sample(0,false);
     C.Log("begin");

@@ -124,6 +124,7 @@ namespace Engine {
 
     GE_HunterHitStun::GE_HunterHitStun() {
         ApplicationTagRequirements.IgnoreTags.AddTag(HunterRules::WireSuperArmor);
+        ApplicationTagRequirements.IgnoreTags.AddTag(HunterRules::GrajiSuperArmor);
         DurationPolicy = EGameplayEffectDurationType::HasDuration;
         DurationMagnitude = FGameplayEffectMagnitude::Constant(.45f);
         GrantedTags.AddTag(TAG_Character_State_Stunned);

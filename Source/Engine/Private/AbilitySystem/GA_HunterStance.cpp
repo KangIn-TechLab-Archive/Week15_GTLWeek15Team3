@@ -95,7 +95,7 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
     EchoHandle = S->GiveAbility(GA_HunterAfterCuts::StaticClass());
     if (!EchoHandle.IsValid()) return false;
     // GiveAbility reuses the PlayerState spec on repossession.
-    for (int EntryMotion : {101,103,104,106,147,151,128,1101,Charging,1111,1134,10}) {
+    for (int EntryMotion : {101,103,104,106,147,151,128,1101,1104,1106,1108,1109,Charging,1111,1134,10}) {
         auto* Class=SkillFor(EntryMotion);
         auto Handle=S->GiveAbility(Class);
         if (!Handle.IsValid()) { Skills.clear(); return false; }
