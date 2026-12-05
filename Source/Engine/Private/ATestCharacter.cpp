@@ -270,6 +270,8 @@ namespace Engine {
 			RightInput -= 1.0f;
 		}
 
+		const bool HammerInput = Stance() && Stance()->HammerEquipped();
+		if (HammerInput) ForwardInput = RightInput = 0.f;
 		const bool HasMoveInput{std::fabs(ForwardInput) > 0.0001f || std::fabs(RightInput) > 0.0001f};
 
 		if (HasMoveInput) {
@@ -298,10 +300,10 @@ namespace Engine {
 		}
 		if (auto* Ability = Stance()) HunterInput.Keyboard(*Ability, Input, MoveDirection);
 		if (Stance() && Stance()->Locked()) { StopJumping(); return; }
-		if (HasMoveInput && !mDancing) AddMovementInput(MoveDirection, 1.0f);
+		if (HasMoveInput && !mDancing && !(Stance() && Stance()->HammerEquipped())) AddMovementInput(MoveDirection, 1.0f);
 
 		const auto JumpKey = (Stance() && Stance()->Ready()) ? Core::EKey::V : Core::EKey::Space;
-		if (Input.WasPressed(JumpKey, Core::EInputRoute::Game)) {
+		if (!HammerInput && Input.WasPressed(JumpKey, Core::EInputRoute::Game)) {
 			mCrouching = false;
 			mDancing = false;
 			Jump();

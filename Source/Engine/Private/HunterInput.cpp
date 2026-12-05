@@ -23,7 +23,7 @@ void FHunterInput::Keyboard(GA_HunterStance& C, const Core::FInput& Input, FVect
     }
     C.BeginInput();
     constexpr auto Route = Core::EInputRoute::Game;
-    if (C.Hammer) { Pointer(C,Input,Direction); return; }
+    if (C.Hammer) { Pointer(C,Input); return; }
     using Key = Core::EKey;
     auto Press = [&](Key K) { return Input.WasPressed(K,Route); };
     auto Down = [&](Key K) { return Input.IsDown(K,Route) || Press(K); };
@@ -63,14 +63,13 @@ void FHunterInput::Keyboard(GA_HunterStance& C, const Core::FInput& Input, FVect
         if (Input.WasReleased(Bind.Key, Route)) C.Action(Bind.Action,ECombatEdge::Release,Direction);
     }
 }
-void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input,FVector Direction) {
+void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input) {
     using K=Core::EKey;
     constexpr auto Route=Core::EInputRoute::Game;
     auto Press=[&](K Key){ return Input.WasPressed(Key,Route); };
     if (Press(K::P)) C.Log("inspect");
     if (C.Blocked()) return;
     if (Press(K::B)) { C.Action(A::Equip,ECombatEdge::Press,{}); return; }
-    if (Press(K::Space) || Press(K::I)) { C.Action(A::Evade,ECombatEdge::Press,Direction); return; }
     auto* Camera=C.Player->GetWorld()->GetActiveCamera();
     float Angle=(Camera?Camera->GetTransform().GetRotator().yaw:0)*.0174532925f;
     FVector Forward{std::cos(Angle),std::sin(Angle),0}, Right{-Forward.y,Forward.x,0};
@@ -91,11 +90,14 @@ void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input,FVector
         auto Pos=Ray.mOrigin+Ray.mDirection*((Z-Ray.mOrigin.z)/Ray.mDirection.z);
         C.Cursor=Pos-Origin; C.Cursor.z=0;
     }
-    const bool Spin = Press(K::MouseX2) || Press(K::Q);
-    if (!C.Active && Spin) SpinKey = Press(K::MouseX2) ? K::MouseX2 : K::Q;
-    C.HandlePointer({Press(K::MouseRight), Input.IsDown(K::MouseLeft,Route),
-        Spin, SpinKey==K::None || !Input.IsDown(SpinKey,Route) || Input.WasReleased(SpinKey,Route),
-        Press(K::MouseX1),Input.IsDown(K::MouseX1,Route),Input.WasReleased(K::MouseX1,Route),
-        Press(K::J), Press(K::MouseLeft), Press(K::H)}, Direction);
+    if (Press(K::Space)) {
+        C.Action(A::Evade,ECombatEdge::Press,C.Cursor);
+        // If stamina blocked the dash, still process a simultaneous W release.
+        if (!C.Active || !C.ChargeLevel()) return;
+    }
+    C.HandlePointer({Press(K::MouseRight), Input.IsDown(K::Q,Route),
+        Press(K::E), !Input.IsDown(K::E,Route) || Input.WasReleased(K::E,Route),
+        Press(K::W),Input.IsDown(K::W,Route),Input.WasReleased(K::W,Route),
+        Press(K::Q)});
 }
 }

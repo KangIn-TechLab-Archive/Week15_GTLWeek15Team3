@@ -78,7 +78,7 @@ namespace Engine {
         friend class FHunterInput;
         void BeginInput();
         void Equip(bool NewHammer);
-        void HandlePointer(const FHunterPointerCommand& Command, FVector Direction);
+        void HandlePointer(const FHunterPointerCommand& Command);
         int ChargeLevel() const;
         int HammerNext(ECombatAction Button) const;
         void Follow(FVector Manual);
