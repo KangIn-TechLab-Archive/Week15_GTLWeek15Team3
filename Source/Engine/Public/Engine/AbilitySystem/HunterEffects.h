@@ -132,6 +132,20 @@ namespace Engine {
     };
 
     UCLASS()
+    class GE_YadoForesightSuccess final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_YadoForesightSuccess();
+    };
+
+    UCLASS()
+    class GE_HunterBladeContact final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterBladeContact();
+    };
+
+    UCLASS()
     class GE_HunterEvadeCost : public UGameplayEffect {
         GENERATED_BODY()
     public:
@@ -181,6 +195,27 @@ namespace Engine {
     };
 
     UCLASS()
+    class GC_YadoIaiDraw final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiDraw();
+    };
+
+    UCLASS()
+    class GC_YadoIaiConfirm final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiConfirm();
+    };
+
+    UCLASS()
+    class GC_YadoIaiCut final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiCut();
+    };
+
+    UCLASS()
     class GC_HunterSheathe : public UGameplayCueNotify_Burst {
         GENERATED_BODY()
     public:
@@ -201,6 +236,13 @@ namespace Engine {
     public:
         GC_HunterCounter();
         void OnBurst(AActor&,const FGameplayCueParameters&) const override;
+    };
+
+    UCLASS()
+    class GC_YadoForesightSuccess final : public GC_HunterCounter {
+        GENERATED_BODY()
+    public:
+        GC_YadoForesightSuccess();
     };
 
     UCLASS()

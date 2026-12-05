@@ -9,6 +9,7 @@
 #include "GA_MeleeAttack.generated.h"
 
 namespace Engine {
+    bool ApplyWeaponDamage(UAbilitySystemComponent& Source, UAbilitySystemComponent* Target, float DamageRatio);
 
     class ATestCharacter;
 
