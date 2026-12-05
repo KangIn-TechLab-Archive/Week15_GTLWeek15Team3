@@ -403,10 +403,9 @@ UBoxComponent* GA_YadoWire::HitBox() const {
     return GA_YadoBase::HitBox();
 }
 void GA_YadoDraw::FirstHit(GA_HunterStance& C) {
-    auto& S=*GetAbilitySystemComponent();
     if (C.Move==154) {
         C.ClearRegen();
-        C.RegenEffect=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_YadoSpiritRegen::StaticClass()));
+        C.EarnSpirit(50.f);
     }
 }
 int GA_HunterMove::ReleaseCharge(const GA_HunterStance& C,bool Moving) const {

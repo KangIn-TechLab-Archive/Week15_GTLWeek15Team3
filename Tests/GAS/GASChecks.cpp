@@ -1058,6 +1058,7 @@ namespace Engine {
             auto* S=ASC->FindAbilitySpecByTag(FGameplayTag::Find(Skill.Tag));
             GAS_CHECK(S && S->Instance->IsA<GA_YadoBase>());
             auto* Attack=static_cast<GA_YadoBase*>(S->Instance.get());
+            if(Skill.Motion==154) Gauge->SetSpirit(Hz?10.f:75.f);
             Miss.Variant=Skill.Motion;
             GAS_CHECK(ASC->TryActivateAbility(S->Handle,&Miss)==EAbilityActivationResult::Success);
             if(Skill.Motion<=109) GAS_CHECK(Gauge->GetSpirit()==85);
@@ -1080,6 +1081,10 @@ namespace Engine {
                         Skill.Motion,Hz,W.Begins,W.Ends,W.Contacts,Health[0]->GetHealth());
             GAS_CHECK(W.Begins==(Hz?Count:1) && W.Ends==W.Begins && W.Contacts==2*W.Begins);
             GAS_CHECK(!Hz || W.NotifyEnds==Count);
+            if(Skill.Motion==154) {
+                GAS_CHECK(Gauge->GetSpirit()==(Hz?60:25) && Gauge->GetSpiritLevel()==(Hz?2:3));
+                GAS_CHECK(!ASC->HasMatchingGameplayTag(FGameplayTag::Find("State.Yado.SpiritRegen")));
+            }
             GAS_CHECK(Health[2]->GetHealth()==100);
             const float InitialHP=100.f;
             if(Hz) for(int j=0;j<2;++j) GAS_CHECK(std::abs(Health[j]->GetHealth()-(InitialHP-Expected))<.01f);
