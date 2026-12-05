@@ -226,6 +226,9 @@ namespace Renderer {
         mEditorMeshes = {};
         mLineVertices = Core::TArray<Renderer::FLineVertex>{};
         mTextRenderer.reset();
+        mGameUITextRenderer.reset();
+        mGameUINamedFontRenderers.clear();
+        mGameUINamedFontNames.clear();
 		mGameUIRenderer.reset();
         mSpriteRenderer.reset();
         mParticleRenderer.reset();
@@ -701,11 +704,18 @@ namespace Renderer {
 		mContext->PSSetShaderResources(0u, 8u, NullSRVs);
 		mContext->OMSetRenderTargets(1u, &RenderTarget, nullptr);
 
-		const Uint32 UIDrawCalls{mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), DrawList, ViewportSize, mTextRenderer.get(), mOverlayBlend.Get(), mDepthDisabled.Get())};
+		Core::TArray<Renderer::FGameUINamedFont> NamedFonts{};
+		NamedFonts.reserve(mGameUINamedFontRenderers.size());
+
+		for (std::size_t Index{}; Index < mGameUINamedFontRenderers.size(); ++Index) {
+			NamedFonts.push_back({mGameUINamedFontNames[Index], mGameUINamedFontRenderers[Index].get()});
+		}
+
+		const Uint32 UIDrawCalls{mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), DrawList, ViewportSize, mGameUITextRenderer != nullptr ? mGameUITextRenderer.get() : mTextRenderer.get(), NamedFonts, mOverlayBlend.Get(), mDepthDisabled.Get())};
 		mStats.mDrawCalls += UIDrawCalls;
 
 		if (mStats.mGpuBytes == 0) {
-			mStats.mGpuBytes = Native->GetResourceBytes() + (mTextRenderer != nullptr ? mTextRenderer->GetResourceBytes() : 0) + mGameUIRenderer->GetResourceBytes();
+			mStats.mGpuBytes = Native->GetResourceBytes() + (mTextRenderer != nullptr ? mTextRenderer->GetResourceBytes() : 0) + mGameUIRenderer->GetResourceBytes() + (mGameUITextRenderer != nullptr ? mGameUITextRenderer->GetResourceBytes() : 0);
 		}
 
 		mContext->PSSetShaderResources(0u, 8u, NullSRVs);
@@ -996,8 +1006,14 @@ namespace Renderer {
             return false;
         }
 
-        if (!Compile("Text.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("Text.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mTextRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
+        if (!Compile("Text.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("Text.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mTextRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode()) || (mGameUITextRenderer != nullptr && !mGameUITextRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode()))) {
             return false;
+        }
+
+        for (const auto& NamedFont : mGameUINamedFontRenderers) {
+            if (!NamedFont->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
+                return false;
+            }
         }
 
 		if (!Compile("GameUI.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("GameUI.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mGameUIRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
@@ -1138,6 +1154,7 @@ namespace Renderer {
         mOpaqueMeshPass = std::make_unique<Renderer::FOpaqueMeshPass>(*this, mDevice.Get(), mContext.Get(), mMeshes);
         mTranslucencyMeshPass = std::make_unique<Renderer::FTranslucencyMeshPass>(*this, mDevice.Get(), mContext.Get(), mMeshes);
         mTextRenderer = std::make_unique<Renderer::FTextRenderer>();
+        mGameUITextRenderer = std::make_unique<Renderer::FTextRenderer>();
 		mGameUIRenderer = std::make_unique<Renderer::FGameUIRenderer>();
         mSpriteRenderer = std::make_unique<Renderer::FSpriteRenderer>();
         mParticleRenderer = std::make_unique<Renderer::FParticleRenderer>();
@@ -1192,6 +1209,32 @@ namespace Renderer {
 
         if (!mTextRenderer->Initialize(mDevice.Get(), EngineContent / "Fonts/Default.json") || !mGameUIRenderer->Initialize(mDevice.Get())) {
             return false;
+        }
+
+        // 게임 UI 전용 폰트 (없거나 실패하면 기본 폰트 사용)
+        if (!mGameUITextRenderer->Initialize(mDevice.Get(), EngineContent / "Fonts/GameUI.json")) {
+            mGameUITextRenderer.reset();
+        }
+
+        // 이름으로 고르는 추가 게임 UI 폰트: Fonts/GameUI_<이름>.json (예: GameUI_Title.json → Font "Title")
+        mGameUINamedFontRenderers.clear();
+        mGameUINamedFontNames.clear();
+        std::error_code FontError{};
+
+        for (const auto& Entry : std::filesystem::directory_iterator(EngineContent / "Fonts", FontError)) {
+            const std::filesystem::path& FontPath{Entry.path()};
+            const Core::FString Stem{FontPath.stem().string()};
+
+            if (FontPath.extension() != ".json" || Stem.rfind("GameUI_", 0) != 0 || Stem.size() <= 7u) {
+                continue;
+            }
+
+            auto NamedFont{std::make_unique<Renderer::FTextRenderer>()};
+
+            if (NamedFont->Initialize(mDevice.Get(), FontPath)) {
+                mGameUINamedFontNames.push_back(Stem.substr(7));
+                mGameUINamedFontRenderers.push_back(std::move(NamedFont));
+            }
         }
 
         if (!CreateShaders()) {

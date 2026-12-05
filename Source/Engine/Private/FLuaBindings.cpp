@@ -14,7 +14,15 @@
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
 #include "Engine/AStaticMeshActor.h"
+#include "Engine/ATestCharacter.h"
+#include "Engine/AbilitySystem/GA_HunterStance.h"
 #include "Engine/UGameInstance.h"
+#include "Engine/UI/UButton.h"
+#include "Engine/UI/UImage.h"
+#include "Engine/UI/UListBox.h"
+#include "Engine/UI/UProgressBar.h"
+#include "Engine/UI/UTextBlock.h"
+#include "Engine/UI/UUserWidget.h"
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/UBillboardTextComponent.h"
 #include "Engine/Component/UCameraComponent.h"
@@ -586,6 +594,31 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 
     auto Actor{Lua.new_usertype<FActorRef>("Actor", sol::no_constructor)};
     RegisterGASBindings(Lua, Actor);
+    Lua.new_usertype<Engine::FHunterView>("HunterHUDState", sol::no_constructor,
+        "Hammer", &Engine::FHunterView::Hammer,
+        "ChargeStage", &Engine::FHunterView::ChargeStage,
+        "ChargeQueued", &Engine::FHunterView::ChargeQueued,
+        "Whirlwind", &Engine::FHunterView::Whirlwind,
+        "QuickSheath", &Engine::FHunterView::QuickSheath,
+        "WireSeconds", &Engine::FHunterView::WireSeconds,
+        "WireDuration", &Engine::FHunterView::WireDuration,
+        "CanForesight", &Engine::FHunterView::CanForesight,
+        "CanSheathe", &Engine::FHunterView::CanSheathe,
+        "DrawReady", &Engine::FHunterView::DrawReady,
+        "CanHelmBreaker", &Engine::FHunterView::CanHelmBreaker,
+        "ForesightHasGuard", &Engine::FHunterView::ForesightHasGuard,
+        "HasSpiritSlashResource", &Engine::FHunterView::HasSpiritSlashResource,
+        "CanChainMovingAttack", &Engine::FHunterView::CanChainMovingAttack,
+        "CanChainSlam", &Engine::FHunterView::CanChainSlam,
+        "HasEvadeStamina", &Engine::FHunterView::HasEvadeStamina);
+    Actor["GetHunterHUDState"] = [](const FActorRef& Ref) -> sol::optional<Engine::FHunterView> {
+        const auto* Player{CoreUObject::Cast<Engine::ATestCharacter>(&Ref.Resolve())};
+        const auto* Stance{Player != nullptr ? Player->Stance() : nullptr};
+        if (Stance != nullptr && Stance->Ready()) {
+            return Stance->View();
+        }
+        return sol::nullopt;
+    };
     Actor["IsValid"] = [](const FActorRef& Ref) {
         const auto* Target{Ref.mActor.Get()};
         return Target != nullptr && !Target->IsPendingDestroy();
@@ -740,6 +773,9 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 	World["OpenScene"] = [this](const Core::FString& ScenePath) {
 		return mWorld.OpenScene(ScenePath);
 	};
+	World["EndPlay"] = [this]() {
+		mWorld.EndPlay();
+	};
 	World["RequestLevelTransition"] = [this](const Core::FString& TargetScenePath, sol::optional<Core::FString> TargetTag) {
 		return mWorld.RequestLevelTransition(TargetScenePath, TargetTag.value_or(Core::FString{}));
 	};
@@ -798,6 +834,245 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 
 		return sol::nullopt;
 	};
+	// 인게임 HUD 위젯 에셋 제어. 경로는 Content 기준 위젯 에셋, 이름은 위젯 에디터의 노드 이름입니다.
+	// 예: UI.Show("UI/QuarterViewHUD.masset", 10); UI.SetPercent("UI/QuarterViewHUD.masset", "HPBar", 0.8)
+	auto UI{Lua.create_named_table("UI")};
+	UI["SetMenuInputEnabled"] = [this](bool Enabled) {
+		Engine::APlayerController* Controller{mWorld.GetFirstPlayerController()};
+		if (Controller == nullptr) {
+			return false;
+		}
+		Controller->SetInputMode(Enabled ? Engine::EPlayerInputMode::UIOnly : Engine::EPlayerInputMode::GameOnly);
+		return true;
+	};
+	UI["Show"] = [this](const Core::FString& AssetPath, sol::optional<Int32> ZOrder) {
+		Engine::AHUD* Hud{mWorld.EnsureHUD()};
+
+		if (Hud == nullptr) {
+			std::clog << "[Lua] UI.Show: cannot create a HUD actor\n";
+
+			return false;
+		}
+
+		if (Hud->ShowWidgetAsset(AssetPath, ZOrder.value_or(0)) == nullptr) {
+			std::clog << "[Lua] UI.Show: cannot load widget asset " << AssetPath << '\n';
+
+			return false;
+		}
+
+		return true;
+	};
+	// HUD 기준 해상도 높이 (0이면 픽셀 그대로). 900이면 1600x900 기준 레이아웃을 창 높이에 맞춰 확대/축소
+	UI["SetDesignHeight"] = [this](float Height) {
+		Engine::AHUD* Hud{mWorld.EnsureHUD()};
+
+		return Hud != nullptr && Hud->SetDesignHeight(Height);
+	};
+	UI["Hide"] = [this](const Core::FString& AssetPath) {
+		Engine::AHUD* Hud{mWorld.GetHUD()};
+
+		return Hud != nullptr && Hud->HideWidgetAsset(AssetPath);
+	};
+	UI["Remove"] = [this](const Core::FString& AssetPath) {
+		Engine::AHUD* Hud{mWorld.GetHUD()};
+
+		return Hud != nullptr && Hud->RemoveWidgetAsset(AssetPath);
+	};
+	UI["IsShown"] = [this](const Core::FString& AssetPath) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		const Engine::UUserWidget* Widget{Hud != nullptr ? Hud->FindWidgetByAsset(AssetPath) : nullptr};
+
+		return Widget != nullptr && Widget->IsRendered();
+	};
+	UI["SetText"] = [this](const Core::FString& AssetPath, const Core::FString& Name, const Core::FString& Text) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+
+		// 버튼 노드는 자동 생성된 라벨 텍스트를 대신 갱신
+		if (const Engine::UButton* Button{CoreUObject::Cast<Engine::UButton>(Widget)}) {
+			Widget = Button->GetContent();
+		}
+
+		Engine::UTextBlock* TextBlock{CoreUObject::Cast<Engine::UTextBlock>(Widget)};
+
+		return TextBlock != nullptr && TextBlock->SetText(Text);
+	};
+	UI["SetPercent"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float Percent, sol::optional<bool> Immediate) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UProgressBar* Bar{CoreUObject::Cast<Engine::UProgressBar>(Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr)};
+
+		if (Bar == nullptr) {
+			return false;
+		}
+
+		return Immediate.value_or(false) ? Bar->SetPercentImmediate(Percent) : Bar->SetTargetPercent(Percent);
+	};
+	UI["SetVisible"] = [this](const Core::FString& AssetPath, const Core::FString& Name, bool Visible) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+
+		return Widget != nullptr && Widget->SetVisibility(Visible ? Engine::ESlateVisibility::Visible : Engine::ESlateVisibility::Collapsed);
+	};
+	UI["SetOpacity"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float Opacity) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+
+		return Widget != nullptr && Widget->SetRenderOpacity(Opacity);
+	};
+	UI["SetImageTexture"] = [this](const Core::FString& AssetPath, const Core::FString& Name, const Core::FString& TexturePath) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UImage* Image{CoreUObject::Cast<Engine::UImage>(Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr)};
+		auto* Assets{mWorld.GetAssets()};
+		if (Image == nullptr || Assets == nullptr) {
+			return false;
+		}
+		Core::FString Error{};
+		Asset::UTexture2D* Texture{Assets->LoadTexture(Core::FilePath::FromUtf8(TexturePath), Error)};
+		if (Texture == nullptr) {
+			return false;
+		}
+		Image->SetTexture(Texture);
+		return true;
+	};
+	// 앵커 기준 왼쪽/위 오프셋만 옮깁니다. 크기는 유지 (미니맵 마커 등)
+	UI["SetPosition"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float Left, float Top) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+
+		if (Widget == nullptr) {
+			return false;
+		}
+
+		const Engine::FWidgetAnchorData& Anchor{Widget->GetAnchorData()};
+		Widget->SetOffsets(Left, Top, Anchor.mOffsetRight, Anchor.mOffsetBottom);
+
+		return true;
+	};
+	// Image/TextBlock은 색, ProgressBar는 채움 색, Button은 기본 색을 바꿉니다.
+	UI["SetColor"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float R, float G, float B, sol::optional<float> A) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+		const FVector4 Color{R, G, B, A.value_or(1.0f)};
+
+		if (Engine::UImage* Image{CoreUObject::Cast<Engine::UImage>(Widget)}) {
+			return Image->SetColorAndOpacity(Color);
+		}
+
+		if (Engine::UTextBlock* Text{CoreUObject::Cast<Engine::UTextBlock>(Widget)}) {
+			return Text->SetColorAndOpacity(Color);
+		}
+
+		if (Engine::UProgressBar* Bar{CoreUObject::Cast<Engine::UProgressBar>(Widget)}) {
+			return Bar->SetFillColor(Color);
+		}
+
+		if (Engine::UButton* Button{CoreUObject::Cast<Engine::UButton>(Widget)}) {
+			Button->SetNormalColor(Color);
+
+			return true;
+		}
+
+		if (Engine::UListBox* List{CoreUObject::Cast<Engine::UListBox>(Widget)}) {
+			return List->SetItemColor(Color);
+		}
+
+		return false;
+	};
+	// 목록(ListBox) 노드. Lua 쪽 인덱스는 1부터입니다.
+	// 예: UI.ListNext("UI/TitleMenu.masset", "MainMenu") → 새 선택 인덱스, UI.ListConfirm(...) → 확정한 인덱스와 글자
+	auto FindList{[this](const Core::FString& AssetPath, const Core::FString& Name) -> Engine::UListBox* {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+
+		return CoreUObject::Cast<Engine::UListBox>(Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr);
+	}};
+	auto SelectedOf{[](const Engine::UListBox* List) -> sol::optional<Int32> {
+		if (List == nullptr || List->GetSelectedIndex() < 0) {
+			return sol::nullopt;
+		}
+
+		return List->GetSelectedIndex() + 1;
+	}};
+	UI["ListSetItems"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name, sol::table Items) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		if (List == nullptr) {
+			return false;
+		}
+
+		Core::TArray<Core::FString> Values{};
+
+		for (std::size_t Index = 1u; Index <= Items.size(); ++Index) {
+			const sol::optional<Core::FString> Item{Items.get<sol::optional<Core::FString>>(Index)};
+			Values.push_back(Item.value_or(Core::FString{}));
+		}
+
+		List->SetItems(Values);
+
+		return true;
+	};
+	UI["ListSetItem"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name, Int32 Index, const Core::FString& Text) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		return List != nullptr && List->SetItem(Index - 1, Text);
+	};
+	UI["ListGetCount"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name) {
+		const Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		return List != nullptr ? List->GetItemCount() : 0;
+	};
+	UI["ListGetSelected"] = [FindList, SelectedOf](const Core::FString& AssetPath, const Core::FString& Name) {
+		return SelectedOf(FindList(AssetPath, Name));
+	};
+	UI["ListGetSelectedText"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name) -> sol::optional<Core::FString> {
+		const Engine::UListBox* List{FindList(AssetPath, Name)};
+		const Core::FString* Item{List != nullptr ? List->GetItem(List->GetSelectedIndex()) : nullptr};
+
+		return Item != nullptr ? sol::optional<Core::FString>{*Item} : sol::nullopt;
+	};
+	UI["ListSelect"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name, Int32 Index) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		return List != nullptr && List->SetSelectedIndex(Index - 1);
+	};
+	UI["ListNext"] = [FindList, SelectedOf](const Core::FString& AssetPath, const Core::FString& Name) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		if (List != nullptr) {
+			List->SelectNext();
+		}
+
+		return SelectedOf(List);
+	};
+	UI["ListPrevious"] = [FindList, SelectedOf](const Core::FString& AssetPath, const Core::FString& Name) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		if (List != nullptr) {
+			List->SelectPrevious();
+		}
+
+		return SelectedOf(List);
+	};
+	UI["ListSetWrap"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name, bool Wrap) {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		if (List != nullptr) {
+			List->SetWrapSelection(Wrap);
+		}
+
+		return List != nullptr;
+	};
+	// 현재 선택을 확정(OnConfirmed 호출)하고 확정한 인덱스와 글자를 돌려줌. 항목이 없으면 nil
+	UI["ListConfirm"] = [FindList](const Core::FString& AssetPath, const Core::FString& Name) -> std::tuple<sol::optional<Int32>, sol::optional<Core::FString>> {
+		Engine::UListBox* List{FindList(AssetPath, Name)};
+
+		if (List == nullptr || !List->Confirm()) {
+			return {sol::nullopt, sol::nullopt};
+		}
+
+		const Core::FString* Item{List->GetItem(List->GetSelectedIndex())};
+
+		return {List->GetSelectedIndex() + 1, Item != nullptr ? sol::optional<Core::FString>{*Item} : sol::nullopt};
+	};
 	World["GetSelectedPlayerPawnClass"] = [this]() -> Core::FString {
 		const Engine::UGameInstance* GameInstance{mWorld.GetGameInstance()};
 
@@ -823,8 +1098,26 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 
 		return GameInstance != nullptr && GameInstance->SetSessionValue(Key, Value);
 	};
+	World["CapturePlayerTravelState"] = [this]() {
+		auto* Session = mWorld.GetGameInstance();
+		auto* Controller = mWorld.GetFirstPlayerController();
+		auto* State = Controller ? Controller->GetPlayerState() : nullptr;
+		return Session && State && Session->CapturePlayerState(*State);
+	};
+	World["RestorePlayerTravelState"] = [this]() {
+		auto* Session = mWorld.GetGameInstance();
+		auto* Controller = mWorld.GetFirstPlayerController();
+		auto* State = Controller ? Controller->GetPlayerState() : nullptr;
+		return Session && State && Session->RestorePlayerState(*State);
+	};
+	World["DiscardPlayerTravelState"] = [this]() {
+		if (auto* Session = mWorld.GetGameInstance()) Session->DiscardPlayerState();
+	};
 
-    Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight}});
+    Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Tab", Core::EKey::Tab}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight},
+        {"Up", Core::EKey::Up}, {"Down", Core::EKey::Down}, {"Enter", Core::EKey::Enter}, {"Escape", Core::EKey::Escape},
+        {"GamepadUp", Core::EKey::GamepadUp}, {"GamepadDown", Core::EKey::GamepadDown},
+        {"GamepadA", Core::EKey::GamepadA}, {"GamepadB", Core::EKey::GamepadB}});
 
     // 배경 음악 하나를 틀고 끕니다. 경로는 스크립트처럼 Content 기준입니다. 예: Audio.PlayMusic("Audio/BGM.mp3", 0.8, true, 5) — 5초 지점부터
     auto Audio{Lua.create_named_table("Audio")};

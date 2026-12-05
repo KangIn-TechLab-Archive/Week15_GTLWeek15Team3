@@ -53,7 +53,7 @@ namespace Renderer {
 		return true;
 	}
 
-	Uint32 FGameUIRenderer::Render(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize, Renderer::FTextRenderer* TextRenderer, ID3D11BlendState* BlendState, ID3D11DepthStencilState* DepthDisabledState) {
+	Uint32 FGameUIRenderer::Render(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize, Renderer::FTextRenderer* TextRenderer, std::span<const FGameUINamedFont> NamedFonts, ID3D11BlendState* BlendState, ID3D11DepthStencilState* DepthDisabledState) {
 		if (Context == nullptr || DrawList.IsEmpty() || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
 			return 0u;
 		}
@@ -68,7 +68,19 @@ namespace Renderer {
 
 		for (const auto& Command : DrawList.GetCommands()) {
 			if (Command.mType == Engine::EWidgetDrawCommandType::Text) {
-				if (TextRenderer == nullptr || Command.mText.empty()) {
+				// 폰트 이름이 있으면 해당 폰트, 못 찾으면 기본 폰트
+				Renderer::FTextRenderer* Font{TextRenderer};
+
+				if (!Command.mFontName.empty()) {
+					for (const FGameUINamedFont& Named : NamedFonts) {
+						if (Named.mRenderer != nullptr && Named.mName == Command.mFontName) {
+							Font = Named.mRenderer;
+							break;
+						}
+					}
+				}
+
+				if (Font == nullptr || Command.mText.empty()) {
 					continue;
 				}
 
@@ -78,7 +90,7 @@ namespace Renderer {
 
 				FVector2 BoundsMin{};
 				FVector2 BoundsMax{};
-				const bool HasBounds{TextRenderer->GetBounds(Command.mText, BoundsMin, BoundsMax)};
+				const bool HasBounds{Font->GetBounds(Command.mText, BoundsMin, BoundsMax)};
 				const float TextWidth{HasBounds ? (BoundsMax.x - BoundsMin.x) * Command.mFontSize : 0.0f};
 				const float TextHeight{HasBounds ? (BoundsMax.y - BoundsMin.y) * Command.mFontSize : Command.mFontSize};
 				const float OffsetX{HasBounds ? -BoundsMin.x * Command.mFontSize : 0.0f};
@@ -107,7 +119,7 @@ namespace Renderer {
 				DrawText.mColor = Command.mColor;
 				DrawText.mScreenSpace = true;
 
-				if (TextRenderer->DrawScreenSpace(Context, DrawText, ViewportSize)) {
+				if (Font->DrawScreenSpace(Context, DrawText, ViewportSize)) {
 					++DrawCalls;
 				}
 
@@ -120,6 +132,7 @@ namespace Renderer {
 
 			ID3D11ShaderResourceView* TextureSRV{};
 			bool UseTexture{};
+			bool EncodeSRGB{};
 
 			if (Command.mType == Engine::EWidgetDrawCommandType::TexturedRect && Command.mTexture != nullptr) {
 				if (Command.mTexture->GetShaderResourceView() == nullptr && Device != nullptr) {
@@ -128,6 +141,8 @@ namespace Renderer {
 
 				TextureSRV = Command.mTexture->GetShaderResourceView();
 				UseTexture = TextureSRV != nullptr;
+				// sRGB 텍스처는 샘플링할 때 선형으로 디코딩되는데 게임 UI는 UNORM 백버퍼에 바로 그리므로, 다시 sRGB로 인코딩해야 원본 색이 나온다
+				EncodeSRGB = UseTexture && Command.mTexture->IsSRGB();
 			}
 
 			const float LeftNDC{2.0f * Command.mRect.mX / ViewportSize.x - 1.0f};
@@ -139,7 +154,8 @@ namespace Renderer {
 			Constants.mRectNDC = {LeftNDC, TopNDC, RightNDC, BottomNDC};
 			Constants.mUVRect = Command.mUVRect;
 			Constants.mColor = Command.mColor;
-			Constants.mOptions = {UseTexture ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+			Constants.mOptions = {UseTexture ? 1.0f : 0.0f, EncodeSRGB ? 1.0f : 0.0f, 0.0f, 0.0f};
+			Constants.mEffect = Command.mEffect;
 
 			mConstants.Update(Context, Constants);
 			mConstants.Bind(Context, RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 0u);

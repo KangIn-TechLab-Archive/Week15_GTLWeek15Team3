@@ -22,6 +22,10 @@ namespace Engine {
         bool Ready{}, Hammer{}, ParryOpen{}, CounterEmpowered{}, Landed{}, Whirlwind{};
         int Motion{}, ChargeStage{}, SpiritLevel{}, QuickSheath{};
         float Spirit{}, ColorSeconds{}, WireSeconds{}, ChargeSeconds{}, Stamina{}, MaxStamina{};
+        bool CanForesight{}, CanSheathe{}, DrawReady{}, CanHelmBreaker{}, ForesightHasGuard{};
+        bool HasSpiritSlashResource{};
+        bool ChargeQueued{}, CanChainMovingAttack{}, CanChainSlam{}, HasEvadeStamina{};
+        float WireDuration{};
     };
 
     // Delayed hits outlive the original motion, but never the avatar.

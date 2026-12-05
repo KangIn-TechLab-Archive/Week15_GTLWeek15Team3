@@ -24,6 +24,10 @@ namespace Engine {
 		float GetFontSize() const;
 		bool SetFontSize(float FontSize);
 
+		// 게임 UI 폰트 이름 (비우면 기본 폰트)
+		const Core::FString& GetFontName() const;
+		void SetFontName(const Core::FString& FontName);
+
 		const FVector4& GetColorAndOpacity() const;
 		bool SetColorAndOpacity(const FVector4& Color);
 
@@ -41,6 +45,9 @@ namespace Engine {
 
 		UPROPERTY(Edit, Serialize, Category = "Appearance", Getter = GetFontSize, Setter = SetFontSize)
 		float mFontSize{24.0f};
+
+		UPROPERTY(Edit, Serialize, Category = "Appearance", Getter = GetFontName, Setter = SetFontName)
+		Core::FString mFontName{};
 
 		FVector4 mColorAndOpacity{1.0f, 1.0f, 1.0f, 1.0f};
 		Engine::EWidgetHorizontalAlignment mHorizontalAlignment{Engine::EWidgetHorizontalAlignment::Left};

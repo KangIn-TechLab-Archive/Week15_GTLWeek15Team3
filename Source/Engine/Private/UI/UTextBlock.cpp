@@ -36,6 +36,14 @@ namespace Engine {
 		return true;
 	}
 
+	const Core::FString& UTextBlock::GetFontName() const {
+		return mFontName;
+	}
+
+	void UTextBlock::SetFontName(const Core::FString& FontName) {
+		mFontName = FontName;
+	}
+
 	const FVector4& UTextBlock::GetColorAndOpacity() const {
 		return mColorAndOpacity;
 	}
@@ -78,7 +86,7 @@ namespace Engine {
 		}
 
 		const FVector4 FinalColor{mColorAndOpacity.x, mColorAndOpacity.y, mColorAndOpacity.z, FinalAlpha};
-		OutDrawList.AddText(AllocatedRect, mText, mFontSize, FinalColor, mHorizontalAlignment, mVerticalAlignment, BaseZOrder + GetZOrder());
+		OutDrawList.AddText(AllocatedRect, mText, mFontSize, FinalColor, mHorizontalAlignment, mVerticalAlignment, BaseZOrder + GetZOrder(), mFontName);
 	}
 
 }

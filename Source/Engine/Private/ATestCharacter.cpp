@@ -16,6 +16,7 @@
 #include "Engine/AbilitySystem/Examples/GA_FieldJab.h"
 #include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AbilitySystem/HunterEffects.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/Animation/UAnimGraphInstance.h"
 #include "Engine/Component/UCameraComponent.h"
@@ -207,6 +208,9 @@ namespace Engine {
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
+		if (Input.WasPressed(Core::EKey::R, Core::EInputRoute::Game)) {
+			if (auto* ASC = UAbilitySystemComponent::Find(this)) HunterEffects::TryUseHealingFlask(*ASC);
+		}
 
 		if (auto* ASC = UAbilitySystemComponent::Find(this); ASC && !(Stance() && Stance()->Ready())) {
 			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);

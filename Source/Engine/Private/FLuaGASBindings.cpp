@@ -152,6 +152,10 @@ bool FLuaScriptInstance::ContinueRunning(bool success) {
 
 struct FLuaGASToken {
     std::weak_ptr<FLuaGASSubscription> Connection;
+    bool IsConnected() const {
+        const auto connection = Connection.lock();
+        return connection && connection->Instance && connection->Source.Get();
+    }
     void Disconnect() const {
         if (auto connection = Connection.lock()) connection->Disconnect();
     }
@@ -179,6 +183,7 @@ void FLuaRuntime::RegisterGASBindings(sol::state_view Lua, sol::usertype<FActorR
     Lua.new_usertype<FActiveGameplayEffectHandle>("EffectHandle", sol::no_constructor);
     auto asc = Lua.new_usertype<FASCRef>("AbilitySystem", sol::no_constructor);
     Lua.new_usertype<FLuaGASToken>("GASSubscription", sol::no_constructor,
+        "IsConnected", &FLuaGASToken::IsConnected,
         "Disconnect", &FLuaGASToken::Disconnect);
     asc["OnTagChanged"] = [](const FASCRef& a, const Name& n, sol::protected_function fn) {
         return FLuaGASToken{FLuaGASSubscription::Connect(a, fn,

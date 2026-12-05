@@ -53,8 +53,12 @@ namespace Engine {
 		FVector4 mColor{1.0f, 1.0f, 1.0f, 1.0f};
 		FVector4 mUVRect{0.0f, 0.0f, 1.0f, 1.0f};
 		Asset::UTexture2D* mTexture{};
+		// 픽셀 효과 (x: 0 없음, 1 액체 채움 / y: 채움 비율 / z: 물결 진폭(UV) / w: 경과 시간)
+		FVector4 mEffect{};
 		Core::FString mText{};
 		float mFontSize{24.0f};
+		// 게임 UI 폰트 이름 (비우면 기본 GameUI 폰트, "Title"이면 Engine/Content/Fonts/GameUI_Title.json)
+		Core::FString mFontName{};
 		Engine::EWidgetHorizontalAlignment mHorizontalAlignment{Engine::EWidgetHorizontalAlignment::Left};
 		Engine::EWidgetVerticalAlignment mVerticalAlignment{Engine::EWidgetVerticalAlignment::Center};
 	};
@@ -88,6 +92,16 @@ namespace Engine {
 			mCommands.push_back(std::move(Command));
 		}
 
+		// 텍스처 전체를 그리되 셰이더 효과(mEffect)로 채움 영역을 정하는 사각형
+		void AddEffectRect(const Engine::FWidgetRect& Rect, Asset::UTexture2D* Texture, const FVector4& Color, const FVector4& Effect, Int32 ZOrder) {
+			const std::size_t Count{mCommands.size()};
+			AddTexturedRect(Rect, Texture, FVector4{0.0f, 0.0f, 1.0f, 1.0f}, Color, ZOrder);
+
+			if (mCommands.size() > Count) {
+				mCommands.back().mEffect = Effect;
+			}
+		}
+
 		void AddTexturedRect(const Engine::FWidgetRect& Rect, Asset::UTexture2D* Texture, const FVector4& UVRect, const FVector4& Color, Int32 ZOrder) {
 			if (Rect.mWidth <= 0.0f || Rect.mHeight <= 0.0f || Color.w <= 0.0001f) {
 				return;
@@ -104,7 +118,7 @@ namespace Engine {
 			mCommands.push_back(std::move(Command));
 		}
 
-		void AddText(const Engine::FWidgetRect& Rect, const Core::FString& Text, float FontSize, const FVector4& Color, Engine::EWidgetHorizontalAlignment HorizontalAlignment, Engine::EWidgetVerticalAlignment VerticalAlignment, Int32 ZOrder) {
+		void AddText(const Engine::FWidgetRect& Rect, const Core::FString& Text, float FontSize, const FVector4& Color, Engine::EWidgetHorizontalAlignment HorizontalAlignment, Engine::EWidgetVerticalAlignment VerticalAlignment, Int32 ZOrder, const Core::FString& FontName = {}) {
 			if (Text.empty() || FontSize <= 0.0f || Color.w <= 0.0001f) {
 				return;
 			}
@@ -117,6 +131,7 @@ namespace Engine {
 			Command.mColor = Color;
 			Command.mText = Text;
 			Command.mFontSize = FontSize;
+			Command.mFontName = FontName;
 			Command.mHorizontalAlignment = HorizontalAlignment;
 			Command.mVerticalAlignment = VerticalAlignment;
 			mCommands.push_back(std::move(Command));

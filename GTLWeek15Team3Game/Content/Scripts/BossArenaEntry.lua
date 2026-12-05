@@ -1,4 +1,5 @@
 local SnapshotKey = "Ossuary.PlayerHandoff"
+local HunterKey = "Ossuary.HunterHandoff"
 local PhaseKey = "Ossuary.BossPhase"
 local Scale, Combat, Ready, Started, PreviousX
 
@@ -41,6 +42,12 @@ function Tick()
             if not World.RestoreOssuaryCombatState or not World.RestoreOssuaryCombatState(Pawn, Combat) then
                 return
             end
+            Combat = nil
+        end
+        if World.GetSessionValue(HunterKey) == "Pending" then
+            if not World.RestorePlayerTravelState() then return end
+            World.SetSessionValue(HunterKey, "")
+            if World.RefreshCombatHUDPlayer then World.RefreshCombatHUDPlayer() end
         end
         Ready = World.SetSessionValue(PhaseKey, "Ready")
         if not Ready then

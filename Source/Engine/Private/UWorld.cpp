@@ -164,6 +164,46 @@ namespace Engine {
 		return Hud != nullptr && !Hud->IsPendingDestroy() ? Hud : nullptr;
 	}
 
+	Engine::AHUD* Engine::UWorld::EnsureHUD() {
+		if (Engine::AHUD* Existing{GetHUD()}) {
+			return Existing;
+		}
+
+		Core::FString ClassName{GetWorldSettings() != nullptr ? GetWorldSettings()->GetHUDClass() : Core::FString{}};
+
+		if (ClassName.empty()) {
+			ClassName = "AGameHUD";
+		}
+
+		const CoreUObject::UClass* HudClass{CoreUObject::FReflectionRegistry::FindClass(ClassName)};
+
+		if (HudClass == nullptr && ClassName.find("::") == Core::FString::npos) {
+			HudClass = CoreUObject::FReflectionRegistry::FindClass("Engine::" + ClassName);
+		}
+
+		if (HudClass == nullptr || !HudClass->IsChildOf(Engine::AHUD::StaticClass())) {
+			HudClass = Engine::AHUD::StaticClass();
+		}
+
+		Engine::AHUD* Hud{CoreUObject::Cast<Engine::AHUD>(SpawnActor(HudClass))};
+
+		if (Hud == nullptr) {
+			return nullptr;
+		}
+
+		mHUD = Hud;
+
+		if (Engine::APlayerController* Controller{GetFirstPlayerController()}) {
+			Hud->SetOwningPlayerController(Controller);
+
+			if (Controller->GetHUD() == nullptr) {
+				Controller->SetHUD(Hud);
+			}
+		}
+
+		return Hud;
+	}
+
 	Engine::UWorldSettings* Engine::UWorld::GetWorldSettings() const {
 		if (mWorldSettings == nullptr) {
 			mWorldSettings = CoreUObject::NewObject<Engine::UWorldSettings>();

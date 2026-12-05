@@ -109,8 +109,12 @@ local function Die()
 end
 
 local function OnHealthChanged(Old, New)
-    -- 체력 회복과 등장 중에는 경직 생략. 체력이 0인 치명타는 GAS의 Event.Death로 처리해 피격·사망 모션 중복 방지
-    if New >= Old or New <= 0 or not Combat.LifeId or Combat.State == "Dead" or not Mesh:IsAnimGraphPlayerFinished("Wraith Rise") then return end
+    if New >= Old or New <= 0 or not Combat.LifeId or Combat.State == "Dead" then return end
+    if World.SetCombatHUDTarget then
+        World.SetCombatHUDTarget(Actor, "납골당 망령")
+    end
+    -- 등장 중에는 경직 생략. 체력이 0인 치명타는 GAS의 Event.Death에서 처리
+    if not Mesh:IsAnimGraphPlayerFinished("Wraith Rise") then return end
     -- 피격이 이전 공격의 표적 예약을 취소하므로, 남아 있는 타격 알림만으로 공격을 재개할 수 없는 상태
     Combat.State, TargetId = "Hit", nil
     Path:CancelPathMove(true)

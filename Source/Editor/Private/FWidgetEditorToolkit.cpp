@@ -64,6 +64,8 @@ namespace {
 				return "ProgressBar";
 			case Engine::EWidgetNodeType::Button:
 				return "Button";
+			case Engine::EWidgetNodeType::ListBox:
+				return "ListBox";
 			default:
 				return "Widget";
 		}
@@ -334,6 +336,12 @@ void FWidgetEditorToolkit::DrawToolbar() {
 	}
 
 	ImGui::SameLine();
+
+	if (FEditorButtonWidget::Press("+ List")) {
+		AddDefaultNode(static_cast<Uint8>(Engine::EWidgetNodeType::ListBox));
+	}
+
+	ImGui::SameLine();
 	ImGui::TextDisabled("|");
 	ImGui::SameLine();
 
@@ -400,6 +408,18 @@ void FWidgetEditorToolkit::DrawHierarchy() {
 			mSelectedIndex = static_cast<Int32>(Nodes.size() - 1u);
 		}
 
+		MarkDirty();
+	}
+
+	ImGui::SameLine();
+
+	// 선택 노드를 바로 아래에 복제 (HUD 슬롯처럼 같은 모양을 반복 배치할 때 사용)
+	if (FEditorButtonWidget::Press("Duplicate") && mSelectedIndex >= 0 && static_cast<Index_t>(mSelectedIndex) < Nodes.size()) {
+		Engine::FWidgetNodeData Copy{Nodes[static_cast<Index_t>(mSelectedIndex)]};
+		Copy.mName += "_Copy";
+		const Index_t Added{mWorkingCopy->AddNode(Copy)};
+		mWorkingCopy->MoveNode(Added, static_cast<Index_t>(mSelectedIndex + 1));
+		++mSelectedIndex;
 		MarkDirty();
 	}
 
@@ -500,21 +520,28 @@ void FWidgetEditorToolkit::DrawCanvasPreview() {
 			HitSelection = static_cast<Int32>(NodeIndex);
 		}
 
-		if (Node.mType == Engine::EWidgetNodeType::Image) {
-			ID3D11ShaderResourceView* SRV{};
-
-			if (!Node.mTexturePath.empty()) {
-				Core::FString TextureError{};
-				Asset::UTexture2D* Texture{mAssets.LoadTexture(Core::FilePath::FromUtf8(Node.mTexturePath), TextureError)};
-
-				if (Texture != nullptr) {
-					if (Texture->GetShaderResourceView() == nullptr && mContext.GetRenderer() != nullptr) {
-						Texture->CreateResources(static_cast<ID3D11Device*>(mContext.GetRenderer()->GetNativeDevice()));
-					}
-
-					SRV = Texture->GetShaderResourceView();
-				}
+		// 텍스처 경로를 프리뷰용 SRV로 변환 (로드 실패 시 nullptr)
+		auto ResolveSRV = [this](const Core::FString& Path) -> ID3D11ShaderResourceView* {
+			if (Path.empty()) {
+				return nullptr;
 			}
+
+			Core::FString TextureError{};
+			Asset::UTexture2D* Texture{mAssets.LoadTexture(Core::FilePath::FromUtf8(Path), TextureError)};
+
+			if (Texture == nullptr) {
+				return nullptr;
+			}
+
+			if (Texture->GetShaderResourceView() == nullptr && mContext.GetRenderer() != nullptr) {
+				Texture->CreateResources(static_cast<ID3D11Device*>(mContext.GetRenderer()->GetNativeDevice()));
+			}
+
+			return Texture->GetShaderResourceView();
+		};
+
+		if (Node.mType == Engine::EWidgetNodeType::Image) {
+			ID3D11ShaderResourceView* SRV{ResolveSRV(Node.mTexturePath)};
 
 			if (SRV != nullptr) {
 				DrawList->AddImage(reinterpret_cast<ImTextureID>(SRV), MinPt, MaxPt, ImVec2{0.0f, 0.0f}, ImVec2{1.0f, 1.0f}, ToImColor(Node.mColor));
@@ -530,7 +557,11 @@ void FWidgetEditorToolkit::DrawCanvasPreview() {
 
 			const ImVec2 InnerMin{MinPt.x + Border, MinPt.y + Border};
 			const ImVec2 InnerMax{MaxPt.x - Border, MaxPt.y - Border};
-			DrawList->AddRectFilled(InnerMin, InnerMax, ToImColor(Node.mBackgroundColor));
+			if (ID3D11ShaderResourceView* BackgroundSRV{ResolveSRV(Node.mTexturePath)}) {
+				DrawList->AddImage(reinterpret_cast<ImTextureID>(BackgroundSRV), InnerMin, InnerMax, ImVec2{0.0f, 0.0f}, ImVec2{1.0f, 1.0f}, ToImColor(Node.mBackgroundColor));
+			} else {
+				DrawList->AddRectFilled(InnerMin, InnerMax, ToImColor(Node.mBackgroundColor));
+			}
 
 			const float Percent{(mUsePreviewProgress && Node.mBindingRole == Engine::EWidgetBindingRole::LoadingProgress) ? mPreviewProgress : Node.mPercent};
 			const float Clamped{std::clamp(Percent, 0.0f, 1.0f)};
@@ -540,16 +571,25 @@ void FWidgetEditorToolkit::DrawCanvasPreview() {
 			if (Clamped > 0.0001f) {
 				ImVec2 FillMin{InnerMin};
 				ImVec2 FillMax{InnerMax};
+				ImVec2 UVMin{0.0f, 0.0f};
+				ImVec2 UVMax{1.0f, 1.0f};
 
 				if (Node.mFillType == Engine::EProgressBarFillType::LeftToRight) {
 					FillMax.x = InnerMin.x + InnerW * Clamped;
+					UVMax.x = Clamped;
 				} else if (Node.mFillType == Engine::EProgressBarFillType::RightToLeft) {
 					FillMin.x = InnerMax.x - InnerW * Clamped;
+					UVMin.x = 1.0f - Clamped;
 				} else {
 					FillMin.y = InnerMax.y - InnerH * Clamped;
+					UVMin.y = 1.0f - Clamped;
 				}
 
-				DrawList->AddRectFilled(FillMin, FillMax, ToImColor(Node.mFillColor));
+				if (ID3D11ShaderResourceView* FillSRV{ResolveSRV(Node.mFillTexturePath)}) {
+					DrawList->AddImage(reinterpret_cast<ImTextureID>(FillSRV), FillMin, FillMax, UVMin, UVMax, ToImColor(Node.mFillColor));
+				} else {
+					DrawList->AddRectFilled(FillMin, FillMax, ToImColor(Node.mFillColor));
+				}
 			}
 		} else if (Node.mType == Engine::EWidgetNodeType::Button) {
 			DrawList->AddRectFilled(MinPt, MaxPt, ToImColor(Node.mColor), 3.0f);
@@ -560,6 +600,75 @@ void FWidgetEditorToolkit::DrawCanvasPreview() {
 				const ImVec2 TextSize{ImGui::GetFont()->CalcTextSizeA(FontPx, FLT_MAX, 0.0f, Node.mText.c_str())};
 				const ImVec2 TextPos{Rect.mX + (Rect.mWidth - TextSize.x) * 0.5f, Rect.mY + (Rect.mHeight - TextSize.y) * 0.5f};
 				DrawList->AddText(ImGui::GetFont(), FontPx, TextPos, IM_COL32(245, 248, 255, 255), Node.mText.c_str());
+			}
+		} else if (Node.mType == Engine::EWidgetNodeType::ListBox) {
+			// 항목 "A|B|C"를 줄마다 그리고, 선택 줄 뒤에 하이라이트, 넘치면 마지막 줄 흐리게 + 아래 화살표
+			Core::TArray<Core::FString> Items{};
+			std::size_t Start{};
+
+			while (Start <= Node.mText.size()) {
+				const std::size_t Bar{Node.mText.find('|', Start)};
+				const std::size_t End{Bar == Core::FString::npos ? Node.mText.size() : Bar};
+				Items.push_back(Node.mText.substr(Start, End - Start));
+
+				if (Bar == Core::FString::npos) {
+					break;
+				}
+
+				Start = Bar + 1u;
+			}
+
+			const Int32 Count{static_cast<Int32>(Items.size())};
+			const Int32 Rows{Node.mVisibleItemCount > 0 ? std::min(Node.mVisibleItemCount, Count) : Count};
+			const Int32 Selected{std::clamp(Node.mSelectedIndex, 0, std::max(Count - 1, 0))};
+			const Int32 Offset{std::clamp(Selected - Rows + 1, 0, std::max(Count - Rows, 0))};
+			const float RowH{Node.mItemHeight * ScaleFactor};
+			const float FontPx{std::max(10.0f, Node.mFontSize * ScaleFactor)};
+
+			for (Int32 Slot = 0; Slot < Rows; ++Slot) {
+				const Int32 Index{Offset + Slot};
+				const float RowY{Rect.mY + static_cast<float>(Slot) * RowH};
+
+				if (Index == Selected) {
+					const float HighlightW{(Node.mHighlightSize.x > 0.0f ? Node.mHighlightSize.x * ScaleFactor : Rect.mWidth)};
+					const float HighlightH{(Node.mHighlightSize.y > 0.0f ? Node.mHighlightSize.y * ScaleFactor : RowH)};
+					const ImVec2 HMin{Rect.mX + (Rect.mWidth - HighlightW) * 0.5f, RowY + (RowH - HighlightH) * 0.5f};
+					const ImVec2 HMax{HMin.x + HighlightW, HMin.y + HighlightH};
+
+					if (ID3D11ShaderResourceView* HighlightSRV{ResolveSRV(Node.mTexturePath)}) {
+						DrawList->AddImage(reinterpret_cast<ImTextureID>(HighlightSRV), HMin, HMax, ImVec2{0.0f, 0.0f}, ImVec2{1.0f, 1.0f}, ToImColor(Node.mBackgroundColor));
+					} else {
+						DrawList->AddRectFilled(HMin, HMax, ToImColor(Node.mBackgroundColor));
+					}
+				}
+
+				const Core::FString& Label{Items[static_cast<std::size_t>(Index)]};
+
+				if (Label.empty()) {
+					continue;
+				}
+
+				const bool Edge{(Offset > 0 && Slot == 0) || (Offset + Rows < Count && Slot == Rows - 1)};
+				const FVector4& TextColor{Index == Selected ? Node.mFillColor : (Edge ? Node.mBorderColor : Node.mColor)};
+				const ImVec2 TextSize{ImGui::GetFont()->CalcTextSizeA(FontPx, FLT_MAX, 0.0f, Label.c_str())};
+				float TextX{Rect.mX};
+
+				if (Node.mHorizontalAlignment == Engine::EWidgetHorizontalAlignment::Center) {
+					TextX = Rect.mX + (Rect.mWidth - TextSize.x) * 0.5f;
+				} else if (Node.mHorizontalAlignment == Engine::EWidgetHorizontalAlignment::Right) {
+					TextX = Rect.mX + Rect.mWidth - TextSize.x;
+				}
+
+				DrawList->AddText(ImGui::GetFont(), FontPx, ImVec2{TextX, RowY + (RowH - TextSize.y) * 0.5f}, ToImColor(TextColor), Label.c_str());
+			}
+
+			if (Offset + Rows < Count) {
+				if (ID3D11ShaderResourceView* IndicatorSRV{ResolveSRV(Node.mFillTexturePath)}) {
+					const float IW{Node.mIndicatorSize.x * ScaleFactor};
+					const float IH{Node.mIndicatorSize.y * ScaleFactor};
+					const ImVec2 IMin{Rect.mX + (Rect.mWidth - IW) * 0.5f, Rect.mY + static_cast<float>(Rows) * RowH};
+					DrawList->AddImage(reinterpret_cast<ImTextureID>(IndicatorSRV), IMin, ImVec2{IMin.x + IW, IMin.y + IH}, ImVec2{0.0f, 0.0f}, ImVec2{1.0f, 1.0f}, ToImColor(Node.mIndicatorColor));
+				}
 			}
 		} else if (Node.mType == Engine::EWidgetNodeType::TextBlock) {
 			Core::FString DisplayText{Node.mText};
@@ -747,38 +856,48 @@ void FWidgetEditorToolkit::DrawDetails() {
 	}
 
 	if (FEditorSectionWidget::DrawHeader("Appearance", ImGuiTreeNodeFlags_DefaultOpen) && BeginWidgetProperties("WidgetAppearance")) {
-		if (Node->mType == Engine::EWidgetNodeType::Image || Node->mType == Engine::EWidgetNodeType::TextBlock || Node->mType == Engine::EWidgetNodeType::Button) {
+		if (Node->mType == Engine::EWidgetNodeType::Image || Node->mType == Engine::EWidgetNodeType::TextBlock || Node->mType == Engine::EWidgetNodeType::Button || Node->mType == Engine::EWidgetNodeType::ListBox) {
 			BeginWidgetProperty("Color");
 			if (FEditorColorInputWidget::EditValue("##Color", Node->mColor)) {
 				MarkDirty();
 			}
 		}
 
-		if (Node->mType == Engine::EWidgetNodeType::Image) {
-			const char* TexturePreview{Node->mTexturePath.empty() ? "None (Solid Color)" : Node->mTexturePath.c_str()};
+		// 텍스처 에셋 선택 콤보 (Image 텍스처, ProgressBar 배경/채움 텍스처 공용)
+		auto EditTexturePath = [&](const char* Label, const char* Id, Core::FString& TexturePath) {
+			const char* TexturePreview{TexturePath.empty() ? "None (Solid Color)" : TexturePath.c_str()};
 
-			BeginWidgetProperty("Texture");
-			FEditorComboWidget::DrawPopup("##Texture", TexturePreview, [&]() {
-				if (FEditorButtonWidget::Press("None (Solid Color)", EEditorButtonStyle::Selectable, Node->mTexturePath.empty())) {
-					Node->mTexturePath.clear();
+			BeginWidgetProperty(Label);
+			FEditorComboWidget::DrawPopup(Id, TexturePreview, [&]() {
+				if (FEditorButtonWidget::Press("None (Solid Color)", EEditorButtonStyle::Selectable, TexturePath.empty())) {
+					TexturePath.clear();
 					MarkDirty();
 				}
 
 				for (const Editor::FEditorAssetEntry& Entry : mCatalog.GetEntries()) {
 					if (Entry.GetType().has_value() && Entry.GetType().value() == Asset::EAssetType::Texture) {
 						const Core::FString PathStr{Core::FilePath::ToGenericUtf8(Entry.GetPath())};
-						const bool Selected{Node->mTexturePath == PathStr};
+						const bool Selected{TexturePath == PathStr};
 
 						if (FEditorButtonWidget::Press(PathStr.c_str(), EEditorButtonStyle::Selectable, Selected)) {
-							Node->mTexturePath = PathStr;
+							TexturePath = PathStr;
 							MarkDirty();
 						}
 					}
 				}
 			});
+		};
+
+		if (Node->mType == Engine::EWidgetNodeType::Image) {
+			EditTexturePath("Texture", "##Texture", Node->mTexturePath);
 		}
 
-		if (Node->mType == Engine::EWidgetNodeType::TextBlock || Node->mType == Engine::EWidgetNodeType::Button) {
+		if (Node->mType == Engine::EWidgetNodeType::ProgressBar) {
+			EditTexturePath("Background Texture", "##BackgroundTexture", Node->mTexturePath);
+			EditTexturePath("Fill Texture", "##FillTexture", Node->mFillTexturePath);
+		}
+
+		if (Node->mType == Engine::EWidgetNodeType::TextBlock || Node->mType == Engine::EWidgetNodeType::Button || Node->mType == Engine::EWidgetNodeType::ListBox) {
 			Core::TStaticArray<char, 256> TextBuffer{};
 			const std::size_t TextLen{std::min(Node->mText.size(), TextBuffer.size() - 1u)};
 			std::memcpy(TextBuffer.data(), Node->mText.data(), TextLen);
@@ -794,9 +913,21 @@ void FWidgetEditorToolkit::DrawDetails() {
 			if (FEditorSliderWidget::EditValue("##FontSize", Node->mFontSize, 8.0f, 96.0f, "%.3f", 0.5f)) {
 				MarkDirty();
 			}
+
+			// 비우면 기본 GameUI 폰트, 이름을 넣으면 Engine/Content/Fonts/GameUI_<이름>.json
+			Core::TStaticArray<char, 64> FontBuffer{};
+			const std::size_t FontLen{std::min(Node->mFontName.size(), FontBuffer.size() - 1u)};
+			std::memcpy(FontBuffer.data(), Node->mFontName.data(), FontLen);
+			FontBuffer[FontLen] = '\0';
+
+			BeginWidgetProperty("Font");
+			if (FEditorTextInputWidget::EditValue("##Font", FontBuffer)) {
+				Node->mFontName = Core::FString{FontBuffer.data()};
+				MarkDirty();
+			}
 		}
 
-		if (Node->mType == Engine::EWidgetNodeType::TextBlock) {
+		if (Node->mType == Engine::EWidgetNodeType::TextBlock || Node->mType == Engine::EWidgetNodeType::ListBox) {
 			const char* HorizontalNames[]{"Left", "Center", "Right"};
 			int Horizontal{static_cast<int>(Node->mHorizontalAlignment)};
 
@@ -850,6 +981,82 @@ void FWidgetEditorToolkit::DrawDetails() {
 				Node->mFillType = static_cast<Engine::EProgressBarFillType>(FillType);
 				MarkDirty();
 			}
+
+			// 액체 채움 효과 (Bottom To Top일 때만 적용, 게임 화면에서 셰이더로 출렁임)
+			BeginWidgetProperty("Liquid Wave");
+			if (FEditorCheckBoxWidget::EditValue("##LiquidWave", Node->mLiquidWave)) {
+				MarkDirty();
+			}
+
+			if (Node->mLiquidWave) {
+				BeginWidgetProperty("Wave Amplitude");
+				if (FEditorSliderWidget::EditValue("##WaveAmplitude", Node->mWaveAmplitude, 0.0f, 0.1f, "%.3f", 0.001f)) {
+					MarkDirty();
+				}
+			}
+		}
+
+		// 목록: Text에 "A|B|C"로 항목, Color 일반 글자
+		if (Node->mType == Engine::EWidgetNodeType::ListBox) {
+			BeginWidgetProperty("Selected Color");
+			if (FEditorColorInputWidget::EditValue("##SelectedColor", Node->mFillColor)) {
+				MarkDirty();
+			}
+
+			BeginWidgetProperty("Edge Color");
+			if (FEditorColorInputWidget::EditValue("##EdgeColor", Node->mBorderColor)) {
+				MarkDirty();
+			}
+
+			BeginWidgetProperty("Item Height");
+			if (FEditorSliderWidget::EditValue("##ItemHeight", Node->mItemHeight, 4.0f, 200.0f, "%.1f", 0.5f)) {
+				MarkDirty();
+			}
+
+			BeginWidgetProperty("Visible Items");
+			if (ImGui::DragInt("##VisibleItems", &Node->mVisibleItemCount, 0.1f, 0, 64)) {
+				Node->mVisibleItemCount = std::max(Node->mVisibleItemCount, 0);
+				MarkDirty();
+			}
+
+			BeginWidgetProperty("Selected Index");
+			if (ImGui::DragInt("##SelectedIndex", &Node->mSelectedIndex, 0.1f, 0, 64)) {
+				Node->mSelectedIndex = std::max(Node->mSelectedIndex, 0);
+				MarkDirty();
+			}
+
+			BeginWidgetProperty("Wrap Selection");
+			if (FEditorCheckBoxWidget::EditValue("##WrapSelection", Node->mWrapSelection)) {
+				MarkDirty();
+			}
+
+			EditTexturePath("Highlight Texture", "##HighlightTexture", Node->mTexturePath);
+
+			BeginWidgetProperty("Highlight Color");
+			if (FEditorColorInputWidget::EditValue("##HighlightColor", Node->mBackgroundColor)) {
+				MarkDirty();
+			}
+
+			float HighlightValues[]{Node->mHighlightSize.x, Node->mHighlightSize.y};
+			BeginWidgetProperty("Highlight Size");
+			if (FEditorSliderWidget::EditValue("##HighlightSize", HighlightValues, 0.0f, 2000.0f, "%.1f", 0.5f)) {
+				Node->mHighlightSize = {HighlightValues[0], HighlightValues[1]};
+				MarkDirty();
+			}
+
+			EditTexturePath("Scroll Indicator", "##IndicatorTexture", Node->mFillTexturePath);
+
+			BeginWidgetProperty("Indicator Color");
+			if (FEditorColorInputWidget::EditValue("##IndicatorColor", Node->mIndicatorColor)) {
+				MarkDirty();
+			}
+
+			float IndicatorValues[]{Node->mIndicatorSize.x, Node->mIndicatorSize.y};
+			BeginWidgetProperty("Indicator Size");
+			if (FEditorSliderWidget::EditValue("##IndicatorSize", IndicatorValues, 0.0f, 400.0f, "%.1f", 0.5f)) {
+				Node->mIndicatorSize = {IndicatorValues[0], IndicatorValues[1]};
+				MarkDirty();
+			}
 		}
 
 		ImGui::EndTable();
@@ -883,6 +1090,16 @@ void FWidgetEditorToolkit::AddDefaultNode(Uint8 NodeTypeValue) {
 		Node.mColor = {0.20f, 0.26f, 0.34f, 0.95f};
 		Node.mOffsetRight = 180.0f;
 		Node.mOffsetBottom = 44.0f;
+	} else if (Type == Engine::EWidgetNodeType::ListBox) {
+		Node.mText = "Item 1|Item 2|Item 3";
+		Node.mHorizontalAlignment = Engine::EWidgetHorizontalAlignment::Center;
+		Node.mColor = {0.82f, 0.80f, 0.74f, 1.0f};
+		Node.mFillColor = {0.94f, 0.91f, 0.83f, 1.0f};
+		Node.mBorderColor = {0.50f, 0.48f, 0.42f, 1.0f};
+		Node.mBackgroundColor = {1.0f, 1.0f, 1.0f, 0.15f};
+		Node.mItemHeight = 40.0f;
+		Node.mOffsetRight = 320.0f;
+		Node.mOffsetBottom = 120.0f;
 	} else {
 		Node.mColor = {0.16f, 0.20f, 0.28f, 0.90f};
 		Node.mOffsetRight = 240.0f;
