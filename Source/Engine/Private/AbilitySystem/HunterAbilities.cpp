@@ -185,6 +185,8 @@ void GA_HunterMove::ActivateAbility(const FGameplayEventData* Request) {
     auto& P = *CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
     auto& C = *P.Stance();
     const int M = Request->Variant;
+    // A missing evade clip must not interrupt the previous move or spend stamina.
+    if (Dodge(M) && !P.Hunter.Play(M%Bank,C.Hammer)) { CancelAbility(); return; }
     if (C.Active) C.Active->EndAbility();
     C.Aim = Request->Direction;
     if (!CommitAbility()) { CancelAbility(); return; }
@@ -198,7 +200,9 @@ void GA_HunterMove::ContinuePhase(int M) {
     if (!IsActive() || SkillFor(M)!=GetClass() || C.Blocked() ||
         (!Dodge(M) && HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Cost(M)) ||
         (M==136 && (C.Move!=128 || !C.Landed || !HunterEffects::Level(*C.Asc.Get())))) return;
-    if (!P.Hunter.Play(M%Bank,C.Hammer)) { CancelAbility(); return; }
+    // Evades start only through ActivateAbility, never as a free repeated phase.
+    if (Dodge(M) && C.Active==this) return;
+    if (!Dodge(M) && !P.Hunter.Play(M%Bank,C.Hammer)) { CancelAbility(); return; }
     if (C.Active==this) C.Finish(false); // Reset the phase, keep the ASC activation and cooldown.
     if (M==Charging) { static_cast<GA_GrajiCharge*>(this)->Elapsed=0; C.ChargePose=116; }
     if (M==1110) C.Turns=0;

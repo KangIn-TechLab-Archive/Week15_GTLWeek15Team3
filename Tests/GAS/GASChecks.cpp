@@ -584,11 +584,12 @@ namespace Engine {
                                       : "[GAS] Hunter dead scene restore PASS restored silently, revived, died once");
                 return true;
             };
-            auto Attack = [&](Core::EKey Key = Core::EKey::J) {
+            auto Attack = [&](Core::EKey Key = Core::EKey::J, bool HoldW = false) {
                 Core::FInput Input;
                 Input.SetFocused(true);
                 Input.SetGameInputEnabled(true);
                 Input.BeginFrame();
+                if (HoldW) Input.SetKey(Core::EKey::W, true);
                 Input.SetKey(Key, true);
                 World->Input(Input, 1.f / 60.f);
                 return ASC->IsAbilityActive(Yado);
@@ -669,6 +670,72 @@ namespace Engine {
                     GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
                     GAS_CHECK(!ASC->HasMatchingGameplayTag(Protection));
                     Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 10.f);
+                    const auto Open = FGameplayTag::Find("State.Hunter.EvadeOpen");
+                    const auto Evade = FGameplayTag::Find("Ability.Hunter.Evade");
+                    const auto Delay = FGameplayTag::Find("State.Hunter.StaminaRegenBlocked");
+                    auto Tick = [&](float Seconds) { World->Tick(Core::FTime::FromBase(Seconds)); };
+                    // Direct damage cannot miss because of root motion. Start each probe
+                    // without hit protection, then check overlap separately.
+                    for (bool Hammer : {true, false}) {
+                        Attack(Core::EKey::B);
+                        GAS_CHECK(static_cast<ATestCharacter*>(First)->Stance()->HammerEquipped()==Hammer);
+                        if (Hammer) {
+                            const auto Charge = FGameplayTag::Find("Ability.Hunter.Graji.Charge");
+                            Resources->SetStamina(29);
+                            Attack(Core::EKey::W);
+                            GAS_CHECK(ASC->IsAbilityActive(Charge));
+                            Attack(Core::EKey::Space, true);
+                            GAS_CHECK(ASC->IsAbilityActive(Charge) && Resources->GetStamina()==29);
+                            Resources->SetStamina(30);
+                            Attack(Core::EKey::Space, true);
+                            GAS_CHECK(!ASC->IsAbilityActive(Charge) && ASC->IsAbilityActive(Evade));
+                            GAS_CHECK(Resources->GetStamina()==0);
+                            Tick(1.1f);
+                        }
+                        for (int Frame : {-1, 19, 20, 21}) {
+                            GAS_CHECK(!ASC->HasMatchingGameplayTag(Protection));
+                            Resources->SetStamina(29);
+                            Attack(Core::EKey::Space);
+                            GAS_CHECK(!ASC->IsAbilityActive(Evade) && Resources->GetStamina()==29);
+                            GAS_CHECK(!ASC->HasMatchingGameplayTag(Open) && !ASC->HasMatchingGameplayTag(Delay));
+                            if (Frame>=0) {
+                                Resources->SetStamina(30);
+                                Attack(Core::EKey::Space);
+                                GAS_CHECK(ASC->IsAbilityActive(Evade) && Resources->GetStamina()==0);
+                                GAS_CHECK(ASC->GetTagCount(Open)==1 && ASC->GetTagCount(Delay)==1);
+                                GAS_CHECK(Apply() && Stats->GetHealth()==75);
+                                Resources->SetStamina(60);
+                                Attack(Core::EKey::Space);
+                                GAS_CHECK(Resources->GetStamina()==60 && ASC->GetTagCount(Open)==1);
+                                Tick(Frame/60.f);
+                            }
+                            GAS_CHECK(Apply());
+                            const bool Avoided = Frame==19;
+                            GAS_CHECK(Stats->GetHealth()==(Avoided ? 75 : 65));
+                            GAS_CHECK(ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned)==!Avoided);
+                            GAS_CHECK(ASC->HasMatchingGameplayTag(Protection)==!Avoided);
+                            if (Avoided) {
+                                GAS_CHECK(Apply() && Stats->GetHealth()==75);
+                                Attack(Core::EKey::B);
+                                GAS_CHECK(!ASC->HasMatchingGameplayTag(Open) && !ASC->IsAbilityActive(Evade));
+                                Attack(Core::EKey::B);
+                            } else if (Frame==-1) {
+                                Tick(.5f);
+                                Resources->SetStamina(30);
+                                Attack(Core::EKey::Space);
+                                GAS_CHECK(ASC->HasMatchingGameplayTag(Open) && !Apply());
+                                Tick(.35f);
+                                GAS_CHECK(!ASC->HasMatchingGameplayTag(Open) && !Apply() && Stats->GetHealth()==65);
+                            }
+                            Tick(1.1f);
+                            GAS_CHECK(!ASC->HasMatchingGameplayTag(Open) && !ASC->IsAbilityActive(Evade));
+                            Stats->SetHealth(75);
+                        }
+                        std::printf("[GAS] Hunter %s evade PASS cost, boundary, overlap, swap\n", Hammer ? "hammer" : "yado");
+                    }
+                    Resources->SetStamina(90);
+                    Resources->SetSpirit(42);
+                    Resources->SetSpiritLevel(2);
                     auto& Changes = ASC->GetGameplayAttributeValueChangeDelegate(Stats->GetHealthAttribute());
                     GAS_CHECK(ASC->IsAbilityActive(Yado) || Attack());
                     int Count = 0;
