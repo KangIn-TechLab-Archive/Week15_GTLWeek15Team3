@@ -202,6 +202,13 @@ namespace Engine {
     };
 
     UCLASS()
+    class GC_YadoIaiConfirm final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiConfirm();
+    };
+
+    UCLASS()
     class GC_YadoIaiCut final : public UGameplayCueNotify_Burst {
         GENERATED_BODY()
     public:

@@ -22,7 +22,7 @@ namespace Engine::HunterRules {
     inline constexpr float Entry[]{1.40f, 1.25f, 1.05f, .80f};
     inline constexpr float BufferSeconds = .35f, LevelSeconds = 75.f;
     inline constexpr float WireCooldownSeconds = 12.f;
-    inline constexpr float ForesightFrames = 34, IaiFrames = 17, EvadeFrames = 20;
+    inline constexpr float ForesightFrames = 34, IaiFrames = 22, EvadeFrames = 20;
     inline constexpr float Epsilon = .00001f;
 
     // Team tuning, in source frames at 60 Hz. Separate spans are separate strikes.

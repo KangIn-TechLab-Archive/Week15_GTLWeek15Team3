@@ -661,11 +661,11 @@ namespace Engine {
     }
 
     bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName, float DamageRatio) {
-        // A successful backstep consumes this melee window even after the pawn moved away.
+        // A successful weapon parry consumes this melee window before damage.
         auto* Attacker=GetAvatarActor();
         auto* Hunter=CoreUObject::Cast<ATestCharacter>(Attacker->GetWorld()->GetInputTarget());
         if (Hunter && Hunter!=Attacker && Hunter->Stance() &&
-            Hunter->Stance()->TryForesightAlongBackstep(*Attacker,HitComponentName)) return true;
+            Hunter->Stance()->TryMeleeParry(*Attacker,HitComponentName)) return true;
         AActor* Player = FindOverlappingPlayer(HitComponentName);
         return ApplyWeaponDamage(*GetAbilitySystemComponent(), UAbilitySystemComponent::Find(Player), DamageRatio);
     }

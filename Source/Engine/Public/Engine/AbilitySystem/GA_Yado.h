@@ -5,6 +5,13 @@
 
 namespace Engine {
     class UBoxComponent;
+    // Shared by all victims of one phase, even after the motion has ended.
+    struct FDelayedBladeHits {
+        int Motion, Count;
+        float Delay, Interval, SpiritReward;
+        bool Rewarded{};
+        bool Confirmed{};
+    };
     class GA_HunterStance;
     class UAnimNotifyState_MeleeHit;
     enum class ECombatAction;
@@ -24,7 +31,9 @@ namespace Engine {
         virtual void BeginPhase(GA_HunterStance&,int Motion);
         virtual void PlayCounterCue(GA_HunterStance&);
         virtual void OnCounter(GA_HunterStance&) {}
-        virtual void OnDamage(GA_HunterStance&,CoreUObject::TObjectRef<AActor>,FVector,FVector,FVector,float) {}
+        friend class GA_HunterAfterCuts;
+        std::shared_ptr<FDelayedBladeHits> DelayedHits;
+        virtual std::shared_ptr<FDelayedBladeHits> HitPattern(const GA_HunterStance&) const { return {}; }
         void StartMotion(int Motion, const FGameplayEventData& Request);
         virtual FGameplayTag BladeTag() const { return {}; }
         virtual UBoxComponent* HitBox() const { return nullptr; }
@@ -120,7 +129,7 @@ namespace Engine {
     public:
         GA_YadoDraw();
         void OnCounter(GA_HunterStance&) override;
-        void OnDamage(GA_HunterStance&,CoreUObject::TObjectRef<AActor>,FVector,FVector,FVector,float) override;
+        std::shared_ptr<FDelayedBladeHits> HitPattern(const GA_HunterStance&) const override;
         void BeginPhase(GA_HunterStance&,int) override;
         FGameplayTag BladeTag() const override;
         void FirstHit(GA_HunterStance&) override;

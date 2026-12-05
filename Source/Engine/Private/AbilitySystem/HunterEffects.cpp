@@ -27,6 +27,7 @@ namespace Engine {
         DEFINE_GAMEPLAY_TAG(SpiritSwingTag, "GameplayCue.Hunter.SpiritSwing");
         DEFINE_GAMEPLAY_TAG(IaiDrawTag, "GameplayCue.Hunter.IaiDraw");
         DEFINE_GAMEPLAY_TAG(IaiCutTag, "GameplayCue.Hunter.IaiCut");
+        DEFINE_GAMEPLAY_TAG(IaiConfirmTag, "GameplayCue.Hunter.IaiConfirm");
         DEFINE_GAMEPLAY_TAG(SheatheTag, "GameplayCue.Hunter.Sheathe");
         DEFINE_GAMEPLAY_TAG(ContactTag, "GameplayCue.Hunter.Contact");
         DEFINE_GAMEPLAY_TAG(ForesightCue, "GameplayCue.Hunter.ForesightSuccess");
@@ -210,6 +211,11 @@ namespace Engine {
         BurstEffects.SoundPath = FHunterPose::AssetFolder() + "1030101520.wav";
     }
 
+    GC_YadoIaiConfirm::GC_YadoIaiConfirm() {
+        GameplayCueTag = IaiConfirmTag;
+        BurstEffects.SoundPath = FHunterPose::AssetFolder()+"YadoParry65G60.wav";
+    }
+
     GC_YadoIaiCut::GC_YadoIaiCut() {
         GameplayCueTag = IaiCutTag;
         BurstEffects.SoundPath = FHunterPose::AssetFolder() + "183071894.wav";
@@ -273,6 +279,7 @@ namespace Engine {
             Manager->RegisterBurst(GC_HunterSpiritSwing::StaticClass());
             Manager->RegisterBurst(GC_YadoIaiDraw::StaticClass());
             Manager->RegisterBurst(GC_YadoIaiCut::StaticClass());
+            Manager->RegisterBurst(GC_YadoIaiConfirm::StaticClass());
             Manager->RegisterBurst(GC_HunterSheathe::StaticClass());
             Manager->RegisterBurst(GC_HunterContact::StaticClass());
             Manager->RegisterBurst(GC_YadoForesightSuccess::StaticClass());
@@ -317,6 +324,7 @@ namespace Engine {
             else if (Event == "Hunter.SpiritSwing") ASC.ExecuteGameplayCue(SpiritSwingTag, Params);
             else if (Event == "Hunter.IaiDraw") ASC.ExecuteGameplayCue(IaiDrawTag, Params);
             else if (Event == "Hunter.IaiCut") ASC.ExecuteGameplayCue(IaiCutTag, Params);
+            else if (Event == "Hunter.IaiConfirm") ASC.ExecuteGameplayCue(IaiConfirmTag, Params);
             else if (Event == "Hunter.Sheathe") ASC.ExecuteGameplayCue(SheatheTag, Params);
             else if (Event == "Hunter.Contact") ASC.ExecuteGameplayCue(ContactTag, Params);
             else if (Event == "Hunter.Counter") ASC.ExecuteGameplayCue(CounterTag, Params);
@@ -339,7 +347,7 @@ namespace {
         if (!Visual) return false;
         const auto C = Stance->CueSnapshot();
         if (Kind == 0 && !C.Echo && (C.Hammer || C.Motion == 128)) Kind = 1;
-        Visual->Style(C.Echo ? 155 : C.Motion, C.Level, C.Counter, C.Echo);
+        Visual->Style(C.Motion, C.Level, C.Counter, C.Echo);
         if (Kind == 2) {
             FVector Tip;
             Player.Hunter.Blade(Position, Tip);
@@ -372,7 +380,9 @@ void GC_HunterContact::OnBurst(AActor& Target,const FGameplayCueParameters& Para
     if (Stance && Stance->Ready() && !Stance->CueSnapshot().Hammer) {
         auto Blade=BurstEffects;
         const auto C=Stance->CueSnapshot();
-        if (C.Echo || C.Motion==155 || C.Motion==128) {
+        if (C.Motion==155 && !C.Echo) {
+            Blade.SoundPath.clear(); // failed Iai: preserve contact VFX only
+        } else if (C.Echo || C.Motion==128) {
             Blade.Volume=0.45f; // keep the Iai multi-hit layer and kick separate
         } else if (C.Motion==104) {
             Blade.SoundPath=FHunterPose::AssetFolder()+"YadoThrust40.wav";
@@ -390,7 +400,7 @@ void GC_HunterCounter::OnBurst(AActor& Target,const FGameplayCueParameters& Para
     auto Effects=BurstEffects;
     auto* Player=CoreUObject::Cast<ATestCharacter>(&Target);
     auto* Stance=Player ? Player->Stance() : nullptr;
-    if (Stance && Stance->Ready() && !Stance->CueSnapshot().Hammer)
+    if (Stance && Stance->Ready() && Stance->CueSnapshot().Motion==147)
         Effects.SoundPath=FHunterPose::AssetFolder()+"YadoParry65G60.wav";
     PlayerBurst(2,Target,Params,Effects);
 }

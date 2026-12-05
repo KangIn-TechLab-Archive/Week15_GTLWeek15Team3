@@ -31,7 +31,7 @@ namespace Engine {
     UCLASS()
     class GA_HunterAfterCuts final : public UGameplayAbility {
         GENERATED_BODY()
-        friend class GA_YadoDraw;
+        friend class GA_HunterMove;
         friend class GA_HunterStance;
         void ActivateAbility(const FGameplayEventData*) override {}
         void OnEndAbility(bool) override { AfterCuts.clear(); }
@@ -39,6 +39,7 @@ namespace Engine {
         struct FAfterCut {
             CoreUObject::TObjectRef<AActor> Target;
             FVector Offset, Normal, Axis;
+            std::shared_ptr<struct FDelayedBladeHits> Pattern;
             float Damage, Elapsed{};
             int Next{};
         };
@@ -64,7 +65,7 @@ namespace Engine {
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
         void Tick(float Dt);
         bool TryDefend();
-        bool TryForesightAlongBackstep(AActor& Attacker,const Core::FString& ComponentName);
+        bool TryMeleeParry(AActor& Attacker,const Core::FString& ComponentName);
         void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0,bool ViaEffect=false);
         UHunterVfx* Effects() const;
         struct FCueSnapshot {
@@ -130,7 +131,7 @@ namespace Engine {
         float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};
         CoreUObject::TObjectRef<UHunterVfx> Visual;
         FVector ContactNormal{}, ContactAxis{};
-        int EchoContact{};
+        int EchoContact{}, EchoMotion{};
         GA_HunterAfterCuts* Echo() const;
         FGameplayAbilitySpecHandle EchoHandle;
         Core::FString LastResult;

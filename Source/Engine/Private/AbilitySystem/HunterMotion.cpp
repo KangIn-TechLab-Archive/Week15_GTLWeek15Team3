@@ -162,9 +162,9 @@ namespace {
     }
 
     // Snapshot object references before dispatching damage to external GAS handlers.
-    template<class FOnDamage>
+    template<class FDeferHit>
     bool StrikeTargets(ATestCharacter& Player, FVector A0, FVector B0, FVector A1, FVector B1,
-                       float Damage, Core::TArray<CoreUObject::TObjectRef<AActor>>& Seen, const UBoxComponent* Box, const FTransform& Previous, int& Contacts, FOnDamage OnDamage) {
+                       float Damage, Core::TArray<CoreUObject::TObjectRef<AActor>>& Seen, const UBoxComponent* Box, const FTransform& Previous, int& Contacts, FDeferHit Defer) {
         auto* Source = UAbilitySystemComponent::Find(&Player);
         Core::TArray<CoreUObject::TObjectRef<AActor>> Targets;
         for (auto* Level : Player.GetWorld()->GetActiveLevels()) {
@@ -200,6 +200,10 @@ namespace {
             auto* Stats = static_cast<UCharacterBaseAttributeSet*>(ASC->FindAttributeSetFor(UCharacterBaseAttributeSet::GetHealthAttribute()));
             bool Applied = false, ReducedHealth = false;
             if (Stats && Stats->GetHealth()>0) {
+                if (Defer(Ref,Point-Target->GetActorLocation(),Normal,Axis,Damage)) {
+                    ++Contacts;
+                    continue; // no immediate GE, hit cue or hit reward
+                }
                 auto Spec = Source->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
                 Spec.SetSetByCallerMagnitude(TAG_Data_Damage,Damage);
                 Spec.bHasHitLocation = true;
@@ -208,8 +212,6 @@ namespace {
                 Source->ApplyGameplayEffectSpecToTarget(Spec,ASC,&Applied);
                 if (Player.Stance()!=Owner || Owner->LifeSerial()!=Life) return false;
                 ReducedHealth=Applied && Ref && Stats->GetHealth()<Before;
-                if (ReducedHealth && Stats->GetHealth()>0)
-                    OnDamage(Ref,Point-Target->GetActorLocation(),Normal,Axis,Damage);
             }
             MACAW_LOG(LogHunter,Log,"blade contact part={} damageApplied={}",Part,Applied);
             if (Player.Stance()->HammerEquipped() && std::string_view(Part)=="head") {
@@ -299,7 +301,24 @@ namespace {
     }
 }
 
-bool GA_HunterStance::TryForesightAlongBackstep(AActor& Attacker,const Core::FString& ComponentName) {
+bool GA_HunterStance::TryMeleeParry(AActor& Attacker,const Core::FString& ComponentName) {
+    // Iai guards only the current body bounds.
+    if (Ready() && Active && Move==155) {
+        const auto Name=ComponentName.empty()?"WeaponOverlapBox":ComponentName;
+        for (const auto& Component:Attacker.GetComponents()) {
+            if(Component->GetName()!=Name) continue;
+            const auto* Box=CoreUObject::Cast<UBoxComponent>(Component.get());
+            if(!Box) break;
+            const auto* Body=Player->GetCapsuleComponent();
+            const auto P=Body->GetTransform().mLocation;
+            const float R=Body->GetScaledCapsuleRadius().GetBase();
+            const float H=Body->GetScaledCapsuleHalfHeight().GetBase();
+            const bool Here=OverlapsBackstep(P,P,R,H,*Box);
+            if (!Here || !ParryAvailable() || Player->IsGrabbed() || Blocked() ||
+                Asc->HasMatchingGameplayTag(TAG_Hunter_HitProtected)) return false;
+            return Active->TryDefend(*this);
+        }
+    }
     if (!Ready() || !Active || Move!=147 || !ParryAvailable() || ForesightRadius<=0 ||
         Player->IsGrabbed() || Blocked() || Asc->HasMatchingGameplayTag(TAG_Hunter_HitProtected)) return false;
     const Core::FString Name=ComponentName.empty()?"WeaponOverlapBox":ComponentName;
@@ -410,7 +429,7 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
         B=A+C.Player->GetActorTransform().mRotation.ForwardVector()*1.2f;
     };
     if (C.Move==128) KickSpan(A0,B0);
-    const bool Blade=BladeTag().IsValid() && C.Move!=155;
+    const bool Blade=BladeTag().IsValid();
     auto* Box=Blade?HitBox():nullptr;
     const FTransform Previous=Box?Box->GetTransform():FTransform{};
     Pose.Sample(To,true);
@@ -461,10 +480,29 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
                 C.Visual->Sample(A1,B1,A*A*(3-2*A)*std::min(1.f,Speed/5.f),SampleAge);
             else C.Visual->Break();
         }
-        if (Strike!=I) { Strike=I; Victims.clear(); }
+        if (Strike!=I) {
+            Strike=I;
+            if (!DelayedHits) Victims.clear();
+        }
         if (!StrikeTargets(*C.Player,A0,B0,A1,B1,C.Active->Damage(C,Span.Damage),Victims,Box,Previous,Windows.Contacts,
             [&](auto Ref,FVector Offset,FVector Normal,FVector Axis,float Damage) {
-                OnDamage(C,Ref,Offset,Normal,Axis,Damage);
+                // Victims excludes earlier single hits. The body guard remains
+                // independent, so a later parry can empower a new contact.
+                if (!DelayedHits && (Windows.Contacts==0 || (C.Move==155 && C.Countered()))) {
+                    DelayedHits=HitPattern(C);
+                }
+                if (!DelayedHits) return false;
+                auto* Cuts=C.Echo();
+                const bool Queued=Cuts && (Cuts->IsActive() ||
+                    S.TryActivateAbility(C.EchoHandle)==EAbilityActivationResult::Success);
+                if (Queued) {
+                    Cuts->AfterCuts.push_back({Ref,Offset,Normal,Axis,DelayedHits,Damage,SampleAge});
+                    if (DelayedHits->Motion==155 && !DelayedHits->Confirmed) {
+                        DelayedHits->Confirmed=true;
+                        HunterEffects::Cue(S,"Hunter.IaiConfirm",Ref.Get()->GetActorLocation()+Offset);
+                    }
+                }
+                return true;
             })) continue;
         if (C.Active != this || C.LifeSerial()!=Life) return;
         if (!C.Landed) C.Active->FirstHit(C);
@@ -476,13 +514,9 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
 
 void GA_YadoDraw::OnCounter(GA_HunterStance& C) { C.Upgrade(); }
 
-void GA_YadoDraw::OnDamage(GA_HunterStance& C,CoreUObject::TObjectRef<AActor> Target,
-                           FVector Offset,FVector Normal,FVector Axis,float Damage) {
-    if (C.Move!=155 || !C.Countered()) return;
-    auto* Echo=C.Echo();
-    if (Echo && (Echo->IsActive() ||
-        C.Asc->TryActivateAbility(C.EchoHandle)==EAbilityActivationResult::Success))
-        Echo->AfterCuts.push_back({Target,Offset,Normal,Axis,Damage*.20f});
+std::shared_ptr<FDelayedBladeHits> GA_YadoDraw::HitPattern(const GA_HunterStance& C) const {
+    if (C.Move!=155 || !C.Countered()) return {};
+    return std::make_shared<FDelayedBladeHits>(FDelayedBladeHits{155,6,1.f,.12f,30.f});
 }
 
 void GA_HunterMove::Advance(GA_HunterStance& C, float Dt) {
@@ -494,7 +528,8 @@ void GA_HunterMove::Advance(GA_HunterStance& C, float Dt) {
     // so faster playback does not shorten recovery or repeat hits/notifies.
     if (HoldsEnd(C.Move))
         C.EndHold+=std::max(0.f,Dt-std::max(0.f,Limit-C.Age)/C.Rate);
-    const float End = std::min(Limit,C.Age+Dt*C.Rate);
+    const float FrameEnd=C.Age+Dt*C.Rate;
+    const float End = std::min(Limit,FrameEnd);
     // Substeps keep high-speed blade arcs and wall sweeps even at low display FPS.
     while (C.Age<End) {
         float Prev = C.Age;
@@ -507,7 +542,7 @@ void GA_HunterMove::Advance(GA_HunterStance& C, float Dt) {
                     if (Prev<Edge && Edge<C.Age) C.Age=Edge;
             }
         }
-        SampleAge=(End-C.Age)/C.Rate;
+        SampleAge=(FrameEnd-C.Age)/C.Rate;
         Sweep(C,Prev,C.Age);
         if (C.Active != this) return;
     }
@@ -537,33 +572,43 @@ void GA_HunterMove::Advance(GA_HunterStance& C, float Dt) {
 // Bound to the confirmed victim, never to subsequent blade overlaps.
 void GA_HunterAfterCuts::Tick(GA_HunterStance& C, float Dt) {
     const auto Life = C.LifeSerial();
-    constexpr float Times[]{.20f,.32f,.44f};
     auto Pending = std::move(AfterCuts);
     AfterCuts.clear();
     for (auto& Cut:Pending) {
         Cut.Elapsed+=Dt;
-        while (Cut.Next<3 && Cut.Elapsed+Epsilon>=Times[Cut.Next]) {
+        auto& Pattern=*Cut.Pattern;
+        const int Count=Pattern.Count;
+        while (Cut.Next<Count && Cut.Elapsed+Epsilon>=Pattern.Delay+Pattern.Interval*Cut.Next) {
             auto* Target=Cut.Target.Get();
             if (!Target || Target->GetWorld()!=C.Player->GetWorld() || !Targetable(*Target)) {
-                Cut.Next=3; break;
+                Cut.Next=Pattern.Count; break;
             }
             auto* S=UAbilitySystemComponent::Find(Target);
             auto* Stats=static_cast<UCharacterBaseAttributeSet*>(S->FindAttributeSetFor(UCharacterBaseAttributeSet::GetHealthAttribute()));
-            if (!Stats || Stats->GetHealth()<=0) { Cut.Next=3; break; }
+            if (!Stats || Stats->GetHealth()<=0) { Cut.Next=Pattern.Count; break; }
             ++Cut.Next;
             auto Spec=C.Asc->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
             Spec.SetSetByCallerMagnitude(TAG_Data_Damage,Cut.Damage);
             Spec.bHasHitLocation=true;
             Spec.HitLocation=Target->GetActorLocation()+Cut.Offset;
             bool Applied=false;
+            const float Before=Stats->GetHealth();
             C.Asc->ApplyGameplayEffectSpecToTarget(Spec,S,&Applied);
             if (!IsActive() || C.LifeSerial()!=Life) return;
-            if (Applied) C.Contact(Spec.HitLocation,Cut.Normal,Cut.Axis,Cut.Next);
+            if (!Applied || !Cut.Target || Stats->GetHealth()>=Before) continue;
+            if (!Pattern.Rewarded) {
+                Pattern.Rewarded=true;
+                if (C.Active && C.Active->DelayedHits==Cut.Pattern) C.Landed=true;
+                if (Pattern.SpiritReward>0) C.EarnSpirit(Pattern.SpiritReward);
+                if (Pattern.Motion==155) HunterEffects::Cue(*C.Asc.Get(),"Hunter.IaiCut",Spec.HitLocation);
+            }
+            C.EchoMotion=Pattern.Motion;
+            C.Contact(Spec.HitLocation,Cut.Normal,Cut.Axis,Cut.Next,true);
             if (!IsActive() || C.LifeSerial()!=Life) return;
         }
     }
     for (auto& Cut : Pending)
-        if (Cut.Next < 3) AfterCuts.push_back(std::move(Cut));
+        if (Cut.Next < Cut.Pattern->Count) AfterCuts.push_back(std::move(Cut));
     if (AfterCuts.empty()) EndAbility();
 }
 }

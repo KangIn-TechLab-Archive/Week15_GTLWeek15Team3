@@ -273,6 +273,7 @@ void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
     C.Rate = M == 151 ? P.Hunter.Length() / Entry[C.Quick] : C.Hammer && Attack(M) ? 1.35f : 1.f;
     C.Landed = false;
     Windows = {};
+    DelayedHits.reset();
     Strike = -1;
     Victims.clear();
     ForesightRoundslash=FromForesight;
@@ -331,7 +332,6 @@ int GA_YadoDraw::FollowUp(const GA_HunterStance& C) const {
 }
 void GA_YadoDraw::FirstHit(GA_HunterStance& C) {
     auto& S=*GetAbilitySystemComponent();
-    if (C.Move==155 && C.Countered()) C.EarnSpirit(30);
     if (C.Move==154) {
         C.ClearRegen();
         C.RegenEffect=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_YadoSpiritRegen::StaticClass()));

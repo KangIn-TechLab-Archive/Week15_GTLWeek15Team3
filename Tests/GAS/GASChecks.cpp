@@ -670,6 +670,7 @@ namespace Engine {
             {109,"Ability.Hunter.Yado.Spirit",{22,49},26},
             {147,"Ability.Hunter.Yado.Foresight",{62,85},18},
             {154,"Ability.Hunter.Yado.Draw",{8,22,29,45},22},
+            {155,"Ability.Hunter.Yado.Draw",{18,42},16},
         };
         auto Step=[&](float Dt) {
             Input.BeginFrame();
@@ -842,7 +843,7 @@ namespace Engine {
                 Step(35.f/60);
                 GAS_CHECK(Gauge->GetSpirit()==Initial);
                 EnemyBox->SetTransform(Start);
-                GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
+                GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
                 GAS_CHECK(!Pawn->Stance()->View().ParryOpen && !Pawn->Stance()->View().CounterEmpowered);
             } else {
                 Step(10.f/60);
@@ -856,16 +857,16 @@ namespace Engine {
                 Outside.mLocation.x+=3; // inside the world AABB, outside the diagonal corridor
                 EnemyBox->SetTransform(Outside);
                 GAS_CHECK(!Pawn->Stance()->TryDefend());
-                GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
+                GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
                 auto Inside=Case==4?Start:Away;
                 if (Case==0) Inside.mLocation=(Start.mLocation+Away.mLocation)*.5f;
                 Outside=Inside;
                 Outside.mLocation.z+=5;
                 EnemyBox->SetTransform(Outside);
-                GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
+                GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
                 EnemyBox->SetTransform(Inside);
                 GAS_CHECK((Melee->*MeleeAccess::Hit())(""));
-                GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
+                GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
                 Pawn->SetActorTransform(Backstep);
                 GAS_CHECK(Gauge->GetHealth()==HP && Gauge->GetSpirit()==Initial && Gauge->GetSpiritLevel()==1);
                 GAS_CHECK(!Pawn->Stance()->View().ParryOpen && Pawn->Stance()->View().CounterEmpowered);
@@ -888,6 +889,117 @@ namespace Engine {
             if(Foresight->Instance->IsActive()) Foresight->Instance->CancelAbility();
         }
         std::puts("[GAS] Foresight PASS guard consumed, protected contact, roundslash link, expiry and empty gauge");
+        Pawn->SetActorTransform(Start);
+        Gauge->SetSpirit(20);
+        Gauge->SetSpiritLevel(0);
+        for(auto* H:Health) H->SetHealth(100);
+        Miss.Variant=147;
+        GAS_CHECK(ASC->TryActivateAbility(Foresight->Handle,&Miss)==EAbilityActivationResult::Success);
+        GAS_CHECK(HitOrigin());
+        Step(1.45f);
+        GAS_CHECK(Gauge->GetSpirit()==20 && std::abs(Health[0]->GetHealth()-80.2f)<.01f);
+        Foresight->Instance->CancelAbility();
+        // Two confirmed victims share one reward. No damage at blade contact.
+        auto* DrawSpec=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Draw"));
+        for(int Mode : {0,1,2}) {
+            const bool Protected=Mode==1;
+            Pawn->SetActorTransform(Start);
+            Gauge->SetSpirit(20);
+            Gauge->SetSpiritLevel(0);
+            const auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
+            for(int j=0;j<3;++j) {
+                Health[j]->SetMaxHealth(500);
+                Health[j]->SetHealth(500);
+                if(Protected) UAbilitySystemComponent::Find(Targets[j])->AddLooseGameplayTag(Guard);
+            }
+            Miss.Variant=155;
+            GAS_CHECK(ASC->TryActivateAbility(DrawSpec->Handle,&Miss)==EAbilityActivationResult::Success);
+            auto Incoming=ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+            Incoming.SetSetByCallerMagnitude(TAG_Data_Damage,10);
+            const float Before=Gauge->GetHealth();
+            if (Mode==2) {
+                auto Far=Start;
+                Far.mLocation.y+=60;
+                Pawn->SetActorTransform(Far);
+                Step(21.f/60);
+                GAS_CHECK(static_cast<GA_YadoDraw*>(DrawSpec->Instance.get())->HitWindows().Contacts==0);
+                GAS_CHECK(Pawn->Stance()->View().ParryOpen);
+                Pawn->SetActorTransform(Start);
+            }
+            if (Mode==0) {
+                Step(17.91f/60);
+                const auto Body=Pawn->GetActorTransform();
+                auto Away=Body;
+                Away.mLocation.y+=4;
+                Pawn->SetActorTransform(Away);
+                EnemyBox->SetTransform(Start);
+                GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
+                Pawn->SetActorTransform(Body);
+                EnemyBox->SetTransform(Body);
+                GAS_CHECK((Melee->*MeleeAccess::Hit())(""));
+                GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
+            } else ASC->ApplyGameplayEffectSpecToSelf(Incoming);
+            GAS_CHECK(Gauge->GetHealth()==Before && Gauge->GetSpiritLevel()==1);
+            auto* Draw=static_cast<GA_YadoDraw*>(DrawSpec->Instance.get());
+            for(int n=0;n<60 && !Draw->HitWindows().Contacts;++n) Step(1.f/120);
+            GAS_CHECK(Draw->HitWindows().Contacts==2);
+            Step(.98f);
+            GAS_CHECK(Health[0]->GetHealth()==500 && Gauge->GetSpirit()==20);
+            for(int n=1;n<=6;++n) {
+                Step(n==1?.03f:.12f);
+                for(int j=0;j<2;++j)
+                    GAS_CHECK(std::abs(Health[j]->GetHealth()-(Protected?500.f:500.f-n*42.f*1.1f))<.01f);
+                GAS_CHECK(Gauge->GetSpirit()==(Protected?20:50));
+            }
+            Step(.5f);
+            GAS_CHECK(Health[2]->GetHealth()==500);
+            GAS_CHECK(std::abs(Health[0]->GetHealth()-(Protected?500.f:222.8f))<.01f);
+            Draw->CancelAbility();
+            for(int j=0;j<3;++j) {
+                if(Protected) UAbilitySystemComponent::Find(Targets[j])->RemoveLooseGameplayTag(Guard);
+                Health[j]->SetMaxHealth(100);
+                Health[j]->SetHealth(100);
+            }
+        }
+        std::puts("[GAS] Iai PASS delayed six hits, two targets, one reward, protected target");
+        Pawn->SetActorTransform(Start);
+        Gauge->SetSpiritLevel(0);
+        Miss.Variant=155;
+        GAS_CHECK(ASC->TryActivateAbility(DrawSpec->Handle,&Miss)==EAbilityActivationResult::Success);
+        Step(20.f/60);
+        GAS_CHECK(Health[0]->GetHealth()==84 && Pawn->Stance()->View().ParryOpen);
+        const auto BeforeBodyHit=Gauge->GetHealth();
+        const auto BeforeBodySpirit=Gauge->GetSpirit();
+        auto BodyHit=ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+        BodyHit.SetSetByCallerMagnitude(TAG_Data_Damage,10);
+        EnemyASC->ApplyGameplayEffectSpecToTarget(BodyHit,ASC);
+        GAS_CHECK(Gauge->GetHealth()==BeforeBodyHit && Pawn->Stance()->View().CounterEmpowered);
+        GAS_CHECK(!Pawn->Stance()->TryDefend());
+        Step(2.f);
+        GAS_CHECK(Health[0]->GetHealth()==84 && Health[1]->GetHealth()==84);
+        GAS_CHECK(Gauge->GetSpiritLevel()==1 && Gauge->GetSpirit()==BeforeBodySpirit);
+        DrawSpec->Instance->CancelAbility();
+        // A missed Iai keeps the immediate color reward but grants no hit bonus.
+        for (int Frame : {16,21,23}) {
+            auto Far=Start;
+            Far.mLocation.y+=60;
+            Pawn->SetActorTransform(Far);
+            Gauge->SetSpirit(0);
+            Gauge->SetSpiritLevel(0);
+            for(auto* H:Health) H->SetHealth(100);
+            auto* Draw=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Draw"));
+            Miss.Variant=155;
+            GAS_CHECK(ASC->TryActivateAbility(Draw->Handle,&Miss)==EAbilityActivationResult::Success);
+            Step(Frame/60.f);
+            GAS_CHECK(Pawn->Stance()->TryDefend()==(Frame<22));
+            GAS_CHECK(!Pawn->Stance()->TryDefend());
+            Step(1.3f);
+            GAS_CHECK(Gauge->GetSpirit()==0 && Gauge->GetSpiritLevel()==(Frame<22?1:0));
+            for(auto* H:Health) GAS_CHECK(H->GetHealth()==100);
+            Draw->Instance->CancelAbility();
+        }
+        Pawn->SetActorTransform(Start);
+        std::puts("[GAS] Iai PASS early, late, duplicate guard and missed slash");
         Gauge->SetSpirit(SavedGauge);
         Gauge->SetSpiritLevel(SavedLevel);
         Gauge->Loadout=SavedLoadout;

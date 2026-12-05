@@ -280,6 +280,7 @@ void GA_HunterStance::Request(int M) {
 
 void GA_HunterStance::Equip(bool NewHammer) {
     if (NewHammer==Hammer) return;
+    if (auto* Cuts=Echo(); Cuts && Cuts->IsActive()) Cuts->CancelAbility();
     Interrupt();
     if (!Player->Hunter.Play(1,NewHammer)) { Log("missing equipment assets"); return; }
     auto* PC=Player->GetWorld()->GetFirstPlayerController();
@@ -476,15 +477,12 @@ void GA_HunterStance::React() {
 }
 UHunterVfx* GA_HunterStance::Effects() const { return Visual.Get(); }
 GA_HunterStance::FCueSnapshot GA_HunterStance::CueSnapshot() const {
-    return {Move,HunterEffects::Level(*Asc.Get()),EchoContact,Active?Active->HitWindows().Begins:0,Hammer,Countered(),ContactNormal,ContactAxis};
+    return {EchoContact?EchoMotion:Move,HunterEffects::Level(*Asc.Get()),EchoContact,Active?Active->HitWindows().Begins:0,Hammer,Countered(),ContactNormal,ContactAxis};
 }
 void GA_HunterStance::Contact(FVector Point,FVector Normal,FVector Direction,int Echo,bool ViaEffect) {
     ContactNormal=Normal;
     ContactAxis=Direction;
     EchoContact=Echo;
-    // Contacts counts unique victims across the phase, before this callback.
-    if (!Echo && Move==155 && Active && Active->HitWindows().Contacts==1)
-        HunterEffects::Cue(*Asc.Get(),"Hunter.IaiCut",Point);
     if (ViaEffect) {
         auto Contact=Asc->MakeOutgoingSpec(GE_HunterBladeContact::StaticClass());
         Contact.bHasHitLocation=true;
@@ -567,7 +565,12 @@ void GA_HunterStance::Tick(float Dt) {
         Pose.Sample(Age,false);
         return;
     }
-    if (Active) { Active->Advance(*this, Dt); return; }
+    if (Active) {
+        Active->Advance(*this, Dt);
+        // New contacts already include the remaining substeps of this frame.
+        if (auto* Cuts=Echo(); Cuts && Cuts->IsActive()) Cuts->Tick(*this,0.f);
+        return;
+    }
     auto Velocity = Player->GetCharacterMovement()->GetVelocity();
     float Speed = std::hypot(Velocity.x,Velocity.y);
     int Desired = Speed > .15f ? 4 : 1;
