@@ -14,6 +14,9 @@ namespace Engine {
 	public:
 		bool Init(ACharacter& Character);
 		bool Play(int Motion, bool Hammer = false);
+		void PlayGrabbedPose();
+		void TickGrabbedPose(float DeltaTime);
+		void EndGrabbedPose();
 		bool BeginGroundDeath();
 		bool TickGroundDeath(float Dt);
 		void EndGroundDeath();
@@ -28,6 +31,7 @@ namespace Engine {
 		static Core::FString AssetFolder();
 
 	private:
+		static constexpr int GrabbedMotion = -2;
 		void PlaceDeathProp(int Index, const char* Name);
 		bool mGroundDeath{}, mDeathReady{};
 		double mDeathFrame{};

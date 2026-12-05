@@ -205,8 +205,14 @@ namespace Engine {
 		Hunter.TickPreview(DeltaTime);
 		if (mRecoveringFromGrab && GetCharacterMovement()->IsMovingOnGround()) {
 			mRecoveringFromGrab = false;
+			const UAbilitySystemComponent* AbilitySystem = UAbilitySystemComponent::Find(this);
+			if (AbilitySystem != nullptr && AbilitySystem->HasMatchingGameplayTag(TAG_State_Dead)) {
+				Hunter.BeginGroundDeath();
+			}
 		}
-		if (!mGrabbed && !mRecoveringFromGrab) {
+		if (mGrabbed) {
+			Hunter.TickGrabbedPose(DeltaTime);
+		} else if (!mRecoveringFromGrab) {
 			if (GA_HunterStance* Ability = Stance()) Ability->Tick(DeltaTime);
 		}
 	}
@@ -237,6 +243,7 @@ namespace Engine {
 		}
 		mGrabbed = false;
 		mRecoveringFromGrab = true;
+		Hunter.EndGrabbedPose();
 		GetCapsuleComponent()->SetCollisionEnabled(mGrabCapsuleCollision);
 		GetMesh()->SetApplyRootMotionToActor(mGrabRootMotion);
 		GetCharacterMovement()->SetMovementMode(EMovementMode::Falling);
