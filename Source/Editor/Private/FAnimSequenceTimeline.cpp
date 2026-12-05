@@ -218,9 +218,9 @@ bool FAnimSequenceTimeline::Draw(Viewer::FAnimationViewerContent& Preview, Asset
 
     if (ImGui::BeginChild("##AnimationTimeline", {0.0f, Height}, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         const float BarHeight{ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y + ImGui::GetStyle().ItemSpacing.y};
-        const float TimeAreaHeight{ std::max(ImGui::GetContentRegionAvail().y - BarHeight - ImGui::GetFrameHeightWithSpacing(), 1.0f) };
-        Changed = DrawTimeArea(Preview, Sequence, TimeAreaHeight, CanEdit, Error);
-        Changed |= DrawNotifyControls(Sequence, Preview.GetPosition(), CanEdit, Error);
+        Changed = DrawNotifyControls(Sequence, Preview.GetPosition(), CanEdit, Error);
+        const float TimeAreaHeight{std::max(ImGui::GetContentRegionAvail().y - BarHeight - ImGui::GetStyle().ItemSpacing.y, 1.0f)};
+        Changed |= DrawTimeArea(Preview, Sequence, TimeAreaHeight, CanEdit, Error);
         DrawTransportBar(Preview, Sequence);
     }
 
@@ -455,28 +455,39 @@ bool FAnimSequenceTimeline::DrawNotifyControls(Asset::UAnimSequence& Sequence, d
         if (ImGui::BeginCombo("State Class", Notify.mStateClass.empty() ? "Gameplay event" : Notify.mStateClass.c_str())) {
             if (ImGui::Selectable("Gameplay event", Notify.mStateClass.empty())) {
                 Notify.mStateClass.clear();
+                Notify.mHitComponentName.clear();
                 Changed |= CommitNotify(Sequence, Notify, true, Error);
             }
             for (const CoreUObject::UClass* Class : CoreUObject::FReflectionRegistry::GetDerivedClasses(Engine::UAnimNotifyState::StaticClass())) {
                 if (Class->CanCreate() && ImGui::Selectable(Class->GetName().c_str(), Notify.mStateClass == Class->GetName())) {
                     Notify.mStateClass = Class->GetName();
+                    Notify.mHitComponentName.clear();
                     Changed |= CommitNotify(Sequence, Notify, true, Error);
                 }
             }
             ImGui::EndCombo();
         }
 
-        if (Notify.mStateClass == Engine::UAnimNotifyState_MeleeHit::StaticClass()->GetName()) {
+        const bool IsMeleeHit = Notify.mStateClass == Engine::UAnimNotifyState_MeleeHit::StaticClass()->GetName();
+        if (IsMeleeHit || Notify.mStateClass == Engine::UAnimNotifyState_Grab::StaticClass()->GetName()) {
+            ImGui::PushID(mSelectedNotify);
             Core::FString AbilityTag = Notify.mSourceAbilityTag;
             ImGui::SetNextItemWidth(340.0f);
-            ImGui::PushID(mSelectedNotify);
-            if (ImGui::InputText("Source Ability Tag", &AbilityTag, ImGuiInputTextFlags_EnterReturnsTrue)) {
+            if (IsMeleeHit && ImGui::InputText("Source Ability Tag", &AbilityTag, ImGuiInputTextFlags_EnterReturnsTrue)) {
                 if (AbilityTag.empty() || Engine::FGameplayTag::Find(AbilityTag).IsValid()) {
                     Notify.mSourceAbilityTag = std::move(AbilityTag);
                     Changed |= CommitNotify(Sequence, Notify, true, Error);
                 } else {
                     Error = "Unknown gameplay tag: " + AbilityTag;
                 }
+            }
+
+            Core::FString HitComponentName = Notify.mHitComponentName.empty() ? "WeaponOverlapBox" : Notify.mHitComponentName;
+            const float LabelWidth = ImGui::CalcTextSize("Hit Component").x + ImGui::GetStyle().ItemInnerSpacing.x;
+            ImGui::SetNextItemWidth(std::clamp(ImGui::GetContentRegionAvail().x - LabelWidth, 1.0f, 340.0f));
+            if (ImGui::InputText("Hit Component", &HitComponentName, ImGuiInputTextFlags_EnterReturnsTrue)) {
+                Notify.mHitComponentName = HitComponentName == "WeaponOverlapBox" ? Core::FString{} : std::move(HitComponentName);
+                Changed |= CommitNotify(Sequence, Notify, true, Error);
             }
             ImGui::PopID();
         }

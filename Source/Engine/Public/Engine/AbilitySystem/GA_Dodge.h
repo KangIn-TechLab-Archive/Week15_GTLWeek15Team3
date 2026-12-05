@@ -15,7 +15,7 @@ namespace Engine {
     public:
         GA_Dodge();
         void RecordDamage(float Damage);
-        bool TryActivateForCombo();
+        bool TryActivateForCombo(bool SideOnly = false);
         EAbilityActivationResult CanActivateAbility() const override;
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
 
@@ -30,6 +30,7 @@ namespace Engine {
         std::deque<FDamageSample> mRecentDamage;
         float mReadyAt = 0.0f;
         bool mComboActivationRequested = false;
+        bool mSideDodgeRequested = false;
     };
 
 }

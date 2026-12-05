@@ -37,6 +37,7 @@ namespace Engine {
 
     private:
         friend class UAnimNotifyState_LockStumble;
+        friend class UAnimNotifyState_TrackTarget;
         void PlayHitReaction(Engine::UAbilitySystemComponent& AbilitySystem);
         void UpdateFacingTowardsTarget(float DeltaTime, float YawRate);
 
@@ -60,16 +61,22 @@ namespace Engine {
 
         float mNextDodgeCheckTime = 0.0f;
         bool mBehaviorPausedForDodge = false;
+        bool mDodgeCompleted = false;
+        bool mSideDodgeAfterStumble = false;
         bool mDeathStarted = false;
+        Int32 mStumbleInterruptedAttacks = 0;
+        bool mBackstepAfterStumble = false;
+        bool mCounterAttackAfterStumble = false;
         bool mHitReactionRequested = false;
+        bool mHitReactionOwnsStunnedTag = false;
         Int32 mStumbleLockCount = 0;
+        Int32 mTrackTargetCount = 0;
         CoreUObject::TObjectRef<Engine::USceneComponent> mWeaponPivot;
         Index_t mWeaponBoneIndex = InvalidIndex;
 
         std::unique_ptr<Asset::UBehaviorTree> mInitialTree;
         std::unique_ptr<Asset::UBTComposite_Selector> mCombatSelector;
         std::unique_ptr<Engine::UBTTask_ActivateAbility> mWaterfowlDance;
-        std::unique_ptr<Engine::UBTTask_ActivateAbility> mApproach;
         std::unique_ptr<Asset::UBTComposite_Sequence> mInitialSequence;
         std::unique_ptr<Engine::UBTTask_Strafe> mInitialStrafe;
         std::unique_ptr<Engine::UBTTask_MoveTo> mInitialMoveTo;
@@ -78,6 +85,15 @@ namespace Engine {
 
     UCLASS()
     class UAnimNotifyState_LockStumble : public UAnimNotifyState {
+        GENERATED_BODY()
+
+    public:
+        void NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double Duration) override;
+        void NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name) override;
+    };
+
+    UCLASS()
+    class UAnimNotifyState_TrackTarget : public UAnimNotifyState {
         GENERATED_BODY()
 
     public:

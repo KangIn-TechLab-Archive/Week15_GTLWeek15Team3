@@ -25,6 +25,11 @@ namespace Engine {
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_HitWindow_Tick, "Character.Event.Attack.HitWindow.Tick");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_HitWindow_End, "Character.Event.Attack.HitWindow.End");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_End, "Character.Event.Attack.End");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Check, "Character.Event.Grab.Check");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Lift, "Character.Event.Grab.Lift");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Impact, "Character.Event.Grab.Impact");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Release, "Character.Event.Grab.Release");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_CheckCombo, "CheckCombo");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Backstep_End, "Character.Event.Backstep.End");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Ability_Dodge, "Character.Ability.Dodge");
     DEFINE_GAMEPLAY_TAG(TAG_Character_State_Dodging, "Character.State.Dodging");
