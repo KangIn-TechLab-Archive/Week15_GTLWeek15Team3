@@ -70,9 +70,12 @@ namespace Engine {
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, Stamina)
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, Spirit)
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, SpiritLevel)
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, MaxFlaskCharges)
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, FlaskCharges)
         void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
         void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const override;
         void PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) override;
+        void PostAttributeChange(const FGameplayAttribute& Attribute, float Previous, float Value) override;
     private:
         UPROPERTY(Transient)
         FGameplayAttributeData mMaxStamina{100.f};
@@ -82,6 +85,10 @@ namespace Engine {
         FGameplayAttributeData mSpirit{0.f};
         UPROPERTY(Transient)
         FGameplayAttributeData mSpiritLevel{0.f};
+        UPROPERTY(Transient)
+        FGameplayAttributeData mMaxFlaskCharges{3.f};
+        UPROPERTY(Transient)
+        FGameplayAttributeData mFlaskCharges{3.f};
     };
 
     UCLASS()
@@ -97,6 +104,13 @@ namespace Engine {
         GENERATED_BODY()
     public:
         GE_HunterEvadeCost();
+    };
+
+    UCLASS()
+    class GE_HunterHealingFlask final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterHealingFlask();
     };
 
     UCLASS()
@@ -168,6 +182,7 @@ namespace Engine {
     namespace HunterEffects {
         void AddHeadStrike(UAbilitySystemComponent& Source,UAbilitySystemComponent& Target);
         bool Init(UAbilitySystemComponent& ASC);
+        bool TryUseHealingFlask(UAbilitySystemComponent& ASC);
         float Spirit(const UAbilitySystemComponent& ASC);
         int Level(const UAbilitySystemComponent& ASC);
         void Change(UAbilitySystemComponent& ASC, float GaugeDelta, int LevelDelta = 0);

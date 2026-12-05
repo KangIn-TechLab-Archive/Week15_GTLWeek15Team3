@@ -21,6 +21,7 @@ namespace Engine {
         DEFINE_LOG_CATEGORY_STATIC(LogHunterCue, Log, All);
         DEFINE_GAMEPLAY_TAG(SpiritDelta, "Data.Hunter.Spirit");
         DEFINE_GAMEPLAY_TAG(SpiritLevelDelta, "Data.Hunter.SpiritLevel");
+        DEFINE_GAMEPLAY_TAG(FlaskHealing, "Data.Hunter.FlaskHealing");
         DEFINE_GAMEPLAY_TAG(SwingTag, "GameplayCue.Hunter.Swing");
         DEFINE_GAMEPLAY_TAG(SpiritSwingTag, "GameplayCue.Hunter.SpiritSwing");
         DEFINE_GAMEPLAY_TAG(SheatheTag, "GameplayCue.Hunter.Sheathe");
@@ -35,10 +36,18 @@ namespace Engine {
         if (Attribute == GetStaminaAttribute()) Value = std::clamp(Value, 0.f, GetMaxStamina());
         if (Attribute == GetSpiritAttribute()) Value = std::clamp(Value, 0.f, 100.f);
         if (Attribute == GetSpiritLevelAttribute()) Value = std::round(std::clamp(Value, 0.f, 3.f));
+        if (Attribute == GetMaxFlaskChargesAttribute()) Value = std::max(0.f, std::floor(Value));
+        if (Attribute == GetFlaskChargesAttribute()) Value = std::clamp(std::floor(Value), 0.f, GetMaxFlaskCharges());
     }
 
     void UHunterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) {
         PreAttributeBaseChange(Attribute, Value);
+    }
+
+    void UHunterAttributeSet::PostAttributeChange(const FGameplayAttribute& Attribute, float, float Value) {
+        if (Attribute == GetMaxFlaskChargesAttribute() && GetFlaskCharges() > Value) {
+            SetFlaskCharges(Value);
+        }
     }
 
     void UHunterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) {
@@ -62,6 +71,14 @@ namespace Engine {
         DurationPolicy = EGameplayEffectDurationType::Instant;
         Modifiers.push_back({UHunterAttributeSet::GetStaminaAttribute(), EGameplayModOp::AddBase,
                              FGameplayEffectMagnitude::Constant(-30.f)});
+    }
+
+    GE_HunterHealingFlask::GE_HunterHealingFlask() {
+        DurationPolicy = EGameplayEffectDurationType::Instant;
+        Modifiers.push_back({UHunterAttributeSet::GetFlaskChargesAttribute(), EGameplayModOp::AddBase,
+                             FGameplayEffectMagnitude::Constant(-1.f)});
+        Modifiers.push_back({UCharacterBaseAttributeSet::GetHealthAttribute(), EGameplayModOp::AddBase,
+                             FGameplayEffectMagnitude::SetByCaller(FlaskHealing)});
     }
 
     GE_HunterStaminaRegenDelay::GE_HunterStaminaRegenDelay() {
@@ -131,6 +148,21 @@ namespace Engine {
     }
 
     namespace HunterEffects {
+        bool TryUseHealingFlask(UAbilitySystemComponent& ASC) {
+            const auto* Stats = ASC.GetAttributeSet<UHunterAttributeSet>();
+            if (!Stats || !ASC.IsPlaying() || Stats->GetFlaskCharges() < 1.f || Stats->GetHealth() <= 0.f ||
+                Stats->GetHealth() >= Stats->GetMaxHealth() || ASC.HasMatchingGameplayTag(TAG_State_Dead) ||
+                ASC.HasMatchingGameplayTag(TAG_Character_State_Dead)) {
+                return false;
+            }
+            constexpr float HealingFraction = .30f;
+            auto Spec = ASC.MakeOutgoingSpec(GE_HunterHealingFlask::StaticClass());
+            Spec.SetSetByCallerMagnitude(FlaskHealing, Stats->GetMaxHealth() * HealingFraction);
+            bool Applied = false;
+            ASC.ApplyGameplayEffectSpecToSelf(Spec, &Applied);
+            return Applied;
+        }
+
         bool Init(UAbilitySystemComponent& ASC) {
             auto* Manager = ASC.GetWorld()->GetSubsystem<UGameplayCueManager>();
             if (!Manager) return false;
