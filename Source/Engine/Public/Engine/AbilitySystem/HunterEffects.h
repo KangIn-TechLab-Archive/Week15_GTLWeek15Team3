@@ -8,6 +8,12 @@
 
 namespace Engine {
     UCLASS()
+    class GE_HunterHitStun final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterHitStun();
+    };
+    UCLASS()
     class GE_YadoSpiritRegen final : public UGameplayEffect {
         GENERATED_BODY()
     public:
@@ -30,6 +36,12 @@ namespace Engine {
         GENERATED_BODY()
     public:
         GE_ForesightWindow();
+    };
+    UCLASS()
+    class GE_HunterHitProtection final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterHitProtection();
     };
     UCLASS()
     class GE_HunterEvadeWindow final : public UGameplayEffect {
@@ -77,6 +89,7 @@ namespace Engine {
         void PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) override;
         void PostAttributeChange(const FGameplayAttribute& Attribute, float Previous, float Value) override;
     private:
+        bool ResolvingDamage = false;
         UPROPERTY(Transient)
         FGameplayAttributeData mMaxStamina{100.f};
         UPROPERTY(Transient)

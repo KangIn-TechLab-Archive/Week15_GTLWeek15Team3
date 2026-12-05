@@ -3,8 +3,11 @@
 #include "Engine/AbilitySystem/GameplayTags.h"
 
 namespace Engine {
+    DEFINE_GAMEPLAY_TAG(TAG_Hunter_HitProtected, "State.Hunter.HitProtected");
+
     GE_CharacterBase_DecreaseHealth::GE_CharacterBase_DecreaseHealth() {
         DurationPolicy = EGameplayEffectDurationType::Instant;
+        ApplicationTagRequirements.IgnoreTags.AddTag(TAG_Hunter_HitProtected);
         Modifiers.push_back({UCharacterBaseAttributeSet::GetDamageAttribute(), EGameplayModOp::AddBase,
                              FGameplayEffectMagnitude::SetByCaller(TAG_Data_Damage)});
     }

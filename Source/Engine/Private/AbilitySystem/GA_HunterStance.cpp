@@ -116,12 +116,21 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
     Quick=Loadout.Quick;
     ColorTime=Loadout.ColorTime;
     if (Loadout.Hammer) Equip(true);
+    HitStunListener = S->RegisterGameplayTagEvent(TAG_Character_State_Stunned).Add(
+        [this](const FGameplayTag&, Int32 Count) {
+            if (!Ready() || Asc->HasMatchingGameplayTag(TAG_State_Dead)) return;
+            if (Count > 0) React();
+            else Log("recover");
+        });
+    DeathListener = S->RegisterGameplayTagEvent(TAG_State_Dead).Add(
+        [this](const FGameplayTag&, Int32 Count) { if (Count > 0) React(); });
+    if (S->HasMatchingGameplayTag(TAG_State_Dead) || S->HasMatchingGameplayTag(TAG_Character_State_Stunned)) React();
     Log("equipped");
     return true;
 }
 bool GA_HunterStance::Ready() const { return Player && Asc.Get() && !Skills.empty(); }
 bool GA_HunterStance::Blocked() const {
-    return Reacting || Unfocused || Asc->HasMatchingGameplayTag(TAG_State_Dead) ||
+    return Unfocused || Asc->HasMatchingGameplayTag(TAG_State_Dead) ||
         Asc->HasMatchingGameplayTag(TAG_Character_State_Dead) || Asc->HasMatchingGameplayTag(TAG_Character_State_Stunned);
 }
 bool GA_HunterStance::Locked() const { return Ready() && ((Active && Move!=Charging) || Blocked()); }
@@ -155,6 +164,8 @@ void GA_HunterStance::Interrupt() {
 void GA_HunterStance::Stop() {
     ClearRegen();
     if (!Ready()) return;
+    Asc->RegisterGameplayTagEvent(TAG_Character_State_Stunned).Remove(HitStunListener);
+    Asc->RegisterGameplayTagEvent(TAG_State_Dead).Remove(DeathListener);
     Interrupt();
     if (Hammer) {
         Equip(false);
@@ -407,7 +418,6 @@ bool GA_HunterStance::TryDefend() {
 void GA_HunterStance::React() {
     if (!Ready()) return;
     Interrupt();
-    Reacting = true;
     Age = 0;
     Locomotion = 0;
     if (Asc->HasMatchingGameplayTag(TAG_State_Dead)) {
@@ -486,7 +496,6 @@ void GA_HunterStance::Tick(float Dt) {
         if (Dead || S.HasMatchingGameplayTag(TAG_Character_State_Dead)) Cuts->CancelAbility();
         else Cuts->Tick(*this, Dt);
     }
-    if (Dead && !Reacting) React();
     if (Blocked()) Interrupt();
     if (ColorTime>0 && (ColorTime-=Dt)<=0) {
         HunterEffects::Change(S,0,-1);
@@ -496,12 +505,10 @@ void GA_HunterStance::Tick(float Dt) {
     auto& Saved=S.GetAttributeSet<UHunterAttributeSet>()->Loadout;
     Saved.ColorTime=ColorTime;
     if (Move==Charging) { Active->ChargeTick(*this, Dt); return; }
-    if (Reacting) {
+    if (Dead || S.HasMatchingGameplayTag(TAG_Character_State_Stunned)) {
         Age = std::min(Age+Dt,Pose.Length());
         Pose.Sample(Age,false);
-        if (Dead || Age < std::min(.45f,Pose.Length())) return;
-        Reacting=false;
-        Log("recover");
+        return;
     }
     if (Active) { Active->Advance(*this, Dt); return; }
     auto Velocity = Player->GetCharacterMovement()->GetVelocity();
@@ -524,7 +531,7 @@ Core::FString GA_HunterStance::Status() const {
     constexpr const char* Colors[]{"None","White","Yellow","Red"};
     auto* Info = Attack(Move);
     const char* Hint = S.HasMatchingGameplayTag(TAG_State_Dead) ? "DEAD" :
-        Reacting ? "HURT" : Move==152 ? "DRAW LMB/MB4 (J/K)" : Move==151 ? "Sheathing" :
+        S.HasMatchingGameplayTag(TAG_Character_State_Stunned) ? "HURT" : Move==152 ? "DRAW LMB/MB4 (J/K)" : Move==151 ? "Sheathing" :
         Info && Age*60+.001f>=Info->Link ? "LINK" : !Active ? "Ready" : "";
     auto Result = LastResult;
     if (Counter(Move) && Active && Active->IsActive()) {

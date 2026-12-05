@@ -15,6 +15,7 @@
 #include "Engine/APlayerState.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/GA_HunterStance.h"
 #include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"
 #include "Core/Input.h"
 #include "Engine/AActor.h"
@@ -579,6 +580,8 @@ namespace Engine {
                     Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 20.f);
                     ASC->ApplyGameplayEffectSpecToSelf(Hit);
                     GAS_CHECK(Stats->GetHealth()==75 && Stats->GetDamage()==0);
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(FGameplayTag::Find("State.Hunter.HitProtected")));
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
                     Resources->SetSpirit(42);
                     Original = ASC->FindAbilitySpecByTag(Yado)->Handle;
                 }
@@ -607,6 +610,63 @@ namespace Engine {
                 World->Tick(Core::FTime::FromBase(2.f));
                 GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Demo_Cooldown_Attack_Slash));
                 GAS_CHECK(!Hunter || Resources->GetStamina()==90);
+                const auto Protection = FGameplayTag::Find("State.Hunter.HitProtected");
+                if (Hunter) {
+                    auto Hit = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+                    auto Apply = [&] {
+                        bool Applied = false;
+                        ASC->ApplyGameplayEffectSpecToTarget(Hit, ASC, &Applied);
+                        return Applied;
+                    };
+                    Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 0.f);
+                    Apply();
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(Protection));
+                    Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 10.f);
+                    auto& Changes = ASC->GetGameplayAttributeValueChangeDelegate(Stats->GetHealthAttribute());
+                    GAS_CHECK(ASC->IsAbilityActive(Yado) || Attack());
+                    int Count = 0;
+                    auto Nested = Changes.Add([&](const auto&, float, float) { if (++Count == 1) Apply(); });
+                    GAS_CHECK(Apply());
+                    Changes.Remove(Nested);
+                    GAS_CHECK(!ASC->IsAbilityActive(Yado));
+                    int DamageWrites = 0;
+                    auto& DamageChanges = ASC->GetGameplayAttributeValueChangeDelegate(Stats->GetDamageAttribute());
+                    auto Watch = DamageChanges.Add([&](const auto&, float, float) { ++DamageWrites; });
+                    GAS_CHECK(!Apply());
+                    GAS_CHECK(Count == 1 && Stats->GetHealth() == 65 && ASC->GetTagCount(Protection) == 1);
+                    auto* Stance = static_cast<ATestCharacter*>(First)->Stance();
+                    GAS_CHECK(Stance && Stance->Locked() && ASC->GetTagCount(TAG_Character_State_Stunned) == 1);
+                    const auto Stun = ASC->MakeOutgoingSpec(GE_HunterHitStun::StaticClass());
+                    GAS_CHECK(Stun.IsValid() && Stun.Def->GrantedTags.HasTagExact(TAG_Character_State_Stunned));
+                    GAS_CHECK(Stance->IsActive());
+                    World->Tick(Core::FTime::FromBase(.44f));
+                    GAS_CHECK(!Apply());
+                    GAS_CHECK(Stance->Locked() && ASC->GetTagCount(TAG_Character_State_Stunned) == 1);
+                    World->Tick(Core::FTime::FromBase(.01f));
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned) && !Stance->Locked());
+                    GAS_CHECK(ASC->HasMatchingGameplayTag(Protection));
+                    World->Tick(Core::FTime::FromBase(.54f));
+                    Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 100.f);
+                    GAS_CHECK(!Apply() && DamageWrites == 0);
+                    GAS_CHECK(Stats->GetHealth() == 65 && Stats->GetDamage() == 0);
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
+                    GAS_CHECK(ASC->GetTagCount(Protection) == 1);
+                    World->Tick(Core::FTime::FromBase(.01f));
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(Protection));
+                    Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 10.f);
+                    GAS_CHECK(Apply() && DamageWrites > 0);
+                    DamageChanges.Remove(Watch);
+                    GAS_CHECK(Stats->GetHealth() == 55);
+                    GAS_CHECK(Stance->Locked() && ASC->GetTagCount(TAG_Character_State_Stunned) == 1);
+                    World->Tick(Core::FTime::FromBase(1.01f));
+                    GAS_CHECK(Apply());
+                    GAS_CHECK(Stats->GetHealth() == 45);
+                    World->Tick(Core::FTime::FromBase(1.f));
+                    Resources->SetStamina(90.f);
+                    std::puts("[GAS] Hunter hit stun PASS lock, .44/.45, protected recovery, re-hit");
+                    std::puts("[GAS] Hunter hit protection PASS nested, same tick, .99/1/1.01");
+                }
                 auto Damage = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
                 Damage.SetSetByCallerMagnitude(TAG_Data_Damage, 100.f);
                 bool AvatarDeath = false;
@@ -617,6 +677,8 @@ namespace Engine {
                 ASC->ApplyGameplayEffectSpecToSelf(Damage);
                 Events.Remove(Listener);
                 GAS_CHECK(AvatarDeath);
+                GAS_CHECK(!Hunter || !ASC->HasMatchingGameplayTag(Protection));
+                GAS_CHECK(!Hunter || !ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
             }
             GAS_CHECK(Session.CapturePlayerState(*State));
             World->EndPlay();

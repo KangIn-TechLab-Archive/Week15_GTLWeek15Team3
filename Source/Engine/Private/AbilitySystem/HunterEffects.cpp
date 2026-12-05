@@ -1,4 +1,5 @@
 #include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
 
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
@@ -59,12 +60,39 @@ namespace Engine {
         // Consume before dispatching defense effects: their callbacks may deal damage too.
         const float Incoming = GetDamage();
         InitDamage(0.f);
-        if (Pawn && Pawn->Stance() && Pawn->Stance()->TryDefend()) return;
+        // Other effects writing Damage may omit the common GE's application requirement.
+        if (ResolvingDamage || Data.Target.HasMatchingGameplayTag(TAG_Hunter_HitProtected)) return;
+        // Defense and health callbacks can submit another hit before protection starts.
+        ResolvingDamage = true;
+        if (Pawn && Pawn->Stance() && Pawn->Stance()->TryDefend()) {
+            ResolvingDamage = false;
+            return;
+        }
         InitDamage(Incoming);
         const float Before = GetHealth();
         UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
-        if (Pawn && Data.Target.IsPlaying() && Data.Target.GetAvatarActor() == Pawn &&
-            Pawn->Stance() && GetHealth() < Before) Pawn->Stance()->React();
+        if (Data.Target.IsPlaying() && GetHealth() < Before && GetHealth() > 0.f &&
+            !Data.Target.HasMatchingGameplayTag(TAG_State_Dead)) {
+            Data.Target.ApplyGameplayEffectSpecToSelf(
+                Data.Target.MakeOutgoingSpec(GE_HunterHitProtection::StaticClass()));
+            if (Data.Target.IsPlaying() && !Data.Target.HasMatchingGameplayTag(TAG_State_Dead)) {
+                Data.Target.ApplyGameplayEffectSpecToSelf(
+                    Data.Target.MakeOutgoingSpec(GE_HunterHitStun::StaticClass()));
+            }
+        }
+        ResolvingDamage = false;
+    }
+
+    GE_HunterHitStun::GE_HunterHitStun() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(.45f);
+        GrantedTags.AddTag(TAG_Character_State_Stunned);
+    }
+
+    GE_HunterHitProtection::GE_HunterHitProtection() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(1.f);
+        GrantedTags.AddTag(TAG_Hunter_HitProtected);
     }
 
     GE_HunterEvadeCost::GE_HunterEvadeCost() {

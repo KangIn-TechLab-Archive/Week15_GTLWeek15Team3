@@ -64,7 +64,6 @@ namespace Engine {
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
         void Tick(float Dt);
         bool TryDefend();
-        void React();
         void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0);
         UHunterVfx* Effects() const;
         struct FCueSnapshot {
@@ -115,7 +114,9 @@ namespace Engine {
         FActiveGameplayEffectHandle RegenEffect;
         void ClearRegen();
         void ClearDefense();
-        bool Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
+        void React();
+        CoreUObject::FDelegateHandle HitStunListener{}, DeathListener{};
+        bool Landed{}, Unfocused{}, ReceivedInput{};
         ECombatAction Buffered{};
         FVector Aim{};
         float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};
