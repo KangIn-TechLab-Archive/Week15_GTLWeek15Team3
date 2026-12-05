@@ -155,6 +155,10 @@ namespace Engine {
          */
         bool SetActorTransform(const FTransform& Transform);
         virtual void ConstrainRootMotionTransform(FTransform&) const {}
+        /**
+         * @brief 게임 규칙으로 보정된 루트 모션의 월드 변환 적용. 기본 액터는 루트에 직접 적용하며 이동 충돌을 소유한 액터에서 재정의
+         */
+        virtual void ApplyRootMotionTransform(const FTransform& Transform) { SetActorTransform(Transform); }
         virtual void OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent&) {}
 
         /**

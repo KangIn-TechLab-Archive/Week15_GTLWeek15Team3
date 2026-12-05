@@ -19,6 +19,7 @@
 #include "Engine/AI/UBTTask_Strafe.h"
 #include "Engine/Animation/FAnimNode_StateMachine.h"
 #include "Engine/Animation/UAnimInstance.h"
+#include "Engine/Collision/FHitResult.h"
 #include "Engine/Component/UBehaviorTreeComponent.h"
 #include "Engine/Component/UBlackboardComponent.h"
 #include "Engine/Component/UPathFollowingComponent.h"
@@ -493,6 +494,23 @@ namespace Engine {
         const float Advance = Move.Dot(Direction);
         const float AllowedAdvance = std::max(Distance - StopDistance, 0.0f);
         Transform.mLocation -= Direction * std::max(Advance - AllowedAdvance, 0.0f);
+    }
+
+    void AEnemyCharacter::ApplyRootMotionTransform(const FTransform& Transform) {
+        Engine::UCharacterMovementComponent* Movement = GetCharacterMovement();
+        if (Movement == nullptr || Movement->GetUpdatedComponent() != GetRootComponent()) {
+            AActor::ApplyRootMotionTransform(Transform);
+            return;
+        }
+
+        // 공격의 목표 거리 보정이 끝난 실제 변위로 루트 캡슐 전체를 스윕. 후방 회피와 큰 프레임 변위에도 같은 벽 판정 적용
+        const FVector Delta = Transform.mLocation - GetActorLocation();
+        Engine::FHitResult Hit{};
+        Movement->SafeMoveUpdatedComponent(Delta, Transform.mRotation, true, Hit);
+        if (Hit.mBlockingHit) {
+            // 비스듬히 닿은 뒤 남은 이동은 벽을 따라 다시 스윕. 이음새 반대편으로 좌표를 덮어쓰는 이동 방지
+            Movement->SlideAlongSurface(Delta, Hit);
+        }
     }
 
     void AEnemyCharacter::UpdateFacingTowardsTarget(float DeltaTime, float YawRate) {
