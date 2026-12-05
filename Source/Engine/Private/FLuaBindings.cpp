@@ -746,6 +746,9 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 	World["OpenScene"] = [this](const Core::FString& ScenePath) {
 		return mWorld.OpenScene(ScenePath);
 	};
+	World["EndPlay"] = [this]() {
+		mWorld.EndPlay();
+	};
 	World["RequestLevelTransition"] = [this](const Core::FString& TargetScenePath, sol::optional<Core::FString> TargetTag) {
 		return mWorld.RequestLevelTransition(TargetScenePath, TargetTag.value_or(Core::FString{}));
 	};
@@ -803,6 +806,14 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 	// 인게임 HUD 위젯 에셋 제어. 경로는 Content 기준 위젯 에셋, 이름은 위젯 에디터의 노드 이름입니다.
 	// 예: UI.Show("UI/QuarterViewHUD.masset", 10); UI.SetPercent("UI/QuarterViewHUD.masset", "HPBar", 0.8)
 	auto UI{Lua.create_named_table("UI")};
+	UI["SetMenuInputEnabled"] = [this](bool Enabled) {
+		Engine::APlayerController* Controller{mWorld.GetFirstPlayerController()};
+		if (Controller == nullptr) {
+			return false;
+		}
+		Controller->SetInputMode(Enabled ? Engine::EPlayerInputMode::UIOnly : Engine::EPlayerInputMode::GameOnly);
+		return true;
+	};
 	UI["Show"] = [this](const Core::FString& AssetPath, sol::optional<Int32> ZOrder) {
 		Engine::AHUD* Hud{mWorld.EnsureHUD()};
 
@@ -1042,7 +1053,10 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		return GameInstance != nullptr && GameInstance->SetSessionValue(Key, Value);
 	};
 
-    Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Tab", Core::EKey::Tab}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight}});
+    Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Tab", Core::EKey::Tab}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight},
+        {"Up", Core::EKey::Up}, {"Down", Core::EKey::Down}, {"Enter", Core::EKey::Enter}, {"Escape", Core::EKey::Escape},
+        {"GamepadUp", Core::EKey::GamepadUp}, {"GamepadDown", Core::EKey::GamepadDown},
+        {"GamepadA", Core::EKey::GamepadA}, {"GamepadB", Core::EKey::GamepadB}});
 
     // 배경 음악 하나를 틀고 끕니다. 경로는 스크립트처럼 Content 기준입니다. 예: Audio.PlayMusic("Audio/BGM.mp3", 0.8, true, 5) — 5초 지점부터
     auto Audio{Lua.create_named_table("Audio")};

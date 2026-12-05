@@ -11,6 +11,7 @@
 
 #include <windowsx.h>
 #include <dwmapi.h>
+#include <Xinput.h>
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -19,12 +20,33 @@
 #undef IsMinimized
 #undef IsMaximized
 
+#pragma comment(lib, "Xinput.lib")
+
 namespace Platform {
 
     /**
      * @brief 이 파일에서 사용하는 내부 보조 기능과 상태를 묶습니다.
      */
     namespace {
+
+        void PollGamepadMenuButtons(Core::FInput& Input, bool& NeedsRelease) {
+            if (!Input.IsFocused() || Input.LostFocusThisFrame()) {
+                NeedsRelease = true;
+                return;
+            }
+
+            XINPUT_STATE State{};
+            const WORD Buttons{XInputGetState(0, &State) == ERROR_SUCCESS ? State.Gamepad.wButtons : WORD{0}};
+            constexpr WORD MenuMask{XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN};
+            if (NeedsRelease && (Buttons & MenuMask) != 0) return;
+            NeedsRelease = false;
+
+            using Core::EKey;
+            Input.SetKey(EKey::GamepadA, (Buttons & XINPUT_GAMEPAD_A) != 0);
+            Input.SetKey(EKey::GamepadB, (Buttons & XINPUT_GAMEPAD_B) != 0);
+            Input.SetKey(EKey::GamepadUp, (Buttons & XINPUT_GAMEPAD_DPAD_UP) != 0);
+            Input.SetKey(EKey::GamepadDown, (Buttons & XINPUT_GAMEPAD_DPAD_DOWN) != 0);
+        }
 
         /**
          * @brief 마우스 버튼 하나라도 눌렸는지 검사합니다.
@@ -201,6 +223,7 @@ namespace Platform {
             DispatchMessageW(&Message);
         }
 
+        if (mRunning) PollGamepadMenuButtons(mInput, mGamepadNeedsRelease);
         return mRunning;
     }
 
@@ -224,6 +247,7 @@ namespace Platform {
         mMinimumWidth = 0;
         mMinimumHeight = 0;
         mInput = {};
+        mGamepadNeedsRelease = true;
     }
 
     bool FWindowsApplication::CaptureMouse(const RECT& Bounds) {
