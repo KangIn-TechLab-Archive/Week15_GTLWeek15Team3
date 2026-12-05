@@ -200,7 +200,7 @@ void GA_HunterStance::Action(A Button, ECombatEdge Edge, FVector Direction) {
     Aim = Direction;
     if (Button == A::Equip) { Equip(!Hammer); return; }
     if (Button == A::Evade && !Dodge(Move)) {
-        const int Motion = FHunterActionSelector::Evade(Hammer, Player->GetActorTransform().GetRotator().yaw, Direction);
+        const int Motion = Hammer ? 1010 : FHunterActionSelector::Evade(Hammer, Player->GetActorTransform().GetRotator().yaw, Direction);
         Request(Motion);
         return;
     }
@@ -330,15 +330,15 @@ void GA_HunterStance::Follow(FVector Manual) {
     if (D.Length()>.08f) Player->AddMovementInput(D.Normalized(),1.f);
 }
 
-void GA_HunterStance::HandlePointer(const FHunterPointerCommand& Command, FVector Direction) {
-    using K=Core::EKey;
+void GA_HunterStance::HandlePointer(const FHunterPointerCommand& Command) {
     if (Buffered==A::Weapon && (!Command.ChargeHeld || Command.ChargeReleased))
         Buffered=A::None;
     const bool Walk=Command.Walk;
     Point(Player->GetActorLocation()+Cursor,Walk);
     if (Walk) {
-        if (Move==Charging && Command.ChargeReleased) Interrupt();
         Following=true;
+        if (Command.Charge) Action(A::Weapon,ECombatEdge::Press,Cursor);
+        if (Command.ChargeReleased) Action(A::Weapon,ECombatEdge::Release,{});
         Follow({});
         return;
     }
@@ -347,7 +347,7 @@ void GA_HunterStance::HandlePointer(const FHunterPointerCommand& Command, FVecto
     if (!Active && (Command.Spin)) {
         Following=RepeatBasic=false;
         SpinHeld=true;
-        Aim=Direction.LengthSquared()>.01f ? Direction : Cursor;
+        Aim=Cursor;
         Turns=0;
         Request(1111);
         Whirlwind=Move==1111;
@@ -355,22 +355,18 @@ void GA_HunterStance::HandlePointer(const FHunterPointerCommand& Command, FVecto
     }
     if (Whirlwind) {
         if (Command.SpinReleased) SpinHeld=false;
-        Aim=Direction.LengthSquared()>.01f ? Direction : Cursor;
-        if (Command.PrimaryClick || Command.PrimaryKey) Action(A::Primary,ECombatEdge::Press,Aim);
+        Aim=Cursor;
+        if (Command.Primary) Action(A::Primary,ECombatEdge::Press,Aim);
         return;
     }
     if (Command.Charge) Action(A::Weapon,ECombatEdge::Press,Cursor);
     if (Command.ChargeReleased) {
         if (Buffered==A::Weapon) Buffered=A::None;
-        Action(A::Weapon,ECombatEdge::Release,Direction);
+        Action(A::Weapon,ECombatEdge::Release,{});
     }
-    if (!Active && NextBasic==1101 && Command.PrimaryKey && Direction.LengthSquared()>.01f) {
-        Following=RepeatBasic=false;
-        Aim=Direction;
-        Request(1104);
-    } else if (Command.PrimaryKey || Command.PrimaryClick) {
+    if (Command.Primary) {
         Following=false;
-        RepeatBasic=Command.PrimaryClick && (!Active || (Move>=1101 && Move<=1103));
+        RepeatBasic=(!Active || (Move>=1101 && Move<=1103));
         if (RepeatBasic && Active) QueuedSwings=std::min(2,QueuedSwings+1);
         else Action(A::Primary,ECombatEdge::Press,Cursor);
     }
@@ -378,11 +374,7 @@ void GA_HunterStance::HandlePointer(const FHunterPointerCommand& Command, FVecto
         if (QueuedSwings) --QueuedSwings;
         Action(A::Primary,ECombatEdge::Press,Cursor);
     }
-    if (Command.Secondary) {
-        RepeatBasic=Following=false;
-        Action(A::Secondary,ECombatEdge::Press,Cursor);
-    }
-    Follow(Direction);
+    Follow({});
 }
 
 void GA_HunterStance::Upgrade() {

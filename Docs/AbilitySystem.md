@@ -6,6 +6,8 @@
 
 **먼저 F로 검 공격을 해 보자.** 정면 표적을 맞히면 마나와 표적 체력이 줄고 타격음이 난다. 다음으로 Focus와 Recovery를 사용해 공격력과 마나가 바뀌는 과정을 살펴본다. 표적 세 명은 반격하지 않는다.
 
+Player Lab에서 F를 누르면 검 공격이 시작되고, Hit Notify 때 범위 안의 표적이 피해를 받는다. Output Log에서 Mana와 표적 Health를 확인하자. 플레이어의 ASC는 PlayerState가 소유하고, 움직이고 공격하는 Pawn은 Avatar다. 표적 세 명은 각자 로컬 ASC를 쓴다.
+
 ## 씬 열기
 
 ThirdPerson 템플릿으로 만든 프로젝트에서 `Content/Maps/GAS_PlayerLab.masset`을 열고 PIE를 시작한다. 게임 뷰를 클릭하면 WASD로 이동하고 마우스로 시점을 돌릴 수 있다. 숫자는 **키보드 윗줄** 을 사용한다.
@@ -14,7 +16,7 @@ ThirdPerson 템플릿으로 만든 프로젝트에서 `Content/Maps/GAS_PlayerLa
 
 | 안내판 | 조작과 기능 |
 | --- | --- |
-| PLAYER LAB | WASD 이동 / 마우스 시점 / 숫자는 윗줄 / 결과는 Output Log |
+| PLAYER LAB (PlayerState ASC) | WASD 이동 / 마우스 시점 / 숫자는 윗줄 / 결과는 Output Log |
 | 01 검 공격 | [F] 검 공격 / [1] 공격력 강화 / [2] 나를 기절시켜 공격 끊기 |
 | 02 강화와 회복 | [4] Focus 쌓기 / [5] 마나 회복 |
 | 03 수치 관찰 | [3] Modifier 연산 비교 / [0] Base·Current 변화 보기 |
@@ -283,7 +285,7 @@ namespace Engine {
             !Data.Target.HasMatchingGameplayTag(TAG_Demo_State_Dead)) {
             FGameplayEventData Event;
             Event.Instigator = Data.EffectSpec.Instigator;
-            Event.Target = CoreUObject::MakeObjectRef(GetOwningActor());
+            Event.Target = CoreUObject::MakeObjectRef(Data.Target.GetAvatarActor());
             Event.EventMagnitude = Damage;
             Data.Target.HandleGameplayEvent(TAG_Demo_Event_Death, Event);
         }
@@ -424,7 +426,7 @@ Player Lab의 모든 Tag는 `Demo.`로 시작하고 C++ 변수는 `TAG_Demo_`로
 **등록한 Tag를 검 공격에 어떻게 연결할까?**
 
 1. **Ability에 이름 붙이기**　`GA_Demo_MeleeSlash` 생성자에서 `AbilityTags.AddTag(TAG_Demo_Ability_Attack_Melee)`를 호출한다.
-2. **캐릭터에게 부여하기**　`BeginPlay`에서 `ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass())`를 호출한다.
+2. **캐릭터에게 부여하기**　`OnPlayerStateReady`에서 `ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass())`를 호출한다.
 3. **입력에서 요청하기**　F를 누르면 `ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee)`를 호출한다. ASC는 부여받은 Ability 중 이 Tag와 일치하는 것을 찾아 실행을 시도한다.
 
 Tag가 이미 등록돼 있다면 사용하는 cpp에서 `Engine/AbilitySystem/GameplayTags.h`를 include하고 변수를 그대로 쓴다.
@@ -1010,6 +1012,12 @@ namespace Engine {
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
 
     protected:
+        // Start 이후 첫 Hit에서 호출하는 공격별 판정. 알림 구독과 한 동작당 한 번의 실행 보장은 부모, 대상 선택과 적용할 피해 효과는 각 공격의 책임
+        virtual void ApplyMeleeHit();
+        // 타격 순간 공격자의 위치·정면을 기준으로 사거리와 각도 안의 ASC 보유 액터 수집. 몬스터 여부와 최종 타깃 수는 호출부에서 결정
+        Core::TArray<CoreUObject::TObjectRef<AActor>> FindMeleeTargets(float Range, float HalfAngleDegrees) const;
+        // 능력마다 재생을 요청할 애님 그래프 Bool 이름. 기본 베기는 WantsAttack, 필드 잽은 WantsJab 사용
+        Core::FString mAttackVariable{"WantsAttack"};
         float mDamageMultiplier{1.f};
 
     private:
@@ -1019,7 +1027,6 @@ namespace Engine {
         void OnAttackStart(const FGameplayEventData&);
         void OnAttackHit(const FGameplayEventData&);
         void OnAttackEnd(const FGameplayEventData&);
-        Core::TArray<CoreUObject::TObjectRef<AActor>> FindMeleeTargets(float Range, float HalfAngleDegrees) const;
 
         float mRange{1.5f};
         float mHalfAngleDegrees{60.f};
@@ -1069,11 +1076,12 @@ namespace Engine {
         mAttackWindow = Window;
         ListenForGameplayTagChanged(TAG_Demo_State_AttackWindow, EGameplayTagEventType::NewOrRemoved,
                                     &GA_Demo_MeleeSlash::OnAttackWindowChanged);
+        // 그래프에 재생을 요청하기 전에 세 알림을 먼저 구독. 클립은 달라도 시작·타격·종료는 같은 GAS 이벤트로 수신
         ListenForGameplayEvent(TAG_Demo_Event_Attack_Start, &GA_Demo_MeleeSlash::OnAttackStart);
         ListenForGameplayEvent(TAG_Demo_Event_Attack_Hit, &GA_Demo_MeleeSlash::OnAttackHit);
         ListenForGameplayEvent(TAG_Demo_Event_Attack_End, &GA_Demo_MeleeSlash::OnAttackEnd);
-        if (!SetAnimationStateBool("WantsAttack", true)) {
-            MACAW_LOG(LogSlash, Warning, "GA_Demo_MeleeSlash requires an animation graph with WantsAttack.");
+        if (!SetAnimationStateBool(mAttackVariable, true)) {
+            MACAW_LOG(LogSlash, Warning, "Melee attack requires animation graph Bool '{}'.", mAttackVariable);
             EndAbility();
         }
     }
@@ -1147,12 +1155,27 @@ namespace Engine {
 ```cpp
     void GA_Demo_MeleeSlash::OnAttackStart(const FGameplayEventData&) {
         mStarted = true;
-        SetAnimationStateBool("WantsAttack", false);
+        // Start는 클립이 이미 시작됐다는 신호. 다음 상태 전환에서 같은 공격을 다시 고르지 않도록 일회성 재생 요청 해제
+        SetAnimationStateBool(mAttackVariable, false);
     }
 
     void GA_Demo_MeleeSlash::OnAttackHit(const FGameplayEventData&) {
-        if (!mStarted || mHitDone) return;
+        if (!mStarted || mHitDone) {
+            return;
+        }
+        // 피해 적용 중 구독자 코드가 동기적으로 다시 실행될 수 있으므로 대상 조회보다 먼저 이번 활성화의 Hit를 소비. 빗맞은 뒤의 중복 알림도 차단
         mHitDone = true;
+        const Uint64 Serial = GetActivationSerial();
+        ApplyMeleeHit();
+        // 피해 콜백이 능력을 취소하거나 같은 능력을 새로 시작할 수 있으므로 원래 활성화가 살아 있을 때만 판정 완료 통지
+        // Resolved는 타격 시도의 처리 완료를 뜻하므로 적중 대상이 없는 휘두르기도 포함
+        if (IsActive() && GetActivationSerial() == Serial && GetAbilitySystemComponent()->IsPlaying()) {
+            SendGameplayEvent(TAG_Demo_Event_Attack_Resolved, {});
+        }
+    }
+
+    void GA_Demo_MeleeSlash::ApplyMeleeHit() {
+        // 기본 베기는 부채꼴 안 각 대상에 데모 공격력 기반 효과 적용. 잽은 이 함수만 재정의해 단일 대상에 공통 캐릭터 피해 적용
         auto* ASC = GetAbilitySystemComponent();
         const Uint64 Serial = GetActivationSerial();
         const float Power = ASC->GetNumericAttribute(UDemoAttributeSet::GetAttackPowerAttribute());
@@ -1167,9 +1190,6 @@ namespace Engine {
             Spec.HitLocation = Target->GetActorLocation();
             Spec.bHasHitLocation = true;
             ASC->ApplyGameplayEffectSpecToTarget(Spec, TargetASC);
-        }
-        if (IsActive() && GetActivationSerial() == Serial && ASC->IsPlaying()) {
-            SendGameplayEvent(TAG_Demo_Event_Attack_Resolved, {});
         }
     }
 
@@ -1225,7 +1245,7 @@ namespace Engine {
 ```cpp
             FGameplayEventData Event;
             Event.Instigator = Data.EffectSpec.Instigator;
-            Event.Target = CoreUObject::MakeObjectRef(GetOwningActor());
+            Event.Target = CoreUObject::MakeObjectRef(Data.Target.GetAvatarActor());
             Event.EventMagnitude = Damage;
             Data.Target.HandleGameplayEvent(TAG_Demo_Event_Death, Event);
 ```
@@ -1299,7 +1319,9 @@ namespace Engine {
 
 각 캐릭터의 ASC는 자신에게 부여된 Ability 중에서 실행할 것을 찾는다. 그래서 캐릭터를 준비할 때 한 번 부여하고, 입력이 들어올 때마다 실행을 요청한다. 두 작업은 `ATestCharacter.cpp`의 서로 다른 함수에 있다.
 
-### 5-1 · BeginPlay에서 캐릭터 준비하기
+### 5-1 · PlayerState가 준비되면 Ability 부여하기
+
+Controller가 Pawn을 빙의하고 ASC가 플레이를 시작하면 OnPlayerStateReady에서 Demo Set과 Ability를 한 번 준비한다. 같은 PlayerState로 다시 빙의해도 Mana와 Cooldown을 초기화하거나 로그 구독을 중복 등록하지 않는다. 위치·Notify·Cue·사망 Event의 대상은 현재 Avatar다. 검 공격은 mAttackVariable로 그래프에 재생을 요청한다. Lab의 기본값은 WantsAttack이며 Start Notify에서 요청을 해제한다.
 
 <details>
 <summary>코드 보기 · ASC 준비와 GiveAbility</summary>
@@ -1307,22 +1329,27 @@ namespace Engine {
 `Source/Engine/Private/ATestCharacter.cpp`
 
 ```cpp
+	void ATestCharacter::OnPlayerStateReady() {
 		auto* ASC = UAbilitySystemComponent::Find(this);
-		if (!ASC && AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>())) {
-			ASC = UAbilitySystemComponent::Find(this);
+		if (!GetPlayerState() || !ASC || !ASC->IsPlaying() || (Stance() && Stance()->Ready())) return;
+		if (mEnableGASPlayerLab) {
+			// PlayerState outlives possession. Install delegates and grants only once.
+			if (!ASC->GetAttributeSet<UDemoAttributeSet>() && ASC->InitAttributeSet<UDemoAttributeSet>()) {
+				ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
+				ASC->GiveAbility(GA_Demo_Death::StaticClass());
+				SetupDemoPlayerLab(*ASC);
+			}
+			return;
 		}
-		if (ASC && ASC->InitAttributeSet<UDemoAttributeSet>()) {
-			ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
-			ASC->GiveAbility(GA_Demo_Death::StaticClass());
-			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
-		}
+		if (!Hunter.BeginPreview(*this)) BindHunter();
+	}
 ```
 
 </details>
 
 | 코드 | 이 캐릭터에 준비되는 것 |
 | --- | --- |
-| `UAbilitySystemComponent::Find(this)` | 이미 붙은 ASC를 찾는다. 없으면 `AddComponent`로 추가한다. |
+| `UAbilitySystemComponent::Find(this)` | 빙의한 Pawn에서 PlayerState 소유 ASC를 찾는다. |
 | `InitAttributeSet<UDemoAttributeSet>()` | 이 캐릭터의 체력·마나·공격력을 읽고 바꿀 수 있게 한다. |
 | `GiveAbility(GA_Demo_MeleeSlash::StaticClass())` | 검 공격을 사용할 수 있게 한다. 부여만으로 공격이 시작되지는 않는다. |
 | `GiveAbility(GA_Demo_Death::StaticClass())` | 이 캐릭터가 사망 Event를 받았을 때 실행할 Ability를 준비한다. |
@@ -1338,11 +1365,12 @@ Player Lab의 표적도 같은 클래스라서 같은 Ability를 받는다. 키 
 
 ```cpp
 			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
+				// 입력 시점에는 능력만 시작. 빗맞음과 명중은 손이 뻗는 타격 알림 시점에 판정하므로 아래 로그는 활성화 결과
 				const auto Result = ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee);
 				if (Result == EAbilityActivationResult::CannotAffordCost) {
 					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: CannotAffordCost (insufficient mana)");
 				} else {
-					MACAW_LOG(LogCharacterAbilities, Log, "GA_Demo_MeleeSlash: {}", ToString(Result));
+					MACAW_LOG(LogCharacterAbilities, Log, "{}: {}", mEnableFieldJab ? "GA_FieldJab" : "GA_Demo_MeleeSlash", ToString(Result));
 				}
 				if (mEnableGASPlayerLab) LogDemoPlayerLabStats(ASC, "F");
 			}
@@ -1674,7 +1702,7 @@ namespace Engine {
 ```cpp
     void LogDemoPlayerLabStats(UAbilitySystemComponent* ASC, const char* Phase) {
         if (!ASC || !ASC->IsPlaying()) return;
-        auto* Caster = CoreUObject::Cast<ATestCharacter>(ASC->GetOwner());
+        auto* Caster = CoreUObject::Cast<ATestCharacter>(ASC->GetAvatarActor());
         if (!Caster || !Caster->mEnableGASPlayerLab) return;
         auto* Stats = ASC->GetAttributeSet<UDemoAttributeSet>();
         if (!Stats || !Caster || !Caster->GetWorld()) return;
@@ -1881,19 +1909,27 @@ H는 기본 ATestCharacter와 Player Lab에서 사용하지 않는다. ThirdPers
 #include "Engine/AbilitySystem/GameplayTags.h"
 ```
 
-**BeginPlay**　기존 검 공격을 부여한 다음, 자동 빙의할 Player에게만 강공격을 부여한다.
+**OnPlayerStateReady**　Lab 분기에서 검 공격 바로 다음에 강공격을 부여한다.
 
 `Source/Engine/Private/ATestCharacter.cpp` · **독자가 추가할 예시 · 저장소에 없음**
 
 ```cpp
 // 독자가 추가할 예시 · 저장소에 없음
-		if (ASC && ASC->InitAttributeSet<UDemoAttributeSet>()) {
-			ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
-			if (ShouldAutoPossessPlayer()) {
+	void ATestCharacter::OnPlayerStateReady() {
+		auto* ASC = UAbilitySystemComponent::Find(this);
+		if (!GetPlayerState() || !ASC || !ASC->IsPlaying() || (Stance() && Stance()->Ready())) return;
+		if (mEnableGASPlayerLab) {
+			// PlayerState outlives possession. Install delegates and grants only once.
+			if (!ASC->GetAttributeSet<UDemoAttributeSet>() && ASC->InitAttributeSet<UDemoAttributeSet>()) {
+				ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
 				ASC->GiveAbility(GA_Demo_HeavySlash::StaticClass());
+				ASC->GiveAbility(GA_Demo_Death::StaticClass());
+				SetupDemoPlayerLab(*ASC);
 			}
-			ASC->GiveAbility(GA_Demo_Death::StaticClass());
-			if (mEnableGASPlayerLab) SetupDemoPlayerLab(*ASC);
+			return;
+		}
+		if (!Hunter.BeginPreview(*this)) BindHunter();
+	}
 ```
 
 **Input**　F 분기 바로 앞에 H 분기를 추가한다. F 분기는 그대로 둔다.
@@ -1902,12 +1938,13 @@ H는 기본 ATestCharacter와 Player Lab에서 사용하지 않는다. ThirdPers
 
 ```cpp
 // 독자가 추가할 예시 · 저장소에 없음
-		if (auto* ASC = UAbilitySystemComponent::Find(this)) {
+		if (auto* ASC = UAbilitySystemComponent::Find(this); ASC && !(Stance() && Stance()->Ready())) {
 			if (mEnableGASPlayerLab) InputDemoPlayerLab(*ASC, Input);
 			if (Input.WasPressed(Core::EKey::H, Core::EInputRoute::Game)) {
 				ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Heavy);
 			}
 			if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
+				// 입력 시점에는 능력만 시작. 빗맞음과 명중은 손이 뻗는 타격 알림 시점에 판정하므로 아래 로그는 활성화 결과
 				const auto Result = ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee);
 ```
 
@@ -2211,7 +2248,7 @@ namespace Engine {
 
 ## Hunter 플레이어의 Pawn 교체와 씬 전환
 
-Controller는 기존대로 입력을 Pawn에 전달한다. Hunter의 ASC는 PlayerState가 소유하고 빙의한 Pawn이 Avatar가 된다. 캐릭터 코드에서는 `UAbilitySystemComponent::Find(Pawn)`, 상태 코드에서는 `State->GetAbilitySystemComponent()`로 접근한다. Player Lab과 Hunter 에셋이 없는 ThirdPerson 템플릿은 로컬 ASC를 사용한다.
+Controller는 기존대로 입력을 Pawn에 전달한다. Hunter의 ASC는 PlayerState가 소유하고 빙의한 Pawn이 Avatar가 된다. 캐릭터 코드에서는 `UAbilitySystemComponent::Find(Pawn)`, 상태 코드에서는 `State->GetAbilitySystemComponent()`로 접근한다. Hunter도 PlayerState가 ASC를 소유한다. Lab은 UDemoAttributeSet과 Demo.*를 쓰고, Hunter는 UCharacterBaseAttributeSet을 상속한 UHunterAttributeSet 하나를 쓴다. Hunter 대시는 Stamina 100 중 30을 쓰며 마지막 대시 1초 뒤부터 0.1초마다 2씩 회복한다. 태도 공격은 Spirit을 쓴다. 월드 간 CapturePlayerState와 RestorePlayerState는 Hunter용이며 Lab의 Mana·Focus를 저장하지 않는다.
 
 **같은 월드**에서는 `Controller->Possess(NewPawn)`만 호출한다. 이전 공격을 취소하고 Notify와 지속 Cue를 새 Pawn에 연결한다. 기존 ASC와 GA_Yado 핸들은 유지한다. 이전 Avatar에서 얻은 Lua ASC 핸들과 구독은 새 Pawn에서 다시 얻는다.
 

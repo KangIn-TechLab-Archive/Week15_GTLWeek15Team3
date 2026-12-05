@@ -21,7 +21,7 @@ namespace Engine {
 
     struct FHunterPointerCommand {
         bool Walk, RepeatHeld, Spin, SpinReleased, Charge, ChargeHeld, ChargeReleased;
-        bool PrimaryKey, PrimaryClick, Secondary;
+        bool Primary;
     };
 
     class FHunterInput {
@@ -29,11 +29,10 @@ namespace Engine {
         void Keyboard(GA_HunterStance&, const Core::FInput&, FVector Direction);
         void ClearClick() { PendingClick = {}; }
     private:
-        void Pointer(GA_HunterStance&, const Core::FInput&, FVector Direction);
+        void Pointer(GA_HunterStance&, const Core::FInput&);
         FCombatBinding PendingClick{};
         float ClickAt{};
         FVector ClickDirection{};
-        Core::EKey SpinKey{Core::EKey::None};
     };
 
     // Snapshot only: selecting an action cannot change resources or cancel a skill.
