@@ -1117,7 +1117,7 @@ namespace Engine {
         auto* Melee=static_cast<GA_MeleeAttack*>(EnemyASC->FindAbilitySpecFromHandle(EnemyHandle)->Instance.get());
         auto HitOrigin=[&]() {
             EnemyBox->SetTransform(Start);
-            return (Melee->*MeleeAccess::Hit())("");
+            return (Melee->*MeleeAccess::Hit())("",1.f);
         };
         auto* Foresight=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Foresight"));
         auto Success=ASC->MakeOutgoingSpec(GE_YadoForesightSuccess::StaticClass());
@@ -1159,7 +1159,7 @@ namespace Engine {
                 EnemyBox->SetTransform(Outside);
                 GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
                 EnemyBox->SetTransform(Inside);
-                GAS_CHECK((Melee->*MeleeAccess::Hit())(""));
+                GAS_CHECK((Melee->*MeleeAccess::Hit())("",1.f));
                 GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
                 Pawn->SetActorTransform(Backstep);
                 GAS_CHECK(Gauge->GetHealth()==HP && Gauge->GetSpirit()==Initial && Gauge->GetSpiritLevel()==1);
@@ -1230,7 +1230,7 @@ namespace Engine {
                 GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
                 Pawn->SetActorTransform(Body);
                 EnemyBox->SetTransform(Body);
-                GAS_CHECK((Melee->*MeleeAccess::Hit())(""));
+                GAS_CHECK((Melee->*MeleeAccess::Hit())("",1.f));
                 GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
             } else ASC->ApplyGameplayEffectSpecToSelf(Incoming);
             GAS_CHECK(Gauge->GetHealth()==Before && Gauge->GetSpiritLevel()==1);
