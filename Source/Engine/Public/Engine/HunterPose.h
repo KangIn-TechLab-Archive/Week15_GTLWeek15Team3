@@ -47,9 +47,15 @@ namespace Engine {
 		static Core::FString AssetFolder();
 
 	private:
-		bool BeginClip(int Motion, bool Hammer, bool SampleStart);
-		void ApplySample(float Time, bool Move);
-		std::shared_ptr<class UAnimGraphInstance> mWalkGraph;
+		bool BeginClip(int Motion, bool Hammer, bool SampleStart, bool Locomotion = false);
+		struct FOutputNode;
+		void ApplySample(float Time, bool Move, bool Locomotion = false);
+		void CorrectAndBlend(float Time, bool Move);
+		void LoadGraph(bool Hammer);
+		void SelectClipState();
+		struct FAnimNode_SequencePlayer* mClipPlayer{};
+		bool mGraphHammer{};
+		std::shared_ptr<class UAnimGraphInstance> mGraph;
 		struct FAnimNode_BlendSpacePlayer* mWalkPlayer{};
 		bool mMoving{};
 		static constexpr int GrabbedMotion = -2;

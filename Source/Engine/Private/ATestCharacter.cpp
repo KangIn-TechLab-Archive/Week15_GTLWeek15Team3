@@ -210,9 +210,9 @@ namespace Engine {
 				Hunter.BeginGroundDeath();
 			}
 		}
-		if (mGrabbed) {
+		if (mGrabbed || mRecoveringFromGrab) {
 			Hunter.TickGrabbedPose(DeltaTime);
-		} else if (!mRecoveringFromGrab) {
+		} else {
 			if (GA_HunterStance* Ability = Stance()) Ability->Tick(DeltaTime);
 		}
 	}

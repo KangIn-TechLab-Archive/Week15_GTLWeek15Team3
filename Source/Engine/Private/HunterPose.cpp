@@ -7,6 +7,7 @@
 #include "Engine/Animation/UAnimGraphInstance.h"
 #include "Engine/Animation/FAnimNode_BlendSpacePlayer.h"
 #include "Engine/Animation/FAnimNode_TwoWayBlend.h"
+#include "Engine/Animation/FAnimNode_SequencePlayer.h"
 #include "Engine/AbilitySystem/GA_Yado.h"
 #include "Asset/USkeleton.h"
 #include "Asset/UStaticMesh.h"
@@ -277,8 +278,9 @@ namespace Engine {
 	}
 
 	void FHunterPose::TickGrabbedPose(float DeltaTime) {
-		if (mMotion != GrabbedMotion || DeltaTime <= 0.0f) return;
-		Sample(std::fmod(mTime + DeltaTime, Length()), false);
+		if (DeltaTime <= 0.f || Length() <= 0.f) return;
+		if (mMotion == GrabbedMotion) Sample(std::fmod(mTime + DeltaTime, Length()), false);
+		else if (mMotion == -1) Sample(mTime + DeltaTime, false);
 	}
 
 	void FHunterPose::EndGrabbedPose() {
@@ -286,6 +288,11 @@ namespace Engine {
 	}
 
 	bool FHunterPose::Play(int Motion, bool Hammer) {
+		// Impact can apply stun while the grab still owns the pose.
+		if (Motion == -1 && mMotion == GrabbedMotion) {
+			auto* Pawn = CoreUObject::Cast<ATestCharacter>(mCharacter);
+			if (Pawn && Pawn->IsGrabbed()) return false;
+		}
 		return BeginClip(Motion, Hammer, true);
 	}
 
@@ -301,40 +308,78 @@ namespace Engine {
 		mBlendFrames = std::min(mBlendFrames, std::max(0.f, float(FirstContact * 60.) - 1.f));
 	}
 
+	namespace {
+		FAnimNode_Base* StateNode(FAnimNode_Base* Machine, const char* Name) {
+			if (!Machine) return nullptr;
+			Core::TArray<FAnimNodePoseInput> States;
+			Machine->GetPoseInputs(States);
+			for (const auto& State : States)
+				if (State.mName == Name) return State.mLink->mLinkedNode;
+			return nullptr;
+		}
+
+		// External clock: Evaluate only. Never advance a second notify/root track.
+		void SeekPose(FAnimNode_SequencePlayer& Player, const Asset::UAnimSequence* Clip,
+			double At, FAnimNode_Base& Root, FPoseContext& Out) {
+			Player.mSequence = Clip;
+			Player.mLoop = false;
+			Player.SetAccumulatedTime(At);
+			Root.Evaluate(Out);
+		}
+	}
+
+	void FHunterPose::LoadGraph(bool Hammer) {
+		if (mGraph && mGraphHammer == Hammer) return;
+		mGraphHammer = Hammer;
+		mWalkPlayer = nullptr;
+		mClipPlayer = nullptr;
+		const auto Weapon = Hammer ? "Hammer.masset" : "LongSword.masset";
+		for (const auto* Prefix : {"AG_Player_", "AG_"}) {
+			mGraph = std::make_shared<UAnimGraphInstance>();
+			mGraph->SetAnimGraph(AssetFolder() + Prefix + Weapon);
+			mGraph->InitializeAnimation(mCharacter->GetMesh());
+			auto* Root = mGraph->GetRootNode();
+			auto* Locomotion = StateNode(Root, "Locomotion");
+			mWalkPlayer = dynamic_cast<FAnimNode_BlendSpacePlayer*>(
+				StateNode(Locomotion ? Locomotion : Root, "Walk"));
+			if (mWalkPlayer && mWalkPlayer->mBlendSpace) return;
+			MACAW_LOG(LogHunterPose, Warning, "Missing Hunter graph or samples: {}", mGraph->GetAnimGraph());
+		}
+	}
+
+	void FHunterPose::SelectClipState() {
+		auto* Root = mGraph->GetRootNode();
+		const char* State = mMotion == -134 ? "Death" : mMotion == GrabbedMotion ? "Grabbed" :
+			mMotion == -1 ? "Hit" : mMotion >= 10 && mMotion <= 13 ? "Evade" :
+			mHammer && mMotion >= 116 && mMotion <= 120 ? "Charge" :
+			mMotion == 1 || mMotion == 4 ? "Rest" : "Action";
+		mClipPlayer = dynamic_cast<FAnimNode_SequencePlayer*>(StateNode(Root, State));
+		if (!mClipPlayer) return; // Older packs use the native sequence node.
+		// Re-enter from the hub even on same-state combos or interruptions.
+		// Only the output node blends, so a pending transition never delays a hit.
+		Root->Initialize(*mGraph);
+		mGraph->SetBoolVariable(State, true);
+		Root->Update(FAnimationUpdateContext{*mGraph, 0.f});
+		mGraph->SetBoolVariable(State, false);
+	}
+
 	bool FHunterPose::Walk(bool Hammer, FVector Velocity, float Dt, bool Enter) {
 		if (mGroundDeath || !mCharacter || !mWeapon || !mSaya) return false;
-		auto* Mesh = mCharacter->GetMesh();
-		const auto Path = AssetFolder() + (Hammer ? "AG_Hammer.masset" : "AG_LongSword.masset");
-		if (!mWalkGraph || mWalkGraph->GetAnimGraph() != Path) {
-			mWalkPlayer = nullptr;
-			mWalkGraph = std::make_shared<UAnimGraphInstance>();
-			mWalkGraph->SetAnimGraph(Path);
-			mWalkGraph->InitializeAnimation(Mesh);
-			if (auto* Root = mWalkGraph->GetRootNode()) {
-				Core::TArray<FAnimNodePoseInput> States;
-				Root->GetPoseInputs(States);
-				for (auto& State : States) {
-					if (State.mName == "Walk")
-						mWalkPlayer = dynamic_cast<FAnimNode_BlendSpacePlayer*>(State.mLink->mLinkedNode);
-				}
-			}
-			if (!mWalkPlayer || !mWalkPlayer->mBlendSpace)
-				MACAW_LOG(LogHunterPose, Warning, "Missing locomotion graph or samples: {}", Path);
-			Enter = true;
-		}
+		Enter = Enter || !mGraph || mGraphHammer != Hammer || mClipPlayer;
+		LoadGraph(Hammer);
 		if (!mWalkPlayer || !mWalkPlayer->mBlendSpace) return false;
-		auto* Root = mWalkGraph->GetRootNode();
+		auto* Root = mGraph->GetRootNode();
 		if (Enter) {
-			if (!BeginClip(1, Hammer, false)) return false;
-			Root->Initialize(*mWalkGraph);
+			if (!BeginClip(1, Hammer, false, true)) return false;
+			Root->Initialize(*mGraph);
 			mMoving = false;
 		}
 		Velocity.z = 0;
 		const auto Local = mCharacter->GetActorTransform().mRotation.Inverse().RotateVector(Velocity);
 		const float Speed = Velocity.Length();
 		mMoving = Speed > (mMoving ? .08f : .15f);
-		mWalkGraph->SetBoolVariable("Moving", mMoving);
-		mWalkGraph->SetBoolVariable("Stopped", !mMoving);
+		mGraph->SetBoolVariable("Moving", mMoving);
+		mGraph->SetBoolVariable("Stopped", !mMoving);
 		// Keep the outgoing stride during the stop transition.
 		if (mMoving) {
 			constexpr float StrideSpeed = 4.31f;
@@ -345,31 +390,30 @@ namespace Engine {
 			const float Disc = Sum * Sum - 4.f * Weight * std::abs(Local.x * Local.y);
 			const float Scale = 2.f * StrideSpeed * Weight /
 				std::max(.001f, Sum + std::sqrt(std::max(0.f, Disc)));
-			mWalkGraph->SetFloatVariable("Forward", Local.x * Scale);
-			mWalkGraph->SetFloatVariable("Right", Local.y * Scale);
+			mGraph->SetFloatVariable("Forward", Local.x * Scale);
+			mGraph->SetFloatVariable("Right", Local.y * Scale);
 			mWalkPlayer->mPlayRate = std::max(1.f, Speed / StrideSpeed);
 		}
 		// Pose only. The stance owns movement and the active ability owns hit windows.
-		const auto Revision = mWalkGraph->GetCompiledGraphRevision();
+		const auto Revision = mGraph->GetCompiledGraphRevision();
 		if (Enter && mMoving) {
 			// Resolve the graph's Idle entry transition offscreen. The outer
 			// blend goes straight from the last action pose to a live stride.
-			mWalkGraph->UpdateAnimation(0.f);
-			mWalkGraph->UpdateAnimation(.10f);
+			mGraph->UpdateAnimation(0.f);
+			mGraph->UpdateAnimation(.10f);
 		}
-		mWalkGraph->UpdateAnimation(Dt);
-		if (Revision != mWalkGraph->GetCompiledGraphRevision() ||
-			mWalkGraph->GetPose().size() != mPose.size()) {
+		mGraph->UpdateAnimation(Dt);
+		if (Revision != mGraph->GetCompiledGraphRevision() ||
+			mGraph->GetPose().size() != mPose.size()) {
 			mWalkPlayer = nullptr;
-			mWalkGraph.reset();
+			mGraph.reset();
 			return false;
 		}
-		mPose = mWalkGraph->GetPose();
-		ApplySample(std::min(mTime + Dt, Length()), false);
+		ApplySample(std::min(mTime + Dt, Length()), false, true);
 		return true;
 	}
 
-	bool FHunterPose::BeginClip(int Motion, bool Hammer, bool SampleStart) {
+	bool FHunterPose::BeginClip(int Motion, bool Hammer, bool SampleStart, bool Locomotion) {
 		if (mGroundDeath) return false;
 		if (!mCharacter || !mWeapon || !mSaya) return false;
 		const auto Dir = AssetFolder();
@@ -386,10 +430,12 @@ namespace Engine {
 			if (!mWeapon->SetMeshPath(Dir+(Hammer ? "Ham054.masset" : "LS_Swd015.masset"))) return false;
 			mSaya->SetHiddenInGame(Hammer);
 		}
-		const bool Blend = Motion != -134 && mMotion != -134 && Motion != GrabbedMotion &&
-			mMotion != GrabbedMotion && !mPreview && mSequence && Hammer == mHammer;
-		mBlendFrames = Motion == -1 ? 3.f : Hammer && (Motion == 1 || Motion == 4) ? 12.f : 8.f;
-		mCaptureOffsets = Blend && !Hammer;
+		const bool Blend = !mPreview && mSequence && !mPose.empty();
+		mBlendFrames = Motion == -1 ? 3.f : Motion == GrabbedMotion ? 4.f :
+			Motion == -134 ? 6.f : mMotion == -134 || (Hammer && (Motion == 1 || Motion == 4)) ? 12.f : 8.f;
+		mCaptureOffsets = Blend && !Hammer && !mHammer && mMotion != -134;
+		mSwordOffset = {};
+		mSayaOffset = {};
 		if (Blend) mBlendFrom = mPose;
 		else mBlendFrom.clear();
 		mMotion = Motion;
@@ -412,10 +458,15 @@ namespace Engine {
 		mHammer = Hammer;
 		auto* Mesh = mCharacter->GetMesh();
 		mPreviousFacing = Mesh->GetTransform().mRotation;
-		Mesh->PlayAnimation(Sequence, false);
-		Mesh->GetAnimInstance()->GetReferencePose(mPose);
+		LoadGraph(Hammer);
+		mClipPlayer = nullptr;
+		if (!Locomotion) SelectClipState();
+		mGraph->GetReferencePose(mPose);
 		if (!Hammer && GripFrame(Motion)) {
-			Mesh->GetAnimInstance()->EvaluateSequence(*Sequence, GripFrame(Motion) / 60., false, mPose);
+			FAnimNode_SequencePlayer Grip;
+			FPoseContext Reference{*mGraph};
+			SeekPose(Grip, Sequence, GripFrame(Motion) / 60., Grip, Reference);
+			mPose = std::move(Reference.mPose);
 			auto Left = BonePose(mLeft), Spine = BonePose(mSpine);
 			Spine.mScale = Left.mScale = {1.f, 1.f, 1.f};
 			mGripAtTransfer = Left.GetRelativeTransform(Spine);
@@ -546,15 +597,41 @@ namespace Engine {
 
 	void FHunterPose::Sample(float Time, bool Move) {
 		if (!mSequence || !mWeapon || !mSaya) return;
+		// The stance clock resumes on landing after the airborne release.
+		if (mMotion == -1 && !mPreview) Time = std::max(Time, mTime);
 		Time = std::clamp(Time, 0.f, Length());
-		auto* Mesh = mCharacter->GetMesh();
-		const bool Death = mMotion == -134;
-		const double At = Death ? std::min(mDeathFrame/60., mSequence->GetPlayLength()) : Time;
-		Mesh->GetAnimInstance()->EvaluateSequence(*mSequence, At, false, mPose);
 		ApplySample(Time, Move);
 	}
 
-	void FHunterPose::ApplySample(float Time, bool Move) {
+	// Native output stage shared by every state. Strip/consume movement on
+	// the incoming sample before blending. Publish only this node's result.
+	struct FHunterPose::FOutputNode final : FAnimNode_Base {
+		FHunterPose& Hunter;
+		float Time;
+		bool Move, Locomotion;
+		FOutputNode(FHunterPose& H, float T, bool M, bool L) : Hunter(H), Time(T), Move(M), Locomotion(L) {}
+		const Core::FString& GetNodeType() const override {
+			static const Core::FString Type{"Hunter Output"};
+			return Type;
+		}
+		void Evaluate(FPoseContext& Out) override {
+			auto& H = Hunter;
+			if (Locomotion) H.mPose = H.mGraph->GetPose();
+			else {
+				const double At = H.mMotion == -134 ? H.mDeathFrame / 60. : Time;
+				if (H.mClipPlayer) SeekPose(*H.mClipPlayer, H.Sequence(), At, *H.mGraph->GetRootNode(), Out);
+				else {
+					FAnimNode_SequencePlayer Legacy;
+					SeekPose(Legacy, H.Sequence(), At, Legacy, Out);
+				}
+				H.mPose = std::move(Out.mPose);
+			}
+			H.CorrectAndBlend(Time, Move);
+			Out.mPose = std::move(H.mPose);
+		}
+	};
+
+	void FHunterPose::CorrectAndBlend(float Time, bool Move) {
 		auto* Mesh = mCharacter->GetMesh();
 		const bool Death = mMotion == -134;
 		if (!mHammer && mMotion==128) {
@@ -612,7 +689,7 @@ namespace Engine {
 			Blend.mA.mLinkedNode = &From;
 			Blend.mB.mLinkedNode = &To;
 			Blend.mAlpha = Alpha;
-			auto& Instance = *Mesh->GetAnimInstance();
+			auto& Instance = *mGraph;
 			Blend.Update(FAnimationUpdateContext{Instance, 0.f});
 			FPoseContext Result{Instance};
 			std::swap(Root, mBlendFrom.front());
@@ -620,11 +697,19 @@ namespace Engine {
 			std::swap(Root, mBlendFrom.front());
 			mPose = std::move(Result.mPose);
 		}
+	}
+
+	void FHunterPose::ApplySample(float Time, bool Move, bool Locomotion) {
+		auto* Mesh = mCharacter->GetMesh();
+		FOutputNode Output{*this, Time, Move, Locomotion};
+		FPoseContext Result{*mGraph};
+		Output.Evaluate(Result);
+		mPose = std::move(Result.mPose);
 		Core::TArray<FMatrix> Matrices;
 		Matrices.reserve(mPose.size());
 		for (const auto& Bone : mPose) Matrices.push_back(Bone.ToMatrix());
 		Mesh->SetAnimatedLocalPose(std::move(Matrices));
-		if (!Death) Attach(Frame);
+		if (mMotion != -134) Attach(Time * 60.f);
 	}
 
 	void FHunterPose::Attach(float Frame) {
