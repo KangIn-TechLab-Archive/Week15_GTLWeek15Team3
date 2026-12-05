@@ -22,8 +22,9 @@ local function InArc(Pawn, Range, MinDot)
 end
 
 local function DamageEffect(Pawn)
-    if not Pawn:GetComponentByClass("UAbilitySystemComponent") then return end
-    local Target = Pawn:GetAbilitySystem()
+    -- 예고와 타격 시점마다 현재 Pawn의 ASC를 다시 조회. 헌터는 PlayerState, 데모 Pawn은 자체 ASC 사용
+    local Target = Pawn:FindAbilitySystem()
+    if not Target then return end
     -- 체력 세트마다 피해 효과·입력 태그가 한 쌍. 두 세트를 모두 가진 Pawn은 공용 체력에만 피해 적용
     -- 사망 태그와 현재 체력을 함께 검사해 사망 이벤트 처리 중에도 새 타격 차단
     if Target:HasAttribute(Health) then
@@ -117,6 +118,7 @@ function OnAnimNotify(Name)
     -- 예고 때 잠근 Pawn이 타격 순간에도 사거리와 정면 범위 안에 있어야 적중. 예고 후 회피한 경우 피해 없이 회복 진행
     if not Pawn or Pawn.UUID ~= LockedTarget or not InArc(Pawn, HitRange, HitDot) then return end
     local Effect, Key = DamageEffect(Pawn)
+    -- 헌터의 회피·패링은 이 피해 효과를 받을 때 GAS가 판정. 실제 체력이 줄어든 경우에만 피격 반응 발생
     if Effect then ASC:ApplyEffectToTarget(Pawn, Effect, { [Key] = Damage }) end
 end
 
