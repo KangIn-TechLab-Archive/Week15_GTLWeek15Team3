@@ -154,21 +154,17 @@ namespace Engine {
         auto Tree = CoreUObject::NewObject<Asset::UBehaviorTree>();
         mCombatSelector = CoreUObject::NewObject<Asset::UBTComposite_Selector>();
         Tree->SetRootNode(mCombatSelector.get());
-        if (!Engine::GA_MeleeAttack::bTestGrabOnly) {
-            mWaterfowlDance = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
-            mWaterfowlDance->SetAbilityTag(TAG_Character_Ability_Attack_WaterfowlDance);
-            mCombatSelector->AddChild(*mWaterfowlDance);
-            mApproach = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
-            mApproach->SetAbilityTag(TAG_Character_Ability_Approach);
-            mCombatSelector->AddChild(*mApproach);
-        }
+        mWaterfowlDance = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
+        mWaterfowlDance->SetAbilityTag(TAG_Character_Ability_Attack_WaterfowlDance);
+        mCombatSelector->AddChild(*mWaterfowlDance);
+        mApproach = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
+        mApproach->SetAbilityTag(TAG_Character_Ability_Approach);
+        mCombatSelector->AddChild(*mApproach);
         mInitialSequence = CoreUObject::NewObject<Asset::UBTComposite_Sequence>();
         mCombatSelector->AddChild(*mInitialSequence);
 
-        if (!Engine::GA_MeleeAttack::bTestGrabOnly) {
-            mInitialStrafe = CoreUObject::NewObject<Engine::UBTTask_Strafe>();
-            mInitialSequence->AddChild(*mInitialStrafe);
-        }
+        mInitialStrafe = CoreUObject::NewObject<Engine::UBTTask_Strafe>();
+        mInitialSequence->AddChild(*mInitialStrafe);
 
         mInitialMoveTo = CoreUObject::NewObject<Engine::UBTTask_MoveTo>();
         mInitialMoveTo->SetPlayerApproachDistance(mInitialApproachDistance);
@@ -278,7 +274,7 @@ namespace Engine {
         }
 
         const float Now = GetWorld()->GetTimeSeconds();
-        if (Engine::GA_MeleeAttack::bTestGrabOnly || !BehaviorTree->IsRunning() || Now < mNextDodgeCheckTime) {
+        if (!BehaviorTree->IsRunning() || Now < mNextDodgeCheckTime) {
             return;
         }
 
@@ -377,7 +373,7 @@ namespace Engine {
             if (mHitReactionRequested && (StumbleStarted || mDeathStarted || StateMachine == nullptr)) {
                 GetMesh()->SetAnimGraphInt("HitReactionDirection", 0);
                 mHitReactionRequested = false;
-                if (StumbleStarted && !mDeathStarted && !Engine::GA_MeleeAttack::bTestGrabOnly) {
+                if (StumbleStarted && !mDeathStarted) {
                     static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
                     constexpr double CounterAttackChance = 0.40;
                     std::bernoulli_distribution TryCounterAttack{CounterAttackChance};

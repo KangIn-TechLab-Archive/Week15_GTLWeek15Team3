@@ -38,8 +38,6 @@ namespace Engine {
         GENERATED_BODY()
 
     public:
-        static constexpr bool bTestGrabOnly = true;
-
         GA_MeleeAttack();
         void SetTrackSlashMinimumDistances(float TrackSlashDistance, float TrackSlash1Distance);
         void SetAttackChainLimits(Int32 MaxAttacks, float MaxSeconds, float RestTime);
