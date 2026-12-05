@@ -134,15 +134,15 @@ local Hints = {
     Draw = { "앉아발도베기", "mouse_left" },
     SpiritDraw = { "앉아발도 기인베기", "mouse_button_4" },
     HelmBreaker = { "투구 깨기", "mouse_button_4" },
-    HammerBasic = { "평타", "mouse_left" }, Move = { "지면 이동", "mouse_right" },
-    Charge = { "모으기", nil, "MB4 유지" },
-    ChargeRelease = { "모으기 공격", nil, "MB4 놓기" },
-    ChargeCancel = { "모으기 취소 · 회피", nil, "Space / I" },
-    ChargeNoEvade = { "회피 기력 부족", nil, "Space / I" },
-    SpinFollowup = { "회전 중 파생", nil, "좌클릭 / J" },
-    SpinFinish = { "회전 마무리", nil, "Q / MB5 놓기" },
-    MoveFollowup = { "이동 공격 연계", "key_j" },
-    SlamFollowup = { "내려치기 연계", "key_h" },
+    HammerBasic = { "평타", "key_q" }, Move = { "지면 이동", "mouse_right" },
+    Charge = { "모으기", nil, "W 유지" },
+    ChargeRelease = { "모으기 공격", nil, "W 놓기" },
+    ChargeCancel = { "모으기 취소 · 대시", nil, "Space" },
+    ChargeNoEvade = { "대시 기력 부족", nil, "Space" },
+    ChargeMove = { "모으며 이동", "mouse_right" },
+    SpinFollowup = { "회전 중 파생", "key_q" },
+    SpinFinish = { "회전 마무리", nil, "E 놓기" },
+    SpinCancel = { "회전 취소 · 이동", "mouse_right" },
 }
 
 local function RenderHint(Index, Hint)
@@ -161,16 +161,16 @@ local function RenderActionHints(State)
         if State.Whirlwind then
             RenderHint(1, Hints.SpinFollowup)
             RenderHint(2, Hints.SpinFinish)
+            RenderHint(3, Hints.SpinCancel)
         elseif State.ChargeStage > 0 then
             RenderHint(1, Hints.ChargeRelease)
             RenderHint(2, State.HasEvadeStamina and Hints.ChargeCancel or Hints.ChargeNoEvade)
+            RenderHint(3, Hints.ChargeMove)
         else
-            local Primary = State.CanChainMovingAttack and Hints.MoveFollowup or Hints.HammerBasic
-            if State.CanChainSlam then Primary = Hints.SlamFollowup end
-            RenderHint(1, Primary)
+            RenderHint(1, Hints.HammerBasic)
             RenderHint(2, Hints.Charge)
+            RenderHint(3, Hints.Move)
         end
-        RenderHint(3, Hints.Move)
     elseif State.DrawReady then
         RenderHint(1, Hints.Draw)
         RenderHint(2, Hints.SpiritDraw)
@@ -194,13 +194,13 @@ local function RenderHunterGauge(State)
         if State.Whirlwind then
             Details = "휠윈드"
         elseif State.ChargeQueued then
-            Details = "MB4 유지 중 · 모으기 예약"
+            Details = "W 유지 중 · 모으기 예약"
         elseif State.ChargeStage == 3 then
-            Details = "정지 해제 내려찍기 · 이동 해제 회전"
+            Details = "W 놓기 · 정지 내려찍기 / 이동 회전"
         elseif State.ChargeStage > 0 then
-            Details = "MB4를 놓아 공격"
+            Details = "W를 놓아 공격"
         else
-            Details = "MB4를 유지해 모으기"
+            Details = "W를 유지해 모으기"
         end
     else
         Label = string.format("기인 %d%%", math.floor(Spirit + 0.5))
@@ -214,10 +214,14 @@ local function RenderHunterGauge(State)
             UI.SetPercent(View, "Gauge" .. Segment, ClampPercent(Value - Segment + 1, 1), true)
         end
     end
-    if LastEvade ~= State.HasEvadeStamina then
-        LastEvade = State.HasEvadeStamina
-        UI.SetVisible(View, "GaugeEvade", not State.HasEvadeStamina)
-        UI.SetText(View, "GaugeEvade", "회피 기력 부족 · Space / I")
+    local EvadeText
+    if not State.HasEvadeStamina then
+        EvadeText = State.Hammer and "대시 기력 부족 · Space" or "회피 기력 부족 · Space / I"
+    end
+    if LastEvade ~= EvadeText then
+        LastEvade = EvadeText
+        UI.SetVisible(View, "GaugeEvade", EvadeText ~= nil)
+        if EvadeText then UI.SetText(View, "GaugeEvade", EvadeText) end
     end
 end
 
@@ -225,7 +229,13 @@ local function RenderActionNotice(State)
     local Percent = 0
     local Text
     if State.Hammer then
-        Text = State.Whirlwind and "우클릭 · 회전 취소 후 이동" or "Q / MB5 유지 · 휠윈드"
+        if State.Whirlwind then
+            Text = "Space · 대시로 회전 취소"
+        elseif State.ChargeStage > 0 then
+            Text = "0.8초 2단계 · 1.6초 3단계"
+        else
+            Text = "E 유지 · 휠윈드    Space · 대시"
+        end
     else
         local Seconds = math.ceil(State.WireSeconds)
         Text = Seconds > 0 and ("Y  날아차기 · " .. Seconds .. "초") or "Y  날아차기 준비"
@@ -251,15 +261,15 @@ local SwordGuide = {
     "T   가까운 적 바라보기           O   납도술 0~3 순환",
 }
 local HammerGuide = {
-    "좌클릭 / J   커서 방향 평타  ·  연타로 3타  ·  좌클릭 유지 시 반복",
-    "우클릭   지면 이동  ·  좌우 동시 클릭이면 이동 우선",
-    "MB4 유지 / 해제   모으기 / 공격  ·  0.8초 2단계, 1.6초 3단계",
-    "평타 중 MB4 유지   공격 종료 후 모으기  ·  먼저 놓으면 예약 취소",
-    "모으기 중 우클릭   지면 이동          Space / I   모으기 취소 후 회피",
-    "3단계 해제   정지 시 내려찍기  ·  이동 시 최대 3회 회전",
-    "Q / MB5 유지   휠윈드  ·  놓으면 마무리  ·  좌클릭 / J로 파생",
-    "H   내려치기  ·  명중 후 H 연계          이동 키 + J → J   이동 공격 연계",
-    "휠윈드 시작   대기·이동 중 새로 누르기  ·  WASD 방향 우선",
+    "Q   커서 방향 평타  ·  연타로 3타  ·  유지하면 반복",
+    "우클릭   지면 이동  ·  평타와 휠윈드 취소",
+    "W 유지 / 놓기   모으기 / 공격  ·  0.8초 2단계, 1.6초 3단계",
+    "평타 중 W 유지   공격 종료 후 모으기  ·  먼저 놓으면 예약 취소",
+    "모으기 중 우클릭   모으면서 지면 이동",
+    "3단계에서 W 놓기   정지 시 내려찍기  ·  이동 시 최대 3회 회전",
+    "E 유지   휠윈드  ·  대기·이동 중 시작  ·  커서로 방향 전환",
+    "회전 중 E 놓기   기본 마무리  ·  Q   파생 마무리",
+    "Space   커서 방향 대시  ·  기력 30 소비  ·  모으기·회전 취소",
 }
 local function RenderGuide(Hammer)
     if GuideWeapon == Hammer and GuideOpen then return end
@@ -270,8 +280,11 @@ local function RenderGuide(Hammer)
     for Index = 1, 12 do
         local Node = "HunterGuideLine" .. Index
         local Text = Lines[Index - 1]
-        if Index == 1 then Text = "WASD 이동   Space / I 회피   V 점프   B 무기 교체   R 회복약   P 상태 로그" end
-        if Index == 11 then Text = "MB4 첫 번째 측면 버튼   ·   MB5 두 번째 측면 버튼" end
+        if Index == 1 then
+            Text = Hammer and "B 무기 교체   R 회복약   P 상태 로그"
+                or "WASD 이동   Space / I 회피   V 점프   B 무기 교체   R 회복약   P 상태 로그"
+        end
+        if Index == 11 and not Hammer then Text = "MB4 첫 번째 측면 버튼" end
         if Index == 12 then Text = "Tab   닫기" end
         UI.SetVisible(View, Node, GuideOpen and Text ~= nil)
         if GuideOpen and Text then UI.SetText(View, Node, Text) end
@@ -303,6 +316,12 @@ local function RefreshHunterHUD(Pawn)
     if LastWeapon ~= State.Hammer then
         LastWeapon = State.Hammer
         UI.SetText(View, "ControlTitle", State.Hammer and "해머 조작" or "태도 조작")
+        if not IsBoss then
+            for Slot = 1, 6 do
+                local KeyHint = "Skill" .. Slot .. "Key"
+                SetVisible({ KeyHint, KeyHint .. "Back" }, not State.Hammer)
+            end
+        end
     end
     RenderHunterGauge(State)
     RenderActionHints(State)
