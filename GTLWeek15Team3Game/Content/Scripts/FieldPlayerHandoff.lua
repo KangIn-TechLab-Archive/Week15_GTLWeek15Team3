@@ -1,4 +1,4 @@
--- 월드 교체를 견뎌야 하는 Pawn 인계값과 전멸 시점의 처치 수는 GameInstance 세션에 보관
+-- 월드 교체를 견뎌야 하는 Pawn 인계값과 포탈 사용 시점의 누적 처치 수는 GameInstance 세션에 보관
 -- 겹침 횟수와 요청 대기 여부는 이 필드의 포탈에서만 유효하므로 월드의 Portal 표가 소유
 local SnapshotKey = "Ossuary.PlayerHandoff"
 local CheckpointKey = "Ossuary.PortalKills"
