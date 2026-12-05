@@ -22,8 +22,12 @@ local function InArc(Pawn, Range, MinDot)
 end
 
 local function DamageEffect(Pawn)
-    if not Pawn:GetComponentByClass("UAbilitySystemComponent") then return end
-    local Target = Pawn:GetAbilitySystem()
+    local Ready, Target = pcall(function()
+        local ASC = Pawn:GetAbilitySystem()
+        ASC:HasAttribute(Health)
+        return ASC
+    end)
+    if not Ready then return end
     -- 체력 세트마다 피해 효과·입력 태그가 한 쌍. 두 세트를 모두 가진 Pawn은 공용 체력에만 피해 적용
     -- 사망 태그와 현재 체력을 함께 검사해 사망 이벤트 처리 중에도 새 타격 차단
     if Target:HasAttribute(Health) then
@@ -73,6 +77,9 @@ local function Die()
 end
 
 local function OnHealthChanged(Old, New)
+    if New < Old and New > 0 and Combat.State ~= "Dead" and World.SetCombatHUDTarget then
+        World.SetCombatHUDTarget(Actor, "납골당 망령")
+    end
     -- 체력 회복과 등장 중에는 경직 생략. 체력이 0인 치명타는 GAS의 Event.Death로 처리해 피격·사망 모션 중복 방지
     if New >= Old or New <= 0 or Combat.State == "Dead" or not Mesh:IsAnimGraphPlayerFinished("Wraith Rise") then return end
     -- 피격이 이전 공격의 표적 예약을 취소하므로, 남아 있는 타격 알림만으로 공격을 재개할 수 없는 상태

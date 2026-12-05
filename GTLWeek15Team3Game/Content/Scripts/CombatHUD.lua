@@ -1,0 +1,614 @@
+-- Owns the subscriptions for the combat HUD shown by the current scene.
+local FieldHUD = "UI/CombatHUD_QuarterView.masset"
+local BossHUD = "UI/CombatHUD_BossView.masset"
+local AttributeSets = { "UCharacterBaseAttributeSet", "UDemoAttributeSet", "UHunterAttributeSet" }
+local View
+local IsBoss
+local PlayerBinding
+local TargetBinding
+local PendingTarget
+local BossHealthPercent
+local BossTrailDelay
+local StaminaNodes
+local MinimapRoute
+local MinimapRegion
+local PotionNodes
+local PotionShown = false
+local GlyphNodes
+local PotionGlyph = false
+local Cooldowns = {}
+local PlayerId
+local Spirit, SpiritLevel = 0, 0
+local HunterVisible = false
+local GuideOpen = false
+local GuideWeapon
+local LastHints = {}
+local LastGauge
+local LastNotice
+local LastEvade
+local LastWeapon
+local GaugeNodes = { "GaugeBackdrop", "GaugeLabel", "Gauge1Track", "Gauge2Track", "Gauge3Track",
+    "Gauge1", "Gauge2", "Gauge3", "GaugeState" }
+local Controls = { "ControlBackdrop", "ControlTitle", "ControlDivider",
+    "Control1Label", "Control2Label", "Control3Label", "ControlNotice", "ControlGuideToggle" }
+local HintGlyphs = { "Control1Key", "Control2Key", "Control3Key" }
+local HintInputs = { "Control1Input", "Control2Input", "Control3Input" }
+local TargetNodes
+
+local function SetVisible(Nodes, Visible)
+    for _, Node in ipairs(Nodes) do UI.SetVisible(View, Node, Visible) end
+end
+
+local function IsFinite(Value)
+    return type(Value) == "number" and math.abs(Value) < math.huge
+end
+
+local function SetPotionCount(Count, Maximum)
+    if not IsFinite(Count) or not IsFinite(Maximum) or Maximum < 0 then return false end
+    Maximum = math.floor(Maximum)
+    Count = math.max(0, math.min(Maximum, math.floor(Count)))
+    PotionShown = true
+    SetVisible(PotionNodes, true)
+    UI.SetVisible(View, "PotionIcon", Count > 0)
+    UI.SetVisible(View, "PotionIconEmpty", Count == 0)
+    UI.SetVisible(View, "PotionKey", PotionGlyph)
+    UI.SetText(View, "PotionCount", IsBoss and tostring(Count) or string.format("%d/%d", Count, Maximum))
+    return true
+end
+
+local function SetSkillCooldown(Slot, Remaining, Duration)
+    if IsBoss or not IsFinite(Slot) or Slot % 1 ~= 0 or Slot < 1 or Slot > 6
+        or not IsFinite(Remaining) or not IsFinite(Duration) then return false end
+    local Node = "Skill" .. Slot .. "Cooldown"
+    if Remaining <= 0 or Duration <= 0 then
+        Cooldowns[Slot] = nil
+        UI.SetPercent(View, Node, 0, true)
+        UI.SetVisible(View, Node, false)
+    else
+        Remaining = math.min(Remaining, Duration)
+        Cooldowns[Slot] = { Remaining = Remaining, Duration = Duration, Node = Node }
+        UI.SetPercent(View, Node, Remaining / Duration, true)
+        UI.SetVisible(View, Node, true)
+    end
+    return true
+end
+
+local function TickCooldowns(DeltaTime)
+    for Slot, Cooldown in pairs(Cooldowns) do
+        Cooldown.Remaining = math.max(0, Cooldown.Remaining - DeltaTime)
+        UI.SetPercent(View, Cooldown.Node, Cooldown.Remaining / Cooldown.Duration, true)
+        if Cooldown.Remaining == 0 then
+            UI.SetVisible(View, Cooldown.Node, false)
+            Cooldowns[Slot] = nil
+        end
+    end
+end
+
+local function SetInputGlyph(Action, TexturePath)
+    local Node = GlyphNodes[Action]
+    if not Node or type(TexturePath) ~= "string" or not UI.SetImageTexture(View, Node, TexturePath) then
+        return false
+    end
+    if Action == "UsePotion" then
+        PotionGlyph = true
+        UI.SetVisible(View, Node, PotionShown)
+    end
+    return true
+end
+
+local function ResetPlayerWidgets()
+    Spirit, SpiritLevel = 0, 0
+    PotionShown = false
+    SetVisible(PotionNodes, false)
+    UI.SetVisible(View, "PotionKey", false)
+    UI.SetVisible(View, "PotionIcon", false)
+    UI.SetVisible(View, "PotionIconEmpty", false)
+    SetVisible({ "WeaponHammerHighlight", "WeaponSwordHighlight" }, false)
+    if not IsBoss then
+        for Slot = 1, 6 do SetSkillCooldown(Slot, 0, 0) end
+    end
+end
+
+local function RenderEquipment(Hammer)
+    UI.SetVisible(View, "WeaponHammerHighlight", Hammer)
+    UI.SetVisible(View, "WeaponSwordHighlight", not Hammer)
+    if IsBoss then
+        UI.SetText(View, "WeaponTitle", Hammer and "그라지 · 해머" or "야도 · 태도")
+    end
+end
+
+local function ClampPercent(Value, Maximum)
+    if Maximum <= 0 then
+        return 0
+    end
+    return math.max(0, math.min(1, Value / Maximum))
+end
+
+local Hints = {
+    SwordBasic = { "기본 연계", "mouse_left" }, Thrust = { "찌르기", "mouse_right" },
+    SpiritSlash = { "기인베기", "mouse_button_4" },
+    SpiritSlashNoSpirit = { "기인베기 · 기인 부족", "mouse_button_4" },
+    Foresight = { "간파베기", nil, "MB4 + 우클릭" },
+    ForesightNoGuard = { "간파 · 방어 불가", nil, "MB4 + 우클릭" },
+    Sheathe = { "특수 납도", nil, "MB4 + Space" },
+    Draw = { "앉아발도베기", "mouse_left" },
+    SpiritDraw = { "앉아발도 기인베기", "mouse_button_4" },
+    HelmBreaker = { "투구 깨기", "mouse_button_4" },
+    HammerBasic = { "평타", "mouse_left" }, Move = { "지면 이동", "mouse_right" },
+    Charge = { "모으기", nil, "MB4 유지" },
+    ChargeRelease = { "모으기 공격", nil, "MB4 놓기" },
+    ChargeCancel = { "모으기 취소 · 회피", nil, "Space / I" },
+    ChargeNoEvade = { "회피 기력 부족", nil, "Space / I" },
+    SpinFollowup = { "회전 중 파생", nil, "좌클릭 / J" },
+    SpinFinish = { "회전 마무리", nil, "Q / MB5 놓기" },
+    MoveFollowup = { "이동 공격 연계", "key_j" },
+    SlamFollowup = { "내려치기 연계", "key_h" },
+}
+
+local function RenderHint(Index, Hint)
+    if LastHints[Index] == Hint then return end
+    LastHints[Index] = Hint
+    UI.SetText(View, "Control" .. Index .. "Label", Hint[1])
+    local Glyph, Label = HintGlyphs[Index], HintInputs[Index]
+    if Hint[2] then UI.SetImageTexture(View, Glyph, "UI/Sprites/inputs/" .. Hint[2] .. ".masset") end
+    if Hint[3] then UI.SetText(View, Label, Hint[3]) end
+    UI.SetVisible(View, Glyph, Hint[2] ~= nil)
+    UI.SetVisible(View, Label, Hint[3] ~= nil)
+end
+
+local function RenderActionHints(State)
+    if State.Hammer then
+        if State.Whirlwind then
+            RenderHint(1, Hints.SpinFollowup)
+            RenderHint(2, Hints.SpinFinish)
+        elseif State.ChargeStage > 0 then
+            RenderHint(1, Hints.ChargeRelease)
+            RenderHint(2, State.HasEvadeStamina and Hints.ChargeCancel or Hints.ChargeNoEvade)
+        else
+            local Primary = State.CanChainMovingAttack and Hints.MoveFollowup or Hints.HammerBasic
+            if State.CanChainSlam then Primary = Hints.SlamFollowup end
+            RenderHint(1, Primary)
+            RenderHint(2, Hints.Charge)
+        end
+        RenderHint(3, Hints.Move)
+    elseif State.DrawReady then
+        RenderHint(1, Hints.Draw)
+        RenderHint(2, Hints.SpiritDraw)
+        RenderHint(3, Hints.Thrust)
+    else
+        RenderHint(1, Hints.SwordBasic)
+        local Foresight = State.ForesightHasGuard and Hints.Foresight or Hints.ForesightNoGuard
+        RenderHint(2, State.CanForesight and Foresight or Hints.Thrust)
+        local SpiritSlash = State.HasSpiritSlashResource and Hints.SpiritSlash or Hints.SpiritSlashNoSpirit
+        local Third = State.CanSheathe and Hints.Sheathe or SpiritSlash
+        RenderHint(3, State.CanHelmBreaker and Hints.HelmBreaker or Third)
+    end
+end
+
+local SpiritColors = { [0] = "없음", "흰색", "노랑", "빨강" }
+local function RenderHunterGauge(State)
+    local Value = State.Hammer and State.ChargeStage or (ClampPercent(Spirit, 100) * 3)
+    local Label, Details
+    if State.Hammer then
+        Label = "모으기 " .. State.ChargeStage .. "/3"
+        if State.Whirlwind then
+            Details = "휠윈드"
+        elseif State.ChargeQueued then
+            Details = "MB4 유지 중 · 모으기 예약"
+        elseif State.ChargeStage == 3 then
+            Details = "정지 해제 내려찍기 · 이동 해제 회전"
+        elseif State.ChargeStage > 0 then
+            Details = "MB4를 놓아 공격"
+        else
+            Details = "MB4를 유지해 모으기"
+        end
+    else
+        Label = string.format("기인 %d%%", math.floor(Spirit + 0.5))
+        Details = string.format("색 단계 %s · 납도술 %d", SpiritColors[SpiritLevel] or SpiritLevel, State.QuickSheath)
+    end
+    if not LastGauge or LastGauge.Value ~= Value or LastGauge.Label ~= Label or LastGauge.Details ~= Details then
+        LastGauge = { Value = Value, Label = Label, Details = Details }
+        UI.SetText(View, "GaugeLabel", Label)
+        UI.SetText(View, "GaugeState", Details)
+        for Segment = 1, 3 do
+            UI.SetPercent(View, "Gauge" .. Segment, ClampPercent(Value - Segment + 1, 1), true)
+        end
+    end
+    if LastEvade ~= State.HasEvadeStamina then
+        LastEvade = State.HasEvadeStamina
+        UI.SetVisible(View, "GaugeEvade", not State.HasEvadeStamina)
+        UI.SetText(View, "GaugeEvade", "회피 기력 부족 · Space / I")
+    end
+end
+
+local function RenderActionNotice(State)
+    local Percent = 0
+    local Text
+    if State.Hammer then
+        Text = State.Whirlwind and "우클릭 · 회전 취소 후 이동" or "Q / MB5 유지 · 휠윈드"
+    else
+        local Seconds = math.ceil(State.WireSeconds)
+        Text = Seconds > 0 and ("Y  날아차기 · " .. Seconds .. "초") or "Y  날아차기 준비"
+        Percent = ClampPercent(State.WireSeconds, State.WireDuration)
+    end
+    if Text ~= LastNotice then
+        LastNotice = Text
+        UI.SetText(View, "ControlNotice", Text)
+        UI.SetVisible(View, "ControlWireTrack", Percent > 0)
+        UI.SetVisible(View, "ControlWireFill", Percent > 0)
+    end
+    if Percent > 0 then UI.SetPercent(View, "ControlWireFill", Percent, true) end
+end
+
+local SwordGuide = {
+    "좌클릭 / J   기본 연계  ·  납도 대기 중 앉아발도베기",
+    "우클릭 / H   찌르기",
+    "좌우 동시 클릭   뒤로 빠지며 베기",
+    "MB4 / K   기인베기  ·  납도 대기 중 앉아발도 기인베기",
+    "MB4 + 우클릭 / U   연계 중 간파베기  ·  게이지 보유 시 방어",
+    "MB4 + Space / L   연계 중 특수 납도",
+    "Y → MB4   날아차기 명중 후 기인 색 1단계로 투구 깨기",
+    "T   가까운 적 바라보기           O   납도술 0~3 순환",
+}
+local HammerGuide = {
+    "좌클릭 / J   커서 방향 평타  ·  연타로 3타  ·  좌클릭 유지 시 반복",
+    "우클릭   지면 이동  ·  좌우 동시 클릭이면 이동 우선",
+    "MB4 유지 / 해제   모으기 / 공격  ·  0.8초 2단계, 1.6초 3단계",
+    "평타 중 MB4 유지   공격 종료 후 모으기  ·  먼저 놓으면 예약 취소",
+    "모으기 중 우클릭   지면 이동          Space / I   모으기 취소 후 회피",
+    "3단계 해제   정지 시 내려찍기  ·  이동 시 최대 3회 회전",
+    "Q / MB5 유지   휠윈드  ·  놓으면 마무리  ·  좌클릭 / J로 파생",
+    "H   내려치기  ·  명중 후 H 연계          이동 키 + J → J   이동 공격 연계",
+    "휠윈드 시작   대기·이동 중 새로 누르기  ·  WASD 방향 우선",
+}
+local function RenderGuide(Hammer)
+    if GuideWeapon == Hammer and GuideOpen then return end
+    if GuideOpen then GuideWeapon = Hammer else GuideWeapon = nil end
+    SetVisible({ "HunterGuideBackdrop", "HunterGuideTitle", "HunterGuideDivider" }, GuideOpen)
+    local Lines = Hammer and HammerGuide or SwordGuide
+    UI.SetText(View, "HunterGuideTitle", Hammer and "그라지 · 해머 조작" or "야도 · 태도 조작")
+    for Index = 1, 12 do
+        local Node = "HunterGuideLine" .. Index
+        local Text = Lines[Index - 1]
+        if Index == 1 then Text = "WASD 이동   Space / I 회피   V 점프   B 무기 교체   R 회복약   P 상태 로그" end
+        if Index == 11 then Text = "MB4 첫 번째 측면 버튼   ·   MB5 두 번째 측면 버튼" end
+        if Index == 12 then Text = "Tab   닫기" end
+        UI.SetVisible(View, Node, GuideOpen and Text ~= nil)
+        if GuideOpen and Text then UI.SetText(View, Node, Text) end
+    end
+end
+
+local function SetHunterVisible(Visible)
+    HunterVisible = Visible
+    SetVisible(Controls, Visible)
+    SetVisible(GaugeNodes, Visible)
+    if not Visible then
+        GuideOpen = false
+        RenderGuide(false)
+        SetVisible(HintGlyphs, false)
+        SetVisible(HintInputs, false)
+        SetVisible({ "GaugeEvade", "ControlWireTrack", "ControlWireFill" }, false)
+    end
+    LastHints, LastGauge, LastNotice, LastEvade = {}, nil, nil, nil
+    LastWeapon = nil
+end
+
+local function RefreshHunterHUD(Pawn)
+    local State = Pawn and Pawn:GetHunterHUDState()
+    if not State then
+        if HunterVisible then SetHunterVisible(false) end
+        return
+    end
+    if not HunterVisible then SetHunterVisible(true) end
+    if LastWeapon ~= State.Hammer then
+        LastWeapon = State.Hammer
+        UI.SetText(View, "ControlTitle", State.Hammer and "해머 조작" or "태도 조작")
+    end
+    RenderHunterGauge(State)
+    RenderActionHints(State)
+    RenderActionNotice(State)
+    if Input.WasPressed(Key.Tab) then
+        GuideOpen = not GuideOpen
+        RenderGuide(State.Hammer)
+    elseif GuideOpen and GuideWeapon ~= State.Hammer then
+        RenderGuide(State.Hammer)
+    end
+end
+
+local function ResolveAttribute(ASC, Name)
+    for _, Set in ipairs(AttributeSets) do
+        local Path = Set .. "." .. Name
+        if ASC:HasAttribute(Path) then
+            return Path
+        end
+    end
+end
+
+local function Disconnect(Binding)
+    if Binding then
+        for _, Token in ipairs(Binding.Tokens) do
+            Token:Disconnect()
+        end
+    end
+end
+
+local function Subscribe(Binding, Token)
+    Binding.Tokens[#Binding.Tokens + 1] = Token
+end
+
+local function BindValues(Actor, HUD, Definitions)
+    local OK, ASC = pcall(function()
+        local AbilitySystem = Actor:GetAbilitySystem()
+        -- Checks that the ASC/avatar is ready before creating any subscriptions.
+        AbilitySystem:HasAttribute("UCharacterBaseAttributeSet.Health")
+        return AbilitySystem
+    end)
+    if not OK then
+        return
+    end
+
+    local Binding = { Id = Actor.UUID, Tokens = {} }
+    for _, Definition in ipairs(Definitions) do
+        local Node = Definition.Node
+        if Definition.Tag then
+            local Tag = Definition.Tag
+            local Available = not Definition.Requires or ResolveAttribute(ASC, Definition.Requires) ~= nil
+            if Definition.Visibility then SetVisible(Definition.Visibility, Available) end
+            if Available then
+                local function RefreshTag(Count)
+                    if Definition.Render then
+                        Definition.Render(Count > 0)
+                    else
+                        UI.SetVisible(HUD, Node, Count > 0)
+                    end
+                end
+                Subscribe(Binding, ASC:OnTagChanged(Tag, RefreshTag))
+                RefreshTag(ASC:GetTagCount(Tag))
+            end
+        else
+            local Value = ResolveAttribute(ASC, Definition.Attribute)
+            local Max = Definition.Max and ResolveAttribute(ASC, Definition.Max)
+            local Available = Value ~= nil and (not Definition.Max or Max ~= nil)
+            if Definition.Visibility then SetVisible(Definition.Visibility, Available) end
+            if Available then
+                local function Refresh(Immediate)
+                    local Current = ASC:GetCurrent(Value)
+                    local Maximum = Max and ASC:GetCurrent(Max)
+                    if Definition.Render then
+                        Definition.Render(Current, Maximum, Immediate)
+                    elseif Maximum then
+                        UI.SetPercent(HUD, Node, ClampPercent(Current, Maximum), Immediate or Definition.Immediate == true)
+                    else
+                        UI.SetText(HUD, Node, tostring(math.floor(Current + 0.5)))
+                    end
+                end
+                local function OnChanged()
+                    Refresh(false)
+                end
+                Subscribe(Binding, ASC:OnAttributeChanged(Value, OnChanged))
+                if Max and Max ~= Value then
+                    Subscribe(Binding, ASC:OnAttributeChanged(Max, OnChanged))
+                end
+                Refresh(true)
+            end
+        end
+    end
+    if #Binding.Tokens > 0 then
+        return Binding
+    end
+end
+
+local EquipmentValue = {
+    Tag = "Equipment.Weapon.Hammer", Requires = "SpiritLevel", Visibility = { "WeaponKey" },
+    Render = RenderEquipment,
+}
+local PlayerValues = {
+    { Node = "HPBar", Attribute = "Health", Max = "MaxHealth", Immediate = true },
+    { Attribute = "Spirit", Render = function(Value) Spirit = Value end },
+    { Attribute = "SpiritLevel", Render = function(Value) SpiritLevel = Value end },
+    { Attribute = "FlaskCharges", Max = "MaxFlaskCharges", Render = SetPotionCount },
+    EquipmentValue,
+}
+
+local function IsConnected(Binding)
+    if not Binding then return false end
+    local Token = Binding.Tokens[1]
+    return not Token.IsConnected or Token:IsConnected()
+end
+
+local function RefreshPlayer(Pawn)
+    local PawnId = Pawn and Pawn.UUID
+    if PlayerId ~= PawnId then
+        PlayerId = PawnId
+        ResetPlayerWidgets()
+    end
+    if PlayerBinding and PlayerBinding.Id == PawnId and IsConnected(PlayerBinding) then
+        return
+    end
+
+    Disconnect(PlayerBinding)
+    PlayerBinding = Pawn and BindValues(Pawn, View, PlayerValues) or nil
+    if not PlayerBinding then
+        UI.SetPercent(View, "HPBar", 0, true)
+        SetVisible(StaminaNodes, false)
+    end
+end
+
+local function InvalidatePlayerBinding()
+    Disconnect(PlayerBinding)
+    PlayerBinding = nil
+end
+
+local function ClearTarget()
+    Disconnect(TargetBinding)
+    TargetBinding = nil
+    BossHealthPercent, BossTrailDelay = nil, nil
+    SetVisible(TargetNodes, false)
+end
+
+local function UpdateBossTrail(Percent, Immediate)
+    if Immediate or not BossHealthPercent or Percent > BossHealthPercent then
+        BossTrailDelay = nil
+        UI.SetPercent(View, "BossHPTrail", Percent, true)
+    elseif Percent < BossHealthPercent then
+        BossTrailDelay = 0.55
+    end
+    BossHealthPercent = Percent
+end
+
+local function SetTarget(Target, DisplayName)
+    if not Target or not Target:IsValid() then
+        ClearTarget()
+        return
+    end
+    if TargetBinding and TargetBinding.Id == Target.UUID and IsConnected(TargetBinding) then return end
+    ClearTarget()
+    local Prefix = IsBoss and "Boss" or "Target"
+    UI.SetText(View, Prefix .. "Name", DisplayName or Target.Name)
+    TargetBinding = BindValues(Target, View, {
+        { Attribute = "Health", Max = "MaxHealth", Render = function(Current, Maximum, Immediate)
+            SetVisible(TargetNodes, Maximum > 0 and Current > 0)
+            local Percent = ClampPercent(Current, Maximum)
+            UI.SetPercent(View, Prefix .. "HPBar", Percent, true)
+            if IsBoss then UpdateBossTrail(Percent, Immediate) end
+        end },
+    })
+end
+
+local function QueueTarget(Target, DisplayName)
+    -- Bind on the HUD's tick so the subscriptions belong to the HUD script.
+    PendingTarget = { Actor = Target, Name = DisplayName }
+end
+
+local function RefreshBossTarget()
+    if not TargetBinding then
+        local Boss = World.FindActor("Malenia")
+        if Boss then SetTarget(Boss, "말레니아") end
+    end
+end
+
+local function RefreshObjective(Remaining, Alive, Kills, _, Open)
+    local Text = Open and "균열을 통과하세요" or string.format("망령 처치 %d / %d", Kills, Remaining + Alive + Kills)
+    UI.SetText(View, "QuestTitle", "납골당")
+    UI.SetText(View, "ObjectiveText", Text)
+    UI.SetOpacity(View, "MinimapGoal", Open and 1 or 0.45)
+end
+
+local function InitMinimap()
+    local Start = World.FindActor("BlockoutPlayer")
+    local Encounter = World.FindActor("FirstEncounter")
+    local Portal = World.FindActor("PortalTrigger")
+    if not Start or not Encounter or not Portal then
+        UI.SetVisible(View, "MinimapPlayer", false)
+        return
+    end
+    MinimapRoute = {
+        { X = Start:GetActorLocation().x, Left = -230, Top = 118, Region = "성문 앞" },
+        { X = Encounter:GetActorLocation().x, Left = -153, Top = 84, Region = "납골당" },
+        { X = Portal:GetActorLocation().x, Left = -83, Top = 56, Region = "균열 진입로" },
+    }
+end
+
+local function RefreshMinimap(Pawn)
+    if not MinimapRoute then return end
+    UI.SetVisible(View, "MinimapPlayer", Pawn ~= nil)
+    if not Pawn then return end
+
+    -- The three room shapes are schematic. Map the player's route progress to their authored positions.
+    local X = Pawn:GetActorLocation().x
+    local Start, Encounter, Portal = MinimapRoute[1], MinimapRoute[2], MinimapRoute[3]
+    local From, To = Start, Encounter
+    if X >= Encounter.X then From, To = Encounter, Portal end
+    local Progress = ClampPercent(X - From.X, To.X - From.X)
+    UI.SetPosition(View, "MinimapPlayer", From.Left + (To.Left - From.Left) * Progress,
+        From.Top + (To.Top - From.Top) * Progress)
+    local Region = Progress < 0.5 and From.Region or To.Region
+    if Region ~= MinimapRegion then
+        MinimapRegion = Region
+        UI.SetText(View, "MinimapTitle", Region)
+    end
+end
+
+function BeginPlay()
+    IsBoss = Script.Name == "CombatHUDBoss"
+    View = IsBoss and BossHUD or FieldHUD
+    PotionNodes = IsBoss and { "PotionSlot", "PotionCount" }
+        or { "PotionBase", "PotionFrame", "PotionCount" }
+    GlyphNodes = { SwapWeapon = "WeaponKey", UsePotion = "PotionKey",
+        Primary = "Control1Key", Secondary = "Control2Key", Tertiary = "Control3Key" }
+    StaminaNodes = IsBoss and { "StaminaBarBase", "StaminaBar", "StaminaBarTrim", "StaminaBarEdge" }
+        or { "StaminaBar" }
+    PlayerValues[#PlayerValues + 1] = {
+        Node = "StaminaBar", Attribute = "Stamina", Max = "MaxStamina", Immediate = true, Visibility = StaminaNodes,
+    }
+    TargetNodes = IsBoss and { "BossName", "BossHPBase", "BossHPBar", "BossHPTrail", "BossHPFrame", "BossHPTrim" }
+        or { "TargetName", "TargetHPBase", "TargetHPBar", "TargetHPFrame" }
+    UI.SetDesignHeight(900)
+    if not UI.Show(View, 10) then return end
+    ClearTarget()
+    World.SetCombatHUDTarget = QueueTarget
+    World.RefreshCombatHUDPlayer = InvalidatePlayerBinding
+    -- Inventory, ability and input owners deliver their current values here when they change.
+    World.SetCombatHUDPotionCount = SetPotionCount
+    World.SetCombatHUDSkillCooldown = SetSkillCooldown
+    World.SetCombatHUDInputGlyph = SetInputGlyph
+    SetInputGlyph("SwapWeapon", "UI/Sprites/inputs/key_b.masset")
+    SetInputGlyph("UsePotion", "UI/Sprites/inputs/key_r.masset")
+    ResetPlayerWidgets()
+    SetVisible({ "WeaponHammerHighlight", "WeaponSwordHighlight", "WeaponKey" }, false)
+    SetHunterVisible(false)
+    if IsBoss then
+        RefreshBossTarget()
+    else
+        SetVisible({ "ViewHint", "ViewHintKey" }, false)
+        World.OnOssuaryEncounterChanged = RefreshObjective
+        InitMinimap()
+        local Encounter = World.OssuaryEncounter
+        if Encounter and Encounter.Kills then
+            RefreshObjective(Encounter.Remaining, Encounter.Alive, Encounter.Kills, Encounter.Score, Encounter.PortalOpen)
+        end
+    end
+    local Pawn = World.GetPlayerPawn()
+    RefreshPlayer(Pawn)
+    RefreshHunterHUD(Pawn)
+end
+
+function Tick(DeltaTime)
+    if UI.IsShown(View) then
+        local Pawn = World.GetPlayerPawn()
+        RefreshPlayer(Pawn)
+        RefreshHunterHUD(Pawn)
+        if PendingTarget then
+            SetTarget(PendingTarget.Actor, PendingTarget.Name)
+            PendingTarget = nil
+        end
+        if TargetBinding and not IsConnected(TargetBinding) then ClearTarget() end
+        if IsBoss then RefreshBossTarget() end
+        if BossTrailDelay then
+            BossTrailDelay = BossTrailDelay - DeltaTime
+            if BossTrailDelay <= 0 then
+                BossTrailDelay = nil
+                UI.SetPercent(View, "BossHPTrail", BossHealthPercent)
+            end
+        end
+        if not IsBoss then RefreshMinimap(Pawn) end
+        TickCooldowns(DeltaTime)
+    end
+end
+
+function EndPlay()
+    Disconnect(PlayerBinding)
+    PlayerBinding = nil
+    Disconnect(TargetBinding)
+    TargetBinding = nil
+    PendingTarget = nil
+    if World.SetCombatHUDTarget == QueueTarget then World.SetCombatHUDTarget = nil end
+    if World.SetCombatHUDPotionCount == SetPotionCount then World.SetCombatHUDPotionCount = nil end
+    if World.RefreshCombatHUDPlayer == InvalidatePlayerBinding then World.RefreshCombatHUDPlayer = nil end
+    if World.SetCombatHUDSkillCooldown == SetSkillCooldown then World.SetCombatHUDSkillCooldown = nil end
+    if World.SetCombatHUDInputGlyph == SetInputGlyph then World.SetCombatHUDInputGlyph = nil end
+    if World.OnOssuaryEncounterChanged == RefreshObjective then World.OnOssuaryEncounterChanged = nil end
+    if View then
+        UI.Remove(View)
+    end
+end
