@@ -158,14 +158,13 @@ namespace Engine {
         float BestScore = -std::numeric_limits<float>::infinity();
         Int32 BestAttackIndex = -1;
         for (Int32 Index = 0; Index < static_cast<Int32>(std::size(Attacks)); ++Index) {
-            if ((bTestGrabOnly && Index != GrabEnter)
-                || (ComboCandidates == nullptr && (Index == JumpDownwardSlashExit || Index == GrabExit))
+            if ((ComboCandidates == nullptr && (Index == JumpDownwardSlashExit || Index == GrabExit))
                 || (ComboCandidates != nullptr && std::ranges::find(*ComboCandidates, Index) == ComboCandidates->end())) {
                 continue;
             }
             const FAttackDefinition& Attack = Attacks[Index];
-            const float MinimumDistance = bTestGrabOnly ? 0.0f : (MinimumDistanceOverride >= 0.0f ? MinimumDistanceOverride : Attack.MinimumDistance);
-            if ((!bTestGrabOnly && !IgnoreCooldown && Now < mAttackReadyTimes[Index]) || Distance < MinimumDistance || MinimumDistance > Attack.ApproachDistance) {
+            const float MinimumDistance = MinimumDistanceOverride >= 0.0f ? MinimumDistanceOverride : Attack.MinimumDistance;
+            if ((!IgnoreCooldown && Now < mAttackReadyTimes[Index]) || Distance < MinimumDistance || MinimumDistance > Attack.ApproachDistance) {
                 continue;
             }
             if ((InRangeOnly && Distance > Attack.ApproachDistance) || (ExcludeLastAttack && Index == mLastAttackIndex)) {
@@ -192,7 +191,7 @@ namespace Engine {
 
         mPreparedAttackIndex = BestAttackIndex;
         const FAttackDefinition& Attack = Attacks[BestAttackIndex];
-        mPreparedMinimumDistance = bTestGrabOnly ? 0.0f : (MinimumDistanceOverride >= 0.0f ? MinimumDistanceOverride : Attack.MinimumDistance);
+        mPreparedMinimumDistance = MinimumDistanceOverride >= 0.0f ? MinimumDistanceOverride : Attack.MinimumDistance;
         mPreparedCooldown = Attack.Cooldown;
         mPreparedApproachDistance = Attack.ApproachDistance > 0.0f ? Attack.ApproachDistance : DefaultApproachDistance;
         return mPreparedApproachDistance;
@@ -422,9 +421,6 @@ namespace Engine {
     }
 
     void UAnimNotifyState_Grab::NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double) {
-        if (GA_MeleeAttack::bTestGrabOnly) {
-            MACAW_LOG(LogMeleeAttack, Log, "Grab window started: component={}", mHitComponentName);
-        }
         NotifyTick(Mesh, Name, 0.0f);
     }
 
@@ -444,24 +440,15 @@ namespace Engine {
             ATestCharacter* Target = CoreUObject::Cast<ATestCharacter>(FindOverlappingPlayer(Event.HitComponentName));
             FAnimNode_SequencePlayer* Outgoing = FindAttackPlayer(Avatar, GrabEnter);
             if (Target == nullptr || Outgoing == nullptr || FindAttackPlayer(Avatar, GrabExit) == nullptr) {
-                if (bTestGrabOnly && Target != nullptr) {
-                    MACAW_LOG(LogMeleeAttack, Warning, "Grab overlap succeeded but a grab animation player is missing.");
-                }
                 return;
             }
 
             const UAbilitySystemComponent* TargetASC = UAbilitySystemComponent::Find(Target);
             if (TargetASC == nullptr || !TargetASC->IsPlaying()
                 || TargetASC->GetNumericAttribute(UCharacterBaseAttributeSet::GetHealthAttribute()) <= 0.0f) {
-                if (bTestGrabOnly) {
-                    MACAW_LOG(LogMeleeAttack, Log, "Grab overlap succeeded but the player has no active health.");
-                }
                 return;
             }
             if (!Target->BeginGrabbed()) {
-                if (bTestGrabOnly) {
-                    MACAW_LOG(LogMeleeAttack, Log, "Grab overlap succeeded but the player is already grabbed or recovering.");
-                }
                 return;
             }
 
@@ -571,11 +558,6 @@ namespace Engine {
             const UPrimitiveComponent* Component = Body->GetOwnerComponent();
             return Component != nullptr && Component->GetOwner() == Player;
         });
-        if (GA_MeleeAttack::bTestGrabOnly) {
-            const FVector PlayerOffset = Player->GetActorLocation() - HitComponent->GetWorldMatrix().Origin();
-            MACAW_LOG(LogMeleeAttack, Log, "Grab overlap: component={}, bodies={}, player={}, player offset=({}, {}, {})",
-                ComponentName, Overlaps.size(), HitPlayer, PlayerOffset.x, PlayerOffset.y, PlayerOffset.z);
-        }
         return HitPlayer ? Player : nullptr;
     }
 
@@ -815,7 +797,7 @@ namespace Engine {
 
         SetAnimationStateBool("Attacking", false);
         constexpr float BackstepDistance = 1.8f;
-        if (!bTestGrabOnly && ReachedLimit && GetTargetDistance() <= BackstepDistance && SetAnimationStateBool("Backstepping", true)) {
+        if (ReachedLimit && GetTargetDistance() <= BackstepDistance && SetAnimationStateBool("Backstepping", true)) {
             return;
         }
         FinishAttackChain();
