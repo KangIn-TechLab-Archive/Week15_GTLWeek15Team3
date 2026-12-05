@@ -71,6 +71,8 @@ namespace Engine {
                 Stats = Attributes(Player);
                 EnemyStats = Attributes(Enemy);
                 GRAPH_CHECK(ASC && Stats && EnemyStats && Player->GetMesh()->GetSkeletalMesh());
+                GRAPH_CHECK(ASC->GetAvatarActor() == Player);
+                GRAPH_CHECK((ASC->GetOwner() != Player) == EnableKeys);
                 Graph = CoreUObject::Cast<UAnimGraphInstance>(Player->GetMesh()->GetAnimInstance());
                 GRAPH_CHECK(Graph && Graph->GetRootNode() && Graph->GetRootNode()->GetNodeType() == "State Machine");
                 Machine = static_cast<FAnimNode_StateMachine*>(Graph->GetRootNode());
@@ -130,6 +132,15 @@ namespace Engine {
             GRAPH_CHECK(Test.IsSlashClosed() && Test.EndReasons == "N");
             GRAPH_CHECK(Test.EnemyStats->GetHealth() == 80 && Distant->GetHealth() == 100 && Behind->GetHealth() == 100);
             GRAPH_CHECK(Test.ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee) == EAbilityActivationResult::OnCooldown);
+            auto* LabPawn = CoreUObject::Cast<ATestCharacter>(Test.ASC->GetAvatarActor());
+            GRAPH_CHECK(LabPawn);
+            auto* PC = LabPawn->GetWorld()->GetFirstPlayerController();
+            PC->UnPossess();
+            GRAPH_CHECK(PC->Possess(LabPawn));
+            GRAPH_CHECK(UAbilitySystemComponent::Find(LabPawn) == Test.ASC);
+            GRAPH_CHECK(Test.ASC->GetAttributeSet<UDemoAttributeSet>() == Test.Stats && Test.Stats->GetMana() == 20);
+            GRAPH_CHECK(Test.ASC->TryActivateAbilityByTag(TAG_Demo_Ability_Attack_Melee) == EAbilityActivationResult::OnCooldown);
+            std::puts("[GAS] Lab PlayerState PASS repossess: same ASC/Set, Mana=20, OnCooldown");
             std::puts("[GAS] T5 PASS F -> Demo.Event.Attack.Start -> Hit -> [injected Hit] -> End, HP front=80 far=100 behind=100, Mana=20 OnCooldown");
 
             Test.Events.clear();

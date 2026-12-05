@@ -158,7 +158,7 @@ namespace Engine {
 
     void LogDemoPlayerLabStats(UAbilitySystemComponent* ASC, const char* Phase) {
         if (!ASC || !ASC->IsPlaying()) return;
-        auto* Caster = CoreUObject::Cast<ATestCharacter>(ASC->GetOwner());
+        auto* Caster = CoreUObject::Cast<ATestCharacter>(ASC->GetAvatarActor());
         if (!Caster || !Caster->mEnableGASPlayerLab) return;
         auto* Stats = ASC->GetAttributeSet<UDemoAttributeSet>();
         if (!Stats || !Caster || !Caster->GetWorld()) return;

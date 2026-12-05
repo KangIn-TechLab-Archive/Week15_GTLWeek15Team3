@@ -129,6 +129,21 @@
 </section>
 
 <section id="lab">
+  <p>Player Lab에서 F를 누르면 검 공격이 시작되고, Hit Notify 때 범위 안의 표적이 피해를 받는다. Output Log에서 Mana와 표적 Health를 확인하자. 플레이어의 ASC는 PlayerState가 소유하고, 움직이고 공격하는 Pawn은 Avatar다. 표적 세 명은 각자 로컬 ASC를 쓴다.</p>
+  <details><summary>PlayerState와 Avatar · Ability 부여 코드</summary><p>Controller가 Pawn을 빙의하고 ASC가 플레이를 시작하면 OnPlayerStateReady에서 Demo Set과 Ability를 한 번 준비한다. 같은 PlayerState로 다시 빙의해도 Mana와 Cooldown을 초기화하거나 로그 구독을 중복 등록하지 않는다. 위치·Notify·Cue·사망 Event의 대상은 현재 Avatar다. 검 공격은 mAttackVariable로 그래프에 재생을 요청한다. Lab의 기본값은 WantsAttack이며 Start Notify에서 요청을 해제한다.</p><pre><code>	void ATestCharacter::OnPlayerStateReady() {
+		auto* ASC = UAbilitySystemComponent::Find(this);
+		if (!GetPlayerState() || !ASC || !ASC-&gt;IsPlaying() || (Stance() &amp;&amp; Stance()-&gt;Ready())) return;
+		if (mEnableGASPlayerLab) {
+			// PlayerState outlives possession. Install delegates and grants only once.
+			if (!ASC-&gt;GetAttributeSet&lt;UDemoAttributeSet&gt;() &amp;&amp; ASC-&gt;InitAttributeSet&lt;UDemoAttributeSet&gt;()) {
+				ASC-&gt;GiveAbility(GA_Demo_MeleeSlash::StaticClass());
+				ASC-&gt;GiveAbility(GA_Demo_Death::StaticClass());
+				SetupDemoPlayerLab(*ASC);
+			}
+			return;
+		}
+		if (!Hunter.BeginPreview(*this)) BindHunter();
+	}</code></pre><p>Hunter도 PlayerState가 ASC를 소유한다. Lab은 UDemoAttributeSet과 Demo.*를 쓰고, Hunter는 UCharacterBaseAttributeSet을 상속한 UHunterAttributeSet 하나를 쓴다. Hunter 대시는 Stamina 100 중 30을 쓰며 마지막 대시 1초 뒤부터 0.1초마다 2씩 회복한다. 태도 공격은 Spirit을 쓴다. 월드 간 CapturePlayerState와 RestorePlayerState는 Hunter용이며 Lab의 Mana·Focus를 저장하지 않는다. <a href="YadoPlaytest.md">Hunter 조작과 Ability 구성</a></p></details>
   <h2>Player Lab에서 먼저 눌러 보기</h2>
   <p class="lead"><b>설명은 직접 F를 한 번 눌러 본 뒤에 시작한다.</b> Player Lab은 검 공격 하나로 GAS의 부품이 모두 움직이는 것을 보여 주는 실습 씬이다. 표적 세 명은 반격하지 않는다.</p>
   <div class="grid two">
@@ -145,7 +160,7 @@
       <h3>씬의 안내판 다섯 개</h3>
       <div class="tablewrap"><table>
         <tr><th>안내판</th><th>키</th></tr>
-        <tr><td>PLAYER LAB</td><td>WASD 이동 · 마우스 시점 · 결과는 Output Log</td></tr>
+        <tr><td>PLAYER LAB (PlayerState ASC)</td><td>WASD 이동 · 마우스 시점 · 숫자는 윗줄 · 결과는 Output Log</td></tr>
         <tr><td>01 검 공격</td><td>[F] 검 공격 · [1] 공격력 강화 · [2] 나를 기절시켜 공격 끊기</td></tr>
         <tr><td>02 강화와 회복</td><td><a href="#focus">[4] Focus 쌓기 · [5] 마나 회복</a></td></tr>
         <tr><td>03 수치 관찰</td><td>[3] Modifier 연산 비교 · [0] Base·Current 변화 보기</td></tr>

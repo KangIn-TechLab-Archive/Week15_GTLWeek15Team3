@@ -111,7 +111,7 @@ namespace Engine {
 			}
 		}
 
-		if (GetPlayerState()) {
+		if (GetPlayerState() || mEnableGASPlayerLab) {
 			OnPlayerStateReady();
 			UpdateAnimationParameters();
 			return;
@@ -131,10 +131,6 @@ namespace Engine {
 				? GA_FieldJab::StaticClass()
 				: GA_Demo_MeleeSlash::StaticClass());
 			ASC->GiveAbility(GA_Demo_Death::StaticClass());
-
-			if (mEnableGASPlayerLab) {
-				SetupDemoPlayerLab(*ASC);
-			}
 		}
 		UpdateAnimationParameters();
 	}
@@ -143,7 +139,8 @@ namespace Engine {
 		// The standalone ThirdPerson template has no Hunter loadout, even with Lab keys disabled.
 		const auto* Assets = GetWorld() ? GetWorld()->GetAssets() : nullptr;
 		std::error_code Error;
-		return !mEnableGASPlayerLab && Assets && std::filesystem::is_regular_file(
+		if (mEnableGASPlayerLab) return true;
+		return Assets && std::filesystem::is_regular_file(
 			Assets->GetContentRoot() / FHunterPose::AssetFolder() / "Hunter_Skeleton.masset", Error);
 	}
 
@@ -174,7 +171,16 @@ namespace Engine {
 
 	void ATestCharacter::OnPlayerStateReady() {
 		auto* ASC = UAbilitySystemComponent::Find(this);
-		if (!ASC || !ASC->IsPlaying() || (Stance() && Stance()->Ready())) return;
+		if (!GetPlayerState() || !ASC || !ASC->IsPlaying() || (Stance() && Stance()->Ready())) return;
+		if (mEnableGASPlayerLab) {
+			// PlayerState outlives possession. Install delegates and grants only once.
+			if (!ASC->GetAttributeSet<UDemoAttributeSet>() && ASC->InitAttributeSet<UDemoAttributeSet>()) {
+				ASC->GiveAbility(GA_Demo_MeleeSlash::StaticClass());
+				ASC->GiveAbility(GA_Demo_Death::StaticClass());
+				SetupDemoPlayerLab(*ASC);
+			}
+			return;
+		}
 		if (!Hunter.BeginPreview(*this)) BindHunter();
 	}
 
