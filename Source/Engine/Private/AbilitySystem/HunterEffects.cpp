@@ -27,6 +27,7 @@ namespace Engine {
         DEFINE_GAMEPLAY_TAG(SpiritSwingTag, "GameplayCue.Hunter.SpiritSwing");
         DEFINE_GAMEPLAY_TAG(SheatheTag, "GameplayCue.Hunter.Sheathe");
         DEFINE_GAMEPLAY_TAG(ContactTag, "GameplayCue.Hunter.Contact");
+        DEFINE_GAMEPLAY_TAG(ForesightCue, "GameplayCue.Hunter.ForesightSuccess");
         DEFINE_GAMEPLAY_TAG(CounterTag, "GameplayCue.Hunter.Counter");
         DEFINE_GAMEPLAY_TAG(GlintTag, "GameplayCue.Hunter.Glint");
     }
@@ -122,6 +123,15 @@ namespace Engine {
         DurationPolicy = EGameplayEffectDurationType::HasDuration;
         DurationMagnitude = FGameplayEffectMagnitude::Constant(1.f);
         GrantedTags.AddTag(TAG_Hunter_HitProtected);
+    }
+
+    GE_YadoForesightSuccess::GE_YadoForesightSuccess() {
+        DurationPolicy=EGameplayEffectDurationType::Instant;
+        GameplayCues.push_back(ForesightCue);
+    }
+    GC_YadoForesightSuccess::GC_YadoForesightSuccess() {
+        GameplayCueTag=ForesightCue;
+        BurstEffects.SoundPath=FHunterPose::AssetFolder()+"586723215.wav";
     }
 
     GE_HunterBladeContact::GE_HunterBladeContact() {
@@ -247,6 +257,7 @@ namespace Engine {
             Manager->RegisterBurst(GC_HunterSpiritSwing::StaticClass());
             Manager->RegisterBurst(GC_HunterSheathe::StaticClass());
             Manager->RegisterBurst(GC_HunterContact::StaticClass());
+            Manager->RegisterBurst(GC_YadoForesightSuccess::StaticClass());
             Manager->RegisterBurst(GC_HunterCounter::StaticClass());
             Manager->RegisterBurst(GC_HunterGlint::StaticClass());
             if (!ASC.InitAttributeSet<UHunterAttributeSet>()) return false;
@@ -336,6 +347,14 @@ namespace {
     }
 }
 void GC_HunterContact::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
+    auto* Player=CoreUObject::Cast<ATestCharacter>(&Target);
+    auto* Stance=Player ? Player->Stance() : nullptr;
+    if (Stance && Stance->Ready() && !Stance->CueSnapshot().Hammer) {
+        auto Blade=BurstEffects;
+        Blade.SoundPath=FHunterPose::AssetFolder()+"781222218.wav";
+        PlayerBurst(0,Target,Params,Blade);
+        return;
+    }
     PlayerBurst(0,Target,Params,BurstEffects);
 }
 void GC_HunterCounter::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {

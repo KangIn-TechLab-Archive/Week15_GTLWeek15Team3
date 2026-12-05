@@ -21,6 +21,7 @@ namespace Engine {
         virtual void FirstHit(GA_HunterStance&);
     protected:
         virtual void BeginPhase(GA_HunterStance&,int Motion);
+        virtual void PlayCounterCue(GA_HunterStance&);
         virtual void OnCounter(GA_HunterStance&) {}
         virtual void OnDamage(GA_HunterStance&,CoreUObject::TObjectRef<AActor>,FVector,FVector,FVector,float) {}
         void StartMotion(int Motion, const FGameplayEventData& Request);
@@ -107,6 +108,7 @@ namespace Engine {
         GENERATED_BODY()
     public:
         GA_YadoForesight();
+        void PlayCounterCue(GA_HunterStance&) override;
     };
     UCLASS()
     class GA_YadoDraw final : public GA_YadoBase {

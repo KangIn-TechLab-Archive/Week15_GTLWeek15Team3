@@ -259,6 +259,16 @@ void GA_HunterMove::ChargeTick(GA_HunterStance& C, float Dt) {
         HunterEffects::Cue(*C.Asc.Get(),"Hunter.Glint",C.Visual?Head:C.Player->GetActorLocation());
     }
 }
+void GA_HunterMove::PlayCounterCue(GA_HunterStance& C) {
+    HunterEffects::Cue(*C.Asc.Get(),"Hunter.Counter",C.Player->GetActorLocation());
+}
+void GA_YadoForesight::PlayCounterCue(GA_HunterStance& C) {
+    auto& S=*C.Asc.Get();
+    auto Success=S.MakeOutgoingSpec(GE_YadoForesightSuccess::StaticClass());
+    Success.bHasHitLocation=true;
+    Success.HitLocation=C.Player->GetActorLocation();
+    S.ApplyGameplayEffectSpecToSelf(Success);
+}
 bool GA_HunterMove::TryDefend(GA_HunterStance& C) {
     if (!C.Ready() || !C.Active || C.Blocked()) return false;
     if (Dodge(C.Move) && C.DefenseWindow.IsValid() && C.Asc->HasMatchingGameplayTag(EvadeOpen)
@@ -267,7 +277,7 @@ bool GA_HunterMove::TryDefend(GA_HunterStance& C) {
     C.DefenseWindow={};
     C.CounterBoost=C.Asc->ApplyGameplayEffectSpecToSelf(C.Asc->MakeOutgoingSpec(GE_YadoCounterEmpowered::StaticClass()));
     OnCounter(C);
-    HunterEffects::Cue(*C.Asc.Get(),"Hunter.Counter",C.Player->GetActorLocation());
+    PlayCounterCue(C);
     C.Log("counter");
     return true;
 }
