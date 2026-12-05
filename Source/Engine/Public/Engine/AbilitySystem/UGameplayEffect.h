@@ -12,6 +12,7 @@ namespace Engine {
     enum class EGameplayEffectDurationType : Uint8 { Instant, HasDuration, Infinite };
     enum class EGameplayModOp : Uint8 { AddBase, MultiplyAdditive, DivideAdditive, MultiplyCompound, AddFinal, Override };
     enum class EGameplayEffectStackingType : Uint8 { None, AggregateByTarget };
+    enum class EGameplayEffectStackingExpirationPolicy : Uint8 { ClearEntireStack, RemoveSingleStackAndRefreshDuration };
 
     struct FGameplayEffectMagnitude {
         enum class EType : Uint8 { ScalableFloat, SetByCaller };
@@ -53,6 +54,7 @@ namespace Engine {
         Core::TArray<FGameplayTag> GameplayCues;
         EGameplayEffectStackingType StackingType{};
         Int32 StackLimitCount{1};
+        EGameplayEffectStackingExpirationPolicy StackExpirationPolicy{};
 
     private:
         bool mValidatedDefault{};

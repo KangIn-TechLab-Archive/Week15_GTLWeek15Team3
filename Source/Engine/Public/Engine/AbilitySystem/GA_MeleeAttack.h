@@ -23,7 +23,7 @@ namespace Engine {
         void ListenForHitWindows(const FGameplayTag& AbilityTag);
         void ClearHitWindows();
         AActor* FindOverlappingPlayer(const Core::FString& HitComponentName) const;
-        bool TryHitPlayer(const Core::FString& HitComponentName = {});
+        bool TryHitPlayer(const Core::FString& HitComponentName = {}, float DamageRatio = 1.0f);
         virtual bool CanProcessHitWindow() const { return true; }
 
     private:
@@ -75,7 +75,7 @@ namespace Engine {
         bool mTriedTurnInPlace = false;
         Int32 mTurnInPlaceIndex = -1;
         Int32 mLastAttackIndex = -1;
-        std::array<float, 17> mAttackReadyTimes{};
+        std::array<float, 26> mAttackReadyTimes{};
         CoreUObject::TObjectRef<ATestCharacter> mGrabbedTarget;
         float mGrabLiftTime = 0.0f;
         bool mGrabLifting = false;

@@ -486,9 +486,13 @@ namespace Asset {
                 Version = 6;
             }
 
+            if (std::ranges::any_of(Notifies, [](const Asset::FAnimNotifyEvent& Notify) { return Notify.mDamageRatio != 1.0f; })) {
+                Version = 7;
+            }
+
             Archive.Serialize("AnimSequenceVersion", Version);
 
-            if (Archive.HasError() || Version < 1 || Version > 6) {
+            if (Archive.HasError() || Version < 1 || Version > 7) {
                 Archive.SetError("Unsupported animation sequence version");
 
                 return;
@@ -582,7 +586,7 @@ namespace Asset {
             if (Version >= 3 && !Archive.HasError()) {
                 Uint32 NotifyCount{ static_cast<Uint32>(Notifies.size()) };
                 const std::size_t MinimumNotifyBytes = (sizeof(Uint64) + sizeof(Uint32)) * (Version >= 4 ? 2 : 1)
-                    + (Version >= 5 ? sizeof(Uint32) : 0) + (Version >= 6 ? sizeof(Uint32) : 0);
+                    + (Version >= 5 ? sizeof(Uint32) : 0) + (Version >= 6 ? sizeof(Uint32) : 0) + (Version >= 7 ? sizeof(float) : 0);
 
                 if (Notifies.size() > std::numeric_limits<Uint32>::max() || !Archive.BeginArray("Notifies", NotifyCount) || (Archive.IsLoading() && NotifyCount > Archive.GetRemainingBytes() / MinimumNotifyBytes)) {
                     Archive.SetError("Invalid animation notify count");
@@ -613,6 +617,9 @@ namespace Asset {
                         Archive.Serialize("SourceAbilityTag", Notify.mSourceAbilityTag);
                         if (Version >= 6) {
                             Archive.Serialize("HitComponentName", Notify.mHitComponentName);
+                        }
+                        if (Version >= 7) {
+                            Archive.Serialize("DamageRatio", Notify.mDamageRatio);
                         }
                     } else if (Version == 4 && Archive.IsLoading()) {
                         if (Notify.mStateClass == "UAnimNotifyState_WaterfowlHit") {

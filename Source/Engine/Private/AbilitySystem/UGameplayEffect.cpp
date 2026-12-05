@@ -67,6 +67,10 @@ namespace Engine {
         if (!std::isfinite(Period) || Period < 0 || StackLimitCount < 1 ||
             StackingType > EGameplayEffectStackingType::AggregateByTarget) return false;
 
+        if (StackExpirationPolicy > EGameplayEffectStackingExpirationPolicy::RemoveSingleStackAndRefreshDuration ||
+            (StackExpirationPolicy == EGameplayEffectStackingExpirationPolicy::RemoveSingleStackAndRefreshDuration &&
+                (DurationPolicy != EGameplayEffectDurationType::HasDuration || StackingType == EGameplayEffectStackingType::None))) return false;
+
         switch (DurationPolicy) {
         case EGameplayEffectDurationType::Instant:
             if (Period != 0 || !GrantedTags.IsEmpty() || !BlockAbilityTags.IsEmpty() ||
@@ -98,7 +102,7 @@ namespace Engine {
     }
 
     bool FGameplayEffectSpec::IsValid() const {
-        return Def && Def->IsValid() && std::isfinite(Level) && (!bHasHitLocation || HitLocation.IsFinite());
+        return Def && Def->IsValid() && StackCount > 0 && std::isfinite(Level) && (!bHasHitLocation || HitLocation.IsFinite());
     }
 
     FActiveGameplayEffectHandle FActiveGameplayEffectHandle::New() {

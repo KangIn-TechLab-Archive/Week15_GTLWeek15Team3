@@ -59,7 +59,8 @@ namespace Engine {
             Data.Target.RemoveActiveGameplayEffect(Handle);
             return;
         }
-        if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f) {
+        if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f
+            || Data.EffectSpec.Def->IsA(GE_CharacterBase_BleedDamage::StaticClass())) {
             UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
             return;
         }

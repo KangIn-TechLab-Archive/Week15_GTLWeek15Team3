@@ -489,6 +489,14 @@ bool FAnimSequenceTimeline::DrawNotifyControls(Asset::UAnimSequence& Sequence, d
                 Notify.mHitComponentName = HitComponentName == "WeaponOverlapBox" ? Core::FString{} : std::move(HitComponentName);
                 Changed |= CommitNotify(Sequence, Notify, true, Error);
             }
+            if (IsMeleeHit) {
+                float DamageRatio = Notify.mDamageRatio;
+                ImGui::SetNextItemWidth(135.0f);
+                if (ImGui::InputFloat("Damage Ratio", &DamageRatio, 0.0f, 0.0f, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+                    Notify.mDamageRatio = std::max(0.0f, DamageRatio);
+                    Changed |= CommitNotify(Sequence, Notify, true, Error);
+                }
+            }
             ImGui::PopID();
         }
     }

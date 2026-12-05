@@ -104,6 +104,9 @@ namespace Engine {
             }
 
             if (Attributes != nullptr) {
+                if (GetName() == "Malenia") {
+                    AbilitySystem->SetNumericAttributeBase(Engine::UCharacterBaseAttributeSet::GetPowerAttribute(), 40.0f);
+                }
                 AbilitySystem->GetGameplayAttributeValueChangeDelegate(Engine::UCharacterBaseAttributeSet::GetHealthAttribute()).Add(
                     [this, AbilitySystem, DodgeHandle](const Engine::FGameplayAttribute&, float Previous, float Current) {
                         if (Current >= Previous) {
