@@ -10,14 +10,90 @@
 #include "AbilitySystem/HunterMoveRules.h"
 #include <Windows.h>
 #include <cmath>
+#include <cstring>
+#include <commctrl.h>
+#pragma comment(lib, "comctl32.lib")
 
 namespace Engine {
 using namespace HunterRules;
 using A = ECombatAction;
+namespace {
+    // A hardware cursor stays at the sampled pixel even between camera frames.
+    HCURSOR Triangle() {
+        struct Shape {
+            HCURSOR Handle{};
+            Shape() {
+                BYTE Mask[128], Fill[128]{};
+                memset(Mask, 0xff, sizeof Mask);
+                for (int y=0; y<=20; ++y) {
+                    for (int x=0; x<=y; ++x) {
+                        int i=y*4+x/8;
+                        BYTE bit=BYTE(0x80>>(x%8));
+                        Mask[i]&=~bit;
+                        if (x>0 && x<y && y<20) Fill[i]|=bit;
+                    }
+                }
+                Handle=CreateCursor(GetModuleHandle(nullptr),0,0,32,32,Mask,Fill);
+            }
+            ~Shape() { if (Handle) DestroyCursor(Handle); }
+        };
+        static Shape Cursor;
+        return Cursor.Handle;
+    }
+
+    HWND PointerWindow{};
+    const GA_HunterStance* Owner{};
+    bool Embedded{};
+    HCURSOR Previous{};
+    LRESULT CALLBACK PointerProc(HWND Window, UINT Msg, WPARAM W, LPARAM L, UINT_PTR, DWORD_PTR) {
+        if (Msg==WM_SETCURSOR && LOWORD(L)==HTCLIENT && GetFocus()==Window) {
+            SetCursor(Triangle());
+            return TRUE;
+        }
+        if (Msg==WM_KILLFOCUS || Msg==WM_NCDESTROY || (Embedded && Msg==WM_CAPTURECHANGED))
+            FHunterInput::ReleasePointer(Owner);
+        return DefSubclassProc(Window,Msg,W,L);
+    }
+
+    bool SamplePointer(const GA_HunterStance& C, bool PIE, FVector2& Pixel, FVector2& Size) {
+        HWND Window=GetFocus();
+        POINT Mouse{};
+        RECT Bounds{};
+        if (!Window || Window!=GetActiveWindow() || !GetCursorPos(&Mouse)) return false;
+        if (PIE) {
+            if (GetCapture()!=Window || !GetClipCursor(&Bounds)) return false;
+        } else if (!ScreenToClient(Window,&Mouse) || !GetClientRect(Window,&Bounds)) return false;
+        if (!PtInRect(&Bounds,Mouse)) return false;
+        Pixel={float(Mouse.x-Bounds.left),float(Mouse.y-Bounds.top)};
+        Size={float(Bounds.right-Bounds.left),float(Bounds.bottom-Bounds.top)};
+        if (Owner!=&C || PointerWindow!=Window) {
+            FHunterInput::ReleasePointer(Owner);
+            if (!Triangle() || !SetWindowSubclass(Window,PointerProc,1,0)) return false;
+            Owner=&C;
+            PointerWindow=Window;
+            Embedded=PIE;
+            Previous=GetCursor();
+            if (PIE) SetPropW(Window,L"Macaw.AbsolutePointer",Triangle());
+        }
+        SetCursor(Triangle());
+        return true;
+    }
+}
+
+void FHunterInput::ReleasePointer(const GA_HunterStance* C) {
+    if (!Owner || Owner!=C) return;
+    RemoveWindowSubclass(PointerWindow,PointerProc,1);
+    if (Embedded) RemovePropW(PointerWindow,L"Macaw.AbsolutePointer");
+    if (GetCursor()==Triangle()) SetCursor(Previous);
+    PointerWindow=nullptr;
+    Owner=nullptr;
+}
+
 void FHunterInput::Keyboard(GA_HunterStance& C, const Core::FInput& Input, FVector Direction) {
     if (!C.Ready()) return;
     if (Input.LostFocusThisFrame() || !Input.IsFocused() || !Input.IsGameInputEnabled()) {
         C.Action(A::None, ECombatEdge::Cancel, {});
+        ReleasePointer(&C);
         C.Unfocused = true;
         return;
     }
@@ -68,34 +144,30 @@ void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input) {
     constexpr auto Route=Core::EInputRoute::Game;
     auto Press=[&](K Key){ return Input.WasPressed(Key,Route); };
     if (Press(K::P)) C.Log("inspect");
-    if (C.Blocked()) return;
-    if (Press(K::B)) { C.Action(A::Equip,ECombatEdge::Press,{}); return; }
+    if (!C.Blocked() && Press(K::B)) { C.Action(A::Equip,ECombatEdge::Press,{}); return; }
     auto* Camera=C.Player->GetWorld()->GetActiveCamera();
-    float Angle=(Camera?Camera->GetTransform().GetRotator().yaw:0)*.0174532925f;
-    FVector Forward{std::cos(Angle),std::sin(Angle),0}, Right{-Forward.y,Forward.x,0};
-    auto Delta=Input.GetMouseDelta(Route);
-    C.Cursor+=Right*(Delta.x*.014f)-Forward*(Delta.y*.018f);
-    if (C.Cursor.Length()>7) C.Cursor=C.Cursor.Normalized()*7;
-    // Standalone coordinates are client pixels. Embedded PIE captures relative
-    // motion instead; there the ground marker is the authoritative cursor.
-    RECT Client{};
+    FVector2 Pixel{}, Size{};
+    const bool Sample=SamplePointer(C,C.Player->GetWorld()->GetWorldType()!=EWorldType::Game,Pixel,Size);
+    if (!Sample) ReleasePointer(&C);
+    if (C.Blocked()) return;
+    bool Valid=false;
     FSceneView View;
     FRay Ray;
-    if (Camera && C.Player->GetWorld()->GetWorldType()==EWorldType::Game &&
-        GetClientRect(GetActiveWindow(),&Client) &&
-        Camera->GetCameraView({float(Client.right),float(Client.bottom)},View) &&
-        View.Deproject(Input.GetMousePosition(Route),Ray) && Ray.mDirection.z<-.04f) {
+    if (Sample && Camera && Camera->GetCameraView(Size,View) &&
+        View.Deproject(Pixel,Ray) && Ray.mDirection.z<-.04f) {
         auto Origin=C.Player->GetActorLocation();
         float Z=Origin.z-C.Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight().GetBase();
-        auto Pos=Ray.mOrigin+Ray.mDirection*((Z-Ray.mOrigin.z)/Ray.mDirection.z);
-        C.Cursor=Pos-Origin; C.Cursor.z=0;
+        float Distance=(Z-Ray.mOrigin.z)/Ray.mDirection.z;
+        auto Pos=Ray.mOrigin+Ray.mDirection*Distance;
+        Valid=Distance>0 && std::isfinite(Pos.x) && std::isfinite(Pos.y);
+        if (Valid) C.Point(Pos,false);
     }
     if (Press(K::Space)) {
         C.Action(A::Evade,ECombatEdge::Press,C.Cursor);
         // If stamina blocked the dash, still process a simultaneous W release.
         if (!C.Active || !C.ChargeLevel()) return;
     }
-    C.HandlePointer({Press(K::MouseRight), Input.IsDown(K::Q,Route),
+    C.HandlePointer({Valid && Press(K::MouseRight), Input.IsDown(K::Q,Route),
         Press(K::E), !Input.IsDown(K::E,Route) || Input.WasReleased(K::E,Route),
         Press(K::W),Input.IsDown(K::W,Route),Input.WasReleased(K::W,Route),
         Press(K::Q)});
