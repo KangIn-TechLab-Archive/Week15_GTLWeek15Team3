@@ -1159,7 +1159,16 @@ namespace Engine {
                 EnemyBox->SetTransform(Outside);
                 GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
                 EnemyBox->SetTransform(Inside);
+                const auto Name=Targets[0]->GetName();
+                Targets[0]->SetName("Malenia");
+                auto Buildup=EnemyASC->MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass());
+                Buildup.StackCount=Case==0?89:90;
+                const auto Bleed=EnemyASC->ApplyGameplayEffectSpecToTarget(Buildup,ASC);
+                GAS_CHECK(ASC->GetActiveEffectStackCount(Bleed)==Buildup.StackCount);
                 GAS_CHECK((Melee->*MeleeAccess::Hit())("",1.f));
+                GAS_CHECK(ASC->GetActiveEffectStackCount(Bleed)==(Case==0?89:0));
+                ASC->RemoveActiveGameplayEffect(Bleed);
+                Targets[0]->SetName(Name);
                 GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
                 Pawn->SetActorTransform(Backstep);
                 GAS_CHECK(Gauge->GetHealth()==HP && Gauge->GetSpirit()==Initial && Gauge->GetSpiritLevel()==1);
@@ -1230,7 +1239,15 @@ namespace Engine {
                 GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
                 Pawn->SetActorTransform(Body);
                 EnemyBox->SetTransform(Body);
+                const auto Name=Targets[0]->GetName();
+                Targets[0]->SetName("Malenia");
+                auto Build=EnemyASC->MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass());
+                Build.StackCount=90;
+                const auto Bleed=EnemyASC->ApplyGameplayEffectSpecToTarget(Build,ASC);
+                GAS_CHECK(ASC->GetActiveEffectStackCount(Bleed)==90);
                 GAS_CHECK((Melee->*MeleeAccess::Hit())("",1.f));
+                GAS_CHECK(ASC->GetActiveEffectStackCount(Bleed)==0);
+                Targets[0]->SetName(Name);
                 GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
             } else ASC->ApplyGameplayEffectSpecToSelf(Incoming);
             GAS_CHECK(Gauge->GetHealth()==Before && Gauge->GetSpiritLevel()==1);
@@ -1342,6 +1359,64 @@ namespace Engine {
         }
         std::puts("[GAS] Basic PASS protected contacts, mixed lethal hit, two hits grant spirit once");
         std::puts("[GAS] Blade box PASS state events, hidden box, attachment, displaced box miss");
+        {
+            auto* Boss=UAbilitySystemComponent::Find(Targets[2]);
+            Targets[2]->SetName("Malenia");
+            Health[2]->SetPower(10);
+            const float SavedHP=Gauge->GetHealth();
+            const auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
+            FGameplayTagContainer Cleanup;
+            Cleanup.AddTag(Guard);
+            Cleanup.AddTag(TAG_Character_State_Stunned);
+            ASC->RemoveActiveEffectsWithGrantedTags(Cleanup);
+            const float Stamina=Gauge->GetStamina();
+            Gauge->SetStamina(30);
+            auto* Roll=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Evade"));
+            FGameplayEventData Dodge;
+            Dodge.Variant=10;
+            GAS_CHECK(Roll && ASC->TryActivateAbility(Roll->Handle,&Dodge)==EAbilityActivationResult::Success);
+            auto Threshold=Boss->MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass());
+            Threshold.StackCount=90;
+            const auto RollingBleed=Boss->ApplyGameplayEffectSpecToTarget(Threshold,ASC);
+            GAS_CHECK(ASC->GetActiveEffectStackCount(RollingBleed)==90);
+            GAS_CHECK(ApplyWeaponDamage(*Boss,ASC,1.f));
+            GAS_CHECK(Gauge->GetHealth()==SavedHP && !ASC->GetActiveEffectStackCount(RollingBleed) && Roll->Instance->IsActive());
+            Roll->Instance->CancelAbility();
+            FGameplayTagContainer RollDelay;
+            RollDelay.AddTag(FGameplayTag::Find("State.Hunter.StaminaRegenBlocked"));
+            ASC->RemoveActiveEffectsWithGrantedTags(RollDelay);
+            Gauge->SetStamina(Stamina);
+            for(int Mode:{0,1,2,3,4,5}) {
+                const bool Protected=Mode==1 || Mode==4;
+                const bool Below=Mode>=4;
+                const auto Armor=FGameplayTag::Find(Mode==2?"State.Hunter.Yado.Wire.SuperArmor":"State.Hunter.Graji.SuperArmor");
+                Gauge->SetHealth(Gauge->GetMaxHealth());
+                Health[2]->SetHealth(50);
+                auto Build=Boss->MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass());
+                Build.StackCount=Below?89:90;
+                const auto Handle=Boss->ApplyGameplayEffectSpecToTarget(Build,ASC);
+                GAS_CHECK(ASC->GetActiveEffectStackCount(Handle)==Build.StackCount);
+                if(Protected) ASC->AddLooseGameplayTag(Guard);
+                if(Mode==2 || Mode==3) ASC->AddLooseGameplayTag(Armor);
+                int Stuns=0;
+                auto Listener=ASC->RegisterGameplayTagEvent(TAG_Character_State_Stunned).Add(
+                    [&](const FGameplayTag&,Int32 N){ if(N>0) ++Stuns; });
+                const bool Consumed=ApplyWeaponDamage(*Boss,ASC,1.f);
+                ASC->RegisterGameplayTagEvent(TAG_Character_State_Stunned).Remove(Listener);
+                const float Expected=Protected?0.f:10.f+(Below?0.f:.4f*Gauge->GetMaxHealth());
+                GAS_CHECK(Consumed || (Protected && Below));
+                GAS_CHECK(std::abs(Gauge->GetMaxHealth()-Gauge->GetHealth()-Expected)<.01f);
+                GAS_CHECK(Health[2]->GetHealth()==(Protected?50.f:52.5f));
+                GAS_CHECK(Stuns==((Mode==0 || Mode==5)?1:0));
+                GAS_CHECK(ASC->GetActiveEffectStackCount(Handle)==(Below?(Protected?89:99):0));
+                if(Protected) ASC->RemoveLooseGameplayTag(Guard);
+                if(Mode==2 || Mode==3) ASC->RemoveLooseGameplayTag(Armor);
+                ASC->RemoveActiveGameplayEffect(Handle);
+                ASC->RemoveActiveEffectsWithGrantedTags(Cleanup);
+            }
+            Gauge->SetHealth(SavedHP);
+            std::puts("[GAS] Bleed PASS threshold parry, protection, single stun, both armors and base lifesteal");
+        }
         for(auto* T:Targets) World->DestroyActor(CoreUObject::MakeObjectRef(T));
         Pawn->SetActorTransform(Start);
         std::puts("[GAS] Sword Notify PASS 101-105, 30/60 Hz, long tick, cancel, evade accepted/low stamina/unplayable, two contacts and one miss");

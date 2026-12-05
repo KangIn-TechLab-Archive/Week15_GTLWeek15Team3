@@ -69,8 +69,7 @@ namespace Engine {
             auto* P=CoreUObject::Cast<ATestCharacter>(Data.Target.GetAvatarActor());
             if (P && P->Stance() && P->Stance()->Ready()) P->Stance()->EarnSpirit(0);
         }
-        if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f
-            || Data.EffectSpec.Def->IsA(GE_CharacterBase_BleedDamage::StaticClass())) {
+        if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f) {
             UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
             return;
         }
