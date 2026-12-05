@@ -562,6 +562,12 @@ void GA_HunterStance::Tick(float Dt) {
         return;
     }
     auto Velocity = Player->GetCharacterMovement()->GetVelocity();
+    constexpr int GraphLocomotion = -2;
+    if (Pose.Walk(Hammer, Velocity, Dt, Locomotion != GraphLocomotion)) {
+        Locomotion = GraphLocomotion;
+        return;
+    }
+    // Older LocalHunter bundles only contain the individual clips.
     float Speed = std::hypot(Velocity.x,Velocity.y);
     int Desired = Speed > .15f ? 4 : 1;
     if (Locomotion != Desired) {

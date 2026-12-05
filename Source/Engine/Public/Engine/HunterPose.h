@@ -2,6 +2,7 @@
 
 #include "Core/Math/FTransform.h"
 #include "CoreUObject/TObjectRef.h"
+#include <memory>
 
 namespace Asset { class UAnimSequence; }
 
@@ -16,6 +17,10 @@ namespace Engine {
 	public:
 		bool Init(ACharacter& Character);
 		bool Play(int Motion, bool Hammer = false);
+		// The ability samples frame zero after aim and hit windows are ready.
+		bool BeginAbility(const class GA_HunterMove& Ability, int Motion, bool Hammer);
+		void LimitBlend(double FirstContact);
+		bool Walk(bool Hammer, FVector Velocity, float Dt, bool Enter);
 		void PlayGrabbedPose();
 		void TickGrabbedPose(float DeltaTime);
 		void EndGrabbedPose();
@@ -42,6 +47,17 @@ namespace Engine {
 		static Core::FString AssetFolder();
 
 	private:
+		bool BeginClip(int Motion, bool Hammer, bool SampleStart, bool Locomotion = false);
+		struct FOutputNode;
+		void ApplySample(float Time, bool Move, bool Locomotion = false);
+		void CorrectAndBlend(float Time, bool Move);
+		void LoadGraph(bool Hammer);
+		void SelectClipState();
+		struct FAnimNode_SequencePlayer* mClipPlayer{};
+		bool mGraphHammer{};
+		std::shared_ptr<class UAnimGraphInstance> mGraph;
+		struct FAnimNode_BlendSpacePlayer* mWalkPlayer{};
+		bool mMoving{};
 		static constexpr int GrabbedMotion = -2;
 		void PlaceDeathProp(int Index, const char* Name);
 		bool mGroundDeath{}, mDeathReady{};
@@ -67,6 +83,7 @@ namespace Engine {
 		CoreUObject::TObjectRef<AActor> mKickTarget;
 		float mLaunchZ{},mLaunchFloorZ{},mRootAtHit{},mKickRoot{},mApexZ{};
 		float mTime{};
+		float mBlendFrames{};
 		int mMotion{};
 		bool mHammer{}, mPreview{};
 		int mPreviewFrame{};
