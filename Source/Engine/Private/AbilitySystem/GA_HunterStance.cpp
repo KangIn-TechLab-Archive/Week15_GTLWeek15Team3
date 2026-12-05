@@ -248,6 +248,8 @@ void GA_HunterStance::Action(A Button, ECombatEdge Edge, FVector Direction) {
 
 int GA_HunterStance::Resolve(A Button) const {
     if (!Hammer && Active) {
+        if (Move==147 && Button==A::Weapon && Countered() && Landed)
+            return Age*60+.001f>=Attack(Move)->Link ? 109 : 0;
         if (int Next=FHunterActionSelector::SwordCombo(Move,Button)) {
             if (Move==151) return 0; // finish sheathing before consuming the buffered draw
             const auto* Current=Attack(Move);
@@ -409,6 +411,7 @@ bool GA_HunterStance::ParryAvailable() const {
         && Age*60 < (Move==147 ? ForesightFrames : IaiFrames);
 }
 void GA_HunterStance::ClearDefense() {
+    ForesightRadius=0;
     if (Asc && DefenseWindow.IsValid()) Asc->RemoveActiveGameplayEffect(DefenseWindow);
     if (Asc && CounterBoost.IsValid()) Asc->RemoveActiveGameplayEffect(CounterBoost);
     DefenseWindow={};
@@ -420,7 +423,7 @@ GA_HunterAfterCuts* GA_HunterStance::Echo() const {
 }
 
 bool GA_HunterStance::TryDefend() {
-    return Active && Active->TryDefend(*this);
+    return Move!=147 && Active && Active->TryDefend(*this);
 }
 
 void GA_HunterStance::ClearHitEffects() {

@@ -64,6 +64,7 @@ namespace Engine {
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
         void Tick(float Dt);
         bool TryDefend();
+        bool TryForesightAlongBackstep(AActor& Attacker,const Core::FString& ComponentName);
         void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0,bool ViaEffect=false);
         UHunterVfx* Effects() const;
         struct FCueSnapshot {
@@ -78,6 +79,7 @@ namespace Engine {
     private:
         friend class GA_HunterMove;
         friend class GA_YadoSpirit;
+        friend class GA_YadoForesight;
         friend class GA_YadoDraw;
         friend class GA_HunterAfterCuts;
         friend class FHunterInput;
@@ -114,6 +116,8 @@ namespace Engine {
         bool Countered() const;
         FActiveGameplayEffectHandle RegenEffect;
         void ClearRegen();
+        FVector ForesightOrigin{};
+        float ForesightRadius{}, ForesightHalfHeight{};
         void ClearDefense();
         void ClearHitEffects();
         unsigned Life{};

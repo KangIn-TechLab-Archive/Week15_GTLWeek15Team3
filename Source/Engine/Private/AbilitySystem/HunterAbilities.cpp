@@ -4,6 +4,7 @@
 #include "Engine/AbilitySystem/HunterEffects.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/Component/UCharacterMovementComponent.h"
+#include "Engine/Component/UCapsuleComponent.h"
 #include "Core/Math/FRotator.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include <algorithm>
@@ -109,6 +110,7 @@ GA_YadoSpirit::GA_YadoSpirit() {
     AbilityTags.AddTag(Yado);
 }
 namespace { DEFINE_GAMEPLAY_TAG(YadoForesightActive,"Ability.Hunter.Yado.Foresight"); }
+FGameplayTag GA_YadoForesight::BladeTag() const { return YadoForesightActive; }
 GA_YadoForesight::GA_YadoForesight() {
     AbilityTags.AddTag(YadoForesightActive);
     ActivationOwnedTags.AddTag(YadoForesightActive);
@@ -280,15 +282,25 @@ void GA_HunterMove::ContinuePhase(int M) {
 void GA_HunterMove::BeginPhase(GA_HunterStance& C,int M) {
     auto& S=*GetAbilitySystemComponent();
     if (Dodge(M)) C.DefenseWindow=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_HunterEvadeWindow::StaticClass()));
-    else if (M==147) {
-        const float Gauge=HunterEffects::Spirit(S);
-        if (Gauge>Epsilon) C.DefenseWindow=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_ForesightWindow::StaticClass()));
-        HunterEffects::Change(S,-Gauge);
-    } else if (M==136) HunterEffects::Change(S,0,-1);
+    else if (M==136) HunterEffects::Change(S,0,-1);
     else HunterEffects::Change(S,-Cost(M));
 }
 void GA_YadoSpirit::BeginPhase(GA_HunterStance&,int M) {
     HunterEffects::Change(*GetAbilitySystemComponent(),-Cost(M));
+}
+void GA_YadoForesight::BeginPhase(GA_HunterStance& C,int) {
+    auto& S=*GetAbilitySystemComponent();
+    const float Gauge=HunterEffects::Spirit(S);
+    C.ForesightRadius=0;
+    if (Gauge>Epsilon) {
+        // Save the starting body bounds before the backstep moves the player.
+        auto* Capsule=C.Player->GetCapsuleComponent();
+        C.ForesightOrigin=Capsule->GetTransform().mLocation;
+        C.ForesightRadius=Capsule->GetScaledCapsuleRadius().GetBase();
+        C.ForesightHalfHeight=Capsule->GetScaledCapsuleHalfHeight().GetBase();
+        C.DefenseWindow=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_ForesightWindow::StaticClass()));
+    }
+    HunterEffects::Change(S,-Gauge);
 }
 void GA_YadoDraw::BeginPhase(GA_HunterStance& C,int M) {
     auto& S=*GetAbilitySystemComponent();
@@ -307,11 +319,12 @@ void GA_HunterMove::OnEndAbility(bool Cancelled) {
 float GA_HunterMove::Damage(const GA_HunterStance& C,float Base) const {
     return C.Hammer ? Base : Base*(1.f+.1f*HunterEffects::Level(*C.Asc.Get()));
 }
-void GA_HunterMove::FirstHit(GA_HunterStance& C) {
-    if(C.Move==147 && C.Countered()) HunterEffects::Change(*C.Asc.Get(),100);
-}
+void GA_HunterMove::FirstHit(GA_HunterStance&) {}
 void GA_YadoSpirit::FirstHit(GA_HunterStance& C) {
     if(C.Move==109) C.Upgrade();
+}
+void GA_YadoForesight::FirstHit(GA_HunterStance& C) {
+    if(C.Countered()) HunterEffects::Change(*GetAbilitySystemComponent(),100);
 }
 float GA_YadoDraw::Damage(const GA_HunterStance& C,float Base) const {
     return GA_YadoBase::Damage(C,C.Move==155 && C.Countered()?42.f:Base);

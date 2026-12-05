@@ -104,11 +104,14 @@ namespace Engine {
         void FirstHit(GA_HunterStance&) override;
     };
     UCLASS()
-    class GA_YadoForesight final : public GA_HunterMove {
+    class GA_YadoForesight final : public GA_YadoBase {
         GENERATED_BODY()
     public:
         GA_YadoForesight();
         void PlayCounterCue(GA_HunterStance&) override;
+        void BeginPhase(GA_HunterStance&,int) override;
+        FGameplayTag BladeTag() const override;
+        void FirstHit(GA_HunterStance&) override;
     };
     UCLASS()
     class GA_YadoDraw final : public GA_YadoBase {

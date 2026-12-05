@@ -269,6 +269,54 @@ void GA_YadoForesight::PlayCounterCue(GA_HunterStance& C) {
     Success.HitLocation=C.Player->GetActorLocation();
     S.ApplyGameplayEffectSpecToSelf(Success);
 }
+namespace {
+    // Upright box covering both body bounds, aligned with the horizontal backstep.
+    bool OverlapsBackstep(const FVector& Start, const FVector& End, float Radius,
+                          float HalfHeight, const UBoxComponent& Attack) {
+        const FVector Delta=End-Start;
+        const float Run=std::hypot(Delta.x,Delta.y);
+        const FVector Along=Run>0.f ? FVector{Delta.x/Run,Delta.y/Run,0} : FVector{1,0,0};
+        const FVector A[]={Along,{-Along.y,Along.x,0},{0,0,1}};
+        const float ExtentA[]={Radius+Run*.5f,Radius,HalfHeight+std::abs(Delta.z)*.5f};
+        const auto T=Attack.GetTransform();
+        const auto E=Attack.GetScaledBoxExtent();
+        const FVector B[]={T.mRotation.RotateVector({1,0,0}),T.mRotation.RotateVector({0,1,0}),
+                           T.mRotation.RotateVector({0,0,1})};
+        const float ExtentB[]={std::abs(E.x),std::abs(E.y),std::abs(E.z)};
+        const FVector Offset=T.mLocation-(Start+Delta*.5f);
+        // Separating axis test for two oriented boxes (6 faces and 9 edge pairs).
+        auto Separated=[&](const FVector& Axis) {
+            float Reach=0;
+            for(int i=0;i<3;++i)
+                Reach+=ExtentA[i]*std::abs(A[i].Dot(Axis))+ExtentB[i]*std::abs(B[i].Dot(Axis));
+            return std::abs(Offset.Dot(Axis))>Reach+1.e-5f;
+        };
+        for(int i=0;i<3;++i) {
+            if (Separated(A[i]) || Separated(B[i])) return false;
+            for(const auto& Edge:B) if (Separated(A[i].Cross(Edge))) return false;
+        }
+        return true;
+    }
+}
+
+bool GA_HunterStance::TryForesightAlongBackstep(AActor& Attacker,const Core::FString& ComponentName) {
+    if (!Ready() || !Active || Move!=147 || !ParryAvailable() || ForesightRadius<=0 ||
+        Player->IsGrabbed() || Blocked() || Asc->HasMatchingGameplayTag(TAG_Hunter_HitProtected)) return false;
+    const Core::FString Name=ComponentName.empty()?"WeaponOverlapBox":ComponentName;
+    for (const auto& Component:Attacker.GetComponents()) {
+        if (Component->GetName()!=Name) continue;
+        const auto* Box=CoreUObject::Cast<UBoxComponent>(Component.get());
+        if (!Box) return false;
+        const auto* Body=Player->GetCapsuleComponent();
+        const float Radius=std::max(ForesightRadius,Body->GetScaledCapsuleRadius().GetBase());
+        const float Height=std::max(ForesightHalfHeight,Body->GetScaledCapsuleHalfHeight().GetBase());
+        if (!OverlapsBackstep(ForesightOrigin,Body->GetTransform().mLocation,Radius,Height,*Box))
+            return false;
+        return Active->TryDefend(*this);
+    }
+    return false;
+}
+
 bool GA_HunterMove::TryDefend(GA_HunterStance& C) {
     if (!C.Ready() || !C.Active || C.Blocked()) return false;
     if (Dodge(C.Move) && C.DefenseWindow.IsValid() && C.Asc->HasMatchingGameplayTag(EvadeOpen)

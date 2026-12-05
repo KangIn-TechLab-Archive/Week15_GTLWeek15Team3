@@ -1,5 +1,6 @@
 #ifdef _DEBUG
 
+#include "Engine/AbilitySystem/GA_MeleeAttack.h"
 #include "Engine/Component/UBoxComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/AbilitySystem/GA_Yado.h"
@@ -666,6 +667,7 @@ namespace Engine {
             {107,"Ability.Hunter.Yado.Spirit",{22,47},18},
             {108,"Ability.Hunter.Yado.Spirit",{11,26,31,48,77,100},27},
             {109,"Ability.Hunter.Yado.Spirit",{22,49},26},
+            {147,"Ability.Hunter.Yado.Foresight",{62,85},18},
             {154,"Ability.Hunter.Yado.Draw",{8,22,29,45},22},
         };
         auto Step=[&](float Dt) {
@@ -790,6 +792,82 @@ namespace Engine {
             Cleanup.AddTag(FGameplayTag::Find("State.Yado.SpiritRegen"));
             ASC->RemoveActiveEffectsWithGrantedTags(Cleanup);
         }
+        // Exercise the same melee entry point as an enemy attack Notify.
+        struct MeleeAccess : GA_WeaponAttack {
+            static auto Hit() { return &MeleeAccess::TryHitPlayer; }
+        };
+        auto Weapon=CoreUObject::NewObject<UBoxComponent>();
+        auto* EnemyBox=Weapon.get();
+        EnemyBox->SetName("WeaponOverlapBox");
+        EnemyBox->SetBoxExtent({.1f,.1f,.1f});
+        EnemyBox->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
+        GAS_CHECK(Targets[0]->AddComponent(std::move(Weapon)));
+        auto* EnemyASC=UAbilitySystemComponent::Find(Targets[0]);
+        auto EnemyHandle=EnemyASC->GiveAbility(GA_MeleeAttack::StaticClass());
+        GAS_CHECK(EnemyHandle.IsValid());
+        auto* Melee=static_cast<GA_MeleeAttack*>(EnemyASC->FindAbilitySpecFromHandle(EnemyHandle)->Instance.get());
+        auto HitOrigin=[&]() {
+            EnemyBox->SetTransform(Start);
+            return (Melee->*MeleeAccess::Hit())("");
+        };
+        auto* Foresight=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Foresight"));
+        auto Success=ASC->MakeOutgoingSpec(GE_YadoForesightSuccess::StaticClass());
+        GAS_CHECK(Success.Def && Success.Def->GameplayCues.size()==1 &&
+                  Success.Def->GameplayCues.front()==FGameplayTag::Find("GameplayCue.Hunter.ForesightSuccess"));
+        GAS_CHECK(std::filesystem::exists(World->GetAssets()->GetContentRoot()/FHunterPose::AssetFolder()/"YadoParry65G60.wav"));
+        for (int Case:{0,1,2,3,4}) {
+            Pawn->SetActorTransform(Start);
+            Gauge->SetSpirit(Case==3?0:20);
+            Gauge->SetSpiritLevel(0);
+            for(auto* H:Health) H->SetHealth(100);
+            Miss.Variant=147;
+            GAS_CHECK(ASC->TryActivateAbility(Foresight->Handle,&Miss)==EAbilityActivationResult::Success);
+            GAS_CHECK(Gauge->GetSpirit()==0 && Pawn->Stance()->View().ParryOpen==(Case!=3));
+            if(Case==2 || Case==3) {
+                Step(35.f/60);
+                EnemyBox->SetTransform(Start);
+                GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
+                GAS_CHECK(!Pawn->Stance()->View().ParryOpen && !Pawn->Stance()->View().CounterEmpowered);
+            } else {
+                Step(10.f/60);
+                float HP=Gauge->GetHealth();
+                const auto Backstep=Pawn->GetActorTransform();
+                auto Away=Start;
+                Away.mLocation.y+=3;
+                Away.mLocation.x+=3;
+                Pawn->SetActorTransform(Away);
+                auto Outside=Start;
+                Outside.mLocation.x+=3; // inside the world AABB, outside the diagonal corridor
+                EnemyBox->SetTransform(Outside);
+                GAS_CHECK(!Pawn->Stance()->TryDefend());
+                GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
+                auto Inside=Case==4?Start:Away;
+                if (Case==0) Inside.mLocation=(Start.mLocation+Away.mLocation)*.5f;
+                Outside=Inside;
+                Outside.mLocation.z+=5;
+                EnemyBox->SetTransform(Outside);
+                GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
+                EnemyBox->SetTransform(Inside);
+                GAS_CHECK((Melee->*MeleeAccess::Hit())(""));
+                GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
+                Pawn->SetActorTransform(Backstep);
+                GAS_CHECK(Gauge->GetHealth()==HP && Gauge->GetSpirit()==0);
+                GAS_CHECK(!Pawn->Stance()->View().ParryOpen && Pawn->Stance()->View().CounterEmpowered);
+                auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
+                if(Case==1) for(int j=0;j<2;++j) UAbilitySystemComponent::Find(Targets[j])->AddLooseGameplayTag(Guard);
+                Step(75.f/60);
+                GAS_CHECK(Gauge->GetSpirit()==(Case!=1?100:0));
+                Pawn->Stance()->Action(ECombatAction::Weapon,ECombatEdge::Press,{1,0,0});
+                Step(1.f/60);
+                GAS_CHECK(Pawn->Hunter.Sequence()==ClipFor(Case!=1?109:147));
+                if(Case!=1) {
+                    GAS_CHECK(Gauge->GetSpirit()==85);
+                    ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Spirit"))->Instance->CancelAbility();
+                } else for(int j=0;j<2;++j) UAbilitySystemComponent::Find(Targets[j])->RemoveLooseGameplayTag(Guard);
+            }
+            if(Foresight->Instance->IsActive()) Foresight->Instance->CancelAbility();
+        }
+        std::puts("[GAS] Foresight PASS guard consumed, protected contact, roundslash link, expiry and empty gauge");
         Gauge->SetSpirit(SavedGauge);
         Gauge->SetSpiritLevel(SavedLevel);
         Gauge->Loadout=SavedLoadout;
