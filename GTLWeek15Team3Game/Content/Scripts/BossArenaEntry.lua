@@ -65,7 +65,11 @@ function Tick()
         World.SetSessionValue("Ossuary.PortalKills", "")
     end
     if CrossedEntry then
-        -- 플레이어 복원과 입구 통과가 모두 끝나면 실제 보스 AI 기동. 타깃 준비 전에는 다음 틱에 재시도
+        if World.GetProjectPhase and World.GetProjectPhase() then
+            Started = World.NotifyBossArenaEntered()
+            return
+        end
+        -- 기존 검증 맵은 이전 GameMode에서 직접 보스 전투를 시작한다.
         local Boss = World.FindActor("Malenia")
         if Boss and Boss:StartCombat() then
             Started = World.SetSessionValue(PhaseKey, "Started")

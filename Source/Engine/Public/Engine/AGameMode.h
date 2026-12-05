@@ -25,6 +25,7 @@ namespace Engine {
 	public:
 		// 월드 BeginPlay 시점에 컨트롤러, HUD, 플레이어 폰을 구성
 		virtual void InitGame(const Core::FString& IncomingPlayerStartTag);
+		virtual void OnWorldUpdateFinished() {}
 
 		// 태그에 맞는 PlayerStart를 선택
 		virtual Engine::APlayerStart* ChoosePlayerStart(const Core::FString& IncomingPlayerStartTag) const;
