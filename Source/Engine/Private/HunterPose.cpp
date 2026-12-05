@@ -218,23 +218,37 @@ namespace Engine {
 		Play(1,mHammer);
 	}
 
+	void FHunterPose::PlayGrabbedPose() {
+		if (mMotion != GrabbedMotion) Play(GrabbedMotion, mHammer);
+	}
+
+	void FHunterPose::TickGrabbedPose(float DeltaTime) {
+		if (mMotion != GrabbedMotion || DeltaTime <= 0.0f) return;
+		Sample(std::fmod(mTime + DeltaTime, Length()), false);
+	}
+
+	void FHunterPose::EndGrabbedPose() {
+		if (mMotion == GrabbedMotion) Play(-1, mHammer);
+	}
+
 	bool FHunterPose::Play(int Motion, bool Hammer) {
 		if (mGroundDeath) return false;
 		if (!mCharacter || !mWeapon || !mSaya) return false;
 		const auto Dir = AssetFolder();
 		const auto ID = Motion == -134 ? "plc_Damage_001_134" : Motion == -1 ? "fbc_Damage_001_001" :
 			std::format("plw_{}_100_{:03}", Hammer ? "Hammer" : "LongSword", Motion);
+		const Core::FString Path = Motion == GrabbedMotion ? "LocalHunter/Hunter_Grabbed_FaceDown.masset" : Dir+ID+".masset";
 		Core::FString Error;
-		auto* Sequence = mCharacter->GetWorld()->GetAssets()->LoadAnimSequence(Dir+ID+".masset", Error);
+		Asset::UAnimSequence* Sequence = mCharacter->GetWorld()->GetAssets()->LoadAnimSequence(Path, Error);
 		if (!Sequence || !Sequence->IsValid() || Sequence->IsRootLockForced()) {
-			MACAW_LOG(LogHunterPose, Warning, "Cannot sample {}: {}", ID, Error);
+			MACAW_LOG(LogHunterPose, Warning, "Cannot sample {}: {}", Path, Error);
 			return false;
 		}
 		if (Hammer != mHammer) {
 			if (!mWeapon->SetMeshPath(Dir+(Hammer ? "Ham054.masset" : "LS_Swd015.masset"))) return false;
 			mSaya->SetHiddenInGame(Hammer);
 		}
-		mCaptureOffsets = Motion != -134 && mMotion != -134 && !mPreview && mSequence && !Hammer && !mHammer;
+		mCaptureOffsets = Motion != -134 && mMotion != -134 && Motion != GrabbedMotion && mMotion != GrabbedMotion && !mPreview && mSequence && !Hammer && !mHammer;
 		if (mCaptureOffsets) mBlendFrom = mPose;
 		else mBlendFrom.clear();
 		mMotion = Motion;

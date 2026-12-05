@@ -440,7 +440,7 @@ void GA_HunterStance::React() {
         Log("ground death");
         return;
     }
-    Player->Hunter.Play(-1,Hammer);
+    if (!Dead || !Player->IsGrabbed()) Player->Hunter.Play(-1,Hammer);
     Log("hurt");
 }
 UHunterVfx* GA_HunterStance::Effects() const { return Visual.Get(); }

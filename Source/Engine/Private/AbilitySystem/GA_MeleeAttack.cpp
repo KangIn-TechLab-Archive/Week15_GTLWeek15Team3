@@ -572,6 +572,7 @@ namespace Engine {
         }
         if (Event.EventTag == TAG_Character_Event_Grab_Lift) {
             mGrabLifting = true;
+            Target->Hunter.PlayGrabbedPose();
         } else if (Event.EventTag == TAG_Character_Event_Grab_Impact && !mGrabImpaled) {
             mGrabImpaled = true;
             UpdateGrabbedTarget(0.0f);
