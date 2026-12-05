@@ -692,6 +692,41 @@ namespace Engine {
                             GAS_CHECK(Resources->GetStamina()==0);
                             Tick(1.1f);
                         }
+                        GAS_CHECK(Resources->GetFlaskCharges()==3 && Resources->GetMaxFlaskCharges()==3);
+                        Core::FInput Flask;
+                        Flask.SetFocused(true);
+                        Flask.SetGameInputEnabled(true);
+                        auto R = [&](bool Down) {
+                            Flask.BeginFrame();
+                            Flask.SetKey(Core::EKey::R, Down);
+                            World->Input(Flask, 1.f/60.f);
+                        };
+                        Stats->SetHealth(180);
+                        R(true);
+                        GAS_CHECK(Resources->GetFlaskCharges()==3);
+                        R(false);
+                        Stats->SetHealth(75);
+                        auto& Charges = ASC->GetGameplayAttributeValueChangeDelegate(Resources->GetFlaskChargesAttribute());
+                        bool NestedUse=false;
+                        auto Listener=Charges.Add([&](const auto&, float, float) {
+                            if (Resources->GetFlaskCharges()==2) NestedUse=HunterEffects::TryUseHealingFlask(*ASC);
+                        });
+                        R(true);
+                        R(true);
+                        Charges.Remove(Listener);
+                        GAS_CHECK(!NestedUse && Resources->GetFlaskCharges()==2 && Stats->GetHealth()==129);
+                        R(false);
+                        R(true);
+                        GAS_CHECK(Resources->GetFlaskCharges()==1 && Stats->GetHealth()==180);
+                        Stats->SetHealth(1);
+                        R(false);
+                        R(true);
+                        R(false);
+                        R(true);
+                        GAS_CHECK(Resources->GetFlaskCharges()==0 && std::abs(Stats->GetHealth()-55.f)<.001f);
+                        Resources->SetFlaskCharges(3);
+                        Stats->SetHealth(75);
+                        std::printf("[GAS] Hunter %s flask PASS pressed, held, nested, cap, empty\n", Hammer ? "hammer" : "yado");
                         for (int Frame : {-1, 19, 20, 21}) {
                             GAS_CHECK(!ASC->HasMatchingGameplayTag(Protection));
                             Resources->SetStamina(29);
@@ -720,10 +755,18 @@ namespace Engine {
                                 GAS_CHECK(!ASC->HasMatchingGameplayTag(Open) && !ASC->IsAbilityActive(Evade));
                                 Attack(Core::EKey::B);
                             } else if (Frame==-1) {
+                                GAS_CHECK(HunterEffects::TryUseHealingFlask(*ASC));
+                                GAS_CHECK(Resources->GetFlaskCharges()==2 && Stats->GetHealth()==119 &&
+                                    ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
                                 Tick(.5f);
                                 Resources->SetStamina(30);
                                 Attack(Core::EKey::Space);
                                 GAS_CHECK(ASC->HasMatchingGameplayTag(Open) && !Apply());
+                                GAS_CHECK(HunterEffects::TryUseHealingFlask(*ASC));
+                                GAS_CHECK(Resources->GetFlaskCharges()==1 && Stats->GetHealth()==173 &&
+                                    ASC->HasMatchingGameplayTag(Open));
+                                Resources->SetFlaskCharges(3);
+                                Stats->SetHealth(65);
                                 Tick(.35f);
                                 GAS_CHECK(!ASC->HasMatchingGameplayTag(Open) && !Apply() && Stats->GetHealth()==65);
                             }
@@ -792,9 +835,20 @@ namespace Engine {
                         }
                         else GAS_CHECK(Attack());
                         const auto Life = Stance->LifeSerial();
+                        if (Hz==60) {
+                            auto& Charges = ASC->GetGameplayAttributeValueChangeDelegate(Resources->GetFlaskChargesAttribute());
+                            auto Lethal = Charges.Add([&](const auto&, float, float) { Apply(); });
+                            GAS_CHECK(HunterEffects::TryUseHealingFlask(*ASC));
+                            Charges.Remove(Lethal);
+                            GAS_CHECK(Stats->GetHealth()==0 && Resources->GetFlaskCharges()==2);
+                            Resources->SetFlaskCharges(3);
+                        }
                         GAS_CHECK(Apply() && Apply());
                         GAS_CHECK(Stance->LifeSerial()==Life+1 && !ASC->IsAbilityActive(Charge) && !ASC->IsAbilityActive(Yado));
                         GAS_CHECK(Pawn->Hunter.DeathFrame() == 0 && Stance->Locked());
+                        Attack(Core::EKey::R);
+                        GAS_CHECK(!HunterEffects::TryUseHealingFlask(*ASC) && Stats->GetHealth()==0 &&
+                            Resources->GetFlaskCharges()==3);
                         for (int i=0; i<Hz; ++i) Stance->Tick(1.f/Hz);
                         GAS_CHECK(Apply() && std::abs(Pawn->Hunter.DeathFrame()-60.f)<.001f);
                         Stance->Tick(4.f);
