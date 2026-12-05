@@ -271,7 +271,7 @@ void GA_HunterMove::StartMotion(int M,const FGameplayEventData& Request) {
     auto& C = *P.Stance();
     // A missing evade clip must not interrupt the previous move or spend stamina.
     if (Dodge(M)) {
-        if (!P.Hunter.Play(M%Bank,C.Hammer)) { CancelAbility(); return; }
+        if (!P.Hunter.BeginAbility(*this,M%Bank,C.Hammer)) { CancelAbility(); return; }
         // CancelAbilitiesWithTag runs before ActivateAbility, even when Play fails.
         FGameplayTagContainer Attacks;
         Attacks.AddTag(Yado);
@@ -294,7 +294,7 @@ void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
         (!Dodge(M) && !FromForesight && HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Cost(M))) return;
     // Evades start only through ActivateAbility, never as a free repeated phase.
     if (Dodge(M) && C.Active==this) return;
-    if (!Dodge(M) && !P.Hunter.Play(M%Bank,C.Hammer)) { CancelAbility(); return; }
+    if (!Dodge(M) && !P.Hunter.BeginAbility(*this,M%Bank,C.Hammer)) { CancelAbility(); return; }
     CloseHitWindow();
     if (C.Active==this) C.Finish(false); // Reset the phase, keep the ASC activation and cooldown.
     if (M==Charging) { static_cast<GA_GrajiCharge*>(this)->Elapsed=0; C.ChargePose=116; }
@@ -323,6 +323,8 @@ void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
     ForesightRoundslash=FromForesight;
     if (C.Hammer && Attack(M)) PrepareHammerWindows(M,*P.Hunter.Sequence());
     else HammerKeys.clear();
+    for (const auto& Key : HammerKeys.empty()?P.Hunter.Sequence()->GetNotifies():HammerKeys)
+        if (Key.mName=="Hunter.HitWindow" && Key.mDuration>0) P.Hunter.LimitBlend(Key.mTime);
     BeginPhase(C,M);
     P.Hunter.Sample(0,false);
 }

@@ -247,7 +247,7 @@ void GA_HunterMove::ChargeTick(GA_HunterStance& C, float Dt) {
     else if (!Walking && (Next==118 || Next==119)) Next=120;
     else if (End) Next=Walking ? 119 : 117;
     if (Next!=C.ChargePose || End) {
-        if (!Pose.Play(Next,true)) { C.Interrupt(); return; }
+        if (!Pose.BeginAbility(*C.Active,Next,true)) { C.Interrupt(); return; }
         C.ChargePose=Next; C.Age=0;
     }
     Pose.Sample(C.Age,false);

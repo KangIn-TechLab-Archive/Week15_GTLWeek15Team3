@@ -6,6 +6,8 @@
 #include "Asset/Animation/UAnimSequence.h"
 #include "Engine/Animation/UAnimGraphInstance.h"
 #include "Engine/Animation/FAnimNode_BlendSpacePlayer.h"
+#include "Engine/Animation/FAnimNode_TwoWayBlend.h"
+#include "Engine/AbilitySystem/GA_Yado.h"
 #include "Asset/USkeleton.h"
 #include "Asset/UStaticMesh.h"
 #include "Core/Log/Log.h"
@@ -45,7 +47,17 @@ namespace Engine {
 
 		const FVector SayaTip{.413f, 2.506f, 0.f}, SwordTip{.371f, 2.462f, 0.f};
 		const FVector Strap{.04f, .72f, 0.f}, Grip{.03f, .55f, 0.f};
-		constexpr float BlendFrames = 8.f;
+		// Neither input advances a sequence or emits events. The incoming
+		// sample already consumed the ability's root displacement at this time.
+		struct FSampledPose final : FAnimNode_Base {
+			const Core::TArray<FTransform>& Bones;
+			explicit FSampledPose(const Core::TArray<FTransform>& In) : Bones(In) {}
+			const Core::FString& GetNodeType() const override {
+				static const Core::FString Type{"Hunter Sample"};
+				return Type;
+			}
+			void Evaluate(FPoseContext& Out) override { Out.mPose = Bones; }
+		};
 
 		FQuat Tilt(const FVector& V, float Z) {
 			if (V.z >= Z || V.IsNearlyZero()) return {};
@@ -277,6 +289,18 @@ namespace Engine {
 		return BeginClip(Motion, Hammer, true);
 	}
 
+	bool FHunterPose::BeginAbility(const GA_HunterMove& Ability, int Motion, bool Hammer) {
+		if (!BeginClip(Motion, Hammer, false)) return false;
+		if (Motion >= 10 && Motion <= 13) mBlendFrames = 4.f;
+		else if (dynamic_cast<const GA_GrajiCharge*>(&Ability)) mBlendFrames = 6.f;
+		return true;
+	}
+
+	void FHunterPose::LimitBlend(double FirstContact) {
+		// Preserve both endpoints of the first sweep, including early spin hits.
+		mBlendFrames = std::min(mBlendFrames, std::max(0.f, float(FirstContact * 60.) - 1.f));
+	}
+
 	bool FHunterPose::Walk(bool Hammer, FVector Velocity, float Dt, bool Enter) {
 		if (mGroundDeath || !mCharacter || !mWeapon || !mSaya) return false;
 		auto* Mesh = mCharacter->GetMesh();
@@ -327,6 +351,12 @@ namespace Engine {
 		}
 		// Pose only. The stance owns movement and the active ability owns hit windows.
 		const auto Revision = mWalkGraph->GetCompiledGraphRevision();
+		if (Enter && mMoving) {
+			// Resolve the graph's Idle entry transition offscreen. The outer
+			// blend goes straight from the last action pose to a live stride.
+			mWalkGraph->UpdateAnimation(0.f);
+			mWalkGraph->UpdateAnimation(.10f);
+		}
 		mWalkGraph->UpdateAnimation(Dt);
 		if (Revision != mWalkGraph->GetCompiledGraphRevision() ||
 			mWalkGraph->GetPose().size() != mPose.size()) {
@@ -356,8 +386,11 @@ namespace Engine {
 			if (!mWeapon->SetMeshPath(Dir+(Hammer ? "Ham054.masset" : "LS_Swd015.masset"))) return false;
 			mSaya->SetHiddenInGame(Hammer);
 		}
-		mCaptureOffsets = Motion != -134 && mMotion != -134 && Motion != GrabbedMotion && mMotion != GrabbedMotion && !mPreview && mSequence && !Hammer && !mHammer;
-		if (mCaptureOffsets) mBlendFrom = mPose;
+		const bool Blend = Motion != -134 && mMotion != -134 && Motion != GrabbedMotion &&
+			mMotion != GrabbedMotion && !mPreview && mSequence && Hammer == mHammer;
+		mBlendFrames = Motion == -1 ? 3.f : Hammer && (Motion == 1 || Motion == 4) ? 12.f : 8.f;
+		mCaptureOffsets = Blend && !Hammer;
+		if (Blend) mBlendFrom = mPose;
 		else mBlendFrom.clear();
 		mMotion = Motion;
 		if (mHammerBox) {
@@ -546,7 +579,7 @@ namespace Engine {
 			}
 		}
 		const float Frame = Time * 60.f;
-		if (Time < mTime || Frame >= BlendFrames) mBlendFrom.clear();
+		if (Time < mTime || Frame >= mBlendFrames) mBlendFrom.clear();
 		mTime = Time;
 		mLastXY = XY;
 		if (Death) {
@@ -567,16 +600,25 @@ namespace Engine {
 		// Blend only the stripped poses. Collision always sees the new clip's
 		// unblended trajectory; interruption never replays a previous root offset.
 		if (!mBlendFrom.empty()) {
-			const float Alpha = Ramp(Frame, 0, BlendFrames);
+			const float Alpha = Ramp(Frame, 0, mBlendFrames);
 			// Aim may turn the capsule immediately after Play. Keep the previous
 			// visual facing at f0, then reach the requested facing before contact.
 			auto Root = mBlendFrom.front();
 			const auto Turn = Mesh->GetTransform().mRotation.Inverse() * mPreviousFacing;
 			Root.mRotation = Turn * Root.mRotation;
 			Root.mLocation = Turn.RotateVector(Root.mLocation);
-			mPose[0] = Root.Blend(mPose[0], Alpha);
-			for (Index_t I = 1; I < mPose.size(); ++I)
-				mPose[I] = mBlendFrom[I].Blend(mPose[I], Alpha);
+			FSampledPose From(mBlendFrom), To(mPose);
+			FAnimNode_TwoWayBlend Blend;
+			Blend.mA.mLinkedNode = &From;
+			Blend.mB.mLinkedNode = &To;
+			Blend.mAlpha = Alpha;
+			auto& Instance = *Mesh->GetAnimInstance();
+			Blend.Update(FAnimationUpdateContext{Instance, 0.f});
+			FPoseContext Result{Instance};
+			std::swap(Root, mBlendFrom.front());
+			Blend.Evaluate(Result);
+			std::swap(Root, mBlendFrom.front());
+			mPose = std::move(Result.mPose);
 		}
 		Core::TArray<FMatrix> Matrices;
 		Matrices.reserve(mPose.size());
@@ -643,7 +685,7 @@ namespace Engine {
 				mSwordOffset = mWeapon->GetTransform().GetRelativeTransform(Sword);
 				mSayaOffset = mSaya->GetTransform().GetRelativeTransform(Saya);
 			}
-			const float Alpha = Ramp(Frame, 0, BlendFrames);
+			const float Alpha = Ramp(Frame, 0, mBlendFrames);
 			Sword = mSwordOffset.Blend({}, Alpha) * Sword;
 			Saya = mSayaOffset.Blend({}, Alpha) * Saya;
 			if (mCaptureOffsets && Setting("MACAW_HUNTER_TRACE") == "1") {

@@ -17,6 +17,9 @@ namespace Engine {
 	public:
 		bool Init(ACharacter& Character);
 		bool Play(int Motion, bool Hammer = false);
+		// The ability samples frame zero after aim and hit windows are ready.
+		bool BeginAbility(const class GA_HunterMove& Ability, int Motion, bool Hammer);
+		void LimitBlend(double FirstContact);
 		bool Walk(bool Hammer, FVector Velocity, float Dt, bool Enter);
 		void PlayGrabbedPose();
 		void TickGrabbedPose(float DeltaTime);
@@ -74,6 +77,7 @@ namespace Engine {
 		CoreUObject::TObjectRef<AActor> mKickTarget;
 		float mLaunchZ{},mLaunchFloorZ{},mRootAtHit{},mKickRoot{},mApexZ{};
 		float mTime{};
+		float mBlendFrames{};
 		int mMotion{};
 		bool mHammer{}, mPreview{};
 		int mPreviewFrame{};
