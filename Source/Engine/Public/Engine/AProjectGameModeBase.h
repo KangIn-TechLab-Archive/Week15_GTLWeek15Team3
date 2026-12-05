@@ -56,12 +56,15 @@ namespace Engine {
 
     public:
         bool NotifyNewGameReady();
+        void CaptureBossDoorCamera();
         bool TryRespawnPlayer();
 
     protected:
         void ResolveUpdate(bool PlayerDead) override;
 
     private:
+        void RestoreBossDoorCamera(const Core::FString& Snapshot);
+
         std::optional<float> mRespawnTime;
     };
 

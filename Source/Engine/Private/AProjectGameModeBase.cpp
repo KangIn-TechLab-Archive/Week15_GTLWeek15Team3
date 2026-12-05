@@ -4,6 +4,8 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/AEnemyCharacter.h"
 #include "Engine/ALevelSequenceActor.h"
+#include "Engine/ACharacter.h"
+#include "Engine/APlayerCameraManager.h"
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
 #include "Engine/APlayerStart.h"
@@ -11,11 +13,16 @@
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/HunterEffects.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/Component/USpringArmComponent.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 #include "Engine/UWorldSettings.h"
+
+#include <format>
+#include <locale>
+#include <sstream>
 
 namespace Engine {
     namespace {
@@ -23,6 +30,7 @@ namespace Engine {
         constexpr auto TagEvent = EGameplayTagEventType::NewOrRemoved;
         constexpr auto BossIntroSeenKey = "Ossuary.BossIntroSeen";
         constexpr auto BossReturnKey = "Ossuary.BossReturnPending";
+        constexpr auto BossDoorCameraKey = "Ossuary.BossDoorCamera";
         constexpr float DefeatDisplaySeconds = 4.0f;
 
         bool SessionFlag(const UGameInstance* Instance, const char* Key) {
@@ -215,6 +223,51 @@ namespace Engine {
         return true;
     }
 
+    void AFieldGameMode::CaptureBossDoorCamera() {
+        auto* Instance = GetGameInstance();
+        if (!Instance) {
+            return;
+        }
+        Instance->RemoveSessionValue(BossDoorCameraKey);
+
+        auto* Controller = GetWorld()->GetFirstPlayerController();
+        auto* Character = Controller ? Controller->GetCharacter() : nullptr;
+        auto* Boom = Character ? Character->GetCameraBoom() : nullptr;
+        if (Boom) {
+            const auto& Rotation = Controller->ShouldUseMouseLook()
+                ? Controller->GetControlRotation()
+                : Boom->GetControlRotation();
+            Instance->SetSessionValue(BossDoorCameraKey,
+                std::format("{} {} {}", Rotation.pitch, Rotation.yaw, Rotation.roll));
+        }
+    }
+
+    void AFieldGameMode::RestoreBossDoorCamera(const Core::FString& Snapshot) {
+        auto* World = GetWorld();
+        auto* Controller = World->GetFirstPlayerController();
+        auto* Character = Controller ? Controller->GetCharacter() : nullptr;
+        auto* Boom = Character ? Character->GetCameraBoom() : nullptr;
+        if (!Boom) {
+            return;
+        }
+
+        FRotator Rotation{};
+        std::istringstream Input{Snapshot};
+        Input.imbue(std::locale::classic());
+        if (!(Input >> Rotation.pitch >> Rotation.yaw >> Rotation.roll) || !Boom->SetControlRotation(Rotation)) {
+            return;
+        }
+
+        Controller->SetControlRotation(Rotation);
+        Boom->UpdateDesiredArmLocation(0.0f);
+        if (auto* Camera = Character->GetFollowCamera()) {
+            World->SetActiveCamera(Camera);
+        }
+        if (auto* Manager = World->GetPlayerCameraManager()) {
+            Manager->UpdateCamera({});
+        }
+    }
+
     bool AFieldGameMode::TryRespawnPlayer() {
         if (mPhase != EPhase::Defeated) {
             return false;
@@ -265,6 +318,11 @@ namespace Engine {
             auto* Instance = GetGameInstance();
             if (Instance && Instance->TryGetSessionValue("TitleMenu.StartField", Phase) && Phase == "Playing") {
                 // The destination scripts have read the return flag while initializing the portal.
+                Core::FString CameraSnapshot;
+                if (SessionFlag(Instance, BossReturnKey) && Instance->TryGetSessionValue(BossDoorCameraKey, CameraSnapshot)) {
+                    RestoreBossDoorCamera(CameraSnapshot);
+                }
+                Instance->RemoveSessionValue(BossDoorCameraKey);
                 Instance->RemoveSessionValue(BossReturnKey);
                 SetPhase(EPhase::Field);
             }
