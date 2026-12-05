@@ -27,6 +27,7 @@ local LastGauge
 local LastNotice
 local LastEvade
 local LastWeapon
+local LastRunSecond, LastRunCleared, RunTimeVisible
 local GaugeNodes = { "GaugeBackdrop", "GaugeLabel", "Gauge1Track", "Gauge2Track", "Gauge3Track",
     "Gauge1", "Gauge2", "Gauge3", "GaugeState" }
 local Controls = { "ControlBackdrop", "ControlTitle", "ControlDivider",
@@ -513,7 +514,33 @@ local function RefreshBossTarget()
     end
 end
 
-local function RefreshObjective(Remaining, Alive, Kills, _, Open)
+local function RefreshRunTime()
+    -- 월드가 측정한 한 판의 시간을 표시. 보스 처치 후에는 최종 기록을 그대로 유지
+    if LastRunCleared or not World.GetRunTime then return end
+    local Elapsed, Cleared = World.GetRunTime()
+    -- 필드를 거치지 않은 보스방 단독 실행에서는 측정값이 없으므로 시간 표시 전체를 숨김
+    local Visible = Elapsed ~= nil
+    if Visible ~= RunTimeVisible then
+        SetVisible({ "RunTimeBackdrop", "RunTimeLabel", "RunTimeValue" }, Visible)
+        RunTimeVisible = Visible
+    end
+    if not Visible then return end
+    local Second = math.floor(Elapsed)
+    if Cleared ~= LastRunCleared then
+        UI.SetText(View, "RunTimeLabel", Cleared and "클리어 타임" or "경과 시간")
+        LastRunCleared = Cleared
+    end
+    -- 초가 바뀔 때만 숫자 갱신. 긴 판은 시 단위를 추가해 분과 초의 자리를 유지
+    if Second ~= LastRunSecond then
+        local Minutes = math.floor(Second / 60)
+        local Time = Minutes < 60 and string.format("%02d:%02d", Minutes, Second % 60)
+            or string.format("%d:%02d:%02d", math.floor(Minutes / 60), Minutes % 60, Second % 60)
+        UI.SetText(View, "RunTimeValue", Time)
+        LastRunSecond = Second
+    end
+end
+
+local function RefreshObjective(Remaining, Alive, Kills, Open)
     local Text = Open and "균열을 통과하세요" or string.format("망령 처치 %d / %d", Kills, Remaining + Alive + Kills)
     local Encounter = World.OssuaryEncounter
     if not Open and Encounter and Encounter.Graves and Encounter.Graves > 0 then
@@ -575,6 +602,8 @@ function BeginPlay()
         or { "TargetName", "TargetHPBase", "TargetHPBar", "TargetHPFrame" }
     UI.SetDesignHeight(900)
     if not UI.Show(View, 10) then return end
+    LastRunSecond, LastRunCleared, RunTimeVisible = nil, nil, true
+    RefreshRunTime()
     ClearTarget()
     World.SetCombatHUDTarget = QueueTarget
     World.RefreshCombatHUDPlayer = InvalidatePlayerBinding
@@ -595,7 +624,7 @@ function BeginPlay()
         InitMinimap()
         local Encounter = World.OssuaryEncounter
         if Encounter and Encounter.Kills then
-            RefreshObjective(Encounter.Remaining, Encounter.Alive, Encounter.Kills, Encounter.Score, Encounter.PortalOpen)
+            RefreshObjective(Encounter.Remaining, Encounter.Alive, Encounter.Kills, Encounter.PortalOpen)
         end
     end
     local Pawn = World.GetPlayerPawn()
@@ -605,6 +634,7 @@ end
 
 function Tick(DeltaTime)
     if UI.IsShown(View) then
+        RefreshRunTime()
         local Pawn = World.GetPlayerPawn()
         RefreshPlayer(Pawn)
         RefreshHunterHUD(Pawn)

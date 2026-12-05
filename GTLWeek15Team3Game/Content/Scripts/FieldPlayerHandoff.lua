@@ -68,6 +68,11 @@ function OnOverlap(Other)
         Portal.Error = nil
         World.SetSessionValue(CheckpointKey, tostring(Encounter.Kills))
         World.SetSessionValue(HunterKey, Hunter and "Pending" or "")
+        -- 출발 월드 해제 전에 한 번 저장. 타이머 배치 전부터 열린 필드는 기존 플레이어 인계만 수행
+        if World.GetRunTime then
+            local Seconds = World.GetRunTime()
+            World.SetSessionValue("Ossuary.FieldSeconds", tostring(Seconds))
+        end
     else
         World.DiscardPlayerTravelState()
         Portal.Error = "Could not request level transition to " .. BossMap

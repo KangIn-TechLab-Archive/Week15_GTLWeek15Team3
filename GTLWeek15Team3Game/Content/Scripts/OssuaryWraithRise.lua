@@ -1,7 +1,7 @@
 -- 필드에 배치한 24기를 빌려 쓰는 풀. 석관은 6개의 출구이며 어떤 망령이든 다음 출구에서 등장 가능
 local Pool, Encounter, TriggerBox, PortalVeil
 local Capacity, WaveSize, WavePeriod = 24, 6, 4.0
-local KillScore, RiseTime = 100, 1.4
+local RiseTime = 1.4
 local EncounterHalfLength, EncounterHalfWidth = 15.5, 12.5
 
 local function Publish()
@@ -15,34 +15,31 @@ local function Publish()
         if Grave.Cleared then ClearedGraves = ClearedGraves + 1 end
     end
     local Open = ClearedGraves == Graves and (Graves > 0 or Encounter.PortalOpen == true)
-    local Remaining, Score = #Pool.Wraiths - Alive, Pool.Kills * KillScore
+    local Remaining = #Pool.Wraiths - Alive
     if Remaining == Encounter.Remaining and Alive == Encounter.Alive and Pool.Kills == Encounter.Kills
         and Open == Encounter.PortalOpen and Graves == Encounter.Graves and ClearedGraves == Encounter.ClearedGraves then return end
 
-    local ScoreChanged, GateChanged = Score ~= Encounter.Score, Open ~= Encounter.PortalOpen
+    local KillsChanged, GateChanged = Pool.Kills ~= Encounter.Kills, Open ~= Encounter.PortalOpen
     -- 충돌 활성화나 UI 알림에서 곧바로 포탈 진입·추가 사망이 발생해도 완성된 집계를 읽도록 먼저 공개
     Encounter.Remaining, Encounter.Alive, Encounter.Kills = Remaining, Alive, Pool.Kills
-    Encounter.Score, Encounter.PortalOpen = Score, Open
+    Encounter.PortalOpen = Open
     Encounter.Graves, Encounter.ClearedGraves = Graves, ClearedGraves
-    if ScoreChanged then
-        World.SetSessionValue("Ossuary.Score", tostring(Score))
-        if World.OssuaryPortal and World.OssuaryPortal.Pending then
-            World.SetSessionValue("Ossuary.PortalKills", tostring(Pool.Kills))
-        end
+    if KillsChanged and World.OssuaryPortal and World.OssuaryPortal.Pending then
+        World.SetSessionValue("Ossuary.PortalKills", tostring(Pool.Kills))
     end
     if GateChanged then
         PortalVeil:SetHiddenInGame(not Open)
         TriggerBox:SetCollisionEnabled(Open and CollisionEnabled.QueryOnly or CollisionEnabled.NoCollision)
     end
     if World.OnOssuaryEncounterChanged then
-        World.OnOssuaryEncounterChanged(Encounter.Remaining, Encounter.Alive, Encounter.Kills, Encounter.Score, Encounter.PortalOpen)
+        World.OnOssuaryEncounterChanged(Encounter.Remaining, Encounter.Alive, Encounter.Kills, Encounter.PortalOpen)
     end
 end
 
 local function RecordDeath(Id, LifeId)
     for _, Wraith in ipairs(Pool.Wraiths) do
         if Wraith.Id == Id and Wraith.LifeId == LifeId and (Wraith.State == "Rising" or Wraith.State == "Alive") then
-            -- 점수는 UUID와 생명 번호당 한 번, 해금은 이 생명이 실제 등장한 석관당 한 번
+            -- 처치 수는 UUID와 생명 번호당 한 번, 해금은 이 생명이 실제 등장한 석관당 한 번
             Wraith.State = "Corpse"
             Pool.Graves[Wraith.GraveIndex].Cleared = true
             Pool.Kills = Pool.Kills + 1
@@ -136,7 +133,7 @@ function BeginPlay()
         end
     else
         local Checkpoint = World.GetLastLevelTransitionError() and tonumber(World.GetSessionValue("Ossuary.PortalKills"))
-        -- 실패로 재구성된 필드는 점수와 열린 문을 즉시 복원하고 4초 뒤 첫 파동. 새 판의 시계는 광장 진입부터 시작
+        -- 실패로 복구된 필드는 처치 수와 열린 문을 복원하고 4초 뒤 증원. 새 판의 첫 파동은 광장 진입 시 시작
         Pool = { Wraiths = {}, Graves = {}, Kills = Checkpoint or 0, Elapsed = Checkpoint and 0 or nil,
                  NextWave = Checkpoint and WavePeriod or 0, NextWraith = 1, NextGrave = 1 }
         for Index = 1, Capacity do
