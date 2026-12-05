@@ -1,8 +1,11 @@
 local View = "UI/TitleMenu.masset"
 local List = "MainMenu"
+local Field = "Maps/Field.masset"
+local StartKey = "TitleMenu.StartField"
 local InitialItem = 1
-local Pending = false
 local InputCaptured = false
+local MenuShown = false
+local FinishStart = false
 
 local PhysicalKeys = {
     { Action = "Up", Key = Key.W },
@@ -29,7 +32,10 @@ local function HandleAction(Action)
     elseif Action == "Confirm" then
         local _, Item = UI.ListConfirm(View, List)
         if Item == "NEW GAME" then
-            Pending = World.RequestLevelTransitionWithLoadingScreen("Maps/Field.masset")
+            if World.RequestLevelTransitionWithLoadingScreen(Field) then
+                World.FieldNewGamePending = true
+                World.SetSessionValue(StartKey, "Pending")
+            end
         elseif Item == "QUIT GAME" then
             World.EndPlay()
         end
@@ -37,19 +43,36 @@ local function HandleAction(Action)
 end
 
 function BeginPlay()
+    local Phase = World.GetSessionValue(StartKey)
+    if Phase == "Playing" then return end
+    if Phase == "Pending" and not World.FieldNewGamePending then
+        if not World.GetLastLevelTransitionError() then
+            FinishStart = true
+            return
+        end
+        World.SetSessionValue(StartKey, "")
+    end
+
     UI.SetDesignHeight(900)
-    if not UI.Show(View, 20) then return end
+    MenuShown = UI.Show(View, 20)
+    if not MenuShown then return end
     UI.ListSetItems(View, List, { "NEW GAME", "QUIT GAME" })
     UI.ListSelect(View, List, InitialItem)
     InputCaptured = UI.SetMenuInputEnabled(true)
 end
 
 function Tick()
-    if not UI.IsShown(View) then return end
+    if FinishStart then
+        -- Commit the phase after the destination starts ticking so a failed load can restore the title.
+        World.SetSessionValue(StartKey, "Playing")
+        FinishStart = false
+    end
+    if not MenuShown or not UI.IsShown(View) then return end
     if not InputCaptured then InputCaptured = UI.SetMenuInputEnabled(true) end
-    if Pending then
+    if World.FieldNewGamePending then
         if not World.GetLastLevelTransitionError() then return end
-        Pending = false
+        World.FieldNewGamePending = nil
+        World.SetSessionValue(StartKey, "")
     end
     for _, Binding in ipairs(PhysicalKeys) do
         if Input.WasPressed(Binding.Key) then
@@ -61,5 +84,5 @@ end
 
 function EndPlay()
     if InputCaptured then UI.SetMenuInputEnabled(false) end
-    UI.Remove(View)
+    if MenuShown then UI.Remove(View) end
 end
