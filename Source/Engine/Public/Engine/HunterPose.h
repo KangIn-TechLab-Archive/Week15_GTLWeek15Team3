@@ -2,6 +2,7 @@
 
 #include "Core/Math/FTransform.h"
 #include "CoreUObject/TObjectRef.h"
+#include <memory>
 
 namespace Asset { class UAnimSequence; }
 
@@ -16,6 +17,7 @@ namespace Engine {
 	public:
 		bool Init(ACharacter& Character);
 		bool Play(int Motion, bool Hammer = false);
+		bool Walk(bool Hammer, FVector Velocity, float Dt, bool Enter);
 		void PlayGrabbedPose();
 		void TickGrabbedPose(float DeltaTime);
 		void EndGrabbedPose();
@@ -42,6 +44,11 @@ namespace Engine {
 		static Core::FString AssetFolder();
 
 	private:
+		bool BeginClip(int Motion, bool Hammer, bool SampleStart);
+		void ApplySample(float Time, bool Move);
+		std::shared_ptr<class UAnimGraphInstance> mWalkGraph;
+		struct FAnimNode_BlendSpacePlayer* mWalkPlayer{};
+		bool mMoving{};
 		static constexpr int GrabbedMotion = -2;
 		void PlaceDeathProp(int Index, const char* Name);
 		bool mGroundDeath{}, mDeathReady{};

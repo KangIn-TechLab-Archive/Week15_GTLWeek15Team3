@@ -4,6 +4,8 @@
 #include "Engine/HunterPose.h"
 #include "Asset/FAssetManager.h"
 #include "Asset/Animation/UAnimSequence.h"
+#include "Engine/Animation/UAnimGraphInstance.h"
+#include "Engine/Animation/FAnimNode_BlendSpacePlayer.h"
 #include "Asset/USkeleton.h"
 #include "Asset/UStaticMesh.h"
 #include "Core/Log/Log.h"
@@ -272,6 +274,72 @@ namespace Engine {
 	}
 
 	bool FHunterPose::Play(int Motion, bool Hammer) {
+		return BeginClip(Motion, Hammer, true);
+	}
+
+	bool FHunterPose::Walk(bool Hammer, FVector Velocity, float Dt, bool Enter) {
+		if (mGroundDeath || !mCharacter || !mWeapon || !mSaya) return false;
+		auto* Mesh = mCharacter->GetMesh();
+		const auto Path = AssetFolder() + (Hammer ? "AG_Hammer.masset" : "AG_LongSword.masset");
+		if (!mWalkGraph || mWalkGraph->GetAnimGraph() != Path) {
+			mWalkPlayer = nullptr;
+			mWalkGraph = std::make_shared<UAnimGraphInstance>();
+			mWalkGraph->SetAnimGraph(Path);
+			mWalkGraph->InitializeAnimation(Mesh);
+			if (auto* Root = mWalkGraph->GetRootNode()) {
+				Core::TArray<FAnimNodePoseInput> States;
+				Root->GetPoseInputs(States);
+				for (auto& State : States) {
+					if (State.mName == "Walk")
+						mWalkPlayer = dynamic_cast<FAnimNode_BlendSpacePlayer*>(State.mLink->mLinkedNode);
+				}
+			}
+			if (!mWalkPlayer || !mWalkPlayer->mBlendSpace)
+				MACAW_LOG(LogHunterPose, Warning, "Missing locomotion graph or samples: {}", Path);
+			Enter = true;
+		}
+		if (!mWalkPlayer || !mWalkPlayer->mBlendSpace) return false;
+		auto* Root = mWalkGraph->GetRootNode();
+		if (Enter) {
+			if (!BeginClip(1, Hammer, false)) return false;
+			Root->Initialize(*mWalkGraph);
+			mMoving = false;
+		}
+		Velocity.z = 0;
+		const auto Local = mCharacter->GetActorTransform().mRotation.Inverse().RotateVector(Velocity);
+		const float Speed = Velocity.Length();
+		mMoving = Speed > (mMoving ? .08f : .15f);
+		mWalkGraph->SetBoolVariable("Moving", mMoving);
+		mWalkGraph->SetBoolVariable("Stopped", !mMoving);
+		// Keep the outgoing stride during the stop transition.
+		if (mMoving) {
+			constexpr float StrideSpeed = 4.31f;
+			const float Weight = std::min(1.f, Speed / StrideSpeed);
+			// Idle has bilinear weight (1-|x|)(1-|y|). Solve along
+			// the velocity ray so diagonal and axial strides match.
+			const float Sum = std::abs(Local.x) + std::abs(Local.y);
+			const float Disc = Sum * Sum - 4.f * Weight * std::abs(Local.x * Local.y);
+			const float Scale = 2.f * StrideSpeed * Weight /
+				std::max(.001f, Sum + std::sqrt(std::max(0.f, Disc)));
+			mWalkGraph->SetFloatVariable("Forward", Local.x * Scale);
+			mWalkGraph->SetFloatVariable("Right", Local.y * Scale);
+			mWalkPlayer->mPlayRate = std::max(1.f, Speed / StrideSpeed);
+		}
+		// Pose only. The stance owns movement and the active ability owns hit windows.
+		const auto Revision = mWalkGraph->GetCompiledGraphRevision();
+		mWalkGraph->UpdateAnimation(Dt);
+		if (Revision != mWalkGraph->GetCompiledGraphRevision() ||
+			mWalkGraph->GetPose().size() != mPose.size()) {
+			mWalkPlayer = nullptr;
+			mWalkGraph.reset();
+			return false;
+		}
+		mPose = mWalkGraph->GetPose();
+		ApplySample(std::min(mTime + Dt, Length()), false);
+		return true;
+	}
+
+	bool FHunterPose::BeginClip(int Motion, bool Hammer, bool SampleStart) {
 		if (mGroundDeath) return false;
 		if (!mCharacter || !mWeapon || !mSaya) return false;
 		const auto Dir = AssetFolder();
@@ -320,7 +388,7 @@ namespace Engine {
 			mGripAtTransfer = Left.GetRelativeTransform(Spine);
 		}
 		mTime = 0;
-		Sample(0, false); // New clips often have nonzero first-frame offsets.
+		if (SampleStart) Sample(0, false);
 		return true;
 	}
 
@@ -450,6 +518,12 @@ namespace Engine {
 		const bool Death = mMotion == -134;
 		const double At = Death ? std::min(mDeathFrame/60., mSequence->GetPlayLength()) : Time;
 		Mesh->GetAnimInstance()->EvaluateSequence(*mSequence, At, false, mPose);
+		ApplySample(Time, Move);
+	}
+
+	void FHunterPose::ApplySample(float Time, bool Move) {
+		auto* Mesh = mCharacter->GetMesh();
+		const bool Death = mMotion == -134;
 		if (!mHammer && mMotion==128) {
 			mKickRoot=mPose[0].mLocation.z;
 			mPose[0].mLocation.z=0; // the capsule consumes this channel only after damage
