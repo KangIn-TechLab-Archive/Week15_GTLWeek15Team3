@@ -28,11 +28,6 @@ try {
 
     $dir = 'Intermediate\GASChecks'
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
-    @'
-namespace Engine { bool RunGASSelfTests(); }
-int main() { return Engine::RunGASSelfTests() ? 0 : 1; }
-'@ | Set-Content "$dir\Main.cpp" -Encoding ascii
-
     # Keep vcvars changes local to the child shell. Match the Debug CRT and
     # runtime dependencies used by MacawGame without starting its window.
     @'
@@ -42,7 +37,9 @@ call "%~1\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 exit /b 1
 set "out=Intermediate\GASChecks"
 set "deps=vcpkg_installed\x64-windows\debug"
-cl.exe /nologo /MDd /EHsc /std:c++20 /utf-8 /Z7 "%out%\Main.cpp" /Fo"%out%\Main.obj" /Fe"%out%\GASChecks.exe" ^
+set "INCLUDE=Source\Engine\Private;vcpkg_installed\x64-windows\include;vcpkg_installed\x64-windows\include\luajit;%INCLUDE%"
+for %%M in (Core CoreUObject Serialization Asset RenderCore PhysicsRuntime Script Engine) do call set "INCLUDE=Source\%%M\Public;Intermediate\%%M\Generated;%%INCLUDE%%"
+cl.exe /nologo /MP4 /bigobj /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DFBXSDK_SHARED /DSOL_ALL_SAFETIES_ON=1 /MDd /EHsc /std:c++20 /utf-8 /Z7 Tests\GAS\*.cpp /Fo%out%\ /Fe"%out%\GASChecks.exe" ^
   /link /DEBUG /INCREMENTAL:NO /LIBPATH:Binaries\Debug /LIBPATH:%deps%\lib /LIBPATH:%deps%\lib\manual-link ^
   Engine.lib Script.lib Asset.lib RenderCore.lib PhysicsRuntime.lib Serialization.lib CoreUObject.lib Core.lib ^
   %deps%\lib\*.lib lua51.lib d3d11.lib dxgi.lib d3dcompiler.lib bcrypt.lib user32.lib gdi32.lib dwmapi.lib ^

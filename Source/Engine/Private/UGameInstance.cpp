@@ -75,7 +75,8 @@ namespace Engine {
 		Hunter->InitMaxFlaskCharges(Data->MaxFlaskCharges);
 		Hunter->InitFlaskCharges(std::clamp(Data->FlaskCharges, 0.f, Data->MaxFlaskCharges));
 		Hunter->Loadout = Data->Loadout;
-		if (Data->Dead) ASC->AddLooseGameplayTag(TAG_State_Dead);
+		// Restore the state with a fresh handle, without replaying Event.Death.
+		if (Data->Dead && !Hunter->ApplyDeathState(*ASC)) return false;
 		if (Data->CharacterDead) ASC->AddLooseGameplayTag(TAG_Character_State_Dead);
 		const float Now = Target.GetWorld()->GetTimeSeconds();
 		for (const auto& Saved : Data->TimedEffects) {

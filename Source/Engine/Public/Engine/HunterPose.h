@@ -14,6 +14,10 @@ namespace Engine {
 	public:
 		bool Init(ACharacter& Character);
 		bool Play(int Motion, bool Hammer = false);
+		bool BeginGroundDeath();
+		bool TickGroundDeath(float Dt);
+		void EndGroundDeath();
+		float DeathFrame() const { return mGroundDeath ? static_cast<float>(mDeathFrame) : -1.f; }
 		void Sample(float Time, bool Move);
 		float Length() const;
 		const Asset::UAnimSequence* Sequence() const;
@@ -24,6 +28,13 @@ namespace Engine {
 		static Core::FString AssetFolder();
 
 	private:
+		void PlaceDeathProp(int Index, const char* Name);
+		bool mGroundDeath{}, mDeathReady{};
+		double mDeathFrame{};
+		FTransform mDeathActor, mDeathMesh;
+		float mDeathLift[215]{};
+		FVector mDeathOrigins[3]{};
+		CoreUObject::TObjectRef<UStaticMeshComponent> mDeathProps[3];
 		void Attach(float Frame);
 		FTransform BonePose(Index_t Bone) const;
 		ACharacter* mCharacter{}; // containing character
