@@ -35,6 +35,8 @@ namespace Engine {
 		Core::FString mLoadingTitle{};
 		Core::FString mLoadingSubtitle{};
 		Core::FString mLoadingWidgetAssetPath{};
+		// 새 판에서만 독립된 게임 인스턴스 생성. 포탈 이동은 기존 게임 인스턴스 유지
+		bool mStartNewRun{};
 	};
 
 	// 월드 컨텍스트가 전환 동안 유지하는 세션 진행 상태

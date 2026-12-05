@@ -16,6 +16,10 @@
 #include "Engine/Animation/FAnimNode_Base.h"
 #include "Engine/Animation/FAnimationRuntime.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
+#include "Engine/AActor.h"
+#include "CoreUObject/Reflection/Cast.h"
+#include "CoreUObject/Reflection/FReflectionRegistry.h"
+#include "CoreUObject/Reflection/UClass.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,11 +28,24 @@
 
 namespace Engine {
 
+    void UAnimNotifyState::NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double) {
+        if (Engine::AActor* Owner = Mesh.GetOwner()) {
+            Owner->GetOnAnimNotify().Broadcast(Name + ".Begin");
+        }
+    }
+
+    void UAnimNotifyState::NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name) {
+        if (Engine::AActor* Owner = Mesh.GetOwner()) {
+            Owner->GetOnAnimNotify().Broadcast(Name + ".End");
+        }
+    }
+
     UAnimInstance::UAnimInstance() = default;
 
     UAnimInstance::~UAnimInstance() = default;
 
     void UAnimInstance::InitializeAnimation(Engine::USkeletalMeshComponent* Owner) {
+        EndNotifyStates();
         mOwner = Owner;
         mTrackToBone.clear();
         mPose.clear();
@@ -50,6 +67,9 @@ namespace Engine {
         DeltaSeconds = std::isfinite(DeltaSeconds) ? std::max(DeltaSeconds, 0.0f) : 0.0f;
         mRootMotionDelta = {};
         mAnimNotifies.clear();
+        for (FActiveNotifyState& State : mActiveNotifyStates) {
+            State.Seen = false;
+        }
 
         if (mOwner != nullptr) {
             const FVector Location{mOwner->GetWorldMatrix().Origin()};
@@ -101,7 +121,7 @@ namespace Engine {
         mUpdatedNodes.erase(&Node);
     }
 
-    void UAnimInstance::QueueSequenceNotifies(const Asset::UAnimSequence& Sequence, double PreviousTime, double CurrentTime, double DeltaTime, bool Looping, bool PlaybackStarted) {
+    void UAnimInstance::QueueSequenceNotifies(const Engine::FAnimNode_Base& Player, const Asset::UAnimSequence& Sequence, double PreviousTime, double CurrentTime, double DeltaTime, bool Looping, bool PlaybackStarted) {
         const auto& Notifies{ Sequence.GetNotifies() };
 
         if (Notifies.empty() || mOwner == nullptr || !mOwner->HasBegunPlay()) {
@@ -109,6 +129,7 @@ namespace Engine {
         }
 
         const double Length{ Sequence.GetPlayLength() };
+        if (Length <= 0.0) return;
         const bool Forward{ DeltaTime > 0.0 };
         const double LoopExit{ Forward ? Length : 0.0 };
         const double LoopEntry{ Forward ? 0.0 : Length };
@@ -119,7 +140,13 @@ namespace Engine {
             return;
         }
 
-        const auto QueueRange{ [this, &Notifies, Forward](double Start, double End, bool IncludeStartTime) {
+        std::erase_if(mActiveNotifyStates, [this, &Player, &Sequence, PlaybackStarted](const FActiveNotifyState& State) {
+            if (State.Player != &Player || (!PlaybackStarted && State.Sequence == &Sequence)) return false;
+            mNotifyStateCalls.push_back({State, ENotifyStatePhase::End});
+            return true;
+        });
+
+        auto QueueRange = [this, &Player, &Sequence, &Notifies, Forward](double Start, double End, bool IncludeStartTime, bool LoopBoundary) {
             const auto Lower{ [&Notifies](double Time) {
                 return std::ranges::lower_bound(Notifies, Time, {}, &Asset::FAnimNotifyEvent::mTime);
             } };
@@ -132,27 +159,83 @@ namespace Engine {
                 const auto Last{ Upper(End) };
 
                 for (auto Notify{ First }; Notify < Last; ++Notify) {
-                    mAnimNotifies.push_back(Notify->mName);
+                    if (Notify->mDuration == 0.0) mAnimNotifies.push_back(Notify->mName);
                 }
             } else {
                 const auto First{ std::make_reverse_iterator(IncludeStartTime ? Upper(Start) : Lower(Start)) };
                 const auto Last{ std::make_reverse_iterator(Lower(End)) };
 
                 for (auto Notify{ First }; Notify < Last; ++Notify) {
-                    mAnimNotifies.push_back(Notify->mName);
+                    if (Notify->mDuration == 0.0) mAnimNotifies.push_back(Notify->mName);
                 }
             }
-        } };
+            for (Index_t Index = 0; Index < Notifies.size(); ++Index) {
+                const Asset::FAnimNotifyEvent& Notify = Notifies[Index];
+                if (Notify.mDuration <= 0.0) continue;
+
+                const double StateEnd = Notify.mTime + Notify.mDuration;
+                const bool Traversed = Forward ? End >= Notify.mTime && Start < StateEnd
+                    : End <= StateEnd && Start > Notify.mTime;
+                auto Active = std::ranges::find_if(mActiveNotifyStates, [&Player, &Sequence, Index](const FActiveNotifyState& State) {
+                    return State.Player == &Player && State.Sequence == &Sequence && State.Index == Index;
+                });
+                if (Active == mActiveNotifyStates.end() && Traversed) {
+                    const CoreUObject::UClass* Class = Notify.mStateClass.empty() ? Engine::UAnimNotifyState::StaticClass()
+                        : CoreUObject::FReflectionRegistry::FindClass(Notify.mStateClass);
+                    if (Class == nullptr || !Class->IsChildOf(Engine::UAnimNotifyState::StaticClass()) || !Class->CanCreate()) continue;
+                    std::unique_ptr<CoreUObject::UObject> Object = Class->CreateInstance();
+                    Engine::UAnimNotifyState* State = CoreUObject::Cast<Engine::UAnimNotifyState>(Object.get());
+                    if (State == nullptr) continue;
+                    Object.release();
+                    State->SetOuter(mOwner);
+                    State->mSourceAbilityTag = Notify.mSourceAbilityTag;
+                    mActiveNotifyStates.push_back({&Player, &Sequence, Index, std::shared_ptr<Engine::UAnimNotifyState>(State), Notify.mName, Notify.mDuration, true});
+                    Active = std::prev(mActiveNotifyStates.end());
+                    mNotifyStateCalls.push_back({*Active, ENotifyStatePhase::Begin});
+                }
+                if (Active == mActiveNotifyStates.end()) continue;
+
+                Active->Seen = true;
+                if (LoopBoundary || !Traversed || (Forward ? End >= StateEnd : End <= Notify.mTime)) {
+                    mNotifyStateCalls.push_back({*Active, ENotifyStatePhase::End});
+                    mActiveNotifyStates.erase(Active);
+                }
+            }
+        };
 
         const auto Wraps{ static_cast<std::size_t>(WrapCount) };
 
         for (std::size_t Wrap{}; Wrap < Wraps; ++Wrap) {
-            QueueRange(PreviousTime, LoopExit, IncludeStart);
+            QueueRange(PreviousTime, LoopExit, IncludeStart, true);
             PreviousTime = LoopEntry;
             IncludeStart = true;
         }
 
-        QueueRange(PreviousTime, CurrentTime, IncludeStart);
+        QueueRange(PreviousTime, CurrentTime, IncludeStart, false);
+    }
+
+    void UAnimInstance::DispatchNotifyStates(float DeltaSeconds) {
+        for (const FActiveNotifyState& State : mActiveNotifyStates) {
+            mNotifyStateCalls.push_back({State, State.Seen ? ENotifyStatePhase::Tick : ENotifyStatePhase::End});
+        }
+        std::erase_if(mActiveNotifyStates, [](const FActiveNotifyState& State) { return !State.Seen; });
+
+        const auto Calls = std::exchange(mNotifyStateCalls, {});
+        Engine::USkeletalMeshComponent* Mesh = mOwner;
+        if (Mesh == nullptr) return;
+        for (const FNotifyStateCall& Call : Calls) {
+            const FActiveNotifyState& State = Call.State;
+            switch (Call.Phase) {
+            case ENotifyStatePhase::Begin: State.Instance->NotifyBegin(*Mesh, State.Name, State.Duration); break;
+            case ENotifyStatePhase::Tick: State.Instance->NotifyTick(*Mesh, State.Name, DeltaSeconds); break;
+            case ENotifyStatePhase::End: State.Instance->NotifyEnd(*Mesh, State.Name); break;
+            }
+        }
+    }
+
+    void UAnimInstance::EndNotifyStates() {
+        for (FActiveNotifyState& State : mActiveNotifyStates) State.Seen = false;
+        DispatchNotifyStates(0.0f);
     }
 
     Core::TArray<Core::FString> UAnimInstance::TakeAnimNotifies() {
@@ -273,7 +356,8 @@ namespace Engine {
         }
     }
 
-    void UAnimInstance::EvaluateSequence(const Asset::UAnimSequence& Sequence, double Time, bool Looping, Core::TArray<FTransform>& Pose) {
+    void UAnimInstance::EvaluateSequence(const Asset::UAnimSequence& Sequence, double Time, bool Looping, Core::TArray<FTransform>& Pose,
+        bool Additive, bool UseFirstFrameReference) {
         const Asset::USkeleton* Skeleton{GetSkeleton()};
 
         if (Skeleton == nullptr || !Sequence.IsValid()) {
@@ -284,6 +368,24 @@ namespace Engine {
         const Core::TArray<Int32>& TrackToBone{Mapping.mTrackToBone};
 
         Sequence.GetTrackPose(Time, Looping, mTrackPose);
+        if (Additive && UseFirstFrameReference) {
+            const auto& Tracks = Sequence.GetDataModel().GetBoneAnimationTracks();
+            const auto ScaleRatio = [](float Sample, float Reference) {
+                return std::abs(Reference) > 0.000001f ? Sample / Reference : 1.0f;
+            };
+            for (Index_t Track = 0; Track < std::min(mTrackPose.size(), Tracks.size()); ++Track) {
+                const Asset::FRawAnimSequenceTrack& Keys = Tracks[Track].mInternalTrack;
+                FTransform& Sample = mTrackPose[Track];
+                Sample.mLocation -= Keys.mPosKeys.front();
+                Sample.mRotation = (Sample.mRotation * Keys.mRotKeys.front().Inverse()).Normalized();
+                const FVector& Scale = Keys.mScaleKeys.front();
+                Sample.mScale = FVector{
+                    ScaleRatio(Sample.mScale.x, Scale.x),
+                    ScaleRatio(Sample.mScale.y, Scale.y),
+                    ScaleRatio(Sample.mScale.z, Scale.z)
+                };
+            }
+        }
 
         for (Index_t Track{}; Track < std::min(mTrackPose.size(), TrackToBone.size()); ++Track) {
             const Int32 Bone{TrackToBone[Track]};
@@ -293,7 +395,7 @@ namespace Engine {
             }
         }
 
-        if (Mapping.mRootTrack >= 0 && Mapping.mRootBone >= 0 && (Sequence.IsRootLockForced() || (Sequence.IsRootMotionEnabled() && mRootMotionMode != Engine::ERootMotionMode::NoRootMotionExtraction))) {
+        if (!Additive && Mapping.mRootTrack >= 0 && Mapping.mRootBone >= 0 && (Sequence.IsRootLockForced() || (Sequence.IsRootMotionEnabled() && mRootMotionMode != Engine::ERootMotionMode::NoRootMotionExtraction))) {
             const Int32 RootBone{Mapping.mRootBone};
             const FTransform Lock{Sequence.GetRootLockTransform(Mapping.mRootTrack, Skeleton->GetReferencePose()[RootBone])};
 

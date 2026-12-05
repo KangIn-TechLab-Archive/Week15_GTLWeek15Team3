@@ -478,11 +478,13 @@ namespace Asset {
          * @param RootBone 루트 모션 추출 대상 본 이름입니다.
          */
         void SerializeAnimSequence(Serialization::FMemoryArchive& Archive, Asset::FAnimDataModel& Model, bool& EnableRootMotion, Asset::ERootMotionRootLock& RootLock, bool& ForceRootLock, Core::FString& RootBone, Core::TArray<Asset::FAnimNotifyEvent>& Notifies) {
-            Uint32 Version{ 3 };
+            Uint32 Version = std::ranges::any_of(Notifies, [](const Asset::FAnimNotifyEvent& Notify) {
+                return Notify.mDuration > 0.0;
+            }) ? 5 : 3;
 
             Archive.Serialize("AnimSequenceVersion", Version);
 
-            if (Archive.HasError() || Version < 1 || Version > 3) {
+            if (Archive.HasError() || Version < 1 || Version > 5) {
                 Archive.SetError("Unsupported animation sequence version");
 
                 return;
@@ -575,7 +577,8 @@ namespace Asset {
 
             if (Version >= 3 && !Archive.HasError()) {
                 Uint32 NotifyCount{ static_cast<Uint32>(Notifies.size()) };
-                constexpr std::size_t MinimumNotifyBytes{ sizeof(Uint64) + sizeof(Uint32) };
+                const std::size_t MinimumNotifyBytes = (sizeof(Uint64) + sizeof(Uint32)) * (Version >= 4 ? 2 : 1)
+                    + (Version >= 5 ? sizeof(Uint32) : 0);
 
                 if (Notifies.size() > std::numeric_limits<Uint32>::max() || !Archive.BeginArray("Notifies", NotifyCount) || (Archive.IsLoading() && NotifyCount > Archive.GetRemainingBytes() / MinimumNotifyBytes)) {
                     Archive.SetError("Invalid animation notify count");
@@ -596,6 +599,26 @@ namespace Asset {
                     Archive.Serialize("Time", TimeBits);
                     Archive.Serialize("Name", Notify.mName);
                     Notify.mTime = std::bit_cast<double>(TimeBits);
+                    if (Version >= 4) {
+                        Uint64 DurationBits = std::bit_cast<Uint64>(Notify.mDuration);
+                        Archive.Serialize("Duration", DurationBits);
+                        Archive.Serialize("StateClass", Notify.mStateClass);
+                        Notify.mDuration = std::bit_cast<double>(DurationBits);
+                    }
+                    if (Version >= 5) {
+                        Archive.Serialize("SourceAbilityTag", Notify.mSourceAbilityTag);
+                    } else if (Version == 4 && Archive.IsLoading()) {
+                        if (Notify.mStateClass == "UAnimNotifyState_WaterfowlHit") {
+                            Notify.mSourceAbilityTag = "Character.Ability.Attack.WaterfowlDance";
+                        } else if (Notify.mStateClass == "UAnimNotifyState_DodgeHit") {
+                            Notify.mSourceAbilityTag = "Character.Ability.Dodge";
+                        } else if (Notify.mStateClass == "UAnimNotifyState_MeleeHit") {
+                            Notify.mSourceAbilityTag = "Character.Ability.Attack.Melee";
+                        }
+                        if (!Notify.mSourceAbilityTag.empty()) {
+                            Notify.mStateClass = "UAnimNotifyState_MeleeHit";
+                        }
+                    }
                 }
 
                 Archive.EndArray();
@@ -2625,6 +2648,9 @@ namespace Asset {
             return;
         }
 
+        // 원본 경로와 은퇴하는 파일 사이에 여러 폴더 리디렉터가 있을 수 있어 모든 메시 경로 참조를 무효화
+        InvalidateMeshMaterialPaths();
+
         // 콘텐츠 루트 자체를 가리키면 모든 항목이 대상입니다.
         const Core::FString Key{Relative == "." ? Core::FString{} : CacheKey(Relative)};
         const auto Retire{[this, &Key](auto& Cache) {
@@ -2653,6 +2679,26 @@ namespace Asset {
         Retire(mBlendSpaces);
         Retire(mAnimGraphs);
         Retire(mRegisteredAssets);
+    }
+
+    void FAssetManager::InvalidateMeshMaterialPaths() {
+        mMeshMaterialsByPath.clear();
+    }
+
+    Asset::UMaterial* FAssetManager::LoadMeshMaterial(const Core::FString& Path, Core::FString& Error) {
+        const auto Existing{mMeshMaterialsByPath.find(Path)};
+        if (Existing != mMeshMaterialsByPath.end()) {
+            Error.clear();
+            AssetStats::AssetCacheHits.Add();
+            return Existing->second;
+        }
+
+        // 최초 요청은 기존 로더에서 마운트·리디렉터를 검증하고, 성공한 원본 경로만 저장해 누락된 재질은 다음 요청에서 재시도
+        auto* Material{LoadMaterial(Core::FilePath::FromUtf8(Path), Error)};
+        if (Material != nullptr) {
+            mMeshMaterialsByPath.emplace(Path, Material);
+        }
+        return Material;
     }
 
     /**
@@ -3588,6 +3634,8 @@ namespace Asset {
     }
 
 	void Asset::FAssetManager::ReleaseLevelCaches() {
+		// 재질 소유 객체를 파괴하기 전에 메시 경로가 보관하던 비소유 참조 해제
+		InvalidateMeshMaterialPaths();
 		mMeshes.clear();
 		mSkeletalMeshes.clear();
 		mSkeletons.clear();

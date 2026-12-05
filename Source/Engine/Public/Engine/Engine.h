@@ -34,6 +34,7 @@ namespace Engine {
     class UWorld;
     class FProject;
     class FWorldContext;
+    struct FLevelTransitionRequest;
     class UEngineSubsystem;
 
     /**
@@ -261,6 +262,9 @@ namespace Engine {
 
 		// 점진적 로딩이 완료된 월드를 컨텍스트에 장착하고 실행 시작
 		bool CompleteLoadedSceneContext(Engine::FWorldContext& Context, std::unique_ptr<Engine::FWorldContext> LoadedContext, const Core::FString& ScenePath, const Core::FString& PlayerStartTag, bool RequireActiveCamera, bool RestorePaused, Core::FString& Error);
+
+		// 새 세션의 필드 시작이 확정될 때까지 기존 월드와 게임 인스턴스를 함께 보관
+		bool CompleteNewRun(Engine::FWorldContext& Context, std::unique_ptr<Engine::FWorldContext> LoadedContext, const Engine::FLevelTransitionRequest& Request, bool RequireActiveCamera, Core::FString& Error);
 
 		// 전환 실패 시 직전 씬을 다시 로드해 복구를 시도
 		bool TryRestorePreviousScene(Engine::FWorldContext& Context, Engine::EWorldType WorldType, const Core::FString& PreviousScenePath);

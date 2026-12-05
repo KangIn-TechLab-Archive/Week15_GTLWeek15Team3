@@ -162,10 +162,21 @@ struct FLuaGASToken {
 };
 
 void FLuaRuntime::RegisterGASBindings(sol::state_view Lua, sol::usertype<FActorRef>& Actor) {
-    auto get = [](const FActorRef& actor) {
+    // 빙의된 Pawn은 PlayerState, 일반 액터는 자체 컴포넌트를 조회하는 기존 GAS 탐색 경로 공유
+    auto find = [](const FActorRef& actor) -> sol::optional<FASCRef> {
         auto* asc = UAbilitySystemComponent::Find(&actor.Resolve());
-        if (!asc) throw sol::error("Actor has no AbilitySystem");
+        if (!asc) {
+            return sol::nullopt;
+        }
         return FASCRef{CoreUObject::MakeObjectRef(asc), asc->AvatarRevision()};
+    };
+    Actor["FindAbilitySystem"] = find;
+    auto get = [find](const FActorRef& actor) {
+        auto asc = find(actor);
+        if (!asc) {
+            throw sol::error("Actor has no AbilitySystem");
+        }
+        return *asc;
     };
     Actor["GetAbilitySystem"] = get;
     Lua.new_usertype<FGameplayAbilitySpecHandle>("AbilityHandle", sol::no_constructor);

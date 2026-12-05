@@ -19,6 +19,9 @@ namespace Asset {
     struct FAnimNotifyEvent {
         Core::FString mName{};
         double mTime{};
+        double mDuration{};
+        Core::FString mStateClass{};
+        Core::FString mSourceAbilityTag{};
     };
 
     /**

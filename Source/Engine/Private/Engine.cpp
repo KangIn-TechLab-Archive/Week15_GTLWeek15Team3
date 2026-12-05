@@ -241,7 +241,8 @@ namespace Engine {
 				continue;
 			}
 
-            if (Engine::UWorld* World{Context->GetWorld()}) {
+            // 새 판 검증 중 보관한 원본은 일시정지 전용 Tick도 정지. 로딩 위젯은 아래 GameInstance Tick으로 진행
+            if (Engine::UWorld* World{Context->GetWorld()}; World != nullptr && !Context->GetTransitionState().mPendingRequest.mStartNewRun) {
                 World->Tick(DeltaTime);
             }
 
@@ -861,6 +862,38 @@ namespace Engine {
 		return true;
 	}
 
+	bool Engine::UEngine::CompleteNewRun(FWorldContext& Context, std::unique_ptr<FWorldContext> LoadedContext, const FLevelTransitionRequest& Request, bool RequireActiveCamera, Core::FString& Error) {
+		// 새 판의 Lua와 GameMode가 처음부터 빈 세션을 보도록 목적지 전용 GameInstance를 먼저 준비
+		if (LoadedContext == nullptr || LoadedContext->GetWorld() == nullptr || LoadedContext->InitializeGameInstance() == nullptr) {
+			Error = "Could not initialize the new game session";
+			return false;
+		}
+
+		// 핸들과 뷰포트 연결을 유지한 채 세션 소유권만 교체. 실패 복구용 원래 액터는 아직 EndPlay 전
+		auto PreviousWorld{Context.DetachWorld()};
+		auto PreviousInstance{std::move(Context.mGameInstance)};
+		Context.mGameInstance = std::move(LoadedContext->mGameInstance);
+		const bool Started{CompleteLoadedSceneContext(Context, std::move(LoadedContext), Request.mTargetScenePath, Request.mTargetPlayerStartTag, RequireActiveCamera, false, Error)};
+		mUpdating = true;
+		if (Started) {
+			PreviousWorld->Shutdown();
+			PreviousWorld.reset();
+			PreviousInstance.reset();
+		} else {
+			// 목적지 BeginPlay가 이미 바꾼 체력·점수까지 실패한 세션과 함께 폐기. 출발 액터·타이머는 원본 복귀
+			auto FailedWorld{Context.DetachWorld()};
+			if (FailedWorld != nullptr) {
+				FailedWorld->Shutdown();
+				FailedWorld.reset();
+			}
+			Context.ShutdownGameInstance();
+			Context.mGameInstance = std::move(PreviousInstance);
+			Context.AttachWorld(std::move(PreviousWorld));
+		}
+		mUpdating = false;
+		return Started;
+	}
+
 	// 전환 실패 후 이전 씬 경로가 남아 있으면 복구를 시도
 	bool Engine::UEngine::TryRestorePreviousScene(Engine::FWorldContext& Context, Engine::EWorldType WorldType, const Core::FString& PreviousScenePath) {
 		Asset::FAssetManager* Assets{mProject != nullptr ? mProject->GetAssets() : nullptr};
@@ -937,6 +970,15 @@ namespace Engine {
 		Engine::ULoadingScreenSubsystem* LoadingScreen{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::ULoadingScreenSubsystem>() : nullptr};
 		Asset::FAssetManager* Assets{mProject != nullptr ? mProject->GetAssets() : (World != nullptr ? World->GetAssets() : nullptr)};
 
+		// 일반 이동에서는 출발 월드가 이미 해제될 수 있어 세션의 로딩 UI를 여기서 정리
+		// 새 판 취소는 컨텍스트가 보관한 월드의 일시정지 상태와 로딩 UI를 함께 복구
+		const auto CancelLoading = [&]() {
+			if (!State.mPendingRequest.mStartNewRun && LoadingScreen != nullptr) {
+				LoadingScreen->HideLoadingImmediate();
+			}
+			Context->ResetTransitionState();
+		};
+
 		// 새 전환 요청이 들어온 경우 선택된 모드에 따라 즉시 이동 또는 로딩창 예약
 		if (!LoadingInProgress && World != nullptr && (World->mHasPendingTransitionRequest || !World->mPendingScenePath.empty())) {
 			Engine::FLevelTransitionRequest Request{std::exchange(World->mPendingTransitionRequest, Engine::FLevelTransitionRequest{})};
@@ -962,7 +1004,7 @@ namespace Engine {
 				}
 			}
 
-			if (Request.mMode == Engine::ELevelTransitionMode::LoadingScreen) {
+			if (Request.mStartNewRun || Request.mMode == Engine::ELevelTransitionMode::LoadingScreen) {
 				State.mPhase = Engine::ELevelTransitionPhase::PendingLoadingScreen;
 				State.mPendingRequest = Request;
 				State.mLoadingTitle = Request.mLoadingTitle;
@@ -971,6 +1013,13 @@ namespace Engine {
 				State.mTransitionFramesRendered = 0u;
 				State.mLastStepTick = mFrameStepCounter;
 				State.mRestorePaused = Paused;
+				World->mLoadingTransitionInProgress = true;
+				if (Request.mStartNewRun) {
+					// 필드/보스의 게임 입력과 타이머 정지. 아직 연결된 출발 월드에서 포탈과 재시작이 경쟁하는 상황 차단
+					World->mHasPendingTransitionRequest = true;
+					World->mPendingTransitionRequest = Request;
+					World->SetPaused(true);
+				}
 
 				if (LoadingScreen != nullptr) {
 					LoadingScreen->BeginLoadingWithAsset(Assets, Request.mLoadingWidgetAssetPath, Request.mLoadingTitle, Request.mLoadingSubtitle);
@@ -999,7 +1048,7 @@ namespace Engine {
 			return false;
 		}
 
-		// 로딩창 모드는 첫 프레임에 로딩 UI를 그린 뒤 이전 월드를 선해제하고 점진적 로드 작업 시작
+		// 로딩 UI가 한 프레임 표시된 뒤 목적지 검증 및 점진적 로드 시작
 		if (State.mPhase == Engine::ELevelTransitionPhase::PendingLoadingScreen) {
 			State.mLastStepTick = mFrameStepCounter;
 			++State.mTransitionFramesRendered;
@@ -1020,63 +1069,61 @@ namespace Engine {
 				}
 
 				RecordLevelTransitionError(*Context, Error);
-				if (LoadingScreen != nullptr) {
-					LoadingScreen->HideLoadingImmediate();
-				}
-
-				Context->ResetTransitionState();
+				CancelLoading();
 
 				return false;
 			}
 
-			// 피크 메모리를 막기 위해 기존 월드를 완전히 해제하고 월드가 없는 상태에서 로딩 UI를 유지
-			std::unique_ptr<Engine::UWorld> PreviousWorld{Context->DetachWorld()};
-			MACAW_LOG(LogEngine, Log, "[SceneTransition] Previous World Detached");
+			// 일반 이동은 선해제로 메모리 절약. 새 판은 초기화 실패 시 같은 교전으로 돌아가도록 출발 월드와 캐시 보존
+			if (!PendingRequest.mStartNewRun) {
+				// 피크 메모리를 막기 위해 기존 월드를 완전히 해제하고 월드가 없는 상태에서 로딩 UI를 유지
+				std::unique_ptr<Engine::UWorld> PreviousWorld{Context->DetachWorld()};
+				MACAW_LOG(LogEngine, Log, "[SceneTransition] Previous World Detached");
 
-			mUpdating = true;
+				mUpdating = true;
 
-			if (PreviousWorld != nullptr) {
-				PreviousWorld->Shutdown();
-				PreviousWorld.reset();
-			}
+				if (PreviousWorld != nullptr) {
+					PreviousWorld->Shutdown();
+					PreviousWorld.reset();
+				}
 
-			mUpdating = false;
-			MACAW_LOG(LogEngine, Log, "[SceneTransition] Previous World Released");
-			MACAW_LOG(LogEngine, Log, "[SceneTransition] Active World = nullptr");
+				mUpdating = false;
+				MACAW_LOG(LogEngine, Log, "[SceneTransition] Previous World Released");
+				MACAW_LOG(LogEngine, Log, "[SceneTransition] Active World = nullptr");
 
-			if (TargetWorldType == Engine::EWorldType::Game && Assets != nullptr) {
-				bool HasOtherActiveWorld{};
+				if (TargetWorldType == Engine::EWorldType::Game && Assets != nullptr) {
+					bool HasOtherActiveWorld{};
 
-				for (const auto& OtherContext : mWorldContexts) {
-					if (OtherContext != nullptr && OtherContext.get() != Context && OtherContext->GetWorld() != nullptr) {
-						HasOtherActiveWorld = true;
-						break;
+					for (const auto& OtherContext : mWorldContexts) {
+						if (OtherContext != nullptr && OtherContext.get() != Context && OtherContext->GetWorld() != nullptr) {
+							HasOtherActiveWorld = true;
+							break;
+						}
+					}
+
+					if (!HasOtherActiveWorld) {
+						Assets->ReleaseLevelCaches();
+
+						// 캐시 정리 이후 커스텀 로딩 위젯 텍스처 참조를 즉시 복원
+						if (LoadingScreen != nullptr && LoadingScreen->IsLoadingScreenVisible() && !PendingRequest.mLoadingWidgetAssetPath.empty()) {
+							LoadingScreen->BeginLoadingWithAsset(Assets, PendingRequest.mLoadingWidgetAssetPath, PendingRequest.mLoadingTitle, PendingRequest.mLoadingSubtitle);
+						}
 					}
 				}
 
-				if (!HasOtherActiveWorld) {
-					Assets->ReleaseLevelCaches();
-
-					// 캐시 정리 이후 커스텀 로딩 위젯 텍스처 참조를 즉시 복원
-					if (LoadingScreen != nullptr && LoadingScreen->IsLoadingScreenVisible() && !PendingRequest.mLoadingWidgetAssetPath.empty()) {
-						LoadingScreen->BeginLoadingWithAsset(Assets, PendingRequest.mLoadingWidgetAssetPath, PendingRequest.mLoadingTitle, PendingRequest.mLoadingSubtitle);
-					}
-				}
+				++mWorldGeneration;
 			}
-
-			++mWorldGeneration;
 
 			std::unique_ptr<Engine::FSceneLoadJob> Job{std::make_unique<Engine::FSceneLoadJob>()};
 
 			if (!Job->Start(ResolvedPath, mProject, Assets, &mPhysicsRuntime, &mClothingSystem, TargetWorldType)) {
 				Error = Job->GetError();
 				RecordLevelTransitionError(*Context, Error);
-
-				if (LoadingScreen != nullptr) {
-					LoadingScreen->HideLoadingImmediate();
+				CancelLoading();
+				if (PendingRequest.mStartNewRun) {
+					return false;
 				}
 
-				Context->ResetTransitionState();
 				TryRestorePreviousScene(*Context, TargetWorldType, PreviousScenePath);
 				Replacement = Source;
 
@@ -1091,6 +1138,9 @@ namespace Engine {
 				LoadingScreen->SetLoadingProgress(0.08f, "Reading destination scene...", false);
 			}
 
+			if (PendingRequest.mStartNewRun) {
+				return false;
+			}
 			Replacement = Source;
 
 			return true;
@@ -1102,11 +1152,11 @@ namespace Engine {
 			Engine::FSceneLoadJob* Job{Context->GetSceneLoadJob()};
 
 			if (Job == nullptr) {
-				if (LoadingScreen != nullptr) {
-					LoadingScreen->HideLoadingImmediate();
+				if (State.mPendingRequest.mStartNewRun) {
+					Error = "The new game scene load was cancelled";
+					RecordLevelTransitionError(*Context, Error);
 				}
-
-				Context->ResetTransitionState();
+				CancelLoading();
 
 				return false;
 			}
@@ -1122,12 +1172,11 @@ namespace Engine {
 				RecordLevelTransitionError(*Context, Error);
 				const Engine::EWorldType TargetWorldType{Context->GetWorldType()};
 				const Core::FString PreviousScenePath{State.mCurrentScenePath};
-
-				if (LoadingScreen != nullptr) {
-					LoadingScreen->HideLoadingImmediate();
+				const bool NewRun{State.mPendingRequest.mStartNewRun};
+				CancelLoading();
+				if (NewRun) {
+					return false;
 				}
-
-				Context->ResetTransitionState();
 				TryRestorePreviousScene(*Context, TargetWorldType, PreviousScenePath);
 				Replacement = Source;
 
@@ -1139,6 +1188,23 @@ namespace Engine {
 			}
 
 			MACAW_LOG(LogEngine, Log, "[SceneTransition] Destination World Ready");
+
+			if (State.mPendingRequest.mStartNewRun) {
+				const FLevelTransitionRequest Request{State.mPendingRequest};
+				if (!CompleteNewRun(*Context, Job->TakeContext(), Request, RequireActiveCamera, Error)) {
+					RecordLevelTransitionError(*Context, Error);
+					CancelLoading();
+					return false;
+				}
+				Context->ResetTransitionState();
+				// 이전 로딩 위젯은 출발 GameInstance와 함께 종료. 새 세션이 소유하는 위젯에서만 페이드 마무리
+				if (auto* NewScreen{Context->GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>()}) {
+					NewScreen->BeginLoadingWithAsset(Assets, Request.mLoadingWidgetAssetPath, Request.mLoadingTitle, Request.mLoadingSubtitle);
+					NewScreen->FinishLoadingWithFade(0.25f);
+				}
+				Replacement = Source;
+				return true;
+			}
 
 			const Engine::EWorldType TargetWorldType{Context->GetWorldType()};
 			const Core::FString PreviousScenePath{State.mCurrentScenePath};

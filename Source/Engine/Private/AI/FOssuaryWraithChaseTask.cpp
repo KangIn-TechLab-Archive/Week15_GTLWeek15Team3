@@ -17,9 +17,6 @@ namespace Engine {
         if (!Character || !Script) {
             return Asset::EBTNodeResult::Failed;
         }
-        if (!mBrain.FinishRise(*Character)) {
-            return Asset::EBTNodeResult::InProgress;
-        }
         // 포위 자리에 도착한 뒤에도 표적이 다시 움직일 수 있으므로 같은 태스크를 유지해 다음 프레임 추적 계속
         return Script->TickFromDriver(DeltaTime) ? Asset::EBTNodeResult::InProgress : Asset::EBTNodeResult::Failed;
     }

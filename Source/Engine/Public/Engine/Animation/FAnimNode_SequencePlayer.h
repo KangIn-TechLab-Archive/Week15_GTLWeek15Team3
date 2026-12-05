@@ -21,6 +21,7 @@ namespace Engine {
      * @details 언리얼 FAnimNode_SequencePlayer에 대응합니다. 시퀀스가 없으면 받은 레퍼런스 포즈를 그대로 둡니다.
      */
     struct FAnimNode_SequencePlayer : public Engine::FAnimNode_AssetPlayerBase {
+        bool mUseFirstFrameAsAdditiveReference = false;
     public:
         void Update(const Engine::FAnimationUpdateContext& Context) override;
 

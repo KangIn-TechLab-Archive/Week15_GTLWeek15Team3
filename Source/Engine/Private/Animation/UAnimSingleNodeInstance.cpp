@@ -14,6 +14,7 @@ namespace Engine {
     UAnimSingleNodeInstance::~UAnimSingleNodeInstance() = default;
 
     void UAnimSingleNodeInstance::SetAnimation(const Asset::UAnimSequence* Sequence) {
+        EndNotifyStates();
         ResetRootMotion();
         mPlayer.mSequence = Sequence;
         mPlayer.Restart();
@@ -34,6 +35,7 @@ namespace Engine {
     }
 
     void UAnimSingleNodeInstance::Stop() {
+        EndNotifyStates();
         ResetRootMotion();
         mPlaying = false;
     }
@@ -51,6 +53,7 @@ namespace Engine {
     }
 
     void UAnimSingleNodeInstance::SetPosition(double Time) {
+        EndNotifyStates();
         ResetRootMotion();
         mPlayer.SetAccumulatedTime(Time);
     }

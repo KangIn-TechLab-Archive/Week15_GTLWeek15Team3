@@ -15,6 +15,8 @@ namespace Engine {
         // Optional activation context. Never retained across requests.
         Int32 Variant{};
         FVector Direction{};
+        FGameplayTag SourceAbilityTag;
+        Uint64 HitWindowId = 0;
     };
     using FOnGameplayEvent = CoreUObject::TDelegate<const FGameplayEventData&>;
 

@@ -58,38 +58,53 @@ namespace Engine {
     }
 
     void UOssuaryWraithBrainComponent::Tick(float DeltaTime) {
-        // 다른 호출자가 트리를 다시 시작해도 사망한 망령의 태스크가 한 프레임 진행되는 일 방지
+        auto* Character = mCharacter.Get();
+        if (!Character) {
+            return;
+        }
+        const auto* ASC = mAbilitySystem.Get();
+        const bool Dead = ASC && ASC->HasMatchingGameplayTag(TAG_State_Dead);
         if (mDeathLocked) {
+            // 사체에 외부에서 StartLogic을 호출해도 추적·공격 재개 방지
             if (IsRunning()) {
                 StopLogic();
             }
-            return;
-        }
-        if (auto* ASC = mAbilitySystem.Get(); ASC && ASC->HasMatchingGameplayTag(TAG_State_Dead)) {
+            if (Dead || !ASC || ASC->GetNumericAttribute(UCharacterBaseAttributeSet::GetHealthAttribute()) <= 0.0f) {
+                return;
+            }
+            // GAS 체력 복구와 사망 태그 해제를 모두 확인한 시점이 새 생명의 시작
+            // 그래프가 Death → Rise 전이를 평가하기 전에 직전 생명의 Rise 완료 표시부터 해제
+            auto* Mesh = Character->GetMesh();
+            Mesh->RestartAnimGraphPlayer("Wraith Rise");
+            Mesh->SetAnimGraphBool("Dead", false);
+            mDeathLocked = false;
+            mWaitingForRise = true;
+            if (mChaseScript.Get()) {
+                StartLogic();
+            }
+        } else if (Dead) {
             // GAS의 동기 사망 콜백에서 Lua 실행 인스턴스를 해제하지 않도록 브레인 틱에서 추적 중단
             // 사망 모션 시작과 캡슐 충돌 해제는 전투 Lua 소관. 브레인은 추적 BT와 캐릭터 이동 모드만 정지
             mDeathLocked = true;
             StopLogic();
-            if (auto* Character = mCharacter.Get()) {
-                if (auto* Movement = Character->GetCharacterMovement()) {
-                    Movement->SetMovementMode(EMovementMode::None);
-                }
+            if (auto* Movement = Character->GetCharacterMovement()) {
+                Movement->SetMovementMode(EMovementMode::None);
             }
+            return;
+        }
+        // 첫 등장과 재등장 모두 클립 종료 후 물리 복구. 추적 Lua가 비활성인 망령도 같은 시점에 통행·피격 참여
+        if (mWaitingForRise && !FinishRise(*Character)) {
             return;
         }
         UBehaviorTreeComponent::Tick(DeltaTime);
     }
 
     bool UOssuaryWraithBrainComponent::FinishRise(ACharacter& Character) {
-        if (mWaitingForRise) {
-            // 석관별로 다른 등장 시점을 고려해 해당 망령의 클립이 끝날 때까지 첫 보행 입력 보류
-            // 복원할 때 대기 플래그를 내려 이후 추적 틱에서 클립의 재생 상태 검사 생략
-            const auto* Mesh = Character.GetMesh();
-            if (!Mesh || !Mesh->IsAnimGraphPlayerFinished("Wraith Rise")) {
-                return false;
-            }
-            RestoreMovement(Character);
+        const auto* Mesh = Character.GetMesh();
+        if (!Mesh || !Mesh->IsAnimGraphPlayerFinished("Wraith Rise")) {
+            return false;
         }
+        RestoreMovement(Character);
         return true;
     }
 

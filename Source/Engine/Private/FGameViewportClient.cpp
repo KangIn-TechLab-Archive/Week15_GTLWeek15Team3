@@ -146,7 +146,9 @@ namespace Engine {
 		mLastViewportSize = ViewportSize;
 
 		Engine::FWorldContext* Context{mEngine->GetWorldContext(mWorld)};
-		Engine::UWorld* World{Context != nullptr ? Context->GetWorld() : nullptr};
+		// 새 판 준비 중에는 실패 복구용으로 보관한 출발 월드와 HUD의 그리기를 건너뛰고 로딩 UI만 출력
+		const bool LoadingNewRun{Context != nullptr && Context->IsLoadingScene() && Context->GetTransitionState().mPendingRequest.mStartNewRun};
+		Engine::UWorld* World{Context != nullptr && !LoadingNewRun ? Context->GetWorld() : nullptr};
 		Engine::FSceneView View{};
 		const bool CanRenderScene{World != nullptr && World->GetScene() != nullptr && CalcSceneView(ViewportSize, View)};
 

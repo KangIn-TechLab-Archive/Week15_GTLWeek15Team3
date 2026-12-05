@@ -101,6 +101,11 @@ namespace Engine {
         const Core::FString& GetStartupScene() const;
 
         /**
+         * @brief 새 판 시작 시 열 장면의 콘텐츠 상대 경로. NewRunScene 미설정 시 현재 StartupScene 사용
+         */
+        const Core::FString& GetNewRunScene() const;
+
+        /**
          * @brief 현재 프로젝트 설정 파일의 절대 경로를 반환합니다.
          * @return 객체가 보유한 데이터의 참조이며 소유 객체의 수명 동안 유효합니다.
          */
@@ -139,6 +144,8 @@ namespace Engine {
          * @brief 콘텐츠 폴더 기준으로 저장하는 시작 장면의 상대 경로입니다.
          */
         Core::FString mStartupScene{"Maps/Main.masset"};
+        // 에디터 시작 장면과 별도로 지정한 게임 재시작 장면. 빈 값은 시작 장면 설정 상속
+        Core::FString mNewRunScene{};
 		Core::FString mDefaultGameMode{};
         bool mForwardShading{};
 

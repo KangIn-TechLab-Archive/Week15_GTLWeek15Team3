@@ -79,6 +79,8 @@ namespace Editor {
             return false;
         }
 
+        // 에디터 밖에서 바뀐 리디렉터도 콘텐츠 새로고침 후 다음 메시 재질 조회에 반영
+        mAssets->InvalidateMeshMaterialPaths();
         if (!ScanContent(mAssets->GetContentRoot(), false, Error) || !ScanContent(mAssets->GetEngineContentRoot(), true, Error) || !ScanContent(mAssets->GetEngineShaderRoot(), true, Error, true)) {
             return false;
         }

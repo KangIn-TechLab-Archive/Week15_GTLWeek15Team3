@@ -6,6 +6,7 @@
 
 #include "Engine/FWorldContext.h"
 #include "Engine/FSceneLoadJob.h"
+#include "Engine/Subsystem/ULoadingScreenSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
@@ -107,6 +108,19 @@ namespace Engine {
 
 	void Engine::FWorldContext::ResetTransitionState() {
 		CancelSceneLoadJob();
+		// 성공하면 이미 새 월드가 붙어 있음. 출발 월드가 남은 경우에만 로딩 중 걸어 둔 요청 잠금 해제
+		if (mWorld != nullptr && mWorld->mLoadingTransitionInProgress) {
+			mWorld->mLoadingTransitionInProgress = false;
+			if (mTransitionState.mPendingRequest.mStartNewRun) {
+				// 실패 또는 명시적인 중단 모두 같은 판으로 복귀. 일시정지 메뉴에서 눌렀으면 그 상태도 복원
+				mWorld->mHasPendingTransitionRequest = false;
+				mWorld->mPendingTransitionRequest = {};
+				mWorld->SetPaused(mTransitionState.mRestorePaused);
+				if (auto* Screen{mGameInstance != nullptr ? mGameInstance->GetSubsystem<ULoadingScreenSubsystem>() : nullptr}) {
+					Screen->HideLoadingImmediate();
+				}
+			}
+		}
 		mTransitionState.mPhase = Engine::ELevelTransitionPhase::Idle;
 		mTransitionState.mPendingRequest = {};
 		mTransitionState.mTransitionFramesRendered = 0u;

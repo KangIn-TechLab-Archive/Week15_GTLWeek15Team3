@@ -465,14 +465,21 @@ local function SetTarget(Target, DisplayName)
     ClearTarget()
     local Prefix = IsBoss and "Boss" or "Target"
     UI.SetText(View, Prefix .. "Name", DisplayName or Target.Name)
-    TargetBinding = BindValues(Target, View, {
+    local Binding, Defeated
+    Binding = BindValues(Target, View, {
         { Attribute = "Health", Max = "MaxHealth", Render = function(Current, Maximum, Immediate)
+            if not IsBoss and Current <= 0 then
+                Defeated = true
+                if Binding and TargetBinding == Binding then ClearTarget() end
+                return
+            end
             SetVisible(TargetNodes, Maximum > 0 and Current > 0)
             local Percent = ClampPercent(Current, Maximum)
             UI.SetPercent(View, Prefix .. "HPBar", Percent, true)
             if IsBoss then UpdateBossTrail(Percent, Immediate) end
         end },
     })
+    if Defeated then Disconnect(Binding) else TargetBinding = Binding end
 end
 
 local function QueueTarget(Target, DisplayName)
@@ -489,6 +496,10 @@ end
 
 local function RefreshObjective(Remaining, Alive, Kills, _, Open)
     local Text = Open and "균열을 통과하세요" or string.format("망령 처치 %d / %d", Kills, Remaining + Alive + Kills)
+    local Encounter = World.OssuaryEncounter
+    if not Open and Encounter and Encounter.Graves and Encounter.Graves > 0 then
+        Text = string.format("석관 정리 %d / %d", Encounter.ClearedGraves, Encounter.Graves)
+    end
     UI.SetText(View, "QuestTitle", "납골당")
     UI.SetText(View, "ObjectiveText", Text)
     UI.SetOpacity(View, "MinimapGoal", Open and 1 or 0.45)

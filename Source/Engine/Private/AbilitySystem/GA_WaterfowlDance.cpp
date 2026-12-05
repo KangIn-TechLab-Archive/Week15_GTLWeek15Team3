@@ -48,6 +48,7 @@ namespace Engine {
         }
 
         ListenForGameplayEvent(TAG_Character_Event_WaterfowlDance_End, &GA_WaterfowlDance::OnDanceEnd);
+        ListenForHitWindows(TAG_Character_Ability_Attack_WaterfowlDance);
         constexpr float Cooldown = 25.0f;
         mReadyAt = GetAvatarActor()->GetWorld()->GetTimeSeconds() + Cooldown;
     }

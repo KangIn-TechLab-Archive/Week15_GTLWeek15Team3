@@ -192,6 +192,7 @@ namespace Engine {
         Uint32 Version{};
         Core::FString Name{};
         Core::FString StartupScene{};
+        Core::FString NewRunScene{};
 		Core::FString DefaultGameMode{};
         bool ForwardShading{};
 
@@ -213,6 +214,9 @@ namespace Engine {
 
         Archive.Serialize("Name", Name);
         Archive.Serialize("StartupScene", StartupScene);
+        if (Archive.HasField("NewRunScene")) {
+            Archive.Serialize("NewRunScene", NewRunScene);
+        }
 
         if (Archive.HasField("ForwardShading")) {
             Archive.Serialize("ForwardShading", ForwardShading);
@@ -222,7 +226,8 @@ namespace Engine {
 			Archive.Serialize("DefaultGameMode", DefaultGameMode);
 		}
 
-        if (Archive.HasError() || Name.empty() || Name.find('\0') != Core::FString::npos || StartupScene.empty() || StartupScene.find('\0') != Core::FString::npos || DefaultGameMode.find('\0') != Core::FString::npos) {
+        if (Archive.HasError() || Name.empty() || Name.find('\0') != Core::FString::npos || StartupScene.empty() || StartupScene.find('\0') != Core::FString::npos ||
+            NewRunScene.find('\0') != Core::FString::npos || DefaultGameMode.find('\0') != Core::FString::npos) {
             Error = Archive.HasError() ? Archive.GetError() : "Unsupported or invalid project settings";
 
             return false;
@@ -233,24 +238,26 @@ namespace Engine {
         Engine::RegisterParticleAssetTypes(*Assets);
 		Engine::RegisterWidgetAssetTypes(*Assets);
 
-        const std::filesystem::path RelativeScene{Core::FilePath::FromUtf8(StartupScene)};
-
-        if (Core::FilePath::GetContentMount(RelativeScene) != Core::FilePath::EContentMount::Game) {
-            Error = "The startup scene must use a Content relative path";
-
-            return false;
-        }
-
-        const Core::FString RelativePath{Assets->GetRelativePath(RelativeScene, Error)};
-
-        if (RelativePath.empty()) {
+        // 시작 장면과 새 판 장면 모두 같은 프로젝트의 Content 기준 경로로 검증·정규화
+        const auto ResolveScene = [&Assets, &Error](Core::FString& Scene, const char* PathError) {
+            const auto Path{Core::FilePath::FromUtf8(Scene)};
+            if (Core::FilePath::GetContentMount(Path) != Core::FilePath::EContentMount::Game) {
+                Error = PathError;
+                return false;
+            }
+            Scene = Assets->GetRelativePath(Path, Error);
+            return !Scene.empty();
+        };
+        if (!ResolveScene(StartupScene, "The startup scene must use a Content relative path") ||
+            (!NewRunScene.empty() && !ResolveScene(NewRunScene, "The new run scene must use a Content relative path"))) {
             return false;
         }
 
         mVersion = Version;
         mFilePath = File;
         mName = std::move(Name);
-        mStartupScene = RelativePath;
+        mStartupScene = std::move(StartupScene);
+        mNewRunScene = std::move(NewRunScene);
 		mDefaultGameMode = std::move(DefaultGameMode);
         mForwardShading = ForwardShading;
         mAssets = std::move(Assets);
@@ -274,12 +281,17 @@ namespace Engine {
         Uint32 Version{mVersion};
         Core::FString Name{mName};
         Core::FString StartupScene{mStartupScene};
+        Core::FString NewRunScene{mNewRunScene};
 		Core::FString DefaultGameMode{mDefaultGameMode};
         bool ForwardShading{mForwardShading};
 
         Archive.Serialize("Version", Version);
         Archive.Serialize("Name", Name);
         Archive.Serialize("StartupScene", StartupScene);
+        // 미지정 프로젝트는 시작 맵 변경을 계속 따르도록 명시한 재시작 경로만 저장
+        if (!NewRunScene.empty()) {
+            Archive.Serialize("NewRunScene", NewRunScene);
+        }
 		Archive.Serialize("DefaultGameMode", DefaultGameMode);
         Archive.Serialize("ForwardShading", ForwardShading);
 
@@ -381,6 +393,10 @@ namespace Engine {
      */
     const Core::FString& Engine::FProject::GetStartupScene() const {
         return mStartupScene;
+    }
+
+    const Core::FString& Engine::FProject::GetNewRunScene() const {
+        return mNewRunScene.empty() ? mStartupScene : mNewRunScene;
     }
 
     /**

@@ -100,6 +100,11 @@ namespace Engine {
 	}
 
 	bool Engine::UWorld::RequestLevelTransitionWithConfig(const Engine::FLevelTransitionRequest& Request) {
+		// 새 판과 포탈 이동이 겹치면 먼저 접수한 요청 유지. UI 연타도 같은 규칙으로 한 번만 접수
+		if ((Request.mStartNewRun && mLoadingTransitionInProgress) || (mHasPendingTransitionRequest && (Request.mStartNewRun || mPendingTransitionRequest.mStartNewRun))) {
+			return false;
+		}
+
 		if ((mWorldType != Engine::EWorldType::Game && mWorldType != Engine::EWorldType::PIE) || !mWorldHandle.IsValid() || !CanBeginActor() || mAssets == nullptr || Request.mTargetScenePath.empty() || Request.mTargetScenePath.find('\0') != Core::FString::npos) {
 			return false;
 		}
@@ -122,6 +127,19 @@ namespace Engine {
 		}
 
 		return true;
+	}
+
+	bool Engine::UWorld::RequestNewRun() {
+		if (mProject == nullptr || (mPlayState != Engine::EWorldPlayState::Playing && mPlayState != Engine::EWorldPlayState::Paused)) {
+			return false;
+		}
+
+		// 필드와 보스방 모두 프로젝트에 지정한 첫 맵 사용. 출발 월드의 스폰 태그와 플레이어 상태는 새 판에서 제외
+		Engine::FLevelTransitionRequest Request{};
+		Request.mMode = Engine::ELevelTransitionMode::LoadingScreen;
+		Request.mTargetScenePath = mProject->GetNewRunScene();
+		Request.mStartNewRun = true;
+		return RequestLevelTransitionWithConfig(Request);
 	}
 
 	Engine::UGameInstance* Engine::UWorld::GetGameInstance() const {
@@ -1324,6 +1342,7 @@ namespace Engine {
         mPendingScenePath.clear();
 		mPendingTransitionRequest = {};
 		mHasPendingTransitionRequest = false;
+		mLoadingTransitionInProgress = false;
 
         if (mDispatchDepth != 0) {
             mEndPlayRequested = true;

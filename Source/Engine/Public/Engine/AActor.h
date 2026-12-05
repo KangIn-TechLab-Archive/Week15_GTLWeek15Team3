@@ -29,6 +29,7 @@ namespace Engine {
     class ULevel;
     class UActorComponent;
     class USceneComponent;
+    class USkeletalMeshComponent;
     class UPrimitiveComponent;
     struct FHitResult;
 
@@ -154,6 +155,7 @@ namespace Engine {
          */
         bool SetActorTransform(const FTransform& Transform);
         virtual void ConstrainRootMotionTransform(FTransform&) const {}
+        virtual void OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent&) {}
 
         /**
          * @brief 루트 컴포넌트의 변환을 반환합니다.

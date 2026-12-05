@@ -1373,6 +1373,7 @@ namespace Engine {
 
     void USkeletalMeshComponent::EndPlay() {
         if (mAnimInstance != nullptr) {
+            mAnimInstance->EndNotifyStates();
             mAnimInstance->ResetRootMotion();
         }
 
@@ -1406,6 +1407,9 @@ namespace Engine {
         }
 
         mAnimClass = ClassName;
+        if (mAnimInstance != nullptr) {
+            mAnimInstance->EndNotifyStates();
+        }
         mAnimInstance.reset();
 
         if (!ClassName.empty()) {
@@ -1460,6 +1464,9 @@ namespace Engine {
             auto Instance{CoreUObject::NewObject<Engine::UAnimSingleNodeInstance>()};
 
             SingleNode = Instance.get();
+            if (mAnimInstance != nullptr) {
+                mAnimInstance->EndNotifyStates();
+            }
             mAnimInstance = std::move(Instance);
             mAnimInstance->InitializeAnimation(this);
             SingleNode->SetRootMotionMode(mSingleNodeRootMotionMode);
@@ -1584,14 +1591,17 @@ namespace Engine {
                 }
             }
 
-            if (Engine::AActor* Owner{ GetOwner() }; Owner != nullptr && !Notifies.empty()) {
+            if (Engine::AActor* Owner{ GetOwner() }; Owner != nullptr) {
                 Engine::UWorld::FDispatchScope Scope{ GetWorld() };
+                Owner->OnSkeletalPoseUpdated(*this);
+                mAnimInstance->DispatchNotifyStates(DeltaTime);
 
                 for (const Core::FString& Name : Notifies) {
                     Owner->GetOnAnimNotify().Broadcast(Name);
                 }
             }
         } else {
+            mAnimInstance->EndNotifyStates();
             mAnimInstance->ResetRootMotion();
         }
     }
