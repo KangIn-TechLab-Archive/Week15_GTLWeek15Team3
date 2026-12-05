@@ -131,11 +131,13 @@ namespace Engine {
         bool InitializeQuery();
         const Engine::ARecastNavMesh::FBakedNavMesh& GetMesh() const;
         Engine::FNavigationPath FindPath(const FVector& Start, const FVector& Goal) const;
+        bool ProjectPointToNavigation(const FVector& Point, float VerticalHalfExtent, FVector& OutPoint) const;
         void Draw(Engine::FPrimitiveDrawInterface& DrawInterface) const;
 
     private:
         static bool IsQueryLimitExceeded(dtStatus Status);
         static bool IsWithinProjectionExtent(const float* Position, const float* Projected, const float* Extents);
+        dtStatus FindNearestSurface(const FVector& Point, float VerticalHalfExtent, const dtQueryFilter& Filter, dtPolyRef& Ref, float* Projected) const;
 
     private:
         static constexpr int mMaxQueryNodes{4096};
@@ -161,19 +163,42 @@ namespace Engine {
         return mMesh;
     }
 
+    dtStatus FPImplRecastNavMesh::FindNearestSurface(const FVector& Point, float VerticalHalfExtent, const dtQueryFilter& Filter, dtPolyRef& Ref, float* Projected) const {
+        // Detour의 Y축이 월드 높이. 수평 반폭은 경로 탐색과 단일 보행면 조회에 공통 적용
+        const FVector RecastPoint{Engine::ToRecastPosition(Point)};
+        const float Position[]{RecastPoint.x, RecastPoint.y, RecastPoint.z};
+        const float Extents[]{mHorizontalExtent, VerticalHalfExtent, mHorizontalExtent};
+        const dtStatus Status{mQuery->findNearestPoly(Position, Extents, &Filter, &Ref, Projected)};
+
+        // 폴리곤 경계 상자가 겹쳐도 실제 투영점은 검색 범위 밖일 수 있어, 성공 상태와 별도로 유효한 참조만 보존
+        if (dtStatusSucceed(Status) && Ref != 0 && !IsWithinProjectionExtent(Position, Projected, Extents)) {
+            Ref = 0;
+        }
+        return Status;
+    }
+
+    bool FPImplRecastNavMesh::ProjectPointToNavigation(const FVector& Point, float VerticalHalfExtent, FVector& OutPoint) const {
+        if (!Point.IsFinite() || !std::isfinite(VerticalHalfExtent) || VerticalHalfExtent <= 0.0f) {
+            return false;
+        }
+
+        // 후보 하나를 검사하고 보행면 좌표만 반환. 실제 연결 여부는 이동 요청의 경로 탐색에서 확인
+        const dtQueryFilter Filter{};
+        dtPolyRef Ref{};
+        float Projected[3]{};
+        if (dtStatusFailed(FindNearestSurface(Point, VerticalHalfExtent, Filter, Ref, Projected)) || Ref == 0) {
+            return false;
+        }
+        OutPoint = Engine::FromRecastPosition(Projected);
+        return true;
+    }
+
     Engine::FNavigationPath FPImplRecastNavMesh::FindPath(const FVector& Start, const FVector& Goal) const {
         // NaN이나 무한대가 포함된 좌표는 Detour에 전달하기 전에 실패로 처리합니다.
         if (!Start.IsFinite() || !Goal.IsFinite()) {
             return {Engine::ENavigationPathStatus::Failed};
         }
 
-        // 출발점과 목표점을 Y축이 위쪽인 Recast 좌표계로 변환합니다.
-        const FVector RecastStart{Engine::ToRecastPosition(Start)};
-        const FVector RecastGoal{Engine::ToRecastPosition(Goal)};
-        const float StartPosition[]{RecastStart.x, RecastStart.y, RecastStart.z};
-        const float GoalPosition[]{RecastGoal.x, RecastGoal.y, RecastGoal.z};
-        // 각 입력점 주변에서 후보 폴리곤을 찾을 박스의 축별 반폭을 지정합니다.
-        const float Extents[]{mHorizontalExtent, mVerticalExtent, mHorizontalExtent};
         const dtQueryFilter Filter{};
         dtPolyRef StartRef{};
         dtPolyRef GoalRef{};
@@ -181,21 +206,21 @@ namespace Engine {
         float ProjectedGoal[3]{};
 
         // 출발점 근처의 폴리곤 참조와 그 폴리곤 위에 투영된 위치를 함께 얻습니다.
-        if (dtStatusFailed(mQuery->findNearestPoly(StartPosition, Extents, &Filter, &StartRef, ProjectedStart))) {
+        if (dtStatusFailed(FindNearestSurface(Start, mVerticalExtent, Filter, StartRef, ProjectedStart))) {
             return {Engine::ENavigationPathStatus::Failed};
         }
 
         // Detour가 반환한 폴리곤 참조와 투영점까지의 축별 거리를 확인합니다.
-        if (StartRef == 0 || !IsWithinProjectionExtent(StartPosition, ProjectedStart, Extents)) {
+        if (StartRef == 0) {
             return {Engine::ENavigationPathStatus::StartOutsideNavMesh};
         }
 
         // 목표점도 같은 방식으로 투영해 경로 탐색에 쓸 끝 폴리곤과 위치를 확보합니다.
-        if (dtStatusFailed(mQuery->findNearestPoly(GoalPosition, Extents, &Filter, &GoalRef, ProjectedGoal))) {
+        if (dtStatusFailed(FindNearestSurface(Goal, mVerticalExtent, Filter, GoalRef, ProjectedGoal))) {
             return {Engine::ENavigationPathStatus::Failed};
         }
 
-        if (GoalRef == 0 || !IsWithinProjectionExtent(GoalPosition, ProjectedGoal, Extents)) {
+        if (GoalRef == 0) {
             return {Engine::ENavigationPathStatus::GoalOutsideNavMesh};
         }
 
@@ -485,6 +510,10 @@ namespace Engine {
 
     Engine::FNavigationPath ARecastNavMesh::FindPath(const FVector& Start, const FVector& Goal) const {
         return mImpl != nullptr ? mImpl->FindPath(Start, Goal) : Engine::FNavigationPath{};
+    }
+
+    bool ARecastNavMesh::ProjectPointToNavigation(const FVector& Point, float VerticalHalfExtent, FVector& OutPoint) const {
+        return mImpl != nullptr && mImpl->ProjectPointToNavigation(Point, VerticalHalfExtent, OutPoint);
     }
 
     void ARecastNavMesh::DrawNavigation(Engine::FPrimitiveDrawInterface& DrawInterface) const {
