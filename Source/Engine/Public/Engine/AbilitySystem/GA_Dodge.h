@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Engine/AbilitySystem/UGameplayAbility.h"
+#include "Engine/AbilitySystem/GA_MeleeAttack.h"
 
 #include <deque>
 
@@ -9,7 +9,7 @@
 namespace Engine {
 
     UCLASS()
-    class GA_Dodge : public UGameplayAbility {
+    class GA_Dodge : public GA_WeaponAttack {
         GENERATED_BODY()
 
     public:

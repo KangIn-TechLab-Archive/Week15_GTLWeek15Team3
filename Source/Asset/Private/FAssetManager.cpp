@@ -480,11 +480,11 @@ namespace Asset {
         void SerializeAnimSequence(Serialization::FMemoryArchive& Archive, Asset::FAnimDataModel& Model, bool& EnableRootMotion, Asset::ERootMotionRootLock& RootLock, bool& ForceRootLock, Core::FString& RootBone, Core::TArray<Asset::FAnimNotifyEvent>& Notifies) {
             Uint32 Version = std::ranges::any_of(Notifies, [](const Asset::FAnimNotifyEvent& Notify) {
                 return Notify.mDuration > 0.0;
-            }) ? 4 : 3;
+            }) ? 5 : 3;
 
             Archive.Serialize("AnimSequenceVersion", Version);
 
-            if (Archive.HasError() || Version < 1 || Version > 4) {
+            if (Archive.HasError() || Version < 1 || Version > 5) {
                 Archive.SetError("Unsupported animation sequence version");
 
                 return;
@@ -577,7 +577,8 @@ namespace Asset {
 
             if (Version >= 3 && !Archive.HasError()) {
                 Uint32 NotifyCount{ static_cast<Uint32>(Notifies.size()) };
-                const std::size_t MinimumNotifyBytes = (sizeof(Uint64) + sizeof(Uint32)) * (Version >= 4 ? 2 : 1);
+                const std::size_t MinimumNotifyBytes = (sizeof(Uint64) + sizeof(Uint32)) * (Version >= 4 ? 2 : 1)
+                    + (Version >= 5 ? sizeof(Uint32) : 0);
 
                 if (Notifies.size() > std::numeric_limits<Uint32>::max() || !Archive.BeginArray("Notifies", NotifyCount) || (Archive.IsLoading() && NotifyCount > Archive.GetRemainingBytes() / MinimumNotifyBytes)) {
                     Archive.SetError("Invalid animation notify count");
@@ -603,6 +604,20 @@ namespace Asset {
                         Archive.Serialize("Duration", DurationBits);
                         Archive.Serialize("StateClass", Notify.mStateClass);
                         Notify.mDuration = std::bit_cast<double>(DurationBits);
+                    }
+                    if (Version >= 5) {
+                        Archive.Serialize("SourceAbilityTag", Notify.mSourceAbilityTag);
+                    } else if (Version == 4 && Archive.IsLoading()) {
+                        if (Notify.mStateClass == "UAnimNotifyState_WaterfowlHit") {
+                            Notify.mSourceAbilityTag = "Character.Ability.Attack.WaterfowlDance";
+                        } else if (Notify.mStateClass == "UAnimNotifyState_DodgeHit") {
+                            Notify.mSourceAbilityTag = "Character.Ability.Dodge";
+                        } else if (Notify.mStateClass == "UAnimNotifyState_MeleeHit") {
+                            Notify.mSourceAbilityTag = "Character.Ability.Attack.Melee";
+                        }
+                        if (!Notify.mSourceAbilityTag.empty()) {
+                            Notify.mStateClass = "UAnimNotifyState_MeleeHit";
+                        }
                     }
                 }
 

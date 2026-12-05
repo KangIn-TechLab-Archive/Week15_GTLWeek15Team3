@@ -11,6 +11,7 @@
 #include "Viewer/FAnimationViewerContent.h"
 #include "Asset/Animation/UAnimSequence.h"
 #include "Engine/Animation/UAnimInstance.h"
+#include "Engine/AbilitySystem/GA_MeleeAttack.h"
 #include "CoreUObject/Reflection/FReflectionRegistry.h"
 #include "CoreUObject/Reflection/UClass.h"
 
@@ -463,6 +464,21 @@ bool FAnimSequenceTimeline::DrawNotifyControls(Asset::UAnimSequence& Sequence, d
                 }
             }
             ImGui::EndCombo();
+        }
+
+        if (Notify.mStateClass == Engine::UAnimNotifyState_MeleeHit::StaticClass()->GetName()) {
+            Core::FString AbilityTag = Notify.mSourceAbilityTag;
+            ImGui::SetNextItemWidth(340.0f);
+            ImGui::PushID(mSelectedNotify);
+            if (ImGui::InputText("Source Ability Tag", &AbilityTag, ImGuiInputTextFlags_EnterReturnsTrue)) {
+                if (AbilityTag.empty() || Engine::FGameplayTag::Find(AbilityTag).IsValid()) {
+                    Notify.mSourceAbilityTag = std::move(AbilityTag);
+                    Changed |= CommitNotify(Sequence, Notify, true, Error);
+                } else {
+                    Error = "Unknown gameplay tag: " + AbilityTag;
+                }
+            }
+            ImGui::PopID();
         }
     }
 

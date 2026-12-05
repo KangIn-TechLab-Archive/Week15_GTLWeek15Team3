@@ -188,6 +188,7 @@ namespace Engine {
                     if (State == nullptr) continue;
                     Object.release();
                     State->SetOuter(mOwner);
+                    State->mSourceAbilityTag = Notify.mSourceAbilityTag;
                     mActiveNotifyStates.push_back({&Player, &Sequence, Index, std::shared_ptr<Engine::UAnimNotifyState>(State), Notify.mName, Notify.mDuration, true});
                     Active = std::prev(mActiveNotifyStates.end());
                     mNotifyStateCalls.push_back({*Active, ENotifyStatePhase::Begin});
@@ -355,7 +356,8 @@ namespace Engine {
         }
     }
 
-    void UAnimInstance::EvaluateSequence(const Asset::UAnimSequence& Sequence, double Time, bool Looping, Core::TArray<FTransform>& Pose) {
+    void UAnimInstance::EvaluateSequence(const Asset::UAnimSequence& Sequence, double Time, bool Looping, Core::TArray<FTransform>& Pose,
+        bool Additive, bool UseFirstFrameReference) {
         const Asset::USkeleton* Skeleton{GetSkeleton()};
 
         if (Skeleton == nullptr || !Sequence.IsValid()) {
@@ -366,6 +368,24 @@ namespace Engine {
         const Core::TArray<Int32>& TrackToBone{Mapping.mTrackToBone};
 
         Sequence.GetTrackPose(Time, Looping, mTrackPose);
+        if (Additive && UseFirstFrameReference) {
+            const auto& Tracks = Sequence.GetDataModel().GetBoneAnimationTracks();
+            const auto ScaleRatio = [](float Sample, float Reference) {
+                return std::abs(Reference) > 0.000001f ? Sample / Reference : 1.0f;
+            };
+            for (Index_t Track = 0; Track < std::min(mTrackPose.size(), Tracks.size()); ++Track) {
+                const Asset::FRawAnimSequenceTrack& Keys = Tracks[Track].mInternalTrack;
+                FTransform& Sample = mTrackPose[Track];
+                Sample.mLocation -= Keys.mPosKeys.front();
+                Sample.mRotation = (Sample.mRotation * Keys.mRotKeys.front().Inverse()).Normalized();
+                const FVector& Scale = Keys.mScaleKeys.front();
+                Sample.mScale = FVector{
+                    ScaleRatio(Sample.mScale.x, Scale.x),
+                    ScaleRatio(Sample.mScale.y, Scale.y),
+                    ScaleRatio(Sample.mScale.z, Scale.z)
+                };
+            }
+        }
 
         for (Index_t Track{}; Track < std::min(mTrackPose.size(), TrackToBone.size()); ++Track) {
             const Int32 Bone{TrackToBone[Track]};
@@ -375,7 +395,7 @@ namespace Engine {
             }
         }
 
-        if (Mapping.mRootTrack >= 0 && Mapping.mRootBone >= 0 && (Sequence.IsRootLockForced() || (Sequence.IsRootMotionEnabled() && mRootMotionMode != Engine::ERootMotionMode::NoRootMotionExtraction))) {
+        if (!Additive && Mapping.mRootTrack >= 0 && Mapping.mRootBone >= 0 && (Sequence.IsRootLockForced() || (Sequence.IsRootMotionEnabled() && mRootMotionMode != Engine::ERootMotionMode::NoRootMotionExtraction))) {
             const Int32 RootBone{Mapping.mRootBone};
             const FTransform Lock{Sequence.GetRootLockTransform(Mapping.mRootTrack, Skeleton->GetReferencePose()[RootBone])};
 

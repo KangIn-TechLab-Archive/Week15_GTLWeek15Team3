@@ -60,6 +60,12 @@ namespace Engine {
         virtual void NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double Duration);
         virtual void NotifyTick(Engine::USkeletalMeshComponent&, const Core::FString&, float) {}
         virtual void NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name);
+
+    protected:
+        Core::FString mSourceAbilityTag;
+
+    private:
+        friend class UAnimInstance;
     };
 
     /**
@@ -288,7 +294,8 @@ namespace Engine {
          * @param[in] Looping 반복 재생 여부입니다.
          * @param[in,out] Pose 스켈레톤 본 인덱스 순서의 로컬 변환입니다.
          */
-        void EvaluateSequence(const Asset::UAnimSequence& Sequence, double Time, bool Looping, Core::TArray<FTransform>& Pose);
+        void EvaluateSequence(const Asset::UAnimSequence& Sequence, double Time, bool Looping, Core::TArray<FTransform>& Pose,
+            bool Additive = false, bool UseFirstFrameReference = false);
 
         /**
          * @brief 리플렉션 프로퍼티가 아닌 실행 중 변수를 시각화 도구에 보이도록 반환합니다.

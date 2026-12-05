@@ -15,6 +15,7 @@
 #include "Engine/AbilitySystem/GameplayTags.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -193,6 +194,7 @@ namespace Engine {
             return;
         }
 
+        ListenForHitWindows(TAG_Character_Ability_Attack_Melee);
         ListenForGameplayEvent(TAG_Character_Event_Attack_Hit, &GA_MeleeAttack::OnAttackHit);
         ListenForGameplayEvent(TAG_Character_Event_Attack_End, &GA_MeleeAttack::OnAttackEnd);
         ListenForGameplayEvent(TAG_Character_Event_TurnInPlace_End, &GA_MeleeAttack::OnTurnInPlaceEnd);
@@ -328,10 +330,12 @@ namespace Engine {
     }
 
     void GA_MeleeAttack::OnAttackHit(const FGameplayEventData&) {
-        TryHitPlayer(*GetAvatarActor(), *GetAbilitySystemComponent());
+        TryHitPlayer();
     }
 
-    bool GA_MeleeAttack::TryHitPlayer(AActor& Avatar, UAbilitySystemComponent& Source) {
+    bool GA_WeaponAttack::TryHitPlayer() {
+        AActor& Avatar = *GetAvatarActor();
+        UAbilitySystemComponent& Source = *GetAbilitySystemComponent();
         AActor* Player = Avatar.GetWorld()->GetInputTarget();
         if (Player == nullptr || Player == &Avatar) {
             return false;
@@ -375,45 +379,79 @@ namespace Engine {
         return Applied;
     }
 
-    UGameplayAbility* UAnimNotifyState_MeleeHit::FindAttack(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name) {
-        UAbilitySystemComponent* ASC = UAbilitySystemComponent::Find(Mesh.GetOwner());
-        if (ASC == nullptr || !ASC->IsPlaying()) return nullptr;
-
-        FGameplayTag Tag = TAG_Character_Ability_Attack_Melee;
-        if (Name == "WaterfowlHitState") Tag = TAG_Character_Ability_Attack_WaterfowlDance;
-        if (Name == "QuickBackStepHitState") Tag = TAG_Character_Ability_Dodge;
-
-        const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecByTag(Tag);
-        UGameplayAbility* Attack = Spec != nullptr ? Spec->Instance.get() : nullptr;
-        if (Attack == nullptr || !Attack->IsActive()) return nullptr;
-
-        const GA_MeleeAttack* Melee = CoreUObject::Cast<GA_MeleeAttack>(Attack);
-        return Melee == nullptr || (!Melee->mWaitingForAim && Melee->mChainAttackCount > 0 && Melee->mComboDodgeEndedHandle == 0)
-            ? Attack : nullptr;
+    void GA_WeaponAttack::ListenForHitWindows(const FGameplayTag& AbilityTag) {
+        ClearHitWindows();
+        mHitWindowAbilityTag = AbilityTag;
+        ListenForGameplayEvent(TAG_Character_Event_Attack_HitWindow_Begin, &GA_WeaponAttack::OnHitWindowEvent);
+        ListenForGameplayEvent(TAG_Character_Event_Attack_HitWindow_Tick, &GA_WeaponAttack::OnHitWindowEvent);
+        ListenForGameplayEvent(TAG_Character_Event_Attack_HitWindow_End, &GA_WeaponAttack::OnHitWindowEvent);
     }
 
-    void UAnimNotifyState_MeleeHit::NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double) {
-        if (UGameplayAbility* Attack = FindAttack(Mesh, Name)) {
-            mAttack = CoreUObject::MakeObjectRef(Attack);
-            mAttackSerial = Attack->GetActivationSerial();
-            const GA_MeleeAttack* Melee = CoreUObject::Cast<GA_MeleeAttack>(Attack);
-            mSwingNumber = Melee != nullptr ? Melee->mChainAttackCount : 0;
-            mHitPlayer = GA_MeleeAttack::TryHitPlayer(*Attack->GetAvatarActor(), *Attack->GetAbilitySystemComponent());
+    void GA_WeaponAttack::ClearHitWindows() {
+        mHitWindows.clear();
+    }
+
+    void GA_WeaponAttack::OnEndAbility(bool) {
+        ClearHitWindows();
+    }
+
+    void GA_WeaponAttack::OnHitWindowEvent(const FGameplayEventData& Event) {
+        if (Event.SourceAbilityTag != mHitWindowAbilityTag || Event.HitWindowId == 0) {
+            return;
+        }
+        if (Event.EventTag == TAG_Character_Event_Attack_HitWindow_End) {
+            mHitWindows.erase(Event.HitWindowId);
+            return;
+        }
+        if (!CanProcessHitWindow()) {
+            return;
+        }
+        if (Event.EventTag == TAG_Character_Event_Attack_HitWindow_Begin) {
+            mHitWindows.try_emplace(Event.HitWindowId, false);
+        }
+
+        const auto Window = mHitWindows.find(Event.HitWindowId);
+        if (Window == mHitWindows.end() || Window->second) {
+            return;
+        }
+
+        // Applying the effect can end this ability or synchronously dispatch another event.
+        Window->second = true;
+        if (!TryHitPlayer()) {
+            const auto Pending = mHitWindows.find(Event.HitWindowId);
+            if (Pending != mHitWindows.end()) {
+                Pending->second = false;
+            }
         }
     }
 
-    void UAnimNotifyState_MeleeHit::NotifyTick(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, float) {
-        UGameplayAbility* Attack = mAttack.Get();
-        if (mHitPlayer || Attack == nullptr || Attack != FindAttack(Mesh, Name) || Attack->GetActivationSerial() != mAttackSerial) return;
-
-        const GA_MeleeAttack* Melee = CoreUObject::Cast<GA_MeleeAttack>(Attack);
-        if (Melee == nullptr || Melee->mChainAttackCount == mSwingNumber) {
-            mHitPlayer = GA_MeleeAttack::TryHitPlayer(*Attack->GetAvatarActor(), *Attack->GetAbilitySystemComponent());
-        }
+    bool GA_MeleeAttack::CanProcessHitWindow() const {
+        return !mWaitingForAim && mChainAttackCount > 0 && mComboDodgeEndedHandle == 0;
     }
 
-    void UAnimNotifyState_MeleeHit::NotifyEnd(Engine::USkeletalMeshComponent&, const Core::FString&) {
-        mAttack.Reset();
+    void UAnimNotifyState_MeleeHit::SendHitWindowEvent(Engine::USkeletalMeshComponent& Mesh, const FGameplayTag& EventTag) const {
+        AActor* Owner = Mesh.GetOwner();
+        FGameplayEventData Payload;
+        Payload.Instigator = CoreUObject::MakeObjectRef(Owner);
+        Payload.SourceAbilityTag = mResolvedAbilityTag;
+        Payload.HitWindowId = mHitWindowId;
+        SendGameplayEventToActor(Owner, EventTag, Payload);
+    }
+
+    void UAnimNotifyState_MeleeHit::NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString&, double) {
+        mResolvedAbilityTag = FGameplayTag::Find(mSourceAbilityTag);
+        if (!mResolvedAbilityTag.IsValid()) return;
+        static std::atomic<Uint64> NextHitWindowId = 1;
+        mHitWindowId = NextHitWindowId.fetch_add(1, std::memory_order_relaxed);
+        SendHitWindowEvent(Mesh, TAG_Character_Event_Attack_HitWindow_Begin);
+    }
+
+    void UAnimNotifyState_MeleeHit::NotifyTick(Engine::USkeletalMeshComponent& Mesh, const Core::FString&, float) {
+        if (mResolvedAbilityTag.IsValid()) SendHitWindowEvent(Mesh, TAG_Character_Event_Attack_HitWindow_Tick);
+    }
+
+    void UAnimNotifyState_MeleeHit::NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString&) {
+        if (mResolvedAbilityTag.IsValid()) SendHitWindowEvent(Mesh, TAG_Character_Event_Attack_HitWindow_End);
     }
 
     bool GA_MeleeAttack::HasReachedChainLimit() const {
@@ -465,7 +503,8 @@ namespace Engine {
         }
     }
 
-    void GA_MeleeAttack::OnEndAbility(bool) {
+    void GA_MeleeAttack::OnEndAbility(bool Cancelled) {
+        GA_WeaponAttack::OnEndAbility(Cancelled);
         mWaitingForAim = false;
         mTurnInPlaceIndex = -1;
         mPreparedAttackIndex = -1;
@@ -476,6 +515,7 @@ namespace Engine {
     }
 
     void GA_MeleeAttack::OnAttackEnd(const FGameplayEventData&) {
+        ClearHitWindows();
         MACAW_LOG(LogMeleeAttack, Log, "Melee attack end notify received: serial={}", GetActivationSerial());
         const bool ReachedLimit = HasReachedChainLimit();
         if (!ReachedLimit && PrepareAttack(0.0f, true, true) > 0.0f) {

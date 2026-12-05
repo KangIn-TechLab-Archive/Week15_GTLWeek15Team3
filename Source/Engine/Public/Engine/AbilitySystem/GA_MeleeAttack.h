@@ -4,13 +4,34 @@
 #include "Engine/Animation/UAnimInstance.h"
 
 #include <array>
+#include <unordered_map>
 
 #include "GA_MeleeAttack.generated.h"
 
 namespace Engine {
 
+    UCLASS(Abstract)
+    class GA_WeaponAttack : public UGameplayAbility {
+        GENERATED_BODY()
+
+    public:
+        void OnEndAbility(bool Cancelled) override;
+
+    protected:
+        void ListenForHitWindows(const FGameplayTag& AbilityTag);
+        void ClearHitWindows();
+        bool TryHitPlayer();
+        virtual bool CanProcessHitWindow() const { return true; }
+
+    private:
+        void OnHitWindowEvent(const FGameplayEventData& Event);
+
+        FGameplayTag mHitWindowAbilityTag;
+        std::unordered_map<Uint64, bool> mHitWindows;
+    };
+
     UCLASS()
-    class GA_MeleeAttack : public UGameplayAbility {
+    class GA_MeleeAttack : public GA_WeaponAttack {
         GENERATED_BODY()
 
     public:
@@ -23,8 +44,6 @@ namespace Engine {
         void TickAttackFacing(float DeltaTime);
 
     private:
-        friend class UAnimNotifyState_MeleeHit;
-
         float GetTargetDistance() const;
         bool QueuePreparedAttack();
         bool PlayPreparedAttack();
@@ -37,7 +56,7 @@ namespace Engine {
         void OnBackstepEnd(const FGameplayEventData&);
 
         void OnAttackHit(const FGameplayEventData& EventData);
-        static bool TryHitPlayer(AActor& Avatar, UAbilitySystemComponent& Source);
+        bool CanProcessHitWindow() const override;
 
         Int32 mPreparedAttackIndex = -1;
         float mPreparedMinimumDistance = 0.0f;
@@ -72,12 +91,9 @@ namespace Engine {
         void NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name) override;
 
     private:
-        static Engine::UGameplayAbility* FindAttack(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name);
-
-        CoreUObject::TObjectRef<Engine::UGameplayAbility> mAttack;
-        Uint64 mAttackSerial = 0;
-        Int32 mSwingNumber = 0;
-        bool mHitPlayer = false;
+        void SendHitWindowEvent(Engine::USkeletalMeshComponent& Mesh, const FGameplayTag& EventTag) const;
+        FGameplayTag mResolvedAbilityTag;
+        Uint64 mHitWindowId = 0;
     };
 
 }

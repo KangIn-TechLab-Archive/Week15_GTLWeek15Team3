@@ -68,7 +68,6 @@ namespace Engine {
 
     private:
         friend class UAbilitySystemComponent;
-        friend class UAnimNotifyState_MeleeHit;
         void EndInternal(bool bWasCancelled);
         FOnGameplayEvent& EventDelegate(const FGameplayTag& Tag);
         FOnGameplayTagCountChanged& TagDelegate(const FGameplayTag& Tag, EGameplayTagEventType Type);

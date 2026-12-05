@@ -17,6 +17,7 @@
 #include "Engine/AI/UBTTask_ActivateAbility.h"
 #include "Engine/AI/UBTTask_MoveTo.h"
 #include "Engine/AI/UBTTask_Strafe.h"
+#include "Engine/Animation/FAnimNode_StateMachine.h"
 #include "Engine/Animation/UAnimInstance.h"
 #include "Engine/Component/UBehaviorTreeComponent.h"
 #include "Engine/Component/UBlackboardComponent.h"
@@ -32,6 +33,12 @@
 namespace Engine {
 
     DEFINE_LOG_CATEGORY_STATIC(LogEnemyCharacter, Log, All);
+
+    namespace {
+        bool IsCombatAbilityActive(const Engine::UAbilitySystemComponent& AbilitySystem) {
+            return AbilitySystem.IsAbilityActive(TAG_Character_Ability_Attack) || AbilitySystem.IsAbilityActive(TAG_Character_Ability_Approach) || AbilitySystem.IsAbilityActive(TAG_Character_Ability_Dodge);
+        }
+    }
 
     AEnemyCharacter::AEnemyCharacter() = default;
     AEnemyCharacter::~AEnemyCharacter() = default;
@@ -49,6 +56,7 @@ namespace Engine {
         mNextDodgeCheckTime = 0.0f;
         mBehaviorPausedForDodge = false;
         mDeathStarted = false;
+        mHitReactionRequested = false;
         mWeaponPivot.Reset();
         mWeaponBoneIndex = InvalidIndex;
 
@@ -73,18 +81,21 @@ namespace Engine {
             const Engine::UCharacterBaseAttributeSet* Attributes = AbilitySystem->InitAttributeSet<Engine::UCharacterBaseAttributeSet>();
             if (Attributes != nullptr && Attributes->GetMaxHealth() <= 0.0f) {
                 Engine::FGameplayEffectSpec InitialHealth = AbilitySystem->MakeOutgoingSpec(Engine::GE_CharacterBase_Init::StaticClass());
-                InitialHealth.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 100.0f);
+                InitialHealth.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 1000.0f);
                 AbilitySystem->ApplyGameplayEffectSpecToSelf(InitialHealth);
             }
 
-            if (DodgeHandle.IsValid() && Attributes != nullptr) {
+            if (Attributes != nullptr) {
                 AbilitySystem->GetGameplayAttributeValueChangeDelegate(Engine::UCharacterBaseAttributeSet::GetHealthAttribute()).Add(
-                    [AbilitySystem, DodgeHandle](const Engine::FGameplayAttribute&, float Previous, float Current) {
+                    [this, AbilitySystem, DodgeHandle](const Engine::FGameplayAttribute&, float Previous, float Current) {
                         if (Current >= Previous) {
                             return;
                         }
                         if (Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecFromHandle(DodgeHandle)) {
                             static_cast<Engine::GA_Dodge*>(Spec->Instance.get())->RecordDamage(Previous - Current);
+                        }
+                        if (Current > 0.0f) {
+                            PlayHitReaction(*AbilitySystem);
                         }
                     });
             }
@@ -227,7 +238,65 @@ namespace Engine {
         }
     }
 
+    void UAnimNotifyState_LockStumble::NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString&, double) {
+        Engine::AEnemyCharacter* Enemy = CoreUObject::Cast<Engine::AEnemyCharacter>(Mesh.GetOwner());
+        if (Enemy != nullptr && Enemy->GetMesh() == &Mesh) {
+            ++Enemy->mStumbleLockCount;
+        }
+    }
+
+    void UAnimNotifyState_LockStumble::NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString&) {
+        Engine::AEnemyCharacter* Enemy = CoreUObject::Cast<Engine::AEnemyCharacter>(Mesh.GetOwner());
+        if (Enemy != nullptr && Enemy->GetMesh() == &Mesh && Enemy->mStumbleLockCount > 0) {
+            --Enemy->mStumbleLockCount;
+        }
+    }
+
+    void AEnemyCharacter::PlayHitReaction(Engine::UAbilitySystemComponent& AbilitySystem) {
+        if (mStumbleLockCount > 0) {
+            return;
+        }
+
+        const Engine::AActor* Player = GetWorld()->GetInputTarget();
+        Engine::USkeletalMeshComponent* Mesh = GetMesh();
+        if (Player == nullptr || Player == this || Player->IsPendingDestroy() || Mesh == nullptr) {
+            return;
+        }
+
+        const FTransform Transform = GetActorTransform();
+        const FVector Offset = Player->GetActorLocation() - Transform.mLocation;
+        const FVector AwayFromPlayer = FVector{-Offset.x, -Offset.y, 0.0f};
+        const float Forward = AwayFromPlayer.Dot(Transform.mRotation.ForwardVector());
+        const float Right = AwayFromPlayer.Dot(Transform.mRotation.RightVector());
+
+        // HitReactionDirection in AG_Malenia: 0 = none, 1 = left, 2 = right, 3 = back, 4 = forward.
+        const Int32 Direction = std::abs(Right) > std::abs(Forward) ? (Right < 0.0f ? 1 : 2) : (Forward > 0.0f ? 4 : 3);
+        mHitReactionRequested = Mesh->SetAnimGraphInt("HitReactionDirection", Direction);
+        if (mHitReactionRequested && IsCombatAbilityActive(AbilitySystem)) {
+            FGameplayTagContainer CombatTags;
+            CombatTags.AddTag(TAG_Character_Ability_Attack);
+            CombatTags.AddTag(TAG_Character_Ability_Approach);
+            CombatTags.AddTag(TAG_Character_Ability_Dodge);
+            AbilitySystem.CancelAbilities(&CombatTags);
+        }
+    }
+
     void AEnemyCharacter::OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent& Mesh) {
+        if (mHitReactionRequested && &Mesh == GetMesh()) {
+            const Engine::UAnimInstance* Instance = Mesh.GetAnimInstance();
+            const Engine::FAnimNode_StateMachine* StateMachine = Instance != nullptr ? dynamic_cast<const Engine::FAnimNode_StateMachine*>(Instance->GetRootNode()) : nullptr;
+            const Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
+
+            // AG_Malenia assigns state IDs 30 through 33 to the four stumble clips.
+            const Int32 Current = StateMachine != nullptr ? StateMachine->GetCurrentState() : -1;
+            const Int32 Target = StateMachine != nullptr ? StateMachine->GetTargetState() : -1;
+            const bool StumbleStarted = (Current >= 30 && Current <= 33) || (Target >= 30 && Target <= 33);
+            if (StumbleStarted || mDeathStarted || StateMachine == nullptr || (AbilitySystem != nullptr && IsCombatAbilityActive(*AbilitySystem))) {
+                GetMesh()->SetAnimGraphInt("HitReactionDirection", 0);
+                mHitReactionRequested = false;
+            }
+        }
+
         Engine::USceneComponent* Pivot = mWeaponPivot.Get();
         FTransform BoneTransform;
         if (Pivot == nullptr || &Mesh != GetMesh() || !Mesh.GetBoneWorldTransform(mWeaponBoneIndex, BoneTransform)) {

@@ -21,6 +21,7 @@ namespace Asset {
         double mTime{};
         double mDuration{};
         Core::FString mStateClass{};
+        Core::FString mSourceAbilityTag{};
     };
 
     /**

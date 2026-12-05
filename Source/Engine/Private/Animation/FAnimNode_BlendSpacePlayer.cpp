@@ -92,7 +92,7 @@ namespace Engine {
 
         const auto& Samples{mBlendSpace->GetSamples()};
         Engine::UAnimInstance& AnimInstance{Output.GetAnimInstance()};
-        Engine::FPoseContext SamplePose{AnimInstance};
+        Engine::FPoseContext SamplePose{AnimInstance, Output.IsAdditive()};
         float Accumulated{};
         bool First{true};
 
@@ -113,7 +113,7 @@ namespace Engine {
             AnimInstance.RecordDebugSample(*this, Weight.mSampleIndex, Weight.mWeight);
 
             if (First) {
-                AnimInstance.EvaluateSequence(*Animation, Time, mLoop, Output.mPose);
+                AnimInstance.EvaluateSequence(*Animation, Time, mLoop, Output.mPose, Output.IsAdditive());
                 Accumulated = Weight.mWeight;
                 First = false;
 
@@ -121,7 +121,7 @@ namespace Engine {
             }
 
             SamplePose.ResetToReferencePose();
-            AnimInstance.EvaluateSequence(*Animation, Time, mLoop, SamplePose.mPose);
+            AnimInstance.EvaluateSequence(*Animation, Time, mLoop, SamplePose.mPose, Output.IsAdditive());
             Accumulated += Weight.mWeight;
             Engine::FAnimationRuntime::BlendTwoPosesTogether(Output.mPose, SamplePose.mPose, 1.0f - Weight.mWeight / Accumulated, Output.mPose);
         }

@@ -292,8 +292,8 @@ namespace Engine {
             return;
         }
 
-        Engine::FPoseContext Source{Output.GetAnimInstance()};
-        Engine::FPoseContext Target{Output.GetAnimInstance()};
+        Engine::FPoseContext Source{Output.GetAnimInstance(), Output.IsAdditive()};
+        Engine::FPoseContext Target{Output.GetAnimInstance(), Output.IsAdditive()};
         const float Alpha{GetBlendAlpha()};
         Current.mPose.Evaluate(Source, 1.0f - Alpha);
         mStates[static_cast<Int32>(mTarget)].mPose.Evaluate(Target, Alpha);

@@ -32,7 +32,8 @@ namespace Engine {
 
     void FAnimNode_SequencePlayer::Evaluate(Engine::FPoseContext& Output) {
         if (mSequence != nullptr) {
-            Output.GetAnimInstance().EvaluateSequence(*mSequence, mInternalTime, mLoop, Output.mPose);
+            Output.GetAnimInstance().EvaluateSequence(*mSequence, mInternalTime, mLoop, Output.mPose,
+                Output.IsAdditive(), mUseFirstFrameAsAdditiveReference);
         }
     }
 
