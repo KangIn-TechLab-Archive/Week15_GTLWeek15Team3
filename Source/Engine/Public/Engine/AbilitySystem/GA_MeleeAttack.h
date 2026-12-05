@@ -1,15 +1,37 @@
 #pragma once
 
 #include "Engine/AbilitySystem/UGameplayAbility.h"
+#include "Engine/Animation/UAnimInstance.h"
 
 #include <array>
+#include <unordered_map>
 
 #include "GA_MeleeAttack.generated.h"
 
 namespace Engine {
 
+    UCLASS(Abstract)
+    class GA_WeaponAttack : public UGameplayAbility {
+        GENERATED_BODY()
+
+    public:
+        void OnEndAbility(bool Cancelled) override;
+
+    protected:
+        void ListenForHitWindows(const FGameplayTag& AbilityTag);
+        void ClearHitWindows();
+        bool TryHitPlayer();
+        virtual bool CanProcessHitWindow() const { return true; }
+
+    private:
+        void OnHitWindowEvent(const FGameplayEventData& Event);
+
+        FGameplayTag mHitWindowAbilityTag;
+        std::unordered_map<Uint64, bool> mHitWindows;
+    };
+
     UCLASS()
-    class GA_MeleeAttack : public UGameplayAbility {
+    class GA_MeleeAttack : public GA_WeaponAttack {
         GENERATED_BODY()
 
     public:
@@ -30,21 +52,20 @@ namespace Engine {
         void OnComboDodgeEnded(bool Cancelled);
         void FinishAttackChain();
         void OnAttackEnd(const FGameplayEventData&);
+        void OnTurnInPlaceEnd(const FGameplayEventData&);
         void OnBackstepEnd(const FGameplayEventData&);
 
         void OnAttackHit(const FGameplayEventData& EventData);
+        bool CanProcessHitWindow() const override;
 
-        Core::TArray<CoreUObject::TObjectRef<AActor>> FindMeleeTargets(float Range, float HalfAngleDegrees) const;
-
-    private:
-        float mRange = 2.5f;
-        float mHalfAngleDegrees = 60.0f;
         Int32 mPreparedAttackIndex = -1;
         float mPreparedMinimumDistance = 0.0f;
         float mPreparedApproachDistance = 0.0f;
         float mPreparedCooldown = 0.0f;
         float mAimElapsed = 0.0f;
         bool mWaitingForAim = false;
+        bool mTriedTurnInPlace = false;
+        Int32 mTurnInPlaceIndex = -1;
         Int32 mLastAttackIndex = -1;
         std::array<float, 11> mAttackReadyTimes{};
         Int32 mMaxChainAttacks = 3;
@@ -58,6 +79,21 @@ namespace Engine {
         float mTrackSlashMinimumDistance = 18.0f;
         float mTrackSlash1MinimumDistance = 9.0f;
         float mDamageMultiplier;
+    };
+
+    UCLASS()
+    class UAnimNotifyState_MeleeHit : public UAnimNotifyState {
+        GENERATED_BODY()
+
+    public:
+        void NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double Duration) override;
+        void NotifyTick(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, float DeltaTime) override;
+        void NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name) override;
+
+    private:
+        void SendHitWindowEvent(Engine::USkeletalMeshComponent& Mesh, const FGameplayTag& EventTag) const;
+        FGameplayTag mResolvedAbilityTag;
+        Uint64 mHitWindowId = 0;
     };
 
 }

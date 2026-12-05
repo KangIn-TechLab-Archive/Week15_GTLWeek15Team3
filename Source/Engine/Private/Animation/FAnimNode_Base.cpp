@@ -22,8 +22,8 @@ namespace Engine {
         return mDeltaTime;
     }
 
-    FPoseContext::FPoseContext(Engine::UAnimInstance& AnimInstance)
-        : mAnimInstance{&AnimInstance} {
+    FPoseContext::FPoseContext(Engine::UAnimInstance& AnimInstance, bool Additive)
+        : mAdditive{Additive}, mAnimInstance{&AnimInstance} {
         ResetToReferencePose();
     }
 
@@ -33,6 +33,9 @@ namespace Engine {
 
     void FPoseContext::ResetToReferencePose() {
         mAnimInstance->GetReferencePose(mPose);
+        if (mAdditive) {
+            mPose.assign(mPose.size(), FTransform{});
+        }
     }
 
     void FPoseLink::Initialize(Engine::UAnimInstance& AnimInstance) {

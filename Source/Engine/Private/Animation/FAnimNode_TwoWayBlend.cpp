@@ -40,8 +40,8 @@ namespace Engine {
             return;
         }
 
-        Engine::FPoseContext PoseA{Output.GetAnimInstance()};
-        Engine::FPoseContext PoseB{Output.GetAnimInstance()};
+        Engine::FPoseContext PoseA{Output.GetAnimInstance(), Output.IsAdditive()};
+        Engine::FPoseContext PoseB{Output.GetAnimInstance(), Output.IsAdditive()};
 
         const float WeightA{1.0f - mBlendAlpha};
         mA.Evaluate(PoseA, WeightA);

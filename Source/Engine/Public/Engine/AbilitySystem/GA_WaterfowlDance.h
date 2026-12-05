@@ -1,12 +1,12 @@
 #pragma once
 
-#include "Engine/AbilitySystem/UGameplayAbility.h"
+#include "Engine/AbilitySystem/GA_MeleeAttack.h"
 #include "GA_WaterfowlDance.generated.h"
 
 namespace Engine {
 
     UCLASS()
-    class GA_WaterfowlDance : public UGameplayAbility {
+    class GA_WaterfowlDance : public GA_WeaponAttack {
         GENERATED_BODY()
 
     public:
