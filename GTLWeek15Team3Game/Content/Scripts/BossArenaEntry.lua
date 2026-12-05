@@ -1,10 +1,10 @@
 local SnapshotKey = "Ossuary.PlayerHandoff"
 local HunterKey = "Ossuary.HunterHandoff"
 local PhaseKey = "Ossuary.BossPhase"
-local Scale, Combat, Ready, Started, PreviousX
+local Scale, Combat, Ready, Started, PreviousX, CrossedEntry
 
 function BeginPlay()
-    Ready, Started, PreviousX = false, false, nil
+    Ready, Started, PreviousX, CrossedEntry = false, false, nil, false
     Scale, Combat = nil, nil
     World.SetSessionValue(PhaseKey, "Entering")
     -- 목적지 시작 도중에도 로딩이 실패할 수 있어 BeginPlay에서는 세션을 읽고 해당 월드가 적용할 값만 분리
@@ -26,6 +26,12 @@ function Tick()
     if not Pawn then
         return
     end
+    -- 전투 상태 복원이 지연돼도 입구에서 중앙으로 넘어간 첫 이동을 기억하고, 이번 입장에서만 사용
+    local X = Pawn:GetActorLocation().x
+    if PreviousX and PreviousX < -2 and X >= -2 then
+        CrossedEntry = true
+    end
+    PreviousX = X
     if not Ready then
         if Scale then
             local Pose = Pawn:GetActorTransform()
@@ -58,10 +64,11 @@ function Tick()
         World.SetSessionValue(SnapshotKey, "")
         World.SetSessionValue("Ossuary.PortalKills", "")
     end
-    local X = Pawn:GetActorLocation().x
-    if PreviousX and PreviousX < -2 and X >= -2 then
-        -- 입구에서 중앙 방향으로 경계를 넘을 때 B에게 첫 패턴 시작 신호 전달
-        Started = World.SetSessionValue(PhaseKey, "Started")
+    if CrossedEntry then
+        -- 플레이어 복원과 입구 통과가 모두 끝나면 실제 보스 AI 기동. 타깃 준비 전에는 다음 틱에 재시도
+        local Boss = World.FindActor("Malenia")
+        if Boss and Boss:StartCombat() then
+            Started = World.SetSessionValue(PhaseKey, "Started")
+        end
     end
-    PreviousX = X
 end

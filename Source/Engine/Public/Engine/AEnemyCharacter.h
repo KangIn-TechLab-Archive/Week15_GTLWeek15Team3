@@ -35,10 +35,17 @@ namespace Engine {
         void OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent& Mesh) override;
         bool BlocksCameraCollision() const override { return false; }
 
+        /** @brief 현재 플레이의 입력 대상에 대한 전투 트리 시작. 이미 시작한 호출은 성공, 아직 대상이 없으면 재시도 가능 */
+        bool StartCombat();
+
     private:
         friend class UAnimNotifyState_LockStumble;
         void PlayHitReaction(Engine::UAbilitySystemComponent& AbilitySystem);
         void UpdateFacingTowardsTarget(float DeltaTime, float YawRate);
+
+        // 기존 맵은 BeginPlay에서 자동 시작, 입장 연출이 있는 배치만 외부의 StartCombat 호출까지 대기
+        UPROPERTY(Edit, Serialize, Category = "AI", Name = "StartCombatOnBeginPlay")
+        bool mStartCombatOnBeginPlay = true;
 
         UPROPERTY(Edit, Serialize, Category = "AI", Name = "InitialApproachDistance")
         float mInitialApproachDistance = 0.0f;

@@ -351,6 +351,10 @@ function Actor:GetTickGroup() end
 ---@return boolean
 function Actor:SetTickGroup(Group) end
 
+--- 적 캐릭터의 전투 AI 시작 요청. 이미 시작했으면 현재 패턴을 이어가며, 입력 대상 준비 전에는 false 반환
+---@return boolean Started
+function Actor:StartCombat() end
+
 ---@return MacawTransform
 function Actor:GetActorTransform() end
 

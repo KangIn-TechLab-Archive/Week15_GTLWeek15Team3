@@ -29,6 +29,7 @@
 #include <cmath>
 #include <numbers>
 #include <random>
+#include <utility>
 
 namespace Engine {
 
@@ -57,6 +58,7 @@ namespace Engine {
         mBehaviorPausedForDodge = false;
         mDeathStarted = false;
         mHitReactionRequested = false;
+        mInitialTree.reset();
         mWeaponPivot.Reset();
         mWeaponBoneIndex = InvalidIndex;
 
@@ -101,19 +103,30 @@ namespace Engine {
             }
         }
 
-        if (mInitialApproachDistance <= 0.0f) {
-            return;
+        // 체력과 피격 처리는 입장 즉시 준비하고, 자동 시작을 끈 배치는 전투 명령까지 대기
+        if (mStartCombatOnBeginPlay) {
+            StartCombat();
+        }
+    }
+
+    bool AEnemyCharacter::StartCombat() {
+        if (!HasBegunPlay() || mDeathStarted || mInitialApproachDistance <= 0.0f) {
+            return false;
+        }
+        // 회피 도중에는 트리가 잠시 정지하므로 IsRunning 대신 최초로 시작한 트리의 소유권으로 중복 호출 판정
+        if (mInitialTree != nullptr) {
+            return true;
         }
 
         Engine::UWorld* World = GetWorld();
         const Engine::ACharacter* Target = CoreUObject::Cast<Engine::ACharacter>(World->GetInputTarget());
         if (Target == nullptr || Target == this) {
-            return;
+            return false;
         }
 
         Engine::UBehaviorTreeComponent* BehaviorTree = GetComponentByClass<Engine::UBehaviorTreeComponent>();
         if (BehaviorTree == nullptr) {
-            return;
+            return false;
         }
 
         Engine::UNavigationSystem* Navigation = World->GetSubsystem<Engine::UNavigationSystem>();
@@ -122,9 +135,9 @@ namespace Engine {
             MACAW_LOG(LogEnemyCharacter, Warning, "Cannot prepare startup movement: {}", Error);
         }
 
-        mInitialTree = CoreUObject::NewObject<Asset::UBehaviorTree>();
+        auto Tree = CoreUObject::NewObject<Asset::UBehaviorTree>();
         mCombatSelector = CoreUObject::NewObject<Asset::UBTComposite_Selector>();
-        mInitialTree->SetRootNode(mCombatSelector.get());
+        Tree->SetRootNode(mCombatSelector.get());
         mWaterfowlDance = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
         mWaterfowlDance->SetAbilityTag(TAG_Character_Ability_Attack_WaterfowlDance);
         mCombatSelector->AddChild(*mWaterfowlDance);
@@ -157,7 +170,12 @@ namespace Engine {
         mInitialAttack->SetAbilityTag(TAG_Character_Ability_Attack_Melee);
         mInitialSequence->AddChild(*mInitialAttack);
 
-        BehaviorTree->StartTree(*mInitialTree, Engine::EBTExecutionMode::Looped);
+        // 트리를 실제로 기동한 뒤에만 시작 완료로 기록. 실패 시 다음 호출에서 기동 재시도
+        if (!BehaviorTree->StartTree(*Tree, Engine::EBTExecutionMode::Looped)) {
+            return false;
+        }
+        mInitialTree = std::move(Tree);
+        return true;
     }
 
     void AEnemyCharacter::Tick(float DeltaTime) {
