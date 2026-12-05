@@ -95,7 +95,7 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
     EchoHandle = S->GiveAbility(GA_HunterAfterCuts::StaticClass());
     if (!EchoHandle.IsValid()) return false;
     // GiveAbility reuses the PlayerState spec on repossession.
-    for (int EntryMotion : {101,106,147,151,128,1101,Charging,1111,1134,10}) {
+    for (int EntryMotion : {101,103,104,106,147,151,128,1101,Charging,1111,1134,10}) {
         auto* Class=SkillFor(EntryMotion);
         auto Handle=S->GiveAbility(Class);
         if (!Handle.IsValid()) { Skills.clear(); return false; }
@@ -233,6 +233,11 @@ void GA_HunterStance::Action(A Button, ECombatEdge Edge, FVector Direction) {
         QueuedSwings=0;
         RepeatBasic=false;
     }
+    if (!Hammer && Active && FHunterActionSelector::SwordCombo(Move,Button)) {
+        Buffered=Button;
+        BufferTime=Player->Hunter.Length()/Rate + BufferSeconds;
+        return;
+    }
     if ((Attack(Move) || Move==138 || Dodge(Move)) && (Button == A::Primary || Button == A::Secondary ||
         Button == A::Kick || Button == A::Special || Button == A::Weapon || Button == A::Fade)) {
         Buffered = Button;
@@ -242,6 +247,13 @@ void GA_HunterStance::Action(A Button, ECombatEdge Edge, FVector Direction) {
 }
 
 int GA_HunterStance::Resolve(A Button) const {
+    if (!Hammer && Active) {
+        if (int Next=FHunterActionSelector::SwordCombo(Move,Button)) {
+            if (Move==151) return 0; // finish sheathing before consuming the buffered draw
+            const auto* Current=Attack(Move);
+            return (!Current || Age*60+.001f>=Current->Link) ? Next : 0;
+        }
+    }
     if (HoldsEnd(Move) && (Hammer || (Button!=A::Counter && Button!=A::Special)) &&
         EndHold+Epsilon<AttackEndHold) return 0;
     const auto* Info = Attack(Move);
@@ -447,11 +459,16 @@ UHunterVfx* GA_HunterStance::Effects() const { return Visual.Get(); }
 GA_HunterStance::FCueSnapshot GA_HunterStance::CueSnapshot() const {
     return {Move,HunterEffects::Level(*Asc.Get()),EchoContact,Hammer,Countered(),ContactNormal,ContactAxis};
 }
-void GA_HunterStance::Contact(FVector Point,FVector Normal,FVector Direction,int Echo) {
+void GA_HunterStance::Contact(FVector Point,FVector Normal,FVector Direction,int Echo,bool ViaEffect) {
     ContactNormal=Normal;
     ContactAxis=Direction;
     EchoContact=Echo;
-    HunterEffects::Cue(*Asc.Get(),"Hunter.Contact",Point);
+    if (ViaEffect) {
+        auto Contact=Asc->MakeOutgoingSpec(GE_HunterBladeContact::StaticClass());
+        Contact.bHasHitLocation=true;
+        Contact.HitLocation=Point;
+        Asc->ApplyGameplayEffectSpecToSelf(Contact);
+    } else HunterEffects::Cue(*Asc.Get(),"Hunter.Contact",Point);
     EchoContact=0;
 }
 

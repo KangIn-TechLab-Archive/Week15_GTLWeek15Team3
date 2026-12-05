@@ -132,6 +132,13 @@ namespace Engine {
     };
 
     UCLASS()
+    class GE_HunterBladeContact final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterBladeContact();
+    };
+
+    UCLASS()
     class GE_HunterEvadeCost : public UGameplayEffect {
         GENERATED_BODY()
     public:

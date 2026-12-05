@@ -1,3 +1,6 @@
+#include "Engine/Component/UBoxComponent.h"
+#include "Engine/ATestCharacter.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Engine/HunterPose.h"
 #include "Asset/FAssetManager.h"
 #include "Asset/Animation/UAnimSequence.h"
@@ -128,6 +131,22 @@ namespace Engine {
 		mWeapon = Prop("LS_Swd015");
 		mSaya = Prop("LS_Saya015");
 		if (!mWeapon || !mSaya) return false;
+		if (auto* Pawn=CoreUObject::Cast<ATestCharacter>(&Character)) {
+			auto Box=CoreUObject::NewObject<UBoxComponent>();
+			auto* Raw=Box.get();
+			Raw->SetName("HunterBladeBox");
+			Raw->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
+			Raw->SetDrawOnlyIfSelected(false);
+			Raw->SetShapeColor({0.f,.8f,1.f,1.f});
+			Raw->SetBoxExtent(Pawn->BladeHalfExtent);
+			if (!Character.AddComponent(std::move(Box)) || !Raw->SetAttachParent(mWeapon.Get())) return false;
+			const auto& R=Pawn->BladePitchYawRoll;
+			auto T=mWeapon->GetTransform();
+			T.mLocation=T.TransformPosition(Pawn->BladeCenter);
+			T.mRotation*=FQuat{FRotator{R.x,R.y,R.z}};
+			Raw->SetTransform(T);
+			mBladeBox=Raw;
+		}
 		mCharacter = &Character;
 		auto* Death = Assets->LoadAnimSequence(Dir+"plc_Damage_001_134.masset", Error);
 		std::ifstream Data(Assets->GetContentRoot()/Dir/"Death134.dat");
@@ -252,6 +271,7 @@ namespace Engine {
 		if (mCaptureOffsets) mBlendFrom = mPose;
 		else mBlendFrom.clear();
 		mMotion = Motion;
+		if (mBladeBox) mBladeBox->SetDrawOnlyIfSelected(Hammer);
 		mSequence = Sequence;
 		mHammer = Hammer;
 		auto* Mesh = mCharacter->GetMesh();
@@ -417,6 +437,8 @@ namespace Engine {
 		mWeapon->SetTransform(Sword);
 		mSaya->SetTransform(Saya);
 	}
+
+	UBoxComponent* FHunterPose::BladeBox() const { return mBladeBox.Get(); }
 
 	void FHunterPose::Blade(FVector& Base, FVector& Tip) const {
 		if (!mWeapon) { Base = Tip = {}; return; }

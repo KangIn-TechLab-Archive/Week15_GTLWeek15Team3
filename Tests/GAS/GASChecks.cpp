@@ -1,5 +1,9 @@
 #ifdef _DEBUG
 
+#include "Engine/Component/UBoxComponent.h"
+#include "Engine/Component/USceneComponent.h"
+#include "Engine/AbilitySystem/GA_Yado.h"
+#include "Asset/Animation/UAnimSequence.h"
 #include "Engine/AbilitySystem/FGameplayTagCountContainer.h"
 #include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
@@ -503,6 +507,343 @@ namespace Engine {
         return true;
     }
 
+    static bool CheckSwordWindows(UWorld* World, ATestCharacter* Pawn, UAbilitySystemComponent* ASC) {
+        auto* Spec=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado"));
+        GAS_CHECK(Spec && Pawn->Stance() && !Pawn->Stance()->HammerEquipped());
+        GAS_CHECK(Spec->Instance->GetClass()==GA_YadoBasic::StaticClass());
+        auto Basic=Spec->Handle;
+        auto* Fade=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.FadeSlash"));
+        auto* Thrust=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Thrust"));
+        GAS_CHECK(Fade && Thrust);
+        auto Handle=Basic;
+        auto Start=Pawn->GetActorTransform();
+        Core::FInput Input;
+        Input.SetFocused(true);
+        Input.SetGameInputEnabled(true);
+        // Two overlapping hurt volumes and one distant target, without AI or obstruction.
+        AActor* Targets[3];
+        UCharacterBaseAttributeSet* Health[3];
+        for (int i=0;i<3;++i) {
+            auto* T=Targets[i]=World->SpawnActor(AActor::StaticClass());
+            GAS_CHECK(T && T->AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>()));
+            auto* S=UAbilitySystemComponent::Find(T);
+            GAS_CHECK(S && S->InitAttributeSet<UCharacterBaseAttributeSet>());
+            Health[i]=S->GetAttributeSet<UCharacterBaseAttributeSet>();
+            Health[i]->SetMaxHealth(100);
+            S->AddLooseGameplayTag(TAG_Character_Monster);
+            auto X=Start;
+            X.mScale={20,20,20};
+            X.mLocation.z-=15;
+            if (i==2) X.mLocation.x+=100;
+            auto Root=CoreUObject::NewObject<USceneComponent>();
+            auto* R=Root.get();
+            GAS_CHECK(T->AddComponent(std::move(Root)) && T->SetRootComponent(R));
+            GAS_CHECK(T->SetActorTransform(X));
+        }
+        const int Begin[]={49,45,23,14,12}, End[]={69,65,44,32,31}, Damage[]={13,12,12,8,10};
+        for (int i=0;i<5;++i) for (int Hz : {30,60,1,0,-1}) {
+            Pawn->SetActorTransform(Start);
+            for(auto* H:Health) H->SetHealth(100);
+            FGameplayEventData Req;
+            Handle=i==2?Fade->Handle:i==3?Thrust->Handle:Basic;
+            Req.Variant=101+i;
+            Req.Direction={1,0,0};
+            GAS_CHECK(ASC->TryActivateAbility(Handle,&Req)==EAbilityActivationResult::Success);
+            auto* Move=static_cast<GA_HunterMove*>(ASC->FindAbilitySpecFromHandle(Handle)->Instance.get());
+            auto& W=Move->HitWindows();
+            int Keys=0;
+            for(auto& K:Pawn->Hunter.Sequence()->GetNotifies()) if(K.mName=="Hunter.HitWindow") {
+                ++Keys;
+                GAS_CHECK(std::abs(K.mTime*60-Begin[i])<.001 &&
+                          std::abs((K.mTime+K.mDuration)*60-End[i])<.001);
+            }
+            GAS_CHECK(Keys==1);
+            if (Hz<0) {
+                Input.BeginFrame();
+                World->Input(Input,1.f/60);
+                Pawn->Stance()->Tick(1.f/60);
+                Move->CancelAbility();
+                GAS_CHECK(!W.Begins && !W.Ends && !W.Contacts);
+                for(auto* H:Health) GAS_CHECK(H->GetHealth()==100);
+                continue;
+            }
+            const float Expected=Move->Damage(*Pawn->Stance(),float(Damage[i]));
+            for(int n=0;n<180 && !W.Ends;++n) {
+                float Dt=Hz==1?1.2f:1.f/(Hz?Hz:60);
+                Input.BeginFrame();
+                World->Input(Input,Dt);
+                Pawn->Stance()->Tick(Dt);
+                if (W.Begins && !W.Ends) {
+                    auto* Box=Pawn->Hunter.BladeBox();
+                    GAS_CHECK(Box && Box->GetShapeColor().x==1);
+                    FVector Base,Tip;
+                    Pawn->Hunter.Blade(Base,Tip);
+                    GAS_CHECK((Box->GetTransform().mLocation-(Base+Tip)*.5f).Length()<.02f);
+                }
+                if(!Hz && W.Begins) {
+                    const auto Tag=FGameplayTag::Find("Ability.Hunter.Evade");
+                    auto* Evade=ASC->FindAbilitySpecByTag(Tag);
+                    auto* Stats=ASC->GetAttributeSet<UHunterAttributeSet>();
+                    GAS_CHECK(Evade && Stats && W.Contacts==2);
+                    FGameplayEventData Roll;
+                    Roll.Variant=10;
+                    Roll.Direction=Req.Direction;
+                    const auto Stamina=Stats->GetStamina();
+                    Stats->SetStamina(29);
+                    GAS_CHECK(ASC->TryActivateAbility(Evade->Handle,&Roll)!=EAbilityActivationResult::Success);
+                    GAS_CHECK(Move->IsActive() && !W.Ends && Stats->GetStamina()==29);
+                    Stats->SetStamina(30);
+                    // Force Play() to reject only the in-memory clip, without editing any file.
+                    Core::FString Error;
+                    auto* Clip=World->GetAssets()->LoadAnimSequence(
+                        FHunterPose::AssetFolder()+"plw_LongSword_100_010.masset",Error);
+                    GAS_CHECK(Clip && !Clip->IsRootLockForced());
+                    Clip->SetForceRootLock(true);
+                    ASC->TryActivateAbility(Evade->Handle,&Roll);
+                    Clip->SetForceRootLock(false);
+                    GAS_CHECK(!ASC->IsAbilityActive(Tag) && Stats->GetStamina()==30);
+                    const int Before=W.Ticks;
+                    Input.BeginFrame();
+                    World->Input(Input,Dt);
+                    Pawn->Stance()->Tick(Dt);
+                    GAS_CHECK(Move->IsActive() && !W.Ends && W.Ticks>Before && W.Contacts==2);
+                    GAS_CHECK(ASC->TryActivateAbility(Evade->Handle,&Roll)==EAbilityActivationResult::Success);
+                    GAS_CHECK(ASC->IsAbilityActive(Tag) && !Move->IsActive() && W.Ends==1 && Stats->GetStamina()==0);
+                    const int Closed=W.Ticks;
+                    Input.BeginFrame();
+                    World->Input(Input,Dt);
+                    Pawn->Stance()->Tick(Dt);
+                    GAS_CHECK(W.Ticks==Closed && W.Contacts==2);
+                    Evade->Instance->CancelAbility();
+                    FGameplayTagContainer Delay;
+                    Delay.AddTag(FGameplayTag::Find("State.Hunter.StaminaRegenBlocked"));
+                    ASC->RemoveActiveEffectsWithGrantedTags(Delay);
+                    Stats->SetStamina(Stamina);
+                }
+            }
+            std::printf("[GAS] motion=%d Hz=%d begin=%d ticks=%d end=%d contacts=%d\n",101+i,Hz,W.Begins,W.Ticks,W.Ends,W.Contacts);
+            {
+                GAS_CHECK(Pawn->Hunter.BladeBox()->GetShapeColor().x==0);
+                GAS_CHECK(!Hz || W.NotifyEnds==1);
+            }
+            GAS_CHECK(W.Begins==1 && W.Ticks>0 && W.Ends==1 && W.Contacts==2);
+            for(int j=0;j<3;++j)
+                GAS_CHECK(std::abs(Health[j]->GetHealth()-(j==2?100:100-Expected))<.001f);
+            if(Move->IsActive()) Move->CancelAbility();
+            GAS_CHECK(W.Ends==1);
+        }
+        // Move the actual component away from the blade: no legacy line fallback.
+        Pawn->SetActorTransform(Start);
+        for(auto* H:Health) H->SetHealth(100);
+        FGameplayEventData Miss;
+        Handle=Basic;
+        Miss.Variant=101;
+        Miss.Direction={1,0,0};
+        GAS_CHECK(ASC->TryActivateAbility(Handle,&Miss)==EAbilityActivationResult::Success);
+        auto* Move=static_cast<GA_HunterMove*>(ASC->FindAbilitySpecFromHandle(Handle)->Instance.get());
+        auto* Box=Pawn->Hunter.BladeBox();
+        auto Original=Box->GetTransform();
+        auto Offset=Original;
+        Offset.mLocation.z+=50;
+        GAS_CHECK(Box->SetTransform(Offset));
+        Input.BeginFrame();
+        World->Input(Input,1.2f);
+        Pawn->Stance()->Tick(1.2f);
+        GAS_CHECK(Move->HitWindows().NotifyEnds==1 && !Move->HitWindows().Contacts);
+        for(auto* H:Health) GAS_CHECK(H->GetHealth()==100);
+        auto Restored=Box->GetTransform();
+        FVector Base,Tip;
+        Pawn->Hunter.Blade(Base,Tip);
+        Restored.mLocation=(Base+Tip)*.5f;
+        GAS_CHECK(Box->SetTransform(Restored));
+        Move->CancelAbility();
+        auto* Gauge=ASC->GetAttributeSet<UHunterAttributeSet>();
+        const auto SavedLoadout=Gauge->Loadout;
+        const float SavedLevel=Gauge->GetSpiritLevel(), SavedGauge=Gauge->GetSpirit();
+        struct Case { int Motion; const char* Tag; int Edges[6]; float Base; };
+        const Case Skills[]={
+            {106,"Ability.Hunter.Yado.Spirit",{44,64},16},
+            {107,"Ability.Hunter.Yado.Spirit",{22,47},18},
+            {108,"Ability.Hunter.Yado.Spirit",{11,26,31,48,77,100},27},
+            {109,"Ability.Hunter.Yado.Spirit",{22,49},26},
+            {154,"Ability.Hunter.Yado.Draw",{8,22,29,45},22},
+        };
+        auto Step=[&](float Dt) {
+            Input.BeginFrame();
+            World->Input(Input,Dt);
+            Pawn->Stance()->Tick(Dt);
+        };
+        // Exercise the real mouse chords and buffer the next phase before its link.
+        auto ClipFor=[&](int ID) {
+            Core::FString Error;
+            return World->GetAssets()->LoadAnimSequence(
+                FHunterPose::AssetFolder()+"plw_LongSword_100_"+std::to_string(ID)+".masset",Error);
+        };
+        auto ComboInput=[&](int ID) {
+            using K=Core::EKey;
+            K Key=ID==151 || (ID>=106 && ID<=109)?K::MouseX1:K::MouseLeft;
+            K Other=ID==151?K::Space:ID==103?K::MouseRight:K::None;
+            for(bool Down:{true,false}) {
+                Input.BeginFrame();
+                Input.SetKey(Key,Down);
+                if(Other!=K::None) Input.SetKey(Other,Down);
+                World->Input(Input,1.f/60);
+            }
+        };
+        const int Links[]={70,66,48,33,32,65,48,101,75};
+        for(int Hz:{30,60}) for(auto Chain : {
+            std::vector<int>{101,102,104,105,102,103,107,108,109},
+            std::vector<int>{101,106,107,108,109,151,154,107}}) {
+            Pawn->SetActorTransform(Start);
+            Gauge->SetSpirit(100);
+            ComboInput(101);
+            for(size_t i=1;i<Chain.size();++i) {
+                int From=Chain[i-1], To=Chain[i];
+                GAS_CHECK(Pawn->Hunter.Sequence()==ClipFor(From));
+                for(auto* H:Health) H->SetHealth(100);
+                ComboInput(To);
+                int Frames=0;
+                while(Pawn->Hunter.Sequence()==ClipFor(From) && Frames<240) {
+                    Step(1.f/Hz);
+                    Frames+=60/Hz;
+                }
+                std::printf("[GAS] combo %d -> %d Hz=%d frame=%d\n",From,To,Hz,Frames);
+                GAS_CHECK(Pawn->Hunter.Sequence()==ClipFor(To));
+                if(From!=151) {
+                    int Link=From==154?46:Links[From-101];
+                    GAS_CHECK(Frames>=Link && Frames<=Link+60/Hz);
+                }
+            }
+            ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Spirit"))->Instance->CancelAbility();
+            FGameplayTagContainer Regen;
+            Regen.AddTag(FGameplayTag::Find("State.Yado.SpiritRegen"));
+            ASC->RemoveActiveEffectsWithGrantedTags(Regen);
+        }
+        std::puts("[GAS] Sword combos PASS mouse chords, early buffer, link timing and draw at 30/60 Hz");
+        // Start empty. Three basic contacts fund all four spirit stages.
+        // Multiple targets and the three windows of 108 must not multiply the reward.
+        for(int Finish:{0,1,2}) {
+            Pawn->SetActorTransform(Start);
+            Gauge->SetSpirit(0);
+            Gauge->SetSpiritLevel(0);
+            const int Chain[]={101,102,104,106,107,108,109};
+            const int After[]={25,50,75,60,45,30,15};
+            const auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
+            ComboInput(101);
+            for(int i=0;i<7;++i) {
+                const int ID=Chain[i];
+                GAS_CHECK(Pawn->Hunter.Sequence()==ClipFor(ID));
+                // Keep the fixtures in range independently of accumulated root motion.
+                Pawn->SetActorTransform(Start);
+                for(auto* H:Health) H->SetHealth(100);
+                if(ID==109 && Finish==1) {
+                    auto Far=Start;
+                    Far.mLocation.y+=60;
+                    Pawn->SetActorTransform(Far);
+                }
+                if(ID==109 && Finish==2)
+                    for(int j=0;j<2;++j) UAbilitySystemComponent::Find(Targets[j])->AddLooseGameplayTag(Guard);
+                for(int n=0;n<Links[ID-101];++n) Step(1.f/60);
+                GAS_CHECK(Gauge->GetSpirit()==After[i]);
+                GAS_CHECK(Gauge->GetSpiritLevel()==(ID==109 && Finish==0?1:0));
+                if(i<6) ComboInput(Chain[i+1]);
+            }
+            if(Finish==2)
+                for(int j=0;j<2;++j) UAbilitySystemComponent::Find(Targets[j])->RemoveLooseGameplayTag(Guard);
+            ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Spirit"))->Instance->CancelAbility();
+        }
+        std::puts("[GAS] Spirit progression PASS empty to 75 to 15; only damaging roundslash upgrades");
+        for(const auto& Skill:Skills) for(int Hz:{30,60,1,0}) {
+            Pawn->SetActorTransform(Start);
+            Gauge->SetSpirit(100);
+            Gauge->SetSpiritLevel(2);
+            Gauge->Loadout.ColorTime=60;
+            for(auto* H:Health) H->SetHealth(100);
+            auto* S=ASC->FindAbilitySpecByTag(FGameplayTag::Find(Skill.Tag));
+            GAS_CHECK(S && S->Instance->IsA<GA_YadoBase>());
+            auto* Attack=static_cast<GA_YadoBase*>(S->Instance.get());
+            Miss.Variant=Skill.Motion;
+            GAS_CHECK(ASC->TryActivateAbility(S->Handle,&Miss)==EAbilityActivationResult::Success);
+            if(Skill.Motion<=109) GAS_CHECK(Gauge->GetSpirit()==85);
+            int Count=0;
+            for(const auto& K:Pawn->Hunter.Sequence()->GetNotifies()) if(K.mName=="Hunter.HitWindow") {
+                GAS_CHECK(Count<3 && K.mSourceAbilityTag==Skill.Tag &&
+                          std::abs(K.mTime*60-Skill.Edges[2*Count])<.001 &&
+                          std::abs((K.mTime+K.mDuration)*60-Skill.Edges[2*Count+1])<.001);
+                ++Count;
+            }
+            GAS_CHECK(Count>0 && (Count==3 || !Skill.Edges[2*Count]));
+            const float Expected=Attack->Damage(*Pawn->Stance(),Skill.Base);
+            auto& W=Attack->HitWindows();
+            for(int n=0;n<180 && W.Ends<Count;++n) {
+                Step(Hz==1?(Skill.Edges[2*Count-1]+.1f)/60.f:1.f/(Hz?Hz:60));
+                if(!Hz && W.Begins) { Attack->CancelAbility(); break; }
+            }
+            std::printf("[GAS] skill=%d Hz=%d windows=%d/%d contacts=%d HP=%.2f\n",
+                        Skill.Motion,Hz,W.Begins,W.Ends,W.Contacts,Health[0]->GetHealth());
+            GAS_CHECK(W.Begins==(Hz?Count:1) && W.Ends==W.Begins && W.Contacts==2*W.Begins);
+            GAS_CHECK(!Hz || W.NotifyEnds==Count);
+            GAS_CHECK(Health[2]->GetHealth()==100);
+            if(Hz) for(int j=0;j<2;++j) GAS_CHECK(std::abs(Health[j]->GetHealth()-(100-Expected))<.01f);
+            if(Attack->IsActive()) Attack->CancelAbility();
+            FGameplayTagContainer Cleanup;
+            Cleanup.AddTag(FGameplayTag::Find("State.Yado.SpiritRegen"));
+            ASC->RemoveActiveEffectsWithGrantedTags(Cleanup);
+        }
+        Gauge->SetSpirit(SavedGauge);
+        Gauge->SetSpiritLevel(SavedLevel);
+        Gauge->Loadout=SavedLoadout;
+        Miss.Variant=101;
+        std::puts("[GAS] Sword skills PASS costs, multi-hit windows, cancel, spirit and draw");
+        const auto Protected=FGameplayTag::Find("State.Hunter.HitProtected");
+        const auto Contact=ASC->MakeOutgoingSpec(GE_HunterBladeContact::StaticClass());
+        GAS_CHECK(Contact.Def && Contact.Def->GameplayCues.size()==1 &&
+                  Contact.Def->GameplayCues.front()==FGameplayTag::Find("GameplayCue.Hunter.Contact"));
+        for(int ProtectedCount : {2,0,1}) {
+            Pawn->SetActorTransform(Start);
+            Gauge->SetSpirit(0);
+            for(int j=0;j<2;++j) {
+                Health[j]->SetHealth(ProtectedCount==1 && j==1 ? 1.f : 100.f);
+                if(j<ProtectedCount) UAbilitySystemComponent::Find(Targets[j])->AddLooseGameplayTag(Protected);
+            }
+            GAS_CHECK(ASC->TryActivateAbility(Basic,&Miss)==EAbilityActivationResult::Success);
+            Input.BeginFrame();
+            World->Input(Input,1.2f);
+            Pawn->Stance()->Tick(1.2f);
+            GAS_CHECK(Move->HitWindows().Contacts==2 && Move->HitWindows().NotifyEnds==1);
+            GAS_CHECK(Gauge->GetSpirit()==(ProtectedCount==2?0.f:25.f));
+            for(int j=0;j<2;++j) {
+                GAS_CHECK(j<ProtectedCount ? Health[j]->GetHealth()==100 : Health[j]->GetHealth()<100);
+                if(j<ProtectedCount) UAbilitySystemComponent::Find(Targets[j])->RemoveLooseGameplayTag(Protected);
+            }
+            if(ProtectedCount==1) GAS_CHECK(Health[1]->GetHealth()==0);
+            if(ProtectedCount==0) {
+                Input.BeginFrame();
+                Input.SetKey(Core::EKey::MouseLeft,true);
+                World->Input(Input,1.f/60);
+                Pawn->Stance()->Tick(1.f/60);
+                Input.BeginFrame();
+                Input.SetKey(Core::EKey::MouseLeft,false);
+                World->Input(Input,1.f/60);
+                Pawn->Stance()->Tick(1.f/60);
+                // Buffered input is consumed after the recovery pose and end hold.
+                for(int n=0;n<120 && Move->IsActive() && Move->HitWindows().Ends;++n) {
+                    Input.BeginFrame();
+                    World->Input(Input,1.f/60);
+                    Pawn->Stance()->Tick(1.f/60);
+                }
+                GAS_CHECK(Move->IsActive() && !Move->HitWindows().Ends);
+                Move->CancelAbility();
+            } else Move->CancelAbility();
+        }
+        std::puts("[GAS] Basic PASS protected contacts, mixed lethal hit, two hits grant spirit once");
+        std::puts("[GAS] Blade box PASS state events, color, attachment, displaced box miss");
+        for(auto* T:Targets) World->DestroyActor(CoreUObject::MakeObjectRef(T));
+        Pawn->SetActorTransform(Start);
+        std::puts("[GAS] Sword Notify PASS 101-105, 30/60 Hz, long tick, cancel, evade accepted/low stamina/unplayable, two contacts and one miss");
+        return true;
+    }
+
     static bool CheckPlayerTravel(bool Hunter) {
         Asset::FAssetManager Assets{"GTLWeek15Team3Game/Content"};
         if (Hunter && !std::filesystem::exists(Assets.GetContentRoot() / FHunterPose::AssetFolder() / "Hunter_Skeleton.masset")) {
@@ -613,6 +954,8 @@ namespace Engine {
                 Resources->SetSpirit(42.f);
                 Resources->SetSpiritLevel(2.f);
                 if (Hunter) {
+                    GAS_CHECK(CheckSwordWindows(World,static_cast<ATestCharacter*>(First),ASC));
+                    Resources->SetSpirit(42.f);
                     Resources->SetStamina(0);
                     GAS_CHECK(Attack());
                     GAS_CHECK(Attack(Core::EKey::I)); // Rejection must preserve the attack.

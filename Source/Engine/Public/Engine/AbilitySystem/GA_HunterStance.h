@@ -31,7 +31,7 @@ namespace Engine {
     UCLASS()
     class GA_HunterAfterCuts final : public UGameplayAbility {
         GENERATED_BODY()
-        friend class GA_HunterMove;
+        friend class GA_YadoDraw;
         friend class GA_HunterStance;
         void ActivateAbility(const FGameplayEventData*) override {}
         void OnEndAbility(bool) override { AfterCuts.clear(); }
@@ -64,7 +64,7 @@ namespace Engine {
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
         void Tick(float Dt);
         bool TryDefend();
-        void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0);
+        void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0,bool ViaEffect=false);
         UHunterVfx* Effects() const;
         struct FCueSnapshot {
             int Motion, Level, Echo;
@@ -77,6 +77,8 @@ namespace Engine {
         void React();
     private:
         friend class GA_HunterMove;
+        friend class GA_YadoSpirit;
+        friend class GA_YadoDraw;
         friend class GA_HunterAfterCuts;
         friend class FHunterInput;
         void BeginInput();

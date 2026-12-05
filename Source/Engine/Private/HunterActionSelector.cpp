@@ -13,6 +13,27 @@ int FHunterActionSelector::Evade(bool Hammer, float YawDegrees, FVector Directio
     return (Hammer?Bank:0)+(std::abs(X)>=std::abs(Y) ? (X>=0 ? 10:13) : (Y>0 ? 12:11));
 }
 
+int FHunterActionSelector::SwordCombo(int M,A Button) {
+    if (M==151 || M==152) return Button==A::Primary ? 154 : 0;
+    const bool Basic=M>=101 && M<=105;
+    const bool Spirit=M>=106 && M<=109;
+    if (!Basic && !Spirit && M!=154) return 0;
+    if (Button==A::Special) return 151;
+    if (Button==A::Weapon) {
+        if (M==103 || M==154) return 107;
+        if (Basic) return 106;
+        if (M>=106 && M<=108) return M+1;
+    }
+    if (Button==A::Fade && M!=103 && M!=109) return 103;
+    if (Button==A::Secondary && (M==101 || M==102 || M==105)) return 104;
+    if (Button==A::Primary) {
+        if (M==101 || M==105) return 102;
+        if (M==102) return 104;
+        if (M==104) return 105;
+    }
+    return 0;
+}
+
 int FHunterActionSelector::Resolve(const FHunterSelection& C,A Button) {
     if (C.Hammer) return HammerNext(C,Button);
     if (C.Move == 152) return Button == A::Primary ? 154 : Button == A::Weapon ? 155 : 0;

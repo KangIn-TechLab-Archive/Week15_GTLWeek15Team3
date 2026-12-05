@@ -7,6 +7,7 @@ namespace Asset { class UAnimSequence; }
 
 namespace Engine {
 	class ACharacter;
+	class UBoxComponent;
 	class UStaticMeshComponent;
 
 	// One clock, supplied by the caller, drives both the attached props and capsule.
@@ -24,6 +25,7 @@ namespace Engine {
 		void Sample(float Time, bool Move);
 		float Length() const;
 		const Asset::UAnimSequence* Sequence() const;
+		UBoxComponent* BladeBox() const;
 		void Blade(FVector& Base, FVector& Tip) const;
 		bool BeginPreview(ACharacter& Character);
 		void TickPreview(float DeltaTime);
@@ -42,6 +44,7 @@ namespace Engine {
 		void Attach(float Frame);
 		FTransform BonePose(Index_t Bone) const;
 		ACharacter* mCharacter{}; // containing character
+		CoreUObject::TObjectRef<UBoxComponent> mBladeBox;
 		CoreUObject::TObjectRef<UStaticMeshComponent> mWeapon, mSaya;
 		CoreUObject::TObjectRef<Asset::UAnimSequence> mSequence;
 		Core::TArray<FTransform> mPose, mBlendFrom;

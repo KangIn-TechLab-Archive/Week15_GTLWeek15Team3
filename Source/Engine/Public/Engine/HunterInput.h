@@ -44,6 +44,7 @@ namespace Engine {
 
     class FHunterActionSelector {
     public:
+        static int SwordCombo(int Motion, ECombatAction);
         static int Resolve(const FHunterSelection&, ECombatAction);
         static int HammerNext(const FHunterSelection&, ECombatAction);
         static int Evade(bool Hammer, float YawDegrees, FVector Direction);

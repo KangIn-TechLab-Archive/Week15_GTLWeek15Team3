@@ -124,6 +124,11 @@ namespace Engine {
         GrantedTags.AddTag(TAG_Hunter_HitProtected);
     }
 
+    GE_HunterBladeContact::GE_HunterBladeContact() {
+        DurationPolicy=EGameplayEffectDurationType::Instant;
+        GameplayCues.push_back(ContactTag);
+    }
+
     GE_HunterEvadeCost::GE_HunterEvadeCost() {
         DurationPolicy = EGameplayEffectDurationType::Instant;
         Modifiers.push_back({UHunterAttributeSet::GetStaminaAttribute(), EGameplayModOp::AddBase,

@@ -1,3 +1,5 @@
+#include "Engine/AbilitySystem/GA_MeleeAttack.h"
+#include "Engine/Component/UBoxComponent.h"
 #include "Engine/AbilitySystem/GA_HunterStance.h"
 #include "Engine/HunterVfx.h"
 #include "Engine/Component/USphereComponent.h"
@@ -106,6 +108,50 @@ namespace {
         return Body ? "body" : nullptr;
     }
 
+    // Sample rigid box poses along the swing. Distance to a capsule axis
+    // is convex along that segment, so minimize it in box-local space.
+    const char* BoxContact(const FHurtVolume& V,const FTransform& From,const UBoxComponent& Box,FVector& Point) {
+        const auto To=Box.GetTransform();
+        const auto E=Box.GetScaledBoxExtent();
+        float Travel=(To.mLocation-From.mLocation).Length();
+        for(float X:{-E.x,E.x}) for(float Y:{-E.y,E.y}) for(float Z:{-E.z,E.z}) {
+            FVector Corner{X,Y,Z};
+            Travel=std::max(Travel,(To.mRotation.RotateVector(Corner)-From.mRotation.RotateVector(Corner)).Length());
+        }
+        const int Steps=std::clamp(int(std::ceil(Travel/.04f)),1,128);
+        bool Body=false;
+        for(int i=0;i<=Steps;++i) {
+            float T=float(i)/Steps;
+            auto Center=Lerp(From.mLocation,To.mLocation,T);
+            auto Q=From.mRotation.Slerp(To.mRotation,T);
+            auto Closest=[&](FVector P) {
+                auto L=Q.UnrotateVector(P-Center);
+                return Center+Q.RotateVector({std::clamp(L.x,-E.x,E.x),
+                    std::clamp(L.y,-E.y,E.y),std::clamp(L.z,-E.z,E.z)});
+            };
+            auto Head=Closest(V.Head);
+            if ((Head-V.Head).LengthSquared()<=V.HeadRadius*V.HeadRadius) {
+                Point=Head;
+                return "head";
+            }
+            if(Body || (V.Body-Center).Length()>E.Length()+V.HalfAxis+V.Radius) continue;
+            auto Distance=[&](float Z) {
+                auto Axis=V.Body+Up(Z);
+                return (Closest(Axis)-Axis).LengthSquared();
+            };
+            float Lo=-V.HalfAxis,Hi=V.HalfAxis;
+            for(int j=0;j<24;++j) {
+                float A=(2*Lo+Hi)/3,B=(Lo+2*Hi)/3;
+                if(Distance(A)<Distance(B)) Hi=B; else Lo=A;
+            }
+            if(Distance(Lo)<=V.Radius*V.Radius) {
+                Point=Closest(V.Body+Up(Lo));
+                Body=true;
+            }
+        }
+        return Body?"body":nullptr;
+    }
+
     bool Targetable(AActor& Actor) {
         if (!Actor.IsVisible() || Actor.IsPendingDestroy() || !Alive(Actor)) return false;
         auto* ASC = UAbilitySystemComponent::Find(&Actor);
@@ -118,7 +164,7 @@ namespace {
     // Snapshot object references before dispatching damage to external GAS handlers.
     template<class FOnDamage>
     bool StrikeTargets(ATestCharacter& Player, FVector A0, FVector B0, FVector A1, FVector B1,
-                       float Damage, Core::TArray<CoreUObject::TObjectRef<AActor>>& Seen, FOnDamage OnDamage) {
+                       float Damage, Core::TArray<CoreUObject::TObjectRef<AActor>>& Seen, const UBoxComponent* Box, const FTransform& Previous, int& Contacts, FOnDamage OnDamage) {
         auto* Source = UAbilitySystemComponent::Find(&Player);
         Core::TArray<CoreUObject::TObjectRef<AActor>> Targets;
         for (auto* Level : Player.GetWorld()->GetActiveLevels()) {
@@ -138,7 +184,7 @@ namespace {
                 std::any_of(Seen.begin(),Seen.end(),[Target](auto R){ return R.Get()==Target; })) continue;
             FVector Point;
             const auto Volume=HurtVolume(*Target);
-            auto* Part = BladeContact(Volume, A0,B0,A1,B1,Point);
+            auto* Part = Box ? BoxContact(Volume,Previous,*Box,Point) : BladeContact(Volume, A0,B0,A1,B1,Point);
             if (!Part || Obstructed(Player,*Target,Player.GetActorLocation(),Point,.02f)) continue;
             Seen.push_back(Ref);
             const bool Head=std::string_view(Part)=="head";
@@ -152,7 +198,7 @@ namespace {
             const FVector Axis=B1-B0;
             auto* ASC = UAbilitySystemComponent::Find(Target);
             auto* Stats = static_cast<UCharacterBaseAttributeSet*>(ASC->FindAttributeSetFor(UCharacterBaseAttributeSet::GetHealthAttribute()));
-            bool Applied = false;
+            bool Applied = false, ReducedHealth = false;
             if (Stats && Stats->GetHealth()>0) {
                 auto Spec = Source->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
                 Spec.SetSetByCallerMagnitude(TAG_Data_Damage,Damage);
@@ -161,7 +207,8 @@ namespace {
                 const float Before=Stats->GetHealth();
                 Source->ApplyGameplayEffectSpecToTarget(Spec,ASC,&Applied);
                 if (Player.Stance()!=Owner || Owner->LifeSerial()!=Life) return false;
-                if (Applied && Ref && Stats->GetHealth()>0 && Stats->GetHealth()<Before)
+                ReducedHealth=Applied && Ref && Stats->GetHealth()<Before;
+                if (ReducedHealth && Stats->GetHealth()>0)
                     OnDamage(Ref,Point-Target->GetActorLocation(),Normal,Axis,Damage);
             }
             MACAW_LOG(LogHunter,Log,"blade contact part={} damageApplied={}",Part,Applied);
@@ -174,8 +221,9 @@ namespace {
                 if (Applied && Alive(*Target)) HunterEffects::AddHeadStrike(*Source,*ASC);
                 ASC->HandleGameplayEvent(HeadStrike,Event);
             }
-            Player.Stance()->Contact(Point,Normal,Axis);
-            Hit = true;
+            ++Contacts;
+            Player.Stance()->Contact(Point,Normal,Axis,0,Box!=nullptr);
+            Hit |= !Box || ReducedHealth;
         }
         return Hit;
     }
@@ -218,11 +266,71 @@ bool GA_HunterMove::TryDefend(GA_HunterStance& C) {
     if (!C.ParryAvailable() || !C.Asc->RemoveActiveGameplayEffect(C.DefenseWindow)) return false;
     C.DefenseWindow={};
     C.CounterBoost=C.Asc->ApplyGameplayEffectSpecToSelf(C.Asc->MakeOutgoingSpec(GE_YadoCounterEmpowered::StaticClass()));
-    if (C.Move==155) C.Upgrade();
+    OnCounter(C);
     HunterEffects::Cue(*C.Asc.Get(),"Hunter.Counter",C.Player->GetActorLocation());
     C.Log("counter");
     return true;
 }
+namespace {
+    bool IsHitWindow(const Asset::FAnimNotifyEvent& Key) {
+        return Key.mName=="Hunter.HitWindow" && Key.mDuration>0;
+    }
+}
+
+// Hunter samples poses directly; drive the same state as the animation graph.
+namespace {
+    class FBladeNotify final : public UAnimNotifyState_MeleeHit {
+    public:
+        explicit FBladeNotify(const Asset::FAnimNotifyEvent& Key) {
+            mSourceAbilityTag=Key.mSourceAbilityTag;
+            mHitComponentName=Key.mHitComponentName;
+        }
+    };
+}
+
+void GA_HunterMove::ListenForBlade() {
+    for(auto Tag : std::initializer_list<FGameplayTag>{TAG_Character_Event_Attack_HitWindow_Begin,TAG_Character_Event_Attack_HitWindow_Tick,
+                    TAG_Character_Event_Attack_HitWindow_End})
+        ListenForGameplayEvent(Tag,&GA_HunterMove::OnBladeEvent);
+}
+
+void GA_HunterMove::OnBladeEvent(const FGameplayEventData& E) {
+    auto* P=CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
+    if (!P || !P->Stance() || P->Stance()->Active!=this || !BladeTag().IsValid() ||
+        !HitBox() || !E.HitWindowId || E.Instigator.Get()!=P ||
+        E.HitComponentName!=HitBox()->GetName() || !AbilityTags.HasTagExact(E.SourceAbilityTag) ||
+        E.SourceAbilityTag!=BladeTag()) return;
+    if (E.EventTag==TAG_Character_Event_Attack_HitWindow_Begin && BladeState && !BladeWindowId) {
+        BladeWindowId=E.HitWindowId;
+        OpenWindow=PendingWindow;
+        ++Windows.Begins;
+        HitBox()->SetShapeColor({1.f,.16f,.02f,1.f});
+        MACAW_LOG(LogHunter,Log,"Blade NotifyBegin id={}",BladeWindowId);
+    } else if (E.HitWindowId==BladeWindowId) {
+        if (E.EventTag==TAG_Character_Event_Attack_HitWindow_Tick) ++Windows.Ticks;
+        if (E.EventTag==TAG_Character_Event_Attack_HitWindow_End) {
+            ++Windows.NotifyEnds;
+            CloseHitWindow();
+        }
+    }
+}
+
+void GA_HunterMove::CloseHitWindow() {
+    auto* P=CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
+    if (auto State=std::move(BladeState); State && P && P->GetMesh())
+        State->NotifyEnd(*P->GetMesh(),"Hunter.HitWindow");
+    // Also clean up if cancellation already disconnected GAS listeners.
+    if (BladeWindowId && P && HitBox())
+        HitBox()->SetShapeColor({0.f,.8f,1.f,1.f});
+    BladeWindowId=0;
+    if (OpenWindow<0) return;
+    ++Windows.Ends;
+    MACAW_LOG(LogHunter,Log,"HitWindow End index={} ticks={} contacts={}",
+              OpenWindow,Windows.Ticks,Windows.Contacts);
+    OpenWindow=Strike=-1;
+    Victims.clear();
+}
+
 void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
     const auto Life = C.LifeSerial();
     auto& Pose = C.Player->Hunter;
@@ -233,11 +341,37 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
         B=A+C.Player->GetActorTransform().mRotation.ForwardVector()*1.2f;
     };
     if (C.Move==128) KickSpan(A0,B0);
+    const bool Blade=BladeTag().IsValid() && C.Move!=155;
+    auto* Box=Blade?HitBox():nullptr;
+    const FTransform Previous=Box?Box->GetTransform():FTransform{};
     Pose.Sample(To,true);
     Pose.Blade(A1,B1);
     if (C.Move==128) KickSpan(A1,B1);
     auto& S = *C.Asc.Get();
+    int Index=0;
+    bool Closing=false, BladeTick=false;
     for (const auto& Key : Pose.Sequence()->GetNotifies()) {
+        if (Key.mName=="Hunter.HitWindow") {
+            if (!Blade || !IsHitWindow(Key)) continue;
+            const int Slot=Index++;
+            const float Begin=float(Key.mTime), End=float(Key.mTime+Key.mDuration);
+            if (From<Begin || From>=End || Slot>=3) continue;
+            if (!Box || Key.mStateClass!="UAnimNotifyState_MeleeHit") continue;
+            if (!BladeState) {
+                auto State=std::make_shared<FBladeNotify>(Key);
+                PendingWindow=Slot;
+                BladeState=State;
+                State->NotifyBegin(*C.Player->GetMesh(),Key.mName,Key.mDuration);
+                if (C.Active!=this || C.LifeSerial()!=Life) return;
+            }
+            const int Before=Windows.Ticks;
+            auto State=BladeState;
+            if (State) State->NotifyTick(*C.Player->GetMesh(),Key.mName,To-From);
+            if (C.Active!=this || C.LifeSerial()!=Life) return;
+            BladeTick=Windows.Ticks>Before;
+            Closing=To>=End;
+            continue;
+        }
         if (Key.mTime>From && Key.mTime<=To) HunterEffects::Cue(S,Key.mName,A1);
         if (C.Active!=this || C.LifeSerial()!=Life) return;
     }
@@ -246,10 +380,12 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
     for (int I=0; I<3; ++I) {
         if (C.Active!=this || C.LifeSerial()!=Life) return;
         const auto& Span = Info->Hits[I];
-        if (!Span.End || To*60 < Span.Begin || From*60 >= Span.End) continue;
+        if (!Span.End || (Blade && !BladeTick)) continue;
+        if (Blade ? OpenWindow!=I : (To*60 < Span.Begin || From*60 >= Span.End)) continue;
         if (C.Visual && C.Move!=128) {
             C.Visual->Style(C.Move,HunterEffects::Level(S),C.Countered());
-            float F=To*60.f, Lo=C.Move==101?53.f:float(Span.Begin), Hi=C.Move==101?63.f:float(Span.End);
+            float F=To*60.f, Lo=float(Span.Begin), Hi=float(Span.End);
+            TrailFrames(C.Move,Lo,Hi);
             float A=std::clamp(std::min(F-Lo,Hi-F)*.5f,0.f,1.f);
             float Speed=(B1-B0).Length()/std::max(To-From,1.e-6f);
             if (F>=Lo && F<=Hi && Speed>1.f)
@@ -257,21 +393,27 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
             else C.Visual->Break();
         }
         if (Strike!=I) { Strike=I; Victims.clear(); }
-        if (!StrikeTargets(*C.Player,A0,B0,A1,B1,C.Active->Damage(C,Span.Damage),Victims,
+        if (!StrikeTargets(*C.Player,A0,B0,A1,B1,C.Active->Damage(C,Span.Damage),Victims,Box,Previous,Windows.Contacts,
             [&](auto Ref,FVector Offset,FVector Normal,FVector Axis,float Damage) {
-                if (C.Move==155 && C.Countered())
-                    {
-                    auto* Echo = C.Echo();
-                    if (Echo && (Echo->IsActive() ||
-                        S.TryActivateAbility(C.EchoHandle) == EAbilityActivationResult::Success))
-                        Echo->AfterCuts.push_back({Ref,Offset,Normal,Axis,Damage*.20f});
-                }
+                OnDamage(C,Ref,Offset,Normal,Axis,Damage);
             })) continue;
         if (C.Active != this || C.LifeSerial()!=Life) return;
         if (!C.Landed) C.Active->FirstHit(C);
         C.Landed = true;
         C.Log("hit");
     }
+    if (Closing && C.Active==this && C.LifeSerial()==Life) CloseHitWindow();
+}
+
+void GA_YadoDraw::OnCounter(GA_HunterStance& C) { C.Upgrade(); }
+
+void GA_YadoDraw::OnDamage(GA_HunterStance& C,CoreUObject::TObjectRef<AActor> Target,
+                           FVector Offset,FVector Normal,FVector Axis,float Damage) {
+    if (C.Move!=155 || !C.Countered()) return;
+    auto* Echo=C.Echo();
+    if (Echo && (Echo->IsActive() ||
+        C.Asc->TryActivateAbility(C.EchoHandle)==EAbilityActivationResult::Success))
+        Echo->AfterCuts.push_back({Target,Offset,Normal,Axis,Damage*.20f});
 }
 
 void GA_HunterMove::Advance(GA_HunterStance& C, float Dt) {
@@ -288,6 +430,14 @@ void GA_HunterMove::Advance(GA_HunterStance& C, float Dt) {
     while (C.Age<End) {
         float Prev = C.Age;
         C.Age = std::min(End,C.Age+1.f/120.f);
+        // Split the blade path at authored boundaries, including on a long tick.
+        if (BladeTag().IsValid()) {
+            for (const auto& Key : Pose.Sequence()->GetNotifies()) {
+                if (!IsHitWindow(Key)) continue;
+                for (float Edge : {float(Key.mTime),float(Key.mTime+Key.mDuration)})
+                    if (Prev<Edge && Edge<C.Age) C.Age=Edge;
+            }
+        }
         SampleAge=(End-C.Age)/C.Rate;
         Sweep(C,Prev,C.Age);
         if (C.Active != this) return;
@@ -304,7 +454,12 @@ void GA_HunterMove::Advance(GA_HunterStance& C, float Dt) {
         C.Request(C.NextBasic);
         return;
     }
-    if (int Next=C.Active->FollowUp(C)) { C.Request(Next); return; }
+    if (int Next=C.Active->FollowUp(C)) {
+        const bool Draw=Next==152 && C.Buffered==A::Primary;
+        C.Request(Next);
+        if (Draw && C.Move==152) C.Action(A::Primary,ECombatEdge::Press,C.Aim);
+        return;
+    }
     auto Pending = C.Buffered;
     C.Active->EndAbility();
     if (auto Next=C.Resolve(Pending)) C.Request(Next);
