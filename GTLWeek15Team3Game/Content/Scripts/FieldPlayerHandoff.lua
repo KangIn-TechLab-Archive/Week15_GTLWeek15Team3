@@ -2,6 +2,7 @@
 -- 겹침 횟수와 요청 대기 여부는 이 필드의 포탈에서만 유효하므로 월드의 Portal 표가 소유
 local SnapshotKey = "Ossuary.PlayerHandoff"
 local CheckpointKey = "Ossuary.PortalKills"
+local HunterKey = "Ossuary.HunterHandoff"
 local BossMap, BossEntry = "Maps/BossArena.masset", "BossEntry"
 local LastX, LastY, LastZ, LastCombat
 local Portal
@@ -40,6 +41,8 @@ function BeginPlay()
     Portal.Returning = Portal.Error ~= nil
     if not Portal.Returning then
         World.SetSessionValue(SnapshotKey, "")
+        World.SetSessionValue(HunterKey, "")
+        World.DiscardPlayerTravelState()
     end
     World.SetSessionValue("Ossuary.BossPhase", "Field")
 end
@@ -56,13 +59,17 @@ function OnOverlap(Other)
     local Encounter = World.OssuaryEncounter
     if Portal.Contacts ~= 1 or Portal.Pending or not Encounter or not Encounter.PortalOpen then return end
     if not Capture() then return end
+    local Hunter = Pawn:GetHunterHUDState()
+    if Hunter and not World.CapturePlayerTravelState() then return end
 
     -- 반환값은 로더의 요청 접수 여부. 접수된 경우에만 출발 월드 해제에 대비해 실제 처치 수 보관
     Portal.Pending = World.RequestLevelTransitionWithLoadingScreen(BossMap, BossEntry)
     if Portal.Pending then
         Portal.Error = nil
         World.SetSessionValue(CheckpointKey, tostring(Encounter.Kills))
+        World.SetSessionValue(HunterKey, Hunter and "Pending" or "")
     else
+        World.DiscardPlayerTravelState()
         Portal.Error = "Could not request level transition to " .. BossMap
     end
 end
@@ -82,6 +89,8 @@ function Tick()
         if not Portal.Error then return end
         Portal.Pending = false
         World.SetSessionValue(CheckpointKey, "")
+        World.SetSessionValue(HunterKey, "")
+        World.DiscardPlayerTravelState()
     end
     if Portal.Returning then
         -- 원래 필드가 해제된 실패 경로. 재생성된 필드의 Pawn에 스케일을 복원하고 계단의 트리거 밖(-X 3m)에 배치
@@ -94,6 +103,11 @@ function Tick()
         Pose.Location = Actor:GetActorLocation() - Vector.new(3, 0, 0)
         Pose.Scale = Vector.new(tonumber(X), tonumber(Y), tonumber(Z))
         if not Pawn:SetActorTransform(Pose) then return end
+        if World.GetSessionValue(HunterKey) == "Pending" then
+            if not World.RestorePlayerTravelState() then return end
+            World.SetSessionValue(HunterKey, "")
+            if World.RefreshCombatHUDPlayer then World.RefreshCombatHUDPlayer() end
+        end
         Portal.SavedCombat = Combat ~= "" and Combat or nil
         Portal.Returning = false
         World.SetSessionValue(CheckpointKey, "")
