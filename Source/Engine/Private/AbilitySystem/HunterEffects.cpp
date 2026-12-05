@@ -16,7 +16,6 @@
 
 namespace Engine {
     namespace {
-        DEFINE_GAMEPLAY_TAG(HitProtected, "State.Hunter.HitProtected");
         DEFINE_GAMEPLAY_TAG(RegenBlocked, "State.Hunter.StaminaRegenBlocked");
         DEFINE_GAMEPLAY_TAG(RegenInstalled, "State.Hunter.StaminaRegen");
         DEFINE_LOG_CATEGORY_STATIC(LogHunterCue, Log, All);
@@ -60,28 +59,12 @@ namespace Engine {
         // Consume before dispatching defense effects: their callbacks may deal damage too.
         const float Incoming = GetDamage();
         InitDamage(0.f);
-        if (ResolvingDamage || Data.Target.HasMatchingGameplayTag(HitProtected)) return;
         if (Pawn && Pawn->Stance() && Pawn->Stance()->TryDefend()) return;
-        // Health delegates run before the survival check and can submit another hit.
-        ResolvingDamage = true;
         InitDamage(Incoming);
         const float Before = GetHealth();
         UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
-        if (Data.Target.IsPlaying() && GetHealth() < Before) {
-            if (GetHealth() > 0.f && !Data.Target.HasMatchingGameplayTag(TAG_State_Dead)) {
-                Data.Target.ApplyGameplayEffectSpecToSelf(
-                    Data.Target.MakeOutgoingSpec(GE_HunterHitProtection::StaticClass()));
-            }
-            if (Pawn && Data.Target.IsPlaying() && Data.Target.GetAvatarActor() == Pawn &&
-                Pawn->Stance()) Pawn->Stance()->React();
-        }
-        ResolvingDamage = false;
-    }
-
-    GE_HunterHitProtection::GE_HunterHitProtection() {
-        DurationPolicy = EGameplayEffectDurationType::HasDuration;
-        DurationMagnitude = FGameplayEffectMagnitude::Constant(1.f);
-        GrantedTags.AddTag(HitProtected);
+        if (Pawn && Data.Target.IsPlaying() && Data.Target.GetAvatarActor() == Pawn &&
+            Pawn->Stance() && GetHealth() < Before) Pawn->Stance()->React();
     }
 
     GE_HunterEvadeCost::GE_HunterEvadeCost() {

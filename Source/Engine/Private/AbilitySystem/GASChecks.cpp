@@ -570,7 +570,6 @@ namespace Engine {
                     Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 20.f);
                     ASC->ApplyGameplayEffectSpecToSelf(Hit);
                     GAS_CHECK(Stats->GetHealth()==75 && Stats->GetDamage()==0);
-                    GAS_CHECK(!ASC->HasMatchingGameplayTag(FGameplayTag::Find("State.Hunter.HitProtected")));
                     Resources->SetSpirit(42);
                     Original = ASC->FindAbilitySpecByTag(Yado)->Handle;
                 }
@@ -599,34 +598,6 @@ namespace Engine {
                 World->Tick(Core::FTime::FromBase(2.f));
                 GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Demo_Cooldown_Attack_Slash));
                 GAS_CHECK(!Hunter || Resources->GetStamina()==90);
-                const auto Protection = FGameplayTag::Find("State.Hunter.HitProtected");
-                if (Hunter) {
-                    auto Hit = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
-                    auto Apply = [&] { ASC->ApplyGameplayEffectSpecToSelf(Hit); };
-                    Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 0.f);
-                    Apply();
-                    GAS_CHECK(!ASC->HasMatchingGameplayTag(Protection));
-                    Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 10.f);
-                    auto& Changes = ASC->GetGameplayAttributeValueChangeDelegate(Stats->GetHealthAttribute());
-                    int Count = 0;
-                    auto Nested = Changes.Add([&](const auto&, float, float) { if (++Count == 1) Apply(); });
-                    Apply();
-                    Changes.Remove(Nested);
-                    Apply();
-                    GAS_CHECK(Count == 1 && Stats->GetHealth() == 65 && ASC->GetTagCount(Protection) == 1);
-                    World->Tick(Core::FTime::FromBase(.99f));
-                    Apply();
-                    GAS_CHECK(Stats->GetHealth() == 65 && Stats->GetDamage() == 0);
-                    World->Tick(Core::FTime::FromBase(.01f));
-                    Apply();
-                    GAS_CHECK(Stats->GetHealth() == 55);
-                    World->Tick(Core::FTime::FromBase(1.01f));
-                    Apply();
-                    GAS_CHECK(Stats->GetHealth() == 45);
-                    World->Tick(Core::FTime::FromBase(1.f));
-                    Resources->SetStamina(90.f);
-                    std::puts("[GAS] Hunter hit protection PASS nested, same tick, .99/1/1.01");
-                }
                 auto Damage = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
                 Damage.SetSetByCallerMagnitude(TAG_Data_Damage, 100.f);
                 bool AvatarDeath = false;
@@ -637,7 +608,6 @@ namespace Engine {
                 ASC->ApplyGameplayEffectSpecToSelf(Damage);
                 Events.Remove(Listener);
                 GAS_CHECK(AvatarDeath);
-                GAS_CHECK(!Hunter || !ASC->HasMatchingGameplayTag(Protection));
             }
             GAS_CHECK(Session.CapturePlayerState(*State));
             World->EndPlay();
