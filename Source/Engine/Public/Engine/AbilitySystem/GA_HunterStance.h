@@ -75,7 +75,7 @@ namespace Engine {
         FCueSnapshot CueSnapshot() const;
 
         Core::FString Status() const;
-
+        void React();
     private:
         friend class GA_HunterMove;
         friend class GA_HunterAfterCuts;
@@ -115,7 +115,6 @@ namespace Engine {
         FActiveGameplayEffectHandle RegenEffect;
         void ClearRegen();
         void ClearDefense();
-        void React();
         void ClearHitEffects();
         unsigned Life{};
         CoreUObject::FDelegateHandle HitStunListener{}, DeathListener{};
