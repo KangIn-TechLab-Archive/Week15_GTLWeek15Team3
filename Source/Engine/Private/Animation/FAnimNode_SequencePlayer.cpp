@@ -24,7 +24,7 @@ namespace Engine {
                 SetRootMotionDelta(Instance.ExtractSequenceRootMotion(*mSequence, PreviousTime, DeltaTime, mLoop));
 
                 if (DeltaTime != 0.0) {
-                    Instance.QueueSequenceNotifies(*mSequence, PreviousTime, mInternalTime, DeltaTime, mLoop, TakePlaybackStart());
+                    Instance.QueueSequenceNotifies(*this, *mSequence, PreviousTime, mInternalTime, DeltaTime, mLoop, TakePlaybackStart());
                 }
             }
         }
@@ -32,7 +32,8 @@ namespace Engine {
 
     void FAnimNode_SequencePlayer::Evaluate(Engine::FPoseContext& Output) {
         if (mSequence != nullptr) {
-            Output.GetAnimInstance().EvaluateSequence(*mSequence, mInternalTime, mLoop, Output.mPose);
+            Output.GetAnimInstance().EvaluateSequence(*mSequence, mInternalTime, mLoop, Output.mPose,
+                Output.IsAdditive(), mUseFirstFrameAsAdditiveReference);
         }
     }
 

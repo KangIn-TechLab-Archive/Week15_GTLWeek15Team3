@@ -88,6 +88,8 @@ inline int CheckHunter(int FxHz=0) {
             for(auto* L:W->GetActiveLevels()) for(auto& Obj:L->GetActors())
                 if(CoreUObject::Cast<AEnemyCharacter>(Obj.get())) Enemy=Obj.get();
             Check(Enemy!=nullptr,"DevLevel enemy");
+            // Keep the test target from randomly dashing or pushing the player.
+            Enemy->GetPrimaryActorTick().SetTickEnabled(false);
             auto Place=[&](float Distance) {
                 auto T=P->GetActorTransform();
                 T.mLocation=Enemy->GetActorLocation()-T.mRotation.ForwardVector()*Distance;
@@ -201,24 +203,24 @@ inline int CheckHunter(int FxHz=0) {
             Step(100); Expect("clip=0");
             Place(1.4f);
             P->Stance()->Point(Enemy->GetActorLocation(),false);
-            Step(1,K::MouseLeft,1); Expect("walking=false"); Expect("clip=101");
+            Step(1,K::Q,1); Expect("walking=false"); Expect("clip=101");
             bool Contact=false;
             for(int I=0;I<420&&!Contact;++I) {
                 if(I%24==0) Place(1.35f);
                 Step(); Contact=P->Stance()->Status().find("hit=true")!=std::string::npos;
             }
             Check(Contact,"manual basic contact");
-            Step(105,K::MouseLeft,-1);
-            Step(1,K::Q,1); Expect("clip=111");
+            Step(105,K::Q,-1);
+            Step(1,K::E,1); Expect("clip=111");
             bool SpinHit=false;
             for (int I=0;I<600&&!SpinHit;++I) {
-                if (I%24==0) Place(1.4f);
+                if (I%12==0) Place(1.05f + .25f * ((I/12)%5));
                 P->Stance()->Point(Enemy->GetActorLocation(),false);
                 Step();
                 SpinHit=P->Stance()->Status().find("hit=true")!=std::string::npos;
             }
             Check(SpinHit,"whirlwind contact");
-            Step(1,K::Q,-1);
+            Step(1,K::E,-1);
             Step(1,K::B);
             S->GetAttributeSet<UHunterAttributeSet>()->SetSpiritLevel(2);
             Step(8,K::Y);
@@ -236,35 +238,46 @@ inline int CheckHunter(int FxHz=0) {
             auto Reset=[&](){ Step(1,K::B); Expect("Yado"); Step(1,K::B); Expect("Graji"); };
             Reset();
             Step(3,K::K); Expect("clip=0");
-            Step(1,K::H); Expect("clip=134"); Reset();
-            Step(20,K::MouseLeft,1); Step(60,K::MouseX1,1); Expect("charge=1");
-            Step(1,K::MouseLeft,-1); Step(50); Step(1,K::MouseX1,-1); Expect("clip=108");
-            Reset(); Step(20,K::MouseLeft); Step(5,K::MouseX1,1); Step(65,K::MouseX1,-1);
+            auto Walk=[&]() {
+                P->Stance()->Point(P->GetActorLocation()+FVector{0,5,0},false);
+                Step(1,K::MouseRight);
+            };
+            for(auto Key:{K::MouseLeft,K::MouseX1,K::MouseX2,K::I,K::J,K::H}) {
+                Step(2,Key); Expect("clip=0");
+            }
+            Step(45);
+            auto Idle=P->GetActorLocation();
+            for(auto Key:{K::A,K::S,K::D}) { Step(15,Key,1); Step(1,Key,-1); }
+            Step(20,K::W,1); Expect("charge=1");
+            auto Drift=P->GetActorLocation()-Idle;
+            Check(std::hypot(Drift.x,Drift.y)<.12,"hammer WASD disabled");
+            Reset(); Step(1,K::W,-1);
+            Step(20,K::Q,1); Step(60,K::W,1); Expect("charge=1");
+            Step(1,K::Q,-1); Step(50); Step(1,K::W,-1); Expect("clip=108");
+            Reset(); Step(20,K::Q); Step(5,K::W,1); Step(65,K::W,-1);
             Expect("clip=0"); Expect("charge=0"); Reset();
             for(int Stage=1;Stage<=3;++Stage) {
-                Step(Stage==1?10:Stage==2?53:103,K::MouseX1,1);
-                Step(1,K::MouseX1,-1);
+                Step(Stage==1?10:Stage==2?53:103,K::W,1);
+                Step(1,K::W,-1);
                 Expect(Stage==1?"clip=106":Stage==2?"clip=108":"clip=109");
                 Reset();
             }
-            Step(100,K::MouseX1,1); Step(3,K::W,1);
-            Step(1,K::MouseX1,-1); Expect("clip=110");
-            Step(1,K::W,-1); Step(76); Expect("clip=111");
-            Step(1,K::MouseLeft); Expect("clip=114");
-            Reset(); Step(5,K::MouseX1,1); Step(1,K::Space); Step(1,K::MouseX1,-1);
+            Step(100,K::W,1); Walk(); Step(2);
+            Step(1,K::W,-1); Expect("clip=110");
+            Step(); Step(76); Expect("clip=111");
+            Step(1,K::Q); Expect("clip=114");
+            Reset(); Step(5,K::W,1); Step(1,K::Space); Step(1,K::W,-1);
             Expect("clip=10"); Reset();
-            Step(4,K::MouseX1,1); Input.SetFocused(false); Step();
+            Step(4,K::W,1); Input.SetFocused(false); Step();
             Input.SetFocused(true); Step(2); Expect("charge=0"); Expect("clip=0");
-            Step(2,K::MouseX1,1); Reset(); Step(1,K::MouseX1,-1); Expect("clip=0");
-            Step(1,K::W,1); Step(39,K::J); Expect("clip=104");
-            Step(1,K::W,-1); Step(33,K::J); Expect("clip=105"); Reset();
-            Step(4,K::MouseX1,1); Step(28,K::MouseX1,-1);
-            Step(36,K::J); Expect("clip=107"); Reset();
+            Step(2,K::W,1); Reset(); Step(1,K::W,-1); Expect("clip=0");
+            Step(4,K::W,1); Step(28,K::W,-1);
+            Step(36,K::Q); Expect("clip=107"); Reset();
             for(int Branch:{0,1,2}) {
-                Step(100,K::MouseX1,1); Step(1,K::W,1);
-                Step(1,K::MouseX1,-1); Step(1,K::W,-1);
+                Step(100,K::W,1); Walk();
+                Step(1,K::W,-1); Step();
                 Step(Branch==0?53:Branch==1?125:145);
-                if (Branch!=2) Step(1,K::MouseLeft);
+                if (Branch!=2) Step(1,K::Q);
                 Expect(Branch==0?"clip=113":Branch==1?"clip=115":"clip=112");
                 Reset();
             }
@@ -273,17 +286,17 @@ inline int CheckHunter(int FxHz=0) {
             P->SetActorTransform(Open);
             auto Pivot=P->GetActorLocation();
             P->Stance()->Point(Pivot+FVector{0,5,0},false);
-            Step(125,K::Q,1); Expect("clip=111");
+            Step(125,K::E,1); Expect("clip=111");
             Check(P->GetActorLocation().y>Pivot.y+1,"whirlwind forward");
             Pivot=P->GetActorLocation();
             P->Stance()->Point(Pivot+FVector{0,-5,0},false);
             Step(100); Expect("clip=111");
             Check(P->GetActorTransform().mRotation.ForwardVector().y<-.9f,"whirlwind steering");
-            Step(25,K::Q,-1); Expect("clip=112"); Reset();
-            Step(80,K::MouseX2,1); Step(6,K::MouseLeft); Expect("clip=115");
-            Reset(); Step(30); Expect("clip=0"); Step(1,K::MouseX2,-1);
-            Step(8,K::Q,1); Step(1,K::Space); Step(90); Expect("clip=0");
-            Step(1,K::Q,-1);
+            Step(25,K::E,-1); Expect("clip=112"); Reset();
+            Step(80,K::E,1); Step(6,K::Q); Expect("clip=115");
+            Reset(); Step(30); Expect("clip=0"); Step(1,K::E,-1);
+            Step(8,K::E,1); Step(1,K::Space); Step(90); Expect("clip=0");
+            Step(1,K::E,-1);
             // Exercise the same buildup path on the player ASC, without modifying enemies.
             static DEFINE_GAMEPLAY_TAG(Eligible,"Combat.Hammer.Stunnable");
             static DEFINE_GAMEPLAY_TAG(Stacks,"State.Hunter.Hammer.Buildup");
@@ -291,32 +304,32 @@ inline int CheckHunter(int FxHz=0) {
             Head(); Check(!S->GetTagCount(Stacks),"immune");
             S->AddLooseGameplayTag(Eligible);
             Head(); Step(730); Check(!S->GetTagCount(Stacks),"expiry");
-            Step(8,K::Q,1); Head(); Head();
+            Step(8,K::E,1); Head(); Head();
             Check(S->GetTagCount(Stacks)==2,"two stacks");
             Head(); Step(); Expect("clip=0");
             Check(!S->GetTagCount(Stacks)&&S->HasMatchingGameplayTag(TAG_Character_State_Stunned),"stun");
             Head(); Step(160); Expect("clip=0");
             Check(!S->GetTagCount(Stacks)&&!S->HasMatchingGameplayTag(TAG_Character_State_Stunned),"recovery");
-            Step(1,K::Q,-1); Step(8,K::Q,1); Expect("clip=111");
+            Step(1,K::E,-1); Step(8,K::E,1); Expect("clip=111");
             Input.SetFocused(false); Step(); Input.SetFocused(true); Step(); Expect("clip=0");
             S->RemoveLooseGameplayTag(Eligible);
             Reset();
-            Step(72,K::J); Expect("clip=101"); Step(2); Expect("clip=0");
-            Step(1,K::J); Expect("clip=102");
-            Step(77,K::J); Expect("clip=103");
+            Step(72,K::Q); Expect("clip=101"); Step(2); Expect("clip=0");
+            Step(1,K::Q); Expect("clip=102");
+            Step(77,K::Q); Expect("clip=103");
             Reset();
-            Step(1,K::MouseLeft); Expect("clip=101");
-            Step(1,K::MouseLeft); Step(1,K::MouseLeft);
+            Step(1,K::Q); Expect("clip=101");
+            Step(1,K::Q); Step(1,K::Q);
             Step(69); Expect("clip=101"); Step(2); Expect("clip=102");
             Step(76); Expect("clip=103");
             Step(120); Expect("clip=0");
-            Step(1,K::MouseLeft,1); Expect("clip=101");
+            Step(1,K::Q,1); Expect("clip=101");
             Step(73); Expect("clip=102");
             Step(76); Expect("clip=103");
             Step(68); Expect("clip=101");
             Step(1,K::MouseRight); Expect("clip=0");
             Step(90); Expect("clip=0");
-            Step(1,K::MouseLeft,-1);
+            Step(1,K::Q,-1);
             Step(1,K::B);
             Step(72,K::J); Step(41,K::J); Expect("| 101 ");
             Step(2); Expect("| 102 ");
@@ -333,11 +346,11 @@ inline int CheckHunter(int FxHz=0) {
             Step(1,K::B);
             auto* Attr=S->GetAttributeSet<UHunterAttributeSet>();
             Attr->SetSpirit(42); Attr->SetSpiritLevel(2); Attr->Loadout.ColorTime=33;
-            Step(3,K::MouseX1,1);
+            Step(3,K::W,1);
             Check(S->HasMatchingGameplayTag(ChargeSkill),"charge ability");
             auto* Next=CoreUObject::Cast<ATestCharacter>(W->SpawnActor(ATestCharacter::StaticClass()));
             Check(Next && PC->Possess(Next) && UAbilitySystemComponent::Find(Next)==S,"repossess");
-            P=Next; Step(1,K::MouseX1,-1); Expect("Graji"); Expect("charge=0");
+            P=Next; Step(1,K::W,-1); Expect("Graji"); Expect("charge=0");
             Check(!S->HasMatchingGameplayTag(ChargeSkill),"possession cancels charge");
             Check(Session.CapturePlayerState(*State),"capture");
             W->EndPlay();

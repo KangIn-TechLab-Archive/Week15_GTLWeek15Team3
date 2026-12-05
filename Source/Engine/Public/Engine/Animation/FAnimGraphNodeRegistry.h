@@ -44,7 +44,8 @@ namespace Engine {
         /**
          * @brief 피직스 에셋의 Content 기준 경로입니다.
          */
-        PhysicsAsset
+        PhysicsAsset,
+        String
     };
 
     /**

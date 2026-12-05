@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/ACharacter.h"
+#include "Engine/Animation/UAnimInstance.h"
 
 #include <memory>
 
@@ -14,6 +15,7 @@ namespace Asset {
 
 namespace Engine {
 
+    class UAbilitySystemComponent;
     class UBTTask_ActivateAbility;
     class UBTTask_MoveTo;
     class UBTTask_Strafe;
@@ -30,9 +32,12 @@ namespace Engine {
         void BeginPlay() override;
         void Tick(float DeltaTime) override;
         void ConstrainRootMotionTransform(FTransform& Transform) const override;
+        void OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent& Mesh) override;
         bool BlocksCameraCollision() const override { return false; }
 
     private:
+        friend class UAnimNotifyState_LockStumble;
+        void PlayHitReaction(Engine::UAbilitySystemComponent& AbilitySystem);
         void UpdateFacingTowardsTarget(float DeltaTime, float YawRate);
 
         UPROPERTY(Edit, Serialize, Category = "AI", Name = "InitialApproachDistance")
@@ -55,6 +60,11 @@ namespace Engine {
 
         float mNextDodgeCheckTime = 0.0f;
         bool mBehaviorPausedForDodge = false;
+        bool mDeathStarted = false;
+        bool mHitReactionRequested = false;
+        Int32 mStumbleLockCount = 0;
+        CoreUObject::TObjectRef<Engine::USceneComponent> mWeaponPivot;
+        Index_t mWeaponBoneIndex = InvalidIndex;
 
         std::unique_ptr<Asset::UBehaviorTree> mInitialTree;
         std::unique_ptr<Asset::UBTComposite_Selector> mCombatSelector;
@@ -64,6 +74,15 @@ namespace Engine {
         std::unique_ptr<Engine::UBTTask_Strafe> mInitialStrafe;
         std::unique_ptr<Engine::UBTTask_MoveTo> mInitialMoveTo;
         std::unique_ptr<Engine::UBTTask_ActivateAbility> mInitialAttack;
+    };
+
+    UCLASS()
+    class UAnimNotifyState_LockStumble : public UAnimNotifyState {
+        GENERATED_BODY()
+
+    public:
+        void NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double Duration) override;
+        void NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name) override;
     };
 
 }

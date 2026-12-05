@@ -205,7 +205,7 @@ void GA_HunterMove::ContinuePhase(int M) {
     if (M==1111) C.Turns=std::min(3,C.Turns+1);
     if (M!=1111) C.Whirlwind=false;
     P.GetCharacterMovement()->StopMovementImmediately();
-    if (C.Aim.LengthSquared() > .01f && !Dodge(M) && M != 152 && M != 153) {
+    if (C.Aim.LengthSquared() > .01f && (!Dodge(M) || M==1010) && M != 152 && M != 153) {
         auto T = P.GetActorTransform();
         T.mRotation = FQuat{FRotator{0, std::atan2(C.Aim.y,C.Aim.x)*57.2957795f, 0}};
         P.SetActorTransform(T);

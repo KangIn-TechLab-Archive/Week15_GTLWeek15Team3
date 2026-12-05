@@ -174,6 +174,8 @@ namespace {
             }
         } else if (Parameter.mType == Bool) {
             Property.mValue = Text == "true";
+        } else if (Parameter.mType == String) {
+            Property.mValue = Text;
         } else {
             Property.mValue = Text;
             Property.mCustomEditor = Parameter.mType == AnimSequence ? "AnimSequence" : Parameter.mType == BlendSpace ? "BlendSpace" : "PhysicsAsset";

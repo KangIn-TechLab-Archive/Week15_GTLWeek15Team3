@@ -11,6 +11,7 @@
 #include "Engine/Animation/FAnimNode_RigidBody.h"
 #include "Engine/Animation/FAnimNode_SequencePlayer.h"
 #include "Engine/Animation/FAnimNode_TwoWayBlend.h"
+#include "Engine/Animation/FAnimNode_ApplyAdditive.h"
 #include "Engine/Animation/FAnimNode_StateMachine.h"
 
 #include <algorithm>
@@ -53,12 +54,14 @@ namespace Engine {
             const Engine::FAnimGraphParameterInfo SequencePlayRate{"PlayRate", Engine::EAnimGraphParameterType::Float, "1", true, -3.0f, 3.0f};
             const Engine::FAnimGraphParameterInfo Loop{"Loop", Engine::EAnimGraphParameterType::Bool, "true"};
 
-            Types.push_back({"SequencePlayer", "Sequence Player", {}, {{"Sequence", Engine::EAnimGraphParameterType::AnimSequence}, SequencePlayRate, Loop}, [](const Engine::FAnimGraphNodeBuildContext& Context) {
+            Types.push_back({"SequencePlayer", "Sequence Player", {}, {{"Sequence", Engine::EAnimGraphParameterType::AnimSequence}, SequencePlayRate, Loop,
+                {"Use First Frame as Additive Reference", Engine::EAnimGraphParameterType::Bool, "false"}}, [](const Engine::FAnimGraphNodeBuildContext& Context) {
                 auto Node{std::make_unique<Engine::FAnimNode_SequencePlayer>()};
 
                 Node->mSequence = Context.mLoadSequence ? Context.mLoadSequence(Context.GetString("Sequence")) : nullptr;
                 Node->mPlayRate = Context.GetFloat("PlayRate");
                 Node->mLoop = Context.GetBool("Loop");
+                Node->mUseFirstFrameAsAdditiveReference = Context.GetBool("Use First Frame as Additive Reference");
 
                 return std::unique_ptr<Engine::FAnimNode_Base>{std::move(Node)};
             }});
@@ -68,6 +71,18 @@ namespace Engine {
 
                 Node->mAlpha = Context.GetFloat("Alpha");
 
+                return std::unique_ptr<Engine::FAnimNode_Base>{std::move(Node)};
+            }});
+
+            Types.push_back({"ApplyAdditive", "Apply Additive", {"Base", "Additive"}, {
+                {"Alpha", Engine::EAnimGraphParameterType::Float, "1", true, 0.0f, 1.0f},
+                {"Exclude Root Bone", Engine::EAnimGraphParameterType::Bool, "false"},
+                {"Branch Bone", Engine::EAnimGraphParameterType::String, ""}
+            }, [](const Engine::FAnimGraphNodeBuildContext& Context) {
+                auto Node = std::make_unique<Engine::FAnimNode_ApplyAdditive>();
+                Node->mAlpha = Context.GetFloat("Alpha");
+                Node->mExcludeRootBone = Context.GetBool("Exclude Root Bone");
+                Node->mBranchBoneName = Context.GetString("Branch Bone");
                 return std::unique_ptr<Engine::FAnimNode_Base>{std::move(Node)};
             }});
 

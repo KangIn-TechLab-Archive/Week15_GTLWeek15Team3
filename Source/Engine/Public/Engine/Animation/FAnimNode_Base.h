@@ -69,7 +69,8 @@ namespace Engine {
          * @brief 레퍼런스 포즈로 채운 컨텍스트를 만듭니다.
          * @param[in] AnimInstance 포즈를 계산하는 인스턴스입니다.
          */
-        explicit FPoseContext(Engine::UAnimInstance& AnimInstance);
+        explicit FPoseContext(Engine::UAnimInstance& AnimInstance, bool Additive = false);
+        bool IsAdditive() const { return mAdditive; }
 
     public:
 
@@ -92,6 +93,8 @@ namespace Engine {
         Core::TArray<FTransform> mPose{};
 
     private:
+
+        bool mAdditive = false;
 
         /**
          * @brief 포즈를 계산하는 인스턴스입니다.
