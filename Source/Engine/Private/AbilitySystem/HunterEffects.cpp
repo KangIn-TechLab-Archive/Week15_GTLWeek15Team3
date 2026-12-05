@@ -1,4 +1,5 @@
 #include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
 
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
@@ -21,6 +22,7 @@ namespace Engine {
         DEFINE_LOG_CATEGORY_STATIC(LogHunterCue, Log, All);
         DEFINE_GAMEPLAY_TAG(SpiritDelta, "Data.Hunter.Spirit");
         DEFINE_GAMEPLAY_TAG(SpiritLevelDelta, "Data.Hunter.SpiritLevel");
+        DEFINE_GAMEPLAY_TAG(FlaskHealing, "Data.Hunter.FlaskHealing");
         DEFINE_GAMEPLAY_TAG(SwingTag, "GameplayCue.Hunter.Swing");
         DEFINE_GAMEPLAY_TAG(SpiritSwingTag, "GameplayCue.Hunter.SpiritSwing");
         DEFINE_GAMEPLAY_TAG(SheatheTag, "GameplayCue.Hunter.Sheathe");
@@ -35,33 +37,104 @@ namespace Engine {
         if (Attribute == GetStaminaAttribute()) Value = std::clamp(Value, 0.f, GetMaxStamina());
         if (Attribute == GetSpiritAttribute()) Value = std::clamp(Value, 0.f, 100.f);
         if (Attribute == GetSpiritLevelAttribute()) Value = std::round(std::clamp(Value, 0.f, 3.f));
+        if (Attribute == GetMaxFlaskChargesAttribute()) Value = std::max(0.f, std::floor(Value));
+        if (Attribute == GetFlaskChargesAttribute()) Value = std::clamp(std::floor(Value), 0.f, GetMaxFlaskCharges());
     }
 
     void UHunterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) {
         PreAttributeBaseChange(Attribute, Value);
     }
 
+    void UHunterAttributeSet::PostAttributeChange(const FGameplayAttribute& Attribute, float, float Value) {
+        if (Attribute == GetMaxFlaskChargesAttribute() && GetFlaskCharges() > Value) {
+            SetFlaskCharges(Value);
+        }
+    }
+
     void UHunterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) {
+        if (Data.EvaluatedAttribute == GetHealthAttribute() &&
+            Data.EffectSpec.Def->IsA(GE_HunterRevive::StaticClass()) && GetHealth() > 0.f) {
+            const auto Handle = DeadHandle;
+            DeadHandle = {};
+            Data.Target.RemoveActiveGameplayEffect(Handle);
+            return;
+        }
         if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f) {
             UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
             return;
         }
-        auto* Pawn = CoreUObject::Cast<ATestCharacter>(Data.Target.GetAvatarActor());
+        ATestCharacter* Pawn = CoreUObject::Cast<ATestCharacter>(Data.Target.GetAvatarActor());
         // Consume before dispatching defense effects: their callbacks may deal damage too.
         const float Incoming = GetDamage();
         InitDamage(0.f);
-        if (Pawn && !Pawn->IsGrabbed() && Pawn->Stance() && Pawn->Stance()->TryDefend()) return;
+        // Other effects writing Damage may omit the common GE's application requirement.
+        if (ResolvingDamage || Data.Target.HasMatchingGameplayTag(TAG_State_Dead) ||
+            Data.Target.HasMatchingGameplayTag(TAG_Hunter_HitProtected)) return;
+        // Defense and health callbacks can submit another hit before protection starts.
+        ResolvingDamage = true;
+        if (Pawn && !Pawn->IsGrabbed() && Pawn->Stance() && Pawn->Stance()->TryDefend()) {
+            ResolvingDamage = false;
+            return;
+        }
         InitDamage(Incoming);
         const float Before = GetHealth();
         UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
-        if (Pawn && Data.Target.IsPlaying() && Data.Target.GetAvatarActor() == Pawn &&
-            !Pawn->IsGrabbed() && Pawn->Stance() && GetHealth() < Before) Pawn->Stance()->React();
+        if (Data.Target.IsPlaying() && GetHealth() < Before && GetHealth() > 0.f &&
+            !Data.Target.HasMatchingGameplayTag(TAG_State_Dead)) {
+            Data.Target.ApplyGameplayEffectSpecToSelf(
+                Data.Target.MakeOutgoingSpec(GE_HunterHitProtection::StaticClass()));
+            if (Data.Target.IsPlaying() && !Data.Target.HasMatchingGameplayTag(TAG_State_Dead) && (!Pawn || (Data.Target.GetAvatarActor() == Pawn && !Pawn->IsGrabbed()))) {
+                Data.Target.ApplyGameplayEffectSpecToSelf(
+                    Data.Target.MakeOutgoingSpec(GE_HunterHitStun::StaticClass()));
+            }
+        }
+        ResolvingDamage = false;
+    }
+
+    GE_HunterDead::GE_HunterDead() {
+        DurationPolicy = EGameplayEffectDurationType::Infinite;
+        ApplicationTagRequirements.IgnoreTags.AddTag(TAG_State_Dead);
+        GrantedTags.AddTag(TAG_State_Dead);
+    }
+
+    bool UHunterAttributeSet::ApplyDeathState(UAbilitySystemComponent& ASC) {
+        if (ASC.GetAttributeSet<UHunterAttributeSet>() != this || !ASC.IsPlaying()) return false;
+        if (ASC.HasMatchingGameplayTag(TAG_State_Dead)) return DeadHandle.IsValid();
+        DeadHandle = ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_HunterDead::StaticClass()));
+        return DeadHandle.IsValid();
+    }
+
+    GE_HunterRevive::GE_HunterRevive() {
+        DurationPolicy = EGameplayEffectDurationType::Instant;
+        ApplicationTagRequirements.RequireTags.AddTag(TAG_State_Dead);
+        Modifiers.push_back({UHunterAttributeSet::GetHealthAttribute(), EGameplayModOp::Override,
+                             FGameplayEffectMagnitude::SetByCaller(TAG_Data_MaxHealth)});
+    }
+
+    GE_HunterHitStun::GE_HunterHitStun() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(.45f);
+        GrantedTags.AddTag(TAG_Character_State_Stunned);
+    }
+
+    GE_HunterHitProtection::GE_HunterHitProtection() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(1.f);
+        GrantedTags.AddTag(TAG_Hunter_HitProtected);
     }
 
     GE_HunterEvadeCost::GE_HunterEvadeCost() {
         DurationPolicy = EGameplayEffectDurationType::Instant;
         Modifiers.push_back({UHunterAttributeSet::GetStaminaAttribute(), EGameplayModOp::AddBase,
                              FGameplayEffectMagnitude::Constant(-30.f)});
+    }
+
+    GE_HunterHealingFlask::GE_HunterHealingFlask() {
+        DurationPolicy = EGameplayEffectDurationType::Instant;
+        Modifiers.push_back({UHunterAttributeSet::GetFlaskChargesAttribute(), EGameplayModOp::AddBase,
+                             FGameplayEffectMagnitude::Constant(-1.f)});
+        Modifiers.push_back({UCharacterBaseAttributeSet::GetHealthAttribute(), EGameplayModOp::AddBase,
+                             FGameplayEffectMagnitude::SetByCaller(FlaskHealing)});
     }
 
     GE_HunterStaminaRegenDelay::GE_HunterStaminaRegenDelay() {
@@ -131,6 +204,32 @@ namespace Engine {
     }
 
     namespace HunterEffects {
+        bool TryRevive(UAbilitySystemComponent& ASC) {
+            const auto* Stats = ASC.GetAttributeSet<UHunterAttributeSet>();
+            if (!Stats || !Stats->DeathEffect().IsValid() || !ASC.IsPlaying() || !ASC.HasMatchingGameplayTag(TAG_State_Dead) ||
+                Stats->GetMaxHealth() <= 0.f) return false;
+            auto Spec = ASC.MakeOutgoingSpec(GE_HunterRevive::StaticClass());
+            Spec.SetSetByCallerMagnitude(TAG_Data_MaxHealth, Stats->GetMaxHealth());
+            bool Applied = false;
+            ASC.ApplyGameplayEffectSpecToSelf(Spec, &Applied);
+            return Applied && !ASC.HasMatchingGameplayTag(TAG_State_Dead);
+        }
+
+        bool TryUseHealingFlask(UAbilitySystemComponent& ASC) {
+            const auto* Stats = ASC.GetAttributeSet<UHunterAttributeSet>();
+            if (!Stats || !ASC.IsPlaying() || Stats->GetFlaskCharges() < 1.f || Stats->GetHealth() <= 0.f ||
+                Stats->GetHealth() >= Stats->GetMaxHealth() || ASC.HasMatchingGameplayTag(TAG_State_Dead) ||
+                ASC.HasMatchingGameplayTag(TAG_Character_State_Dead)) {
+                return false;
+            }
+            constexpr float HealingFraction = .30f;
+            auto Spec = ASC.MakeOutgoingSpec(GE_HunterHealingFlask::StaticClass());
+            Spec.SetSetByCallerMagnitude(FlaskHealing, Stats->GetMaxHealth() * HealingFraction);
+            bool Applied = false;
+            ASC.ApplyGameplayEffectSpecToSelf(Spec, &Applied);
+            return Applied;
+        }
+
         bool Init(UAbilitySystemComponent& ASC) {
             auto* Manager = ASC.GetWorld()->GetSubsystem<UGameplayCueManager>();
             if (!Manager) return false;

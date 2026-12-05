@@ -10,17 +10,20 @@ local function Publish()
     for _, Wraith in ipairs(Pool.Wraiths) do
         if Wraith.State == "Rising" or Wraith.State == "Alive" then Alive = Alive + 1 end
     end
-    local Open = #Pool.Graves > 0 or Encounter.PortalOpen == true
+    local Graves, ClearedGraves = #Pool.Graves, 0
     for _, Grave in ipairs(Pool.Graves) do
-        Open = Open and Grave.Cleared
+        if Grave.Cleared then ClearedGraves = ClearedGraves + 1 end
     end
+    local Open = ClearedGraves == Graves and (Graves > 0 or Encounter.PortalOpen == true)
     local Remaining, Score = #Pool.Wraiths - Alive, Pool.Kills * KillScore
-    if Remaining == Encounter.Remaining and Alive == Encounter.Alive and Pool.Kills == Encounter.Kills and Open == Encounter.PortalOpen then return end
+    if Remaining == Encounter.Remaining and Alive == Encounter.Alive and Pool.Kills == Encounter.Kills
+        and Open == Encounter.PortalOpen and Graves == Encounter.Graves and ClearedGraves == Encounter.ClearedGraves then return end
 
     local ScoreChanged, GateChanged = Score ~= Encounter.Score, Open ~= Encounter.PortalOpen
     -- 충돌 활성화나 UI 알림에서 곧바로 포탈 진입·추가 사망이 발생해도 완성된 집계를 읽도록 먼저 공개
     Encounter.Remaining, Encounter.Alive, Encounter.Kills = Remaining, Alive, Pool.Kills
     Encounter.Score, Encounter.PortalOpen = Score, Open
+    Encounter.Graves, Encounter.ClearedGraves = Graves, ClearedGraves
     if ScoreChanged then
         World.SetSessionValue("Ossuary.Score", tostring(Score))
         if World.OssuaryPortal and World.OssuaryPortal.Pending then

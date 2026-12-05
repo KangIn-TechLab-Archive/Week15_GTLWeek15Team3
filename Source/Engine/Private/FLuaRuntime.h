@@ -61,6 +61,7 @@ namespace Engine {
 
     private:
         friend class FLuaRuntime;
+        friend struct FLuaRuntimeAccess;
         friend struct FLuaGASSubscription;
         std::vector<std::weak_ptr<FLuaGASSubscription>> mGAS;
         void DisconnectGAS();
@@ -197,9 +198,7 @@ namespace Engine {
          * @note EndPlay 콜백은 호출하지 않습니다.
          */
         ~FLuaRuntime();
-#ifdef _DEBUG
-        static bool CheckGASBindings();
-#endif
+        friend struct FLuaRuntimeAccess;
 
     public:
         /**

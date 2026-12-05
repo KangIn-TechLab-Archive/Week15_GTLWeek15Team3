@@ -337,6 +337,7 @@ namespace Platform {
          * @brief 플랫폼 메시지 또는 게임 뷰포트에서 사용하는 공통 입력 상태입니다.
          */
         Core::FInput mInput{};
+        bool mGamepadNeedsRelease{true};
 
         /**
          * @brief 창의 커서 제한·숨김·원시 입력을 관리하는 소유 객체입니다.

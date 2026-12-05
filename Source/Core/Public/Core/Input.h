@@ -308,7 +308,12 @@ namespace Core {
         /**
          * @brief 쉼표 키입니다.
          */
-        Comma = 0xBC
+        Comma = 0xBC,
+
+        GamepadA = 0xC3,
+        GamepadB = 0xC4,
+        GamepadUp = 0xCB,
+        GamepadDown = 0xCC
     };
 
     /**

@@ -128,7 +128,11 @@ namespace {
                     Targets.push_back(CoreUObject::MakeObjectRef(Actor.get()));
         }
         bool Hit = false;
+        auto* Owner = Player.Stance();
+        if (!Owner) return false;
+        const auto Life = Owner->LifeSerial();
         for (auto Ref : Targets) {
+            if (Player.Stance()!=Owner || Owner->LifeSerial()!=Life) return false;
             auto* Target = Ref.Get();
             if (!Target || !Targetable(*Target) ||
                 std::any_of(Seen.begin(),Seen.end(),[Target](auto R){ return R.Get()==Target; })) continue;
@@ -156,6 +160,7 @@ namespace {
                 Spec.HitLocation = Point;
                 const float Before=Stats->GetHealth();
                 Source->ApplyGameplayEffectSpecToTarget(Spec,ASC,&Applied);
+                if (Player.Stance()!=Owner || Owner->LifeSerial()!=Life) return false;
                 if (Applied && Ref && Stats->GetHealth()>0 && Stats->GetHealth()<Before)
                     OnDamage(Ref,Point-Target->GetActorLocation(),Normal,Axis,Damage);
             }
@@ -219,6 +224,7 @@ bool GA_HunterMove::TryDefend(GA_HunterStance& C) {
     return true;
 }
 void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
+    const auto Life = C.LifeSerial();
     auto& Pose = C.Player->Hunter;
     FVector A0,B0,A1,B1;
     Pose.Blade(A0,B0);
@@ -233,10 +239,12 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
     auto& S = *C.Asc.Get();
     for (const auto& Key : Pose.Sequence()->GetNotifies()) {
         if (Key.mTime>From && Key.mTime<=To) HunterEffects::Cue(S,Key.mName,A1);
+        if (C.Active!=this || C.LifeSerial()!=Life) return;
     }
     const auto* Info = Attack(C.Move);
     if (!Info) return;
     for (int I=0; I<3; ++I) {
+        if (C.Active!=this || C.LifeSerial()!=Life) return;
         const auto& Span = Info->Hits[I];
         if (!Span.End || To*60 < Span.Begin || From*60 >= Span.End) continue;
         if (C.Visual && C.Move!=128) {
@@ -259,7 +267,7 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
                         Echo->AfterCuts.push_back({Ref,Offset,Normal,Axis,Damage*.20f});
                 }
             })) continue;
-        if (C.Active != this) return;
+        if (C.Active != this || C.LifeSerial()!=Life) return;
         if (!C.Landed) C.Active->FirstHit(C);
         C.Landed = true;
         C.Log("hit");
@@ -304,6 +312,7 @@ void GA_HunterMove::Advance(GA_HunterStance& C, float Dt) {
 
 // Bound to the confirmed victim, never to subsequent blade overlaps.
 void GA_HunterAfterCuts::Tick(GA_HunterStance& C, float Dt) {
+    const auto Life = C.LifeSerial();
     constexpr float Times[]{.20f,.32f,.44f};
     auto Pending = std::move(AfterCuts);
     AfterCuts.clear();
@@ -324,8 +333,9 @@ void GA_HunterAfterCuts::Tick(GA_HunterStance& C, float Dt) {
             Spec.HitLocation=Target->GetActorLocation()+Cut.Offset;
             bool Applied=false;
             C.Asc->ApplyGameplayEffectSpecToTarget(Spec,S,&Applied);
-            if (!IsActive()) return;
+            if (!IsActive() || C.LifeSerial()!=Life) return;
             if (Applied) C.Contact(Spec.HitLocation,Cut.Normal,Cut.Axis,Cut.Next);
+            if (!IsActive() || C.LifeSerial()!=Life) return;
         }
     }
     for (auto& Cut : Pending)

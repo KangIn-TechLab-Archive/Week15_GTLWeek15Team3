@@ -39,6 +39,13 @@ namespace Engine {
 		// 자신을 소유한 HUD에서 제거 요청
 		bool RemoveFromParent();
 
+		// 이름으로 위젯 트리(루트, 패널 자식, 버튼 콘텐츠)를 깊이 우선 탐색
+		Engine::UWidget* FindWidgetByName(const Core::FString& Name) const;
+
+		// 이 인스턴스를 만든 위젯 에셋 경로 (에셋에서 생성되지 않았으면 빈 문자열)
+		const Core::FString& GetSourceAssetPath() const;
+		void SetSourceAssetPath(const Core::FString& AssetPath);
+
 		bool IsConstructed() const;
 		bool IsInViewport() const;
 		void SetOwningHUD(Engine::AHUD* Hud);
@@ -55,6 +62,7 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::AHUD> mOwningHUD{};
 		bool mConstructed{};
 		bool mInViewport{};
+		Core::FString mSourceAssetPath{};
 	};
 
 }

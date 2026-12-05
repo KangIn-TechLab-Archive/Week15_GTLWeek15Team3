@@ -7,6 +7,7 @@
 #include "Engine/UI/UButton.h"
 #include "Engine/UI/UCanvasPanel.h"
 #include "Engine/UI/UImage.h"
+#include "Engine/UI/UListBox.h"
 #include "Engine/UI/UProgressBar.h"
 #include "Engine/UI/UTextBlock.h"
 #include "Engine/UI/UUserWidget.h"
@@ -57,7 +58,7 @@ namespace Engine {
 			if (!Archive.IsLoading() || Archive.HasField("Type")) {
 				Archive.Serialize("Type", TypeValue);
 
-				if (Archive.IsLoading() && TypeValue <= static_cast<Uint32>(Engine::EWidgetNodeType::Button)) {
+				if (Archive.IsLoading() && TypeValue <= static_cast<Uint32>(Engine::EWidgetNodeType::ListBox)) {
 					Node.mType = static_cast<Engine::EWidgetNodeType>(TypeValue);
 				}
 			}
@@ -131,6 +132,10 @@ namespace Engine {
 				Archive.Serialize("FontSize", Node.mFontSize);
 			}
 
+			if (!Archive.IsLoading() || Archive.HasField("Font")) {
+				Archive.Serialize("Font", Node.mFontName);
+			}
+
 			Uint32 HorizontalValue{static_cast<Uint32>(Node.mHorizontalAlignment)};
 
 			if (!Archive.IsLoading() || Archive.HasField("HorizontalAlignment")) {
@@ -154,6 +159,38 @@ namespace Engine {
 			if (!Archive.IsLoading() || Archive.HasField("TexturePath")) {
 				Archive.Serialize("TexturePath", Node.mTexturePath);
 			}
+
+			if (!Archive.IsLoading() || Archive.HasField("FillTexturePath")) {
+				Archive.Serialize("FillTexturePath", Node.mFillTexturePath);
+			}
+
+			if (!Archive.IsLoading() || Archive.HasField("LiquidWave")) {
+				Archive.Serialize("LiquidWave", Node.mLiquidWave);
+			}
+
+			if (!Archive.IsLoading() || Archive.HasField("WaveAmplitude")) {
+				Archive.Serialize("WaveAmplitude", Node.mWaveAmplitude);
+			}
+
+			if (!Archive.IsLoading() || Archive.HasField("ItemHeight")) {
+				Archive.Serialize("ItemHeight", Node.mItemHeight);
+			}
+
+			if (!Archive.IsLoading() || Archive.HasField("VisibleItems")) {
+				Archive.Serialize("VisibleItems", Node.mVisibleItemCount);
+			}
+
+			if (!Archive.IsLoading() || Archive.HasField("SelectedIndex")) {
+				Archive.Serialize("SelectedIndex", Node.mSelectedIndex);
+			}
+
+			if (!Archive.IsLoading() || Archive.HasField("WrapSelection")) {
+				Archive.Serialize("WrapSelection", Node.mWrapSelection);
+			}
+
+			SerializeVec2Field(Archive, "HighlightSize", Node.mHighlightSize);
+			SerializeVec2Field(Archive, "IndicatorSize", Node.mIndicatorSize);
+			SerializeVec4Field(Archive, "IndicatorColor", Node.mIndicatorColor);
 		}
 	}
 
@@ -331,6 +368,7 @@ namespace Engine {
 				std::unique_ptr<Engine::UTextBlock> Text{CoreUObject::NewObject<Engine::UTextBlock>()};
 				Text->SetText(Node.mText);
 				Text->SetFontSize(Node.mFontSize);
+				Text->SetFontName(Node.mFontName);
 				Text->SetColorAndOpacity(Node.mColor);
 				Text->SetHorizontalAlignment(Node.mHorizontalAlignment);
 				Text->SetVerticalAlignment(Node.mVerticalAlignment);
@@ -354,7 +392,21 @@ namespace Engine {
 				Bar->SetBorderThickness(Node.mBorderThickness);
 				Bar->SetFillType(Node.mFillType);
 				Bar->SetPercentImmediate(Node.mPercent);
+				Bar->SetLiquidWave(Node.mLiquidWave);
+				Bar->SetWaveAmplitude(Node.mWaveAmplitude);
 				Bar->SetSmoothInterpSpeed(10.0f);
+
+				if (Assets != nullptr) {
+					Core::FString TextureError{};
+
+					if (!Node.mTexturePath.empty()) {
+						Bar->SetBackgroundTexture(Assets->LoadTexture(Core::FilePath::FromUtf8(Node.mTexturePath), TextureError));
+					}
+
+					if (!Node.mFillTexturePath.empty()) {
+						Bar->SetFillTexture(Assets->LoadTexture(Core::FilePath::FromUtf8(Node.mFillTexturePath), TextureError));
+					}
+				}
 
 				if (FallbackBar == nullptr) {
 					FallbackBar = Bar.get();
@@ -374,12 +426,44 @@ namespace Engine {
 					Label->SetName(Node.mName + "_Label");
 					Label->SetText(Node.mText);
 					Label->SetFontSize(Node.mFontSize);
+					Label->SetFontName(Node.mFontName);
 					Label->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
 					Label->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
 					Button->SetContent(std::move(Label));
 				}
 
 				Created = std::move(Button);
+			} else if (Node.mType == Engine::EWidgetNodeType::ListBox) {
+				std::unique_ptr<Engine::UListBox> List{CoreUObject::NewObject<Engine::UListBox>()};
+				List->SetFontSize(Node.mFontSize);
+				List->SetFontName(Node.mFontName);
+				List->SetHorizontalAlignment(Node.mHorizontalAlignment);
+				List->SetItemColor(Node.mColor);
+				List->SetSelectedColor(Node.mFillColor);
+				List->SetEdgeColor(Node.mBorderColor);
+				List->SetHighlightColor(Node.mBackgroundColor);
+				List->SetHighlightSize(Node.mHighlightSize);
+				List->SetIndicatorColor(Node.mIndicatorColor);
+				List->SetIndicatorSize(Node.mIndicatorSize);
+				List->SetItemHeight(Node.mItemHeight);
+				List->SetVisibleItemCount(Node.mVisibleItemCount);
+				List->SetWrapSelection(Node.mWrapSelection);
+				List->SetSelectedIndex(Node.mSelectedIndex);
+				List->SetItemsFromString(Node.mText);
+
+				if (Assets != nullptr) {
+					Core::FString TextureError{};
+
+					if (!Node.mTexturePath.empty()) {
+						List->SetHighlightTexture(Assets->LoadTexture(Core::FilePath::FromUtf8(Node.mTexturePath), TextureError));
+					}
+
+					if (!Node.mFillTexturePath.empty()) {
+						List->SetIndicatorTexture(Assets->LoadTexture(Core::FilePath::FromUtf8(Node.mFillTexturePath), TextureError));
+					}
+				}
+
+				Created = std::move(List);
 			}
 
 			if (Created != nullptr) {

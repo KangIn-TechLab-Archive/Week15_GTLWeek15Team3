@@ -22,6 +22,10 @@ namespace Engine {
         bool Ready{}, Hammer{}, ParryOpen{}, CounterEmpowered{}, Landed{}, Whirlwind{};
         int Motion{}, ChargeStage{}, SpiritLevel{}, QuickSheath{};
         float Spirit{}, ColorSeconds{}, WireSeconds{}, ChargeSeconds{}, Stamina{}, MaxStamina{};
+        bool CanForesight{}, CanSheathe{}, DrawReady{}, CanHelmBreaker{}, ForesightHasGuard{};
+        bool HasSpiritSlashResource{};
+        bool ChargeQueued{}, CanChainMovingAttack{}, CanChainSlam{}, HasEvadeStamina{};
+        float WireDuration{};
     };
 
     // Delayed hits outlive the original motion, but never the avatar.
@@ -56,11 +60,11 @@ namespace Engine {
         bool Locked() const;
         FHunterView View() const;
         bool HammerEquipped() const { return Hammer; }
+        unsigned LifeSerial() const { return Life; }
         void Point(FVector WorldPoint, bool Select);
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
         void Tick(float Dt);
         bool TryDefend();
-        void React();
         void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0);
         UHunterVfx* Effects() const;
         struct FCueSnapshot {
@@ -111,7 +115,11 @@ namespace Engine {
         FActiveGameplayEffectHandle RegenEffect;
         void ClearRegen();
         void ClearDefense();
-        bool Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
+        void React();
+        void ClearHitEffects();
+        unsigned Life{};
+        CoreUObject::FDelegateHandle HitStunListener{}, DeathListener{};
+        bool Landed{}, Unfocused{}, ReceivedInput{};
         ECombatAction Buffered{};
         FVector Aim{};
         float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};

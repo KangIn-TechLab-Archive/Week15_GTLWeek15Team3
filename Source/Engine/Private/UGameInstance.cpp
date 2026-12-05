@@ -18,6 +18,7 @@ namespace Engine {
 			decltype(FGameplayEffectSpec::SetByCallerMagnitudes) Values;
 		};
 		float Health{}, MaxHealth{}, Spirit{}, SpiritLevel{}, Stamina{}, MaxStamina{};
+		float FlaskCharges{}, MaxFlaskCharges{};
 		FHunterLoadout Loadout;
 		bool Dead{}, CharacterDead{};
 		Core::TArray<FTimedEffect> TimedEffects;
@@ -34,6 +35,8 @@ namespace Engine {
 		Data->Stamina = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetStaminaAttribute());
 		Data->Spirit = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetSpiritAttribute());
 		Data->SpiritLevel = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetSpiritLevelAttribute());
+		Data->FlaskCharges = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetFlaskChargesAttribute());
+		Data->MaxFlaskCharges = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetMaxFlaskChargesAttribute());
 		Data->Dead = ASC->HasMatchingGameplayTag(TAG_State_Dead);
 		Data->CharacterDead = ASC->HasMatchingGameplayTag(TAG_Character_State_Dead);
 		const float Now = Source.GetWorld()->GetTimeSeconds();
@@ -69,8 +72,11 @@ namespace Engine {
 		Hunter->InitStamina(std::clamp(Data->Stamina, 0.f, Data->MaxStamina));
 		Hunter->InitSpirit(Data->Spirit);
 		Hunter->InitSpiritLevel(Data->SpiritLevel);
+		Hunter->InitMaxFlaskCharges(Data->MaxFlaskCharges);
+		Hunter->InitFlaskCharges(std::clamp(Data->FlaskCharges, 0.f, Data->MaxFlaskCharges));
 		Hunter->Loadout = Data->Loadout;
-		if (Data->Dead) ASC->AddLooseGameplayTag(TAG_State_Dead);
+		// Restore the state with a fresh handle, without replaying Event.Death.
+		if (Data->Dead && !Hunter->ApplyDeathState(*ASC)) return false;
 		if (Data->CharacterDead) ASC->AddLooseGameplayTag(TAG_Character_State_Dead);
 		const float Now = Target.GetWorld()->GetTimeSeconds();
 		for (const auto& Saved : Data->TimedEffects) {
