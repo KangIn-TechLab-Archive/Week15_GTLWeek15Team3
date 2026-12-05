@@ -478,11 +478,13 @@ namespace Asset {
          * @param RootBone 루트 모션 추출 대상 본 이름입니다.
          */
         void SerializeAnimSequence(Serialization::FMemoryArchive& Archive, Asset::FAnimDataModel& Model, bool& EnableRootMotion, Asset::ERootMotionRootLock& RootLock, bool& ForceRootLock, Core::FString& RootBone, Core::TArray<Asset::FAnimNotifyEvent>& Notifies) {
-            Uint32 Version{ 3 };
+            Uint32 Version = std::ranges::any_of(Notifies, [](const Asset::FAnimNotifyEvent& Notify) {
+                return Notify.mDuration > 0.0;
+            }) ? 4 : 3;
 
             Archive.Serialize("AnimSequenceVersion", Version);
 
-            if (Archive.HasError() || Version < 1 || Version > 3) {
+            if (Archive.HasError() || Version < 1 || Version > 4) {
                 Archive.SetError("Unsupported animation sequence version");
 
                 return;
@@ -575,7 +577,7 @@ namespace Asset {
 
             if (Version >= 3 && !Archive.HasError()) {
                 Uint32 NotifyCount{ static_cast<Uint32>(Notifies.size()) };
-                constexpr std::size_t MinimumNotifyBytes{ sizeof(Uint64) + sizeof(Uint32) };
+                const std::size_t MinimumNotifyBytes = (sizeof(Uint64) + sizeof(Uint32)) * (Version >= 4 ? 2 : 1);
 
                 if (Notifies.size() > std::numeric_limits<Uint32>::max() || !Archive.BeginArray("Notifies", NotifyCount) || (Archive.IsLoading() && NotifyCount > Archive.GetRemainingBytes() / MinimumNotifyBytes)) {
                     Archive.SetError("Invalid animation notify count");
@@ -596,6 +598,12 @@ namespace Asset {
                     Archive.Serialize("Time", TimeBits);
                     Archive.Serialize("Name", Notify.mName);
                     Notify.mTime = std::bit_cast<double>(TimeBits);
+                    if (Version >= 4) {
+                        Uint64 DurationBits = std::bit_cast<Uint64>(Notify.mDuration);
+                        Archive.Serialize("Duration", DurationBits);
+                        Archive.Serialize("StateClass", Notify.mStateClass);
+                        Notify.mDuration = std::bit_cast<double>(DurationBits);
+                    }
                 }
 
                 Archive.EndArray();

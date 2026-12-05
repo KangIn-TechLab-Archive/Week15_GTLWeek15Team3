@@ -17,6 +17,7 @@
 #include "Engine/AI/UBTTask_ActivateAbility.h"
 #include "Engine/AI/UBTTask_MoveTo.h"
 #include "Engine/AI/UBTTask_Strafe.h"
+#include "Engine/Animation/UAnimInstance.h"
 #include "Engine/Component/UBehaviorTreeComponent.h"
 #include "Engine/Component/UBlackboardComponent.h"
 #include "Engine/Component/UPathFollowingComponent.h"
@@ -47,9 +48,21 @@ namespace Engine {
         Engine::ACharacter::BeginPlay();
         mNextDodgeCheckTime = 0.0f;
         mBehaviorPausedForDodge = false;
+        mDeathStarted = false;
+        mWeaponPivot.Reset();
+        mWeaponBoneIndex = InvalidIndex;
 
         if (Engine::USkeletalMeshComponent* Mesh = GetMesh()) {
             Mesh->GetPrimaryComponentTick().AddPrerequisite(GetPrimaryActorTick());
+            for (const std::unique_ptr<Engine::UActorComponent>& Component : GetComponents()) {
+                if (Component->GetName() == "WeaponPivot") {
+                    mWeaponPivot = CoreUObject::MakeObjectRef(CoreUObject::Cast<Engine::USceneComponent>(Component.get()));
+                    break;
+                }
+            }
+            if (mWeaponPivot.Get() != nullptr) {
+                mWeaponBoneIndex = Mesh->GetBoneIndex("R_Blade");
+            }
         }
 
         if (Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>()) {
@@ -138,13 +151,35 @@ namespace Engine {
 
     void AEnemyCharacter::Tick(float DeltaTime) {
         Engine::ACharacter::Tick(DeltaTime);
-        if (mInitialTree == nullptr || !HasBegunPlay()) {
+        if (mDeathStarted || !HasBegunPlay()) {
             return;
         }
 
         Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
         Engine::UBehaviorTreeComponent* BehaviorTree = GetComponentByClass<Engine::UBehaviorTreeComponent>();
-        if (AbilitySystem == nullptr || BehaviorTree == nullptr || !AbilitySystem->IsPlaying()) {
+        if (AbilitySystem == nullptr || !AbilitySystem->IsPlaying()) {
+            return;
+        }
+
+        const Engine::UCharacterBaseAttributeSet* Attributes = AbilitySystem->GetAttributeSet<Engine::UCharacterBaseAttributeSet>();
+        if (Attributes != nullptr && Attributes->GetHealth() <= 0.0f) {
+            mDeathStarted = true;
+            if (!AbilitySystem->HasMatchingGameplayTag(TAG_State_Dead)) {
+                AbilitySystem->AddLooseGameplayTag(TAG_State_Dead);
+            }
+            if (BehaviorTree != nullptr) {
+                BehaviorTree->StopLogic();
+            }
+            AbilitySystem->CancelAbilities();
+            ConsumeMovementInputVector();
+            GetCharacterMovement()->StopMovementImmediately();
+            if (Engine::USkeletalMeshComponent* Mesh = GetMesh()) {
+                Mesh->SetAnimGraphBool("Dead", true);
+            }
+            return;
+        }
+
+        if (mInitialTree == nullptr || BehaviorTree == nullptr) {
             return;
         }
 
@@ -192,6 +227,19 @@ namespace Engine {
         }
     }
 
+    void AEnemyCharacter::OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent& Mesh) {
+        Engine::USceneComponent* Pivot = mWeaponPivot.Get();
+        FTransform BoneTransform;
+        if (Pivot == nullptr || &Mesh != GetMesh() || !Mesh.GetBoneWorldTransform(mWeaponBoneIndex, BoneTransform)) {
+            return;
+        }
+
+        FTransform PivotTransform = Pivot->GetTransform();
+        PivotTransform.mLocation = BoneTransform.mLocation;
+        PivotTransform.mRotation = BoneTransform.mRotation;
+        Pivot->SetTransform(PivotTransform);
+    }
+
     void AEnemyCharacter::ConstrainRootMotionTransform(FTransform& Transform) const {
         const Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
         if (AbilitySystem == nullptr) {
@@ -199,8 +247,22 @@ namespace Engine {
         }
 
         const bool Approaching = AbilitySystem->IsAbilityActive(TAG_Character_Ability_Approach);
-        if (!Approaching && !AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_WaterfowlDance)) {
-            return;
+        const bool WaterfowlDancing = AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_WaterfowlDance);
+        const FTransform ActorTransform = GetActorTransform();
+        const FVector Origin = ActorTransform.mLocation;
+        const FVector Move = Transform.mLocation - Origin;
+        if (!Approaching && !WaterfowlDancing) {
+            if (!AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_Melee)) {
+                return;
+            }
+
+            const Engine::USkeletalMeshComponent* Mesh = GetMesh();
+            const Engine::UAnimInstance* AnimInstance = Mesh != nullptr ? Mesh->GetAnimInstance() : nullptr;
+            const FVector Forward = ActorTransform.mRotation.ForwardVector();
+            if (AnimInstance == nullptr || !AnimInstance->GetBoolVariable("Attacking")
+                || Move.x * Forward.x + Move.y * Forward.y <= 0.0f) {
+                return;
+            }
         }
 
         const Engine::AActor* Target = GetWorld()->GetInputTarget();
@@ -208,7 +270,6 @@ namespace Engine {
             return;
         }
 
-        const FVector Origin = GetActorLocation();
         const FVector Offset = Target->GetActorLocation() - Origin;
         const FVector HorizontalOffset = FVector{Offset.x, Offset.y, 0.0f};
         const float Distance = HorizontalOffset.Length();
@@ -220,7 +281,7 @@ namespace Engine {
 
         const float StopDistance = Approaching ? 2.0f : 1.0f;
         const FVector Direction = HorizontalOffset / Distance;
-        const float Advance = (Transform.mLocation - Origin).Dot(Direction);
+        const float Advance = Move.Dot(Direction);
         const float AllowedAdvance = std::max(Distance - StopDistance, 0.0f);
         Transform.mLocation -= Direction * std::max(Advance - AllowedAdvance, 0.0f);
     }

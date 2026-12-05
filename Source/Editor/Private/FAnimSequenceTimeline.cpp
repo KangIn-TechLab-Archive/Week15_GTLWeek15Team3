@@ -10,6 +10,9 @@
 
 #include "Viewer/FAnimationViewerContent.h"
 #include "Asset/Animation/UAnimSequence.h"
+#include "Engine/Animation/UAnimInstance.h"
+#include "CoreUObject/Reflection/FReflectionRegistry.h"
+#include "CoreUObject/Reflection/UClass.h"
 
 #include <algorithm>
 #include <cmath>
@@ -293,6 +296,13 @@ bool FAnimSequenceTimeline::DrawNotifyTrack(Asset::UAnimSequence& Sequence, bool
         Int32 Frame{ Selected && mDraggingNotify ? DragFrame : static_cast<Int32>(std::round(Notify.mTime * Rate.AsDecimal())) };
         ImGui::PushID(Index);
 
+        if (Notify.mDuration > 0.0) {
+            const Int32 EndFrame = std::min(mEndFrame, Frame + static_cast<Int32>(std::ceil(Notify.mDuration * Rate.AsDecimal())));
+            if (EndFrame > Frame) {
+                ImGui::NeoDrawTimelineRect(Frame, EndFrame, Selected ? ImVec4{1.0f, 0.63f, 0.18f, 0.5f} : ImVec4{0.22f, 0.55f, 1.0f, 0.4f});
+            }
+        }
+
         if (Selected) {
             ImGui::PushNeoSequencerStyleColor(ImGuiNeoSequencerCol_Keyframe, IM_COL32(255, 190, 60, 255));
         }
@@ -320,7 +330,12 @@ bool FAnimSequenceTimeline::DrawNotifyTrack(Asset::UAnimSequence& Sequence, bool
             }
         }
 
-        ImGui::SetTooltip("%s", Notifies[HoveredNotify].mName.c_str());
+        const Asset::FAnimNotifyEvent& Hovered = Notifies[HoveredNotify];
+        if (Hovered.mDuration > 0.0) {
+            ImGui::SetTooltip("%s (%.3f s)", Hovered.mName.c_str(), Hovered.mDuration);
+        } else {
+            ImGui::SetTooltip("%s", Hovered.mName.c_str());
+        }
 
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !mDraggingNotify) {
             SelectNotify(Sequence, HoveredNotify);
@@ -337,7 +352,7 @@ bool FAnimSequenceTimeline::DrawNotifyTrack(Asset::UAnimSequence& Sequence, bool
 
         if (DragFrame != mNotifyDragStartFrame) {
             Asset::FAnimNotifyEvent Notify{ Notifies[mSelectedNotify] };
-            Notify.mTime = Rate.AsSeconds(static_cast<double>(DragFrame));
+            Notify.mTime = std::min(Rate.AsSeconds(static_cast<double>(DragFrame)), Sequence.GetPlayLength() - Notify.mDuration);
 
             return CommitNotify(Sequence, std::move(Notify), true, Error);
         }
@@ -356,6 +371,13 @@ bool FAnimSequenceTimeline::DrawNotifyControls(Asset::UAnimSequence& Sequence, d
     if (ImGui::Button("+ Notify")) {
         const double Frame{ std::clamp(std::floor(Position * Rate.AsDecimal() + 0.0001), 0.0, static_cast<double>(mEndFrame)) };
         Changed = CommitNotify(Sequence, { "Notify", Rate.AsSeconds(Frame) }, false, Error);
+    }
+
+    ImGui::SameLine();
+    if (ImGui::Button("+ Notify State") && Sequence.GetPlayLength() > 0.0) {
+        const double Duration = std::min(Rate.AsSeconds(5.0), Sequence.GetPlayLength());
+        const double Time = std::clamp(Rate.AsSeconds(std::floor(Position * Rate.AsDecimal())), 0.0, Sequence.GetPlayLength() - Duration);
+        Changed |= CommitNotify(Sequence, {"NotifyState", Time, Duration}, false, Error);
     }
 
     const auto& Notifies{ Sequence.GetNotifies() };
@@ -406,13 +428,41 @@ bool FAnimSequenceTimeline::DrawNotifyControls(Asset::UAnimSequence& Sequence, d
             ImGui::PopID();
 
             if (NameChanged && mNotifyName.find_first_not_of(" \t") != Core::FString::npos) {
-                Asset::FAnimNotifyEvent Notify{ mNotifyName, Notifies[mSelectedNotify].mTime };
+                Asset::FAnimNotifyEvent Notify = Notifies[mSelectedNotify];
+                Notify.mName = mNotifyName;
                 Changed |= CommitNotify(Sequence, std::move(Notify), true, Error);
             }
 
             if (NameFinished) {
                 SelectNotify(Sequence, mSelectedNotify);
             }
+        }
+    }
+
+    if (mSelectedNotify >= 0 && Sequence.GetNotifies()[mSelectedNotify].mDuration > 0.0) {
+        Asset::FAnimNotifyEvent Notify = Sequence.GetNotifies()[mSelectedNotify];
+        const double MaxDuration = Sequence.GetPlayLength() - Notify.mTime;
+        Int32 Frames = std::max(1, static_cast<Int32>(std::round(Notify.mDuration * Rate.AsDecimal())));
+        ImGui::SetNextItemWidth(135.0f);
+        if (ImGui::InputInt("Duration (frames)", &Frames)) {
+            Notify.mDuration = std::min(Rate.AsSeconds(static_cast<double>(std::max(1, Frames))), MaxDuration);
+            Changed |= CommitNotify(Sequence, Notify, true, Error);
+        }
+
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(190.0f);
+        if (ImGui::BeginCombo("State Class", Notify.mStateClass.empty() ? "Gameplay event" : Notify.mStateClass.c_str())) {
+            if (ImGui::Selectable("Gameplay event", Notify.mStateClass.empty())) {
+                Notify.mStateClass.clear();
+                Changed |= CommitNotify(Sequence, Notify, true, Error);
+            }
+            for (const CoreUObject::UClass* Class : CoreUObject::FReflectionRegistry::GetDerivedClasses(Engine::UAnimNotifyState::StaticClass())) {
+                if (Class->CanCreate() && ImGui::Selectable(Class->GetName().c_str(), Notify.mStateClass == Class->GetName())) {
+                    Notify.mStateClass = Class->GetName();
+                    Changed |= CommitNotify(Sequence, Notify, true, Error);
+                }
+            }
+            ImGui::EndCombo();
         }
     }
 

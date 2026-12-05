@@ -30,6 +30,7 @@ namespace Engine {
         void BeginPlay() override;
         void Tick(float DeltaTime) override;
         void ConstrainRootMotionTransform(FTransform& Transform) const override;
+        void OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent& Mesh) override;
         bool BlocksCameraCollision() const override { return false; }
 
     private:
@@ -55,6 +56,9 @@ namespace Engine {
 
         float mNextDodgeCheckTime = 0.0f;
         bool mBehaviorPausedForDodge = false;
+        bool mDeathStarted = false;
+        CoreUObject::TObjectRef<Engine::USceneComponent> mWeaponPivot;
+        Index_t mWeaponBoneIndex = InvalidIndex;
 
         std::unique_ptr<Asset::UBehaviorTree> mInitialTree;
         std::unique_ptr<Asset::UBTComposite_Selector> mCombatSelector;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/AbilitySystem/UGameplayAbility.h"
+#include "Engine/Animation/UAnimInstance.h"
 
 #include <array>
 
@@ -22,6 +23,8 @@ namespace Engine {
         void TickAttackFacing(float DeltaTime);
 
     private:
+        friend class UAnimNotifyState_MeleeHit;
+
         float GetTargetDistance() const;
         bool QueuePreparedAttack();
         bool PlayPreparedAttack();
@@ -34,12 +37,8 @@ namespace Engine {
         void OnBackstepEnd(const FGameplayEventData&);
 
         void OnAttackHit(const FGameplayEventData& EventData);
+        static bool TryHitPlayer(AActor& Avatar, UAbilitySystemComponent& Source);
 
-        Core::TArray<CoreUObject::TObjectRef<AActor>> FindMeleeTargets(float Range, float HalfAngleDegrees) const;
-
-    private:
-        float mRange = 2.5f;
-        float mHalfAngleDegrees = 60.0f;
         Int32 mPreparedAttackIndex = -1;
         float mPreparedMinimumDistance = 0.0f;
         float mPreparedApproachDistance = 0.0f;
@@ -61,6 +60,24 @@ namespace Engine {
         float mTrackSlashMinimumDistance = 18.0f;
         float mTrackSlash1MinimumDistance = 9.0f;
         float mDamageMultiplier;
+    };
+
+    UCLASS()
+    class UAnimNotifyState_MeleeHit : public UAnimNotifyState {
+        GENERATED_BODY()
+
+    public:
+        void NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double Duration) override;
+        void NotifyTick(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, float DeltaTime) override;
+        void NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name) override;
+
+    private:
+        static Engine::UGameplayAbility* FindAttack(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name);
+
+        CoreUObject::TObjectRef<Engine::UGameplayAbility> mAttack;
+        Uint64 mAttackSerial = 0;
+        Int32 mSwingNumber = 0;
+        bool mHitPlayer = false;
     };
 
 }

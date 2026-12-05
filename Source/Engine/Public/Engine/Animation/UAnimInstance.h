@@ -12,6 +12,7 @@
 #include "Core/Math/FTransform.h"
 #include "Core/Math/FVector.h"
 #include "CoreUObject/UObject.h"
+#include <memory>
 #include "UAnimInstance.generated.h"
 
 namespace Asset {
@@ -50,6 +51,16 @@ namespace Engine {
     struct FAnimNodeValue;
     struct FPoseLink;
     struct FAnimationUpdateContext;
+
+    UCLASS()
+    class UAnimNotifyState : public CoreUObject::UObject {
+        GENERATED_BODY()
+
+    public:
+        virtual void NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double Duration);
+        virtual void NotifyTick(Engine::USkeletalMeshComponent&, const Core::FString&, float) {}
+        virtual void NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name);
+    };
 
     /**
      * @brief 포즈 그래프 평가 중 방문한 노드, 부모 방문과 샘플별 가중치입니다.
@@ -372,6 +383,8 @@ namespace Engine {
          */
         Engine::FAnimNode_Base* mRootNode{};
 
+        void EndNotifyStates();
+
     private:
 
         /**
@@ -384,8 +397,9 @@ namespace Engine {
         friend struct FAnimNode_SequencePlayer;
         friend class USkeletalMeshComponent;
 
-        void QueueSequenceNotifies(const Asset::UAnimSequence& Sequence, double PreviousTime, double CurrentTime, double DeltaTime, bool Looping, bool PlaybackStarted);
+        void QueueSequenceNotifies(const Engine::FAnimNode_Base& Player, const Asset::UAnimSequence& Sequence, double PreviousTime, double CurrentTime, double DeltaTime, bool Looping, bool PlaybackStarted);
         Core::TArray<Core::FString> TakeAnimNotifies();
+        void DispatchNotifyStates(float DeltaSeconds);
 
     private:
 
@@ -456,6 +470,25 @@ namespace Engine {
          */
         Core::TMap<Engine::FAnimNode_Base*, bool> mUpdatedNodes{};
         Core::TArray<Core::FString> mAnimNotifies{};
+
+        struct FActiveNotifyState {
+            const Engine::FAnimNode_Base* Player = nullptr;
+            const Asset::UAnimSequence* Sequence = nullptr;
+            Index_t Index = 0;
+            std::shared_ptr<Engine::UAnimNotifyState> Instance;
+            Core::FString Name;
+            double Duration = 0.0;
+            bool Seen = false;
+        };
+
+        enum class ENotifyStatePhase { Begin, Tick, End };
+        struct FNotifyStateCall {
+            FActiveNotifyState State;
+            ENotifyStatePhase Phase;
+        };
+
+        Core::TArray<FActiveNotifyState> mActiveNotifyStates;
+        Core::TArray<FNotifyStateCall> mNotifyStateCalls;
     };
 
 }

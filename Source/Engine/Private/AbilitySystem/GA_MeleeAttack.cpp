@@ -1,5 +1,6 @@
 #include "Engine/AbilitySystem/GA_MeleeAttack.h"
 #include "Core/Log/Log.h"
+#include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/GA_Dodge.h"
 #include "Engine/AActor.h"
@@ -8,7 +9,8 @@
 #include "Engine/Animation/UAnimGraphInstance.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/UWorld.h"
-#include "Engine/ULevel.h"
+#include "Engine/Component/UBoxComponent.h"
+#include "PhysicsRuntime/FBodyInstance.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 
@@ -175,8 +177,10 @@ namespace Engine {
             }
         }
 
-        if (GetTargetDistance() < mPreparedMinimumDistance) {
-            MACAW_LOG(LogMeleeAttack, Log, "Attack cancelled: index={}, target inside minimum distance={}", mPreparedAttackIndex, mPreparedMinimumDistance);
+        const float Distance = GetTargetDistance();
+        if ((Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance)
+            && PrepareAttack(0.0f, true) <= 0.0f) {
+            MACAW_LOG(LogMeleeAttack, Log, "Attack cancelled: no attack in range at distance={}", Distance);
             mPreparedAttackIndex = -1;
             CancelAbility();
             return;
@@ -281,8 +285,14 @@ namespace Engine {
             return;
         }
 
+        if (std::abs(YawError - Turn) > AttackYawTolerance) {
+            FinishAttackChain();
+            return;
+        }
+
         const float Distance = HorizontalOffset.Length();
-        if (std::abs(YawError - Turn) > AttackYawTolerance || Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance) {
+        if ((Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance)
+            && PrepareAttack(0.0f, true, mChainAttackCount > 0) <= 0.0f) {
             FinishAttackChain();
             return;
         }
@@ -317,74 +327,93 @@ namespace Engine {
         }
     }
 
-    Core::TArray<CoreUObject::TObjectRef<AActor>> GA_MeleeAttack::FindMeleeTargets(float Range, float HalfAngleDegrees) const {
-#if 1
-        Core::TArray<CoreUObject::TObjectRef<AActor>> Targets;
-
-        const auto* Actor = GetAvatarActor();
-        if (!Actor || !Actor->GetWorld())
-        {
-            return Targets;
-        }
-
-        const FVector Origin = Actor->GetActorLocation();
-        const FVector Forward = Actor->GetActorTransform().mRotation.ForwardVector();
-        const float MinDot = std::cos(HalfAngleDegrees * std::numbers::pi_v<float> / 180.f);
-        for (const auto* Level : Actor->GetWorld()->GetActiveLevels()) {
-            if (!Level)
-            {
-                continue;
-            }
-
-            for (const auto& Other : Level->GetActors()) {
-                if (Other.get() == Actor || !UAbilitySystemComponent::Find(Other.get()))
-                {
-                    continue;
-                }
-
-                const FVector Delta = Other->GetActorLocation() - Origin;
-
-                const float Distance = Delta.Length();
-                if (Distance <= Range && Forward.Dot(Delta) >= MinDot * Distance) {
-                    Targets.push_back(CoreUObject::MakeObjectRef(Other.get()));
-                }
-            }
-        }
-
-        return Targets;
-#else
-        // TODO: Collision 체크로 교체 필요함
-#endif
+    void GA_MeleeAttack::OnAttackHit(const FGameplayEventData&) {
+        TryHitPlayer(*GetAvatarActor(), *GetAbilitySystemComponent());
     }
 
-    void GA_MeleeAttack::OnAttackHit(const FGameplayEventData& EventData)
-    {
-        auto* ASC = GetAbilitySystemComponent();
+    bool GA_MeleeAttack::TryHitPlayer(AActor& Avatar, UAbilitySystemComponent& Source) {
+        AActor* Player = Avatar.GetWorld()->GetInputTarget();
+        if (Player == nullptr || Player == &Avatar) {
+            return false;
+        }
 
-        const Uint64 Serial = GetActivationSerial();
-
-        const float Power = 10.f;
-        for (const auto& Ref : FindMeleeTargets(mRange, mHalfAngleDegrees)) {
-            auto* Target = Ref.Get();
-            auto* TargetASC = UAbilitySystemComponent::Find(Target);
-            if (!TargetASC || !TargetASC->IsPlaying())
-            {
-                continue;
+        const UBoxComponent* WeaponBox = nullptr;
+        for (const std::unique_ptr<UActorComponent>& Component : Avatar.GetComponents()) {
+            if (Component->GetName() == "WeaponOverlapBox") {
+                WeaponBox = CoreUObject::Cast<UBoxComponent>(Component.get());
+                break;
             }
-
-#if 0
-            auto Spec = MakeOutgoingGameplayEffectSpec(GE_Damage::StaticClass());
-			// Set the damage amount based on the ability's power and any other relevant factors
-            Spec.HitLocation = Target->GetActorLocation();
-            Spec.bHasHitLocation = true;
-
-            ASC->ApplyGameplayEffectSpecToTarget(Spec, TargetASC);
-#endif
         }
 
-        if (IsActive() && GetActivationSerial() == Serial && ASC->IsPlaying()) {
-            // SendGameplayEvent(TAG_Demo_Event_Attack_Resolved, {});
+        if (WeaponBox == nullptr) {
+            MACAW_LOG(LogMeleeAttack, Warning, "Hit notify received, but WeaponOverlapBox was not found.");
+            return false;
         }
+
+        Core::TArray<PhysicsRuntime::FBodyInstance*> Overlaps;
+        WeaponBox->ComponentOverlapMulti(Overlaps);
+
+        const bool HitPlayer = std::any_of(Overlaps.begin(), Overlaps.end(), [Player](const PhysicsRuntime::FBodyInstance* Body) {
+            const UPrimitiveComponent* Component = Body->GetOwnerComponent();
+            return Component != nullptr && Component->GetOwner() == Player;
+        });
+        if (!HitPlayer) {
+            return false;
+        }
+
+        UAbilitySystemComponent* TargetASC = UAbilitySystemComponent::Find(Player);
+        const UCharacterBaseAttributeSet* Attributes = TargetASC != nullptr ? TargetASC->GetAttributeSet<UCharacterBaseAttributeSet>() : nullptr;
+        if (TargetASC == nullptr || !TargetASC->IsPlaying() || Attributes == nullptr || Attributes->GetHealth() <= 0.0f) {
+            return false;
+        }
+
+        constexpr float Damage = 10.0f;
+        FGameplayEffectSpec Spec = Source.MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+        Spec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage);
+        bool Applied = false;
+        Source.ApplyGameplayEffectSpecToTarget(Spec, TargetASC, &Applied);
+        return Applied;
+    }
+
+    UGameplayAbility* UAnimNotifyState_MeleeHit::FindAttack(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name) {
+        UAbilitySystemComponent* ASC = UAbilitySystemComponent::Find(Mesh.GetOwner());
+        if (ASC == nullptr || !ASC->IsPlaying()) return nullptr;
+
+        FGameplayTag Tag = TAG_Character_Ability_Attack_Melee;
+        if (Name == "WaterfowlHitState") Tag = TAG_Character_Ability_Attack_WaterfowlDance;
+        if (Name == "QuickBackStepHitState") Tag = TAG_Character_Ability_Dodge;
+
+        const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecByTag(Tag);
+        UGameplayAbility* Attack = Spec != nullptr ? Spec->Instance.get() : nullptr;
+        if (Attack == nullptr || !Attack->IsActive()) return nullptr;
+
+        const GA_MeleeAttack* Melee = CoreUObject::Cast<GA_MeleeAttack>(Attack);
+        return Melee == nullptr || (!Melee->mWaitingForAim && Melee->mChainAttackCount > 0 && Melee->mComboDodgeEndedHandle == 0)
+            ? Attack : nullptr;
+    }
+
+    void UAnimNotifyState_MeleeHit::NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double) {
+        if (UGameplayAbility* Attack = FindAttack(Mesh, Name)) {
+            mAttack = CoreUObject::MakeObjectRef(Attack);
+            mAttackSerial = Attack->GetActivationSerial();
+            const GA_MeleeAttack* Melee = CoreUObject::Cast<GA_MeleeAttack>(Attack);
+            mSwingNumber = Melee != nullptr ? Melee->mChainAttackCount : 0;
+            mHitPlayer = GA_MeleeAttack::TryHitPlayer(*Attack->GetAvatarActor(), *Attack->GetAbilitySystemComponent());
+        }
+    }
+
+    void UAnimNotifyState_MeleeHit::NotifyTick(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, float) {
+        UGameplayAbility* Attack = mAttack.Get();
+        if (mHitPlayer || Attack == nullptr || Attack != FindAttack(Mesh, Name) || Attack->GetActivationSerial() != mAttackSerial) return;
+
+        const GA_MeleeAttack* Melee = CoreUObject::Cast<GA_MeleeAttack>(Attack);
+        if (Melee == nullptr || Melee->mChainAttackCount == mSwingNumber) {
+            mHitPlayer = GA_MeleeAttack::TryHitPlayer(*Attack->GetAvatarActor(), *Attack->GetAbilitySystemComponent());
+        }
+    }
+
+    void UAnimNotifyState_MeleeHit::NotifyEnd(Engine::USkeletalMeshComponent&, const Core::FString&) {
+        mAttack.Reset();
     }
 
     bool GA_MeleeAttack::HasReachedChainLimit() const {
@@ -469,6 +498,11 @@ namespace Engine {
     }
 
     void GA_MeleeAttack::FinishAttackChain() {
+        if (mChainAttackCount == 0) {
+            CancelAbility();
+            return;
+        }
+
         mRestUntil = GetAvatarActor()->GetWorld()->GetTimeSeconds() + mRestTime;
         MACAW_LOG(LogMeleeAttack, Log, "Melee rest started: seconds={}, attacks={}", mRestTime, mChainAttackCount);
         EndAbility();

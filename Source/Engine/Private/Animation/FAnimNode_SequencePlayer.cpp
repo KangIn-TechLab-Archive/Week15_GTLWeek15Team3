@@ -24,7 +24,7 @@ namespace Engine {
                 SetRootMotionDelta(Instance.ExtractSequenceRootMotion(*mSequence, PreviousTime, DeltaTime, mLoop));
 
                 if (DeltaTime != 0.0) {
-                    Instance.QueueSequenceNotifies(*mSequence, PreviousTime, mInternalTime, DeltaTime, mLoop, TakePlaybackStart());
+                    Instance.QueueSequenceNotifies(*this, *mSequence, PreviousTime, mInternalTime, DeltaTime, mLoop, TakePlaybackStart());
                 }
             }
         }

@@ -532,7 +532,14 @@ namespace PhysicsRuntime {
         Core::TArray<physx::PxShape*> Shapes(mActor->getNbShapes());
         mActor->getShapes(Shapes.data(), static_cast<physx::PxU32>(Shapes.size()));
 
-        const physx::PxTransform ActorPose{mActor->getGlobalPose()};
+        physx::PxTransform ActorPose = mActor->getGlobalPose();
+        const physx::PxRigidDynamic* Dynamic = GetPxRigidDynamic();
+        if (Dynamic != nullptr && Dynamic->getRigidBodyFlags().isSet(physx::PxRigidBodyFlag::eKINEMATIC)) {
+            physx::PxTransform TargetPose{physx::PxIdentity};
+            if (Dynamic->getKinematicTarget(TargetPose)) {
+                ActorPose = TargetPose;
+            }
+        }
         // 합친 응답이 Overlap인 강체만 터치로 받고, Block은 겹침이 아니라 막힘이므로 뺍니다.
         const PhysicsRuntime::FIgnoreBodyPredicate NoIgnore{};
         FResponseQueryFilter Callback{*this, physx::PxQueryHitType::eNONE, physx::PxQueryHitType::eTOUCH, NoIgnore};
