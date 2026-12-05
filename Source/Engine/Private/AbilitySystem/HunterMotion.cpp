@@ -39,7 +39,6 @@
 namespace Engine {
 using namespace HunterRules;
 namespace {
-    DEFINE_LOG_CATEGORY_STATIC(LogHunter, Log, All);
     FVector Up(float Height) { return {0, 0, Height}; }
     FVector Lerp(FVector A, FVector B, float T) { return A + (B - A) * T; }
 
@@ -192,7 +191,6 @@ namespace {
             if (!Head) Normal.z-=std::clamp(Normal.z,-Volume.HalfAxis,Volume.HalfAxis);
             if (Normal.LengthSquared()<1.e-8f) {
                 Normal=Player.GetActorLocation()-Point;
-                MACAW_LOG(LogHunter,Log,"contact normal fallback");
             }
             Normal=Normal.Normalized();
             const FVector Axis=B1-B0;
@@ -213,7 +211,6 @@ namespace {
                 if (Player.Stance()!=Owner || Owner->LifeSerial()!=Life) return false;
                 ReducedHealth=Applied && Ref && Stats->GetHealth()<Before;
             }
-            MACAW_LOG(LogHunter,Log,"blade contact part={} damageApplied={}",Part,Applied);
             if (Player.Stance()->HammerEquipped() && std::string_view(Part)=="head") {
                 FGameplayEventData Event;
                 Event.Instigator = CoreUObject::MakeObjectRef(static_cast<AActor*>(&Player));
@@ -259,7 +256,6 @@ void GA_HunterMove::ChargeTick(GA_HunterStance& C, float Dt) {
     const auto Head=(L+R)*.5f;
     if (C.Visual) C.Visual->ChargeGlow(Head,C.ChargeLevel());
     if (C.ChargeLevel()!=Before) {
-        C.Log("charge");
         HunterEffects::Cue(*C.Asc.Get(),"Hunter.Glint",C.Visual?Head:C.Player->GetActorLocation());
     }
 }
@@ -341,13 +337,12 @@ bool GA_HunterStance::TryMeleeParry(AActor& Attacker,const Core::FString& Compon
 bool GA_HunterMove::TryDefend(GA_HunterStance& C) {
     if (!C.Ready() || !C.Active || C.Blocked()) return false;
     if (Dodge(C.Move) && C.DefenseWindow.IsValid() && C.Asc->HasMatchingGameplayTag(EvadeOpen)
-        && C.Age*60 < EvadeFrames) { C.Log("evade"); return true; }
+        && C.Age*60 < EvadeFrames) { return true; }
     if (!C.ParryAvailable() || !C.Asc->RemoveActiveGameplayEffect(C.DefenseWindow)) return false;
     C.DefenseWindow={};
     C.CounterBoost=C.Asc->ApplyGameplayEffectSpecToSelf(C.Asc->MakeOutgoingSpec(GE_YadoCounterEmpowered::StaticClass()));
     OnCounter(C);
     PlayCounterCue(C);
-    C.Log("counter");
     return true;
 }
 namespace {
@@ -411,8 +406,6 @@ void GA_HunterMove::OnBladeEvent(const FGameplayEventData& E) {
             })) HunterEffects::Cue(*GetAbilitySystemComponent(),
                 "Hunter.Swing",P->GetActorLocation());
         }
-        HitBox()->SetShapeColor({1.f,.16f,.02f,1.f});
-        MACAW_LOG(LogHunter,Log,"Blade NotifyBegin id={}",BladeWindowId);
     } else if (E.HitWindowId==BladeWindowId) {
         if (E.EventTag==TAG_Character_Event_Attack_HitWindow_Tick) ++Windows.Ticks;
         if (E.EventTag==TAG_Character_Event_Attack_HitWindow_End) {
@@ -427,13 +420,9 @@ void GA_HunterMove::CloseHitWindow() {
     if (auto State=std::move(BladeState); State && P && P->GetMesh())
         State->NotifyEnd(*P->GetMesh(),"Hunter.HitWindow");
     // Also clean up if cancellation already disconnected GAS listeners.
-    if (BladeWindowId && P && HitBox())
-        HitBox()->SetShapeColor({0.f,.8f,1.f,1.f});
     BladeWindowId=0;
     if (OpenWindow<0) return;
     ++Windows.Ends;
-    MACAW_LOG(LogHunter,Log,"HitWindow End index={} ticks={} contacts={}",
-              OpenWindow,Windows.Ticks,Windows.Contacts);
     OpenWindow=Strike=-1;
     Victims.clear();
 }
@@ -467,7 +456,6 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
             Cuts->AfterCuts.push_back({Locked,{},Normal,{0,0,-1},DelayedHits,Damage(C,60.f),SampleAge});
             DelayedHits->Confirmed=true;
             ++Windows.Contacts;
-            C.Log("wire landing");
         }
     }
     int Index=0;
@@ -545,7 +533,6 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
         if (C.Active != this || C.LifeSerial()!=Life) return;
         if (!C.Landed) C.Active->FirstHit(C);
         C.Landed = true;
-        C.Log("hit");
     }
     if (Closing && C.Active==this && C.LifeSerial()==Life) CloseHitWindow();
 }

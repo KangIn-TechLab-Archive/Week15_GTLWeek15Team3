@@ -325,7 +325,6 @@ void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
     else HammerKeys.clear();
     BeginPhase(C,M);
     P.Hunter.Sample(0,false);
-    C.Log("begin");
 }
 
 void GA_HunterMove::BeginPhase(GA_HunterStance& C,int M) {

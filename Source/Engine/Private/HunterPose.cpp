@@ -136,8 +136,8 @@ namespace Engine {
 			auto* Raw=Box.get();
 			Raw->SetName("HunterBladeBox");
 			Raw->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
-			Raw->SetDrawOnlyIfSelected(false);
-			Raw->SetShapeColor({0.f,.8f,1.f,1.f});
+			Raw->SetDrawOnlyIfSelected(true);
+			Raw->SetHiddenInGame(true);
 			Raw->SetBoxExtent(Pawn->BladeHalfExtent);
 			if (!Character.AddComponent(std::move(Box)) || !Raw->SetAttachParent(mWeapon.Get())) return false;
 			const auto& R=Pawn->BladePitchYawRoll;
@@ -151,7 +151,7 @@ namespace Engine {
 			Foot->SetName("HunterKickBox");
 			Foot->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
 			Foot->SetDrawOnlyIfSelected(true);
-			Foot->SetShapeColor({0.f,.8f,1.f,1.f});
+			Foot->SetHiddenInGame(true);
 			Foot->SetBoxExtent({.665f,.60f,.30f});
 			if (!Character.AddComponent(std::move(Kick)) || !Foot->SetAttachParent(Character.GetRootComponent())) return false;
 			auto K=Character.GetActorTransform();
@@ -164,7 +164,7 @@ namespace Engine {
 			Head->SetName("HunterHammerBox");
 			Head->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
 			Head->SetDrawOnlyIfSelected(true);
-			Head->SetShapeColor({0.f,.8f,1.f,1.f});
+			Head->SetHiddenInGame(true);
 			if (!Character.AddComponent(std::move(Hammer)) || !Head->SetAttachParent(mWeapon.Get())) return false;
 			mHammerBox=Head;
 		}
@@ -293,7 +293,6 @@ namespace Engine {
 		else mBlendFrom.clear();
 		mMotion = Motion;
 		if (mHammerBox) {
-			mHammerBox->SetDrawOnlyIfSelected(!Hammer);
 			if (Hammer && mWeapon->GetStaticMesh()) {
 				auto* Pawn=CoreUObject::Cast<ATestCharacter>(mCharacter);
 				const auto& Bounds=mWeapon->GetStaticMesh()->GetBounds();
@@ -308,8 +307,6 @@ namespace Engine {
 			}
 		}
 		if (Motion==128) mKickTarget={};
-		if (mBladeBox) mBladeBox->SetDrawOnlyIfSelected(Hammer || Motion==128);
-		if (mKickBox) mKickBox->SetDrawOnlyIfSelected(Hammer || Motion!=128);
 		mSequence = Sequence;
 		mHammer = Hammer;
 		auto* Mesh = mCharacter->GetMesh();

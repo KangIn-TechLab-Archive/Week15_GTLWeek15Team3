@@ -136,7 +136,7 @@ void FHunterInput::Keyboard(GA_HunterStance& C, const Core::FInput& Input, FVect
                     ClickDirection = Direction;
                 } else C.Action(Bind.Action,ECombatEdge::Press,Direction);
             }
-            if (Bind.Action != A::Inspect && Bind.Action != A::QuickSheath && Bind.Action != A::Face) Consumed = true;
+            if (Bind.Action != A::QuickSheath && Bind.Action != A::Face) Consumed = true;
         } else if (Input.IsDown(Bind.Key, Route)) C.Action(Bind.Action,ECombatEdge::Hold,Direction);
         if (Input.WasReleased(Bind.Key, Route)) C.Action(Bind.Action,ECombatEdge::Release,Direction);
     }
@@ -145,7 +145,6 @@ void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input) {
     using K=Core::EKey;
     constexpr auto Route=Core::EInputRoute::Game;
     auto Press=[&](K Key){ return Input.WasPressed(Key,Route); };
-    if (Press(K::P)) C.Log("inspect");
     if (!C.Blocked() && Press(K::B)) { C.Action(A::Equip,ECombatEdge::Press,{}); return; }
     auto* Camera=C.Player->GetWorld()->GetActiveCamera();
     FVector2 Pixel{}, Size{};

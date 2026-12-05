@@ -4,11 +4,11 @@
 
 namespace Engine {
     class GA_HunterStance;
-    enum class ECombatAction { None, Equip, Evade, Counter, Special, Weapon, Primary, Secondary, QuickSheath, Inspect, Face, Fade, Kick };
+    enum class ECombatAction { None, Equip, Evade, Counter, Special, Weapon, Primary, Secondary, QuickSheath, Face = 10, Fade, Kick };
     enum class ECombatEdge { Press, Hold, Release, Cancel };
     struct FCombatBinding { ECombatAction Action; Core::EKey Key; };
     inline constexpr FCombatBinding CombatBindings[]{
-        {ECombatAction::QuickSheath, Core::EKey::O}, {ECombatAction::Inspect, Core::EKey::P},
+        {ECombatAction::QuickSheath, Core::EKey::O},
         {ECombatAction::Face, Core::EKey::T}, {ECombatAction::Kick, Core::EKey::Y},
         {ECombatAction::Equip, Core::EKey::B}, {ECombatAction::Evade, Core::EKey::I},
         {ECombatAction::Counter, Core::EKey::U}, {ECombatAction::Special, Core::EKey::L},

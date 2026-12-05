@@ -96,7 +96,6 @@ namespace Engine {
         void Interrupt();
         void Request(int Motion);
         int Resolve(ECombatAction Button) const;
-        void Log(const char* Reason) const;
         void Upgrade();
         bool FreeRoundslash(int Motion) const;
         void Finish(bool Cancelled);

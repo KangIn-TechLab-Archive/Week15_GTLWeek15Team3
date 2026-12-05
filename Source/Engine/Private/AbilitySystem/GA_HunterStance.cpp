@@ -110,7 +110,6 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
         if (Fx->Load()) Visual=CoreUObject::MakeObjectRef(Fx);
         else Owner.RemoveComponent(Fx);
     }
-    MACAW_LOG(LogHunter,Log,"Hunter masks ready={}",bool(Visual));
     auto Loadout=S->GetAttributeSet<UHunterAttributeSet>()->Loadout;
     Quick=Loadout.Quick;
     ColorTime=Loadout.ColorTime;
@@ -119,7 +118,6 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
         [this](const FGameplayTag&, Int32 Count) {
             if (!Ready() || Asc->HasMatchingGameplayTag(TAG_State_Dead)) return;
             if (Count > 0) React();
-            else Log("recover");
         });
     DeathListener = S->RegisterGameplayTagEvent(TAG_State_Dead).Add(
         [this](const FGameplayTag&, Int32 Count) {
@@ -134,7 +132,6 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
             }
         });
     if (S->HasMatchingGameplayTag(TAG_State_Dead) || S->HasMatchingGameplayTag(TAG_Character_State_Stunned)) React();
-    Log("equipped");
     return true;
 }
 bool GA_HunterStance::Ready() const { return Player && Asc.Get() && !Skills.empty(); }
@@ -151,7 +148,6 @@ void GA_HunterStance::Finish(bool Cancelled) {
         LastResult = std::format("{} {} / {}{}", Move, Countered() ? "COUNTER" : "FAIL",
             Landed ? "HIT" : "MISS", Move != 155 ? "" : Countered() ? " #63" : " #62");
     }
-    Log(Cancelled ? "cancel" : "end");
     if (Cancelled) { Following=RepeatBasic=Whirlwind=false; NextBasic=1101; QueuedSwings=0; }
     Active = nullptr;
     Move = Locomotion = 0;
@@ -214,10 +210,9 @@ void GA_HunterStance::Action(A Button, ECombatEdge Edge, FVector Direction) {
         return;
     }
     if (Edge != ECombatEdge::Press) return;
-    if (Button == A::Inspect) { Log("inspect"); return; }
     if (Blocked()) return;
-    if (Button == A::Face) { FaceOpponent(*Player,!Active || Move==152); Log("face"); return; }
-    if (Button == A::QuickSheath) { Quick = (Quick+1)%4; Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Quick=Quick; Log("quick"); return; }
+    if (Button == A::Face) { FaceOpponent(*Player,!Active || Move==152); return; }
+    if (Button == A::QuickSheath) { Quick = (Quick+1)%4; Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Quick=Quick; return; }
     Aim = Direction;
     if (Button == A::Equip) { Equip(!Hammer); return; }
     if (Button == A::Evade && !Dodge(Move)) {
@@ -274,15 +269,14 @@ void GA_HunterStance::Request(int M) {
     FGameplayEventData Request;
     Request.Variant = M;
     Request.Direction = Aim;
-    const auto Result = Asc->TryActivateAbility(Skill->second, &Request);
-    if (Result != EAbilityActivationResult::Success) Log(ToString(Result));
+    Asc->TryActivateAbility(Skill->second, &Request);
 }
 
 void GA_HunterStance::Equip(bool NewHammer) {
     if (NewHammer==Hammer) return;
     if (auto* Cuts=Echo(); Cuts && Cuts->IsActive()) Cuts->CancelAbility();
     Interrupt();
-    if (!Player->Hunter.Play(1,NewHammer)) { Log("missing equipment assets"); return; }
+    if (!Player->Hunter.Play(1,NewHammer)) { MACAW_LOG(LogHunter,Warning,"missing equipment assets"); return; }
     auto* PC=Player->GetWorld()->GetFirstPlayerController();
     auto* Boom=Player->GetCameraBoom();
     if (NewHammer) {
@@ -308,7 +302,6 @@ void GA_HunterStance::Equip(bool NewHammer) {
     LastResult.clear();
     if (Hammer) Asc->AddLooseGameplayTag(HammerEquippedTag);
     else Asc->RemoveLooseGameplayTag(HammerEquippedTag);
-    Log("equip");
 }
 
 int GA_HunterStance::ChargeLevel() const { return Move==Charging && Active ? static_cast<GA_GrajiCharge*>(Active)->Stage() : 0; }
@@ -327,7 +320,6 @@ void GA_HunterStance::Point(FVector WorldPoint, bool Select) {
     Buffered=A::None;
     if (Active && Move!=Charging && !Dodge(Move)) Interrupt();
     Following=true; Destination=WorldPoint; Repath=0;
-    Log("walk");
 }
 
 void GA_HunterStance::Follow(FVector Manual) {
@@ -469,11 +461,9 @@ void GA_HunterStance::React() {
     }
     Player->GetCharacterMovement()->StopMovementImmediately();
     if (GroundDeath && Player->Hunter.BeginGroundDeath()) {
-        Log("ground death");
         return;
     }
     if (!Dead || !Player->IsGrabbed()) Player->Hunter.Play(-1,Hammer);
-    Log("hurt");
 }
 UHunterVfx* GA_HunterStance::Effects() const { return Visual.Get(); }
 GA_HunterStance::FCueSnapshot GA_HunterStance::CueSnapshot() const {
@@ -556,7 +546,6 @@ void GA_HunterStance::Tick(float Dt) {
     if (!(Move==128 && HunterEffects::Level(S)==1) && ColorTime>0 && (ColorTime-=Dt)<=0) {
         HunterEffects::Change(S,0,-1);
         ColorTime = HunterEffects::Level(S)>0 ? LevelSeconds : 0.f;
-        Log("fade");
     }
     auto& Saved=S.GetAttributeSet<UHunterAttributeSet>()->Loadout;
     Saved.ColorTime=ColorTime;
@@ -604,10 +593,5 @@ Core::FString GA_HunterStance::Status() const {
     return std::format("Yado HP={:.0f} Spirit={:.0f} {} QS={} | {} {} | {}",
         S.GetAttributeSet<UHunterAttributeSet>()->GetHealth(),HunterEffects::Spirit(S),
         Colors[HunterEffects::Level(S)], Quick, Move, Hint, Result);
-}
-void GA_HunterStance::Log(const char* Reason) const {
-    auto Pos = Player->GetActorLocation();
-    MACAW_LOG(LogHunter,Log,"f={:.0f} {} move={} age={:.1f} counter={} hit={} strike={} xy=({:.3f},{:.3f}) {}",
-        Player->GetWorld()->GetTimeSeconds()*60,Reason,Move,Age*60,Countered(),Landed,Active ? Active->Strike : -1,Pos.x,Pos.y,Status());
 }
 }

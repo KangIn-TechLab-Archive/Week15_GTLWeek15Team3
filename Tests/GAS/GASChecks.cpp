@@ -582,7 +582,7 @@ namespace Engine {
                 Pawn->Stance()->Tick(Dt);
                 if (W.Begins && !W.Ends) {
                     auto* Box=Pawn->Hunter.BladeBox();
-                    GAS_CHECK(Box && Box->GetShapeColor().x==1);
+                    GAS_CHECK(Box && Box->IsHiddenInGame() && Box->ShouldDrawOnlyIfSelected());
                     FVector Base,Tip;
                     Pawn->Hunter.Blade(Base,Tip);
                     GAS_CHECK((Box->GetTransform().mLocation-(Base+Tip)*.5f).Length()<.02f);
@@ -630,7 +630,7 @@ namespace Engine {
             }
             std::printf("[GAS] motion=%d Hz=%d begin=%d ticks=%d end=%d contacts=%d\n",101+i,Hz,W.Begins,W.Ticks,W.Ends,W.Contacts);
             {
-                GAS_CHECK(Pawn->Hunter.BladeBox()->GetShapeColor().x==0);
+                GAS_CHECK(Pawn->Hunter.BladeBox()->IsHiddenInGame());
                 GAS_CHECK(!Hz || W.NotifyEnds==1);
             }
             GAS_CHECK(W.Begins==1 && W.Ticks>0 && W.Ends==1 && W.Contacts==2);
@@ -782,6 +782,7 @@ namespace Engine {
                 {1134,87,1,18,"Slam"},{1136,41,1,22,"Slam"},{1138,42,1,28,"Slam"},
                 {1140,123,3,74,"Slam"},{1101,65,1,0,"Basic"}
             };
+            GAS_CHECK(Pawn->Hunter.HammerBox()->IsHiddenInGame() && Pawn->Hunter.KickBox()->IsHiddenInGame());
             const auto Offset=Pawn->HammerOffset;
             const auto Armor=FGameplayTag::Find("State.Hunter.Graji.SuperArmor");
             GAS_CHECK(Armor.IsValid());
@@ -1340,7 +1341,7 @@ namespace Engine {
             } else Move->CancelAbility();
         }
         std::puts("[GAS] Basic PASS protected contacts, mixed lethal hit, two hits grant spirit once");
-        std::puts("[GAS] Blade box PASS state events, color, attachment, displaced box miss");
+        std::puts("[GAS] Blade box PASS state events, hidden box, attachment, displaced box miss");
         for(auto* T:Targets) World->DestroyActor(CoreUObject::MakeObjectRef(T));
         Pawn->SetActorTransform(Start);
         std::puts("[GAS] Sword Notify PASS 101-105, 30/60 Hz, long tick, cancel, evade accepted/low stamina/unplayable, two contacts and one miss");
