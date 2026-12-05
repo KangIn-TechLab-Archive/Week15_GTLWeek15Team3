@@ -131,10 +131,11 @@ namespace Engine {
 
     GE_HunterHealingFlask::GE_HunterHealingFlask() {
         DurationPolicy = EGameplayEffectDurationType::Instant;
-        Modifiers.push_back({UHunterAttributeSet::GetFlaskChargesAttribute(), EGameplayModOp::AddBase,
-                             FGameplayEffectMagnitude::Constant(-1.f)});
+        // A lethal hit from a charge-change listener must never be followed by healing.
         Modifiers.push_back({UCharacterBaseAttributeSet::GetHealthAttribute(), EGameplayModOp::AddBase,
                              FGameplayEffectMagnitude::SetByCaller(FlaskHealing)});
+        Modifiers.push_back({UHunterAttributeSet::GetFlaskChargesAttribute(), EGameplayModOp::AddBase,
+                             FGameplayEffectMagnitude::Constant(-1.f)});
     }
 
     GE_HunterStaminaRegenDelay::GE_HunterStaminaRegenDelay() {
@@ -216,8 +217,9 @@ namespace Engine {
         }
 
         bool TryUseHealingFlask(UAbilitySystemComponent& ASC) {
-            const auto* Stats = ASC.GetAttributeSet<UHunterAttributeSet>();
-            if (!Stats || !ASC.IsPlaying() || Stats->GetFlaskCharges() < 1.f || Stats->GetHealth() <= 0.f ||
+            auto* Stats = ASC.GetAttributeSet<UHunterAttributeSet>();
+            if (!Stats || Stats->UsingFlask || Stats->ResolvingDamage ||
+                !ASC.IsPlaying() || Stats->GetFlaskCharges() < 1.f || Stats->GetHealth() <= 0.f ||
                 Stats->GetHealth() >= Stats->GetMaxHealth() || ASC.HasMatchingGameplayTag(TAG_State_Dead) ||
                 ASC.HasMatchingGameplayTag(TAG_Character_State_Dead)) {
                 return false;
@@ -226,7 +228,9 @@ namespace Engine {
             auto Spec = ASC.MakeOutgoingSpec(GE_HunterHealingFlask::StaticClass());
             Spec.SetSetByCallerMagnitude(FlaskHealing, Stats->GetMaxHealth() * HealingFraction);
             bool Applied = false;
+            Stats->UsingFlask = true;
             ASC.ApplyGameplayEffectSpecToSelf(Spec, &Applied);
+            Stats->UsingFlask = false;
             return Applied;
         }
 
