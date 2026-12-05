@@ -22,6 +22,7 @@ namespace Engine {
 
 	public:
 		bool InitializeDefaultComponents() override;
+		bool BlocksCameraCollision() const override { return false; }
 
 		const Core::FString& GetPlayerStartTag() const;
 		bool SetPlayerStartTag(const Core::FString& Tag);

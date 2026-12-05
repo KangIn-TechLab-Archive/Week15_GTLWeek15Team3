@@ -8,6 +8,7 @@
 #include "HunterEffects.generated.h"
 
 namespace Engine {
+    namespace HunterEffects { bool TryUseHealingFlask(UAbilitySystemComponent& ASC); }
     UCLASS()
     class GE_HunterDead final : public UGameplayEffect {
         GENERATED_BODY()
@@ -104,6 +105,8 @@ namespace Engine {
         void PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) override;
         void PostAttributeChange(const FGameplayAttribute& Attribute, float Previous, float Value) override;
     private:
+        friend bool HunterEffects::TryUseHealingFlask(UAbilitySystemComponent& ASC);
+        bool UsingFlask = false;
         bool ResolvingDamage = false;
         FActiveGameplayEffectHandle DeadHandle;
         UPROPERTY(Transient)
