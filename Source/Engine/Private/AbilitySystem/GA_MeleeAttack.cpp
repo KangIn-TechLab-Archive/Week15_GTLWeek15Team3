@@ -5,11 +5,12 @@
 #include "Engine/AbilitySystem/GA_Dodge.h"
 #include "Engine/AActor.h"
 #include "Engine/ACharacter.h"
+#include "Engine/ATestCharacter.h"
 #include "Engine/Animation/FAnimNode_SequencePlayer.h"
 #include "Engine/Animation/UAnimGraphInstance.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/UWorld.h"
-#include "Engine/Component/UBoxComponent.h"
+#include "Engine/Component/UPrimitiveComponent.h"
 #include "PhysicsRuntime/FBodyInstance.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
@@ -25,6 +26,31 @@ namespace Engine {
     DEFINE_LOG_CATEGORY_STATIC(LogMeleeAttack, Log, All);
 
     namespace {
+        constexpr float AttackYawTolerance = 8.0f;
+        constexpr Int32 JumpDownwardSlashEnter = 12;
+        constexpr Int32 JumpDownwardSlashExit = 13;
+        constexpr Int32 GrabEnter = 15;
+        constexpr Int32 GrabExit = 16;
+
+        // Indexed by AttackIndex. Each row matches the direct transitions in AG_Malenia.
+        constexpr std::array<Int32, 3> ComboTargets[] = {
+            {2, 3, 8}, {0, 3, 9}, {0, 4, 8}, {0, 1, 2}, {2, 6, 9}, {0, 2, 7},
+            {1, 4, 9}, {0, 3, 10}, {0, 2, 3}, {0, 1, 4}, {0, 2, 3}, {0, 3, 10}, {JumpDownwardSlashExit, -1, -1}, {-1, -1, -1}, {0, 3, 10}, {-1, -1, -1}, {-1, -1, -1}
+        };
+        constexpr const char* AttackPlayerNames[] = {
+            "Attack_Swing", "LeftUpwardSlash", "SideSlash", "DownwardSlash", "LeftSpinningSlash",
+            "TrackSlash", "BackStepSlash", "TrackSlash_1", "RightSpinningSlash", "UpwardSlash", "MultiSlash_Short", "Pierce",
+            "JumpDownwardSlash_Enter", "JumpDownwardSlash_Exit", "TrackKick", "Grab_Enter", "Grab_Extit"
+        };
+        static_assert(std::size(ComboTargets) == std::size(AttackPlayerNames));
+
+        FAnimNode_SequencePlayer* FindAttackPlayer(AActor* Avatar, Int32 Index) {
+            ACharacter* Character = CoreUObject::Cast<ACharacter>(Avatar);
+            USkeletalMeshComponent* Mesh = Character != nullptr ? Character->GetMesh() : nullptr;
+            UAnimGraphInstance* Graph = Mesh != nullptr ? CoreUObject::Cast<UAnimGraphInstance>(Mesh->GetAnimInstance()) : nullptr;
+            return Graph != nullptr ? dynamic_cast<FAnimNode_SequencePlayer*>(Graph->FindAssetPlayer(AttackPlayerNames[Index])) : nullptr;
+        }
+
         FAnimNode_SequencePlayer* FindTurnInPlacePlayer(AActor* Avatar, Int32 Index) {
             constexpr const char* TurnNames[]{"TurnInPlaceLeft90", "TurnInPlaceRight90", "TurnInPlaceLeft180", "TurnInPlaceRight180"};
             ACharacter* Character = CoreUObject::Cast<ACharacter>(Avatar);
@@ -57,7 +83,7 @@ namespace Engine {
         return FVector{Offset.x, Offset.y, 0.0f}.Length();
     }
 
-    float GA_MeleeAttack::PrepareAttack(float DefaultApproachDistance, bool InRangeOnly, bool ExcludeLastAttack) {
+    float GA_MeleeAttack::PrepareAttack(float DefaultApproachDistance, bool InRangeOnly, bool ExcludeLastAttack, const std::array<Int32, 3>* ComboCandidates, bool IgnoreCooldown, float MinimumDistanceOverride) {
         enum class ETargetMovement {
             Neutral,
             Approaching,
@@ -85,6 +111,12 @@ namespace Engine {
             {3.9f, 3.4f, 6.0f, ETargetMovement::Strafing}, // RightSpinningSlash
             {2.1f, 1.5f, 4.0f, ETargetMovement::Approaching}, // UpwardSlash
             {8.2f, 7.0f, 9.0f, ETargetMovement::Retreating, 4.5f}, // MultiSlash_Short
+            {13.0f, 10.0f, 12.0f, ETargetMovement::Retreating, 3.0f}, // Pierce
+            {6.0f, 4.5f, 10.0f, ETargetMovement::Neutral}, // JumpDownwardSlash_Enter
+            {3.5f, 2.0f, 0.0f, ETargetMovement::Neutral}, // JumpDownwardSlash_Exit
+            {5.0f, 3.5f, 7.0f, ETargetMovement::Retreating}, // TrackKick
+            {8.5f, 6.0f, 15.0f, ETargetMovement::Retreating, 2.0f}, // GrabEnter
+            {0.0f, 0.0f, 0.0f, ETargetMovement::Neutral}, // GrabExit
         };
         static_assert(std::size(Attacks) == std::tuple_size_v<decltype(mAttackReadyTimes)>);
 
@@ -99,7 +131,7 @@ namespace Engine {
         }
 
         const float Now = World->GetTimeSeconds();
-        if (Now < mRestUntil) {
+        if (!IgnoreCooldown && Now < mRestUntil) {
             return 0.0f;
         }
 
@@ -126,8 +158,14 @@ namespace Engine {
         float BestScore = -std::numeric_limits<float>::infinity();
         Int32 BestAttackIndex = -1;
         for (Int32 Index = 0; Index < static_cast<Int32>(std::size(Attacks)); ++Index) {
+            if ((bTestGrabOnly && Index != GrabEnter)
+                || (ComboCandidates == nullptr && (Index == JumpDownwardSlashExit || Index == GrabExit))
+                || (ComboCandidates != nullptr && std::ranges::find(*ComboCandidates, Index) == ComboCandidates->end())) {
+                continue;
+            }
             const FAttackDefinition& Attack = Attacks[Index];
-            if (Now < mAttackReadyTimes[Index] || Distance < Attack.MinimumDistance || Attack.MinimumDistance > Attack.ApproachDistance) {
+            const float MinimumDistance = bTestGrabOnly ? 0.0f : (MinimumDistanceOverride >= 0.0f ? MinimumDistanceOverride : Attack.MinimumDistance);
+            if ((!bTestGrabOnly && !IgnoreCooldown && Now < mAttackReadyTimes[Index]) || Distance < MinimumDistance || MinimumDistance > Attack.ApproachDistance) {
                 continue;
             }
             if ((InRangeOnly && Distance > Attack.ApproachDistance) || (ExcludeLastAttack && Index == mLastAttackIndex)) {
@@ -154,7 +192,7 @@ namespace Engine {
 
         mPreparedAttackIndex = BestAttackIndex;
         const FAttackDefinition& Attack = Attacks[BestAttackIndex];
-        mPreparedMinimumDistance = Attack.MinimumDistance;
+        mPreparedMinimumDistance = bTestGrabOnly ? 0.0f : (MinimumDistanceOverride >= 0.0f ? MinimumDistanceOverride : Attack.MinimumDistance);
         mPreparedCooldown = Attack.Cooldown;
         mPreparedApproachDistance = Attack.ApproachDistance > 0.0f ? Attack.ApproachDistance : DefaultApproachDistance;
         return mPreparedApproachDistance;
@@ -168,6 +206,25 @@ namespace Engine {
         ActivationBlockedTags.AddTag(TAG_Character_State_Dead);
         ActivationBlockedTags.AddTag(TAG_State_Dead);
         BlockAbilitiesWithTag.AddTag(TAG_Character_Ability_Attack);
+    }
+
+    bool GA_MeleeAttack::TryActivateCounterAttack(bool Pursue) {
+        if (IsActive()) {
+            return false;
+        }
+
+        mPreparedAttackIndex = -1;
+        constexpr std::array<Int32, 3> PursuitAttacks = {7, -1, -1}; // TrackSlash_1
+        if (PrepareAttack(0.0f, true, false, Pursue ? &PursuitAttacks : nullptr, true, Pursue ? 2.0f : -1.0f) <= 0.0f) {
+            return false;
+        }
+
+        if (GetAbilitySystemComponent()->TryActivateAbility(GetSpecHandle()) == EAbilityActivationResult::Success && IsActive()) {
+            return true;
+        }
+
+        mPreparedAttackIndex = -1;
+        return false;
     }
 
     void GA_MeleeAttack::ActivateAbility(const FGameplayEventData*) {
@@ -197,11 +254,18 @@ namespace Engine {
         ListenForHitWindows(TAG_Character_Ability_Attack_Melee);
         ListenForGameplayEvent(TAG_Character_Event_Attack_Hit, &GA_MeleeAttack::OnAttackHit);
         ListenForGameplayEvent(TAG_Character_Event_Attack_End, &GA_MeleeAttack::OnAttackEnd);
+        ListenForGameplayEvent(TAG_Character_Event_Attack_CheckCombo, &GA_MeleeAttack::OnCheckCombo);
+        ListenForGameplayEvent(TAG_Character_Event_Grab_Check, &GA_MeleeAttack::OnGrabEvent);
+        ListenForGameplayEvent(TAG_Character_Event_Grab_Lift, &GA_MeleeAttack::OnGrabEvent);
+        ListenForGameplayEvent(TAG_Character_Event_Grab_Impact, &GA_MeleeAttack::OnGrabEvent);
+        ListenForGameplayEvent(TAG_Character_Event_Grab_Release, &GA_MeleeAttack::OnGrabEvent);
         ListenForGameplayEvent(TAG_Character_Event_TurnInPlace_End, &GA_MeleeAttack::OnTurnInPlaceEnd);
         ListenForGameplayEvent(TAG_Character_Event_Backstep_End, &GA_MeleeAttack::OnBackstepEnd);
 
         mChainAttackCount = 0;
         mUsedComboDodge = false;
+        mComboChecked = false;
+        mIgnoreOutgoingAttackNotifies = false;
         mChainStartTime = GetAvatarActor()->GetWorld()->GetTimeSeconds();
         if (!QueuePreparedAttack()) {
             CancelAbility();
@@ -222,6 +286,20 @@ namespace Engine {
     }
 
     void GA_MeleeAttack::TickAttackFacing(float DeltaTime) {
+        mIgnoreOutgoingAttackNotifies = false;
+        if (mLastAttackIndex == GrabExit) {
+            UpdateGrabbedTarget(DeltaTime);
+        }
+        if (mDelayedAttackIndex >= 0) {
+            FAnimNode_SequencePlayer* Player = FindAttackPlayer(GetAvatarActor(), mDelayedAttackIndex);
+            constexpr double DelayedWindupSeconds = 0.22;
+            if (Player == nullptr || Player->GetAccumulatedTime() >= DelayedWindupSeconds) {
+                if (Player != nullptr) {
+                    Player->mPlayRate = 1.0f;
+                }
+                mDelayedAttackIndex = -1;
+            }
+        }
         if (!mWaitingForAim || DeltaTime <= 0.0f) {
             return;
         }
@@ -236,7 +314,6 @@ namespace Engine {
         }
 
         constexpr float AttackYawRate = 300.0f;
-        constexpr float AttackYawTolerance = 8.0f;
         constexpr float MaxAimSeconds = 0.75f;
         FTransform Transform = Avatar->GetActorTransform();
         const FVector Offset = Target->GetActorLocation() - Transform.mLocation;
@@ -244,11 +321,20 @@ namespace Engine {
         const FRotator Facing = FRotator{Transform.mRotation};
         const float TargetYaw = HorizontalOffset.LengthSquared() > 0.0001f ? HorizontalOffset.Rotation().yaw : Facing.yaw;
         const float YawError = std::remainder(TargetYaw - Facing.yaw, 360.0f);
+        const float Distance = HorizontalOffset.Length();
+        constexpr float NearTurnDistance = 2.0f;
+        constexpr float FarTurnDistance = 8.0f;
+        constexpr float NearTurnPlayRate = 1.75f;
+        const float NearWeight = std::clamp((FarTurnDistance - Distance) / (FarTurnDistance - NearTurnDistance), 0.0f, 1.0f);
+        const float TurnPlayRate = std::lerp(1.0f, NearTurnPlayRate, NearWeight);
+
         if (mTurnInPlaceIndex >= 0) {
-            if (std::abs(YawError) <= AttackYawTolerance) {
-                if (FAnimNode_SequencePlayer* Player = FindTurnInPlacePlayer(Avatar, mTurnInPlaceIndex)) {
-                    Player->SetPaused(true);
-                }
+            const bool Aligned = std::abs(YawError) <= AttackYawTolerance;
+            if (FAnimNode_SequencePlayer* Player = FindTurnInPlacePlayer(Avatar, mTurnInPlaceIndex)) {
+                Player->mPlayRate = TurnPlayRate;
+                Player->SetPaused(Aligned);
+            }
+            if (Aligned) {
                 OnTurnInPlaceEnd({});
                 return;
             }
@@ -268,6 +354,7 @@ namespace Engine {
             const Int32 TurnIndex = Direction + (std::abs(YawError) >= 135.0f ? 2 : 0);
             FAnimNode_SequencePlayer* Player = FindTurnInPlacePlayer(Avatar, TurnIndex);
             if (Player != nullptr && SetAnimationStateInt("TurnInPlaceIndex", TurnIndex) && SetAnimationStateBool("TurningInPlace", true)) {
+                Player->mPlayRate = TurnPlayRate;
                 Player->SetPaused(false);
                 mTurnInPlaceIndex = TurnIndex;
                 mAimElapsed = 0.0f;
@@ -275,7 +362,7 @@ namespace Engine {
             }
         }
 
-        const float MaxTurn = AttackYawRate * DeltaTime;
+        const float MaxTurn = AttackYawRate * TurnPlayRate * DeltaTime;
         const float Turn = std::clamp(YawError, -MaxTurn, MaxTurn);
         if (std::abs(Turn) > 0.01f) {
             Transform.mRotation = FQuat{FRotator{Facing.pitch, Facing.yaw + Turn, Facing.roll}};
@@ -292,7 +379,6 @@ namespace Engine {
             return;
         }
 
-        const float Distance = HorizontalOffset.Length();
         if ((Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance)
             && PrepareAttack(0.0f, true, mChainAttackCount > 0) <= 0.0f) {
             FinishAttackChain();
@@ -314,6 +400,12 @@ namespace Engine {
             return false;
         }
 
+        if (FAnimNode_SequencePlayer* Player = FindAttackPlayer(GetAvatarActor(), AttackIndex)) {
+            Player->mPlayRate = 1.0f;
+            Player->SetPaused(false);
+        }
+        mDelayedAttackIndex = -1;
+        mComboChecked = AttackIndex == GrabEnter || AttackIndex == GrabExit;
         mAttackReadyTimes[AttackIndex] = GetAvatarActor()->GetWorld()->GetTimeSeconds() + mPreparedCooldown;
         mLastAttackIndex = AttackIndex;
         ++mChainAttackCount;
@@ -329,42 +421,167 @@ namespace Engine {
         }
     }
 
+    void UAnimNotifyState_Grab::NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double) {
+        if (GA_MeleeAttack::bTestGrabOnly) {
+            MACAW_LOG(LogMeleeAttack, Log, "Grab window started: component={}", mHitComponentName);
+        }
+        NotifyTick(Mesh, Name, 0.0f);
+    }
+
+    void UAnimNotifyState_Grab::NotifyTick(Engine::USkeletalMeshComponent& Mesh, const Core::FString&, float) {
+        FGameplayEventData Event;
+        Event.HitComponentName = mHitComponentName;
+        SendGameplayEventToActor(Mesh.GetOwner(), TAG_Character_Event_Grab_Check, std::move(Event));
+    }
+
+    void GA_MeleeAttack::OnGrabEvent(const FGameplayEventData& Event) {
+        AActor* Avatar = GetAvatarActor();
+        if (Event.EventTag == TAG_Character_Event_Grab_Check) {
+            if (mLastAttackIndex != GrabEnter || !CanProcessHitWindow()) {
+                return;
+            }
+
+            ATestCharacter* Target = CoreUObject::Cast<ATestCharacter>(FindOverlappingPlayer(Event.HitComponentName));
+            FAnimNode_SequencePlayer* Outgoing = FindAttackPlayer(Avatar, GrabEnter);
+            if (Target == nullptr || Outgoing == nullptr || FindAttackPlayer(Avatar, GrabExit) == nullptr) {
+                if (bTestGrabOnly && Target != nullptr) {
+                    MACAW_LOG(LogMeleeAttack, Warning, "Grab overlap succeeded but a grab animation player is missing.");
+                }
+                return;
+            }
+
+            const UAbilitySystemComponent* TargetASC = UAbilitySystemComponent::Find(Target);
+            if (TargetASC == nullptr || !TargetASC->IsPlaying()
+                || TargetASC->GetNumericAttribute(UCharacterBaseAttributeSet::GetHealthAttribute()) <= 0.0f) {
+                if (bTestGrabOnly) {
+                    MACAW_LOG(LogMeleeAttack, Log, "Grab overlap succeeded but the player has no active health.");
+                }
+                return;
+            }
+            if (!Target->BeginGrabbed()) {
+                if (bTestGrabOnly) {
+                    MACAW_LOG(LogMeleeAttack, Log, "Grab overlap succeeded but the player is already grabbed or recovering.");
+                }
+                return;
+            }
+
+            mGrabbedTarget = CoreUObject::MakeObjectRef(Target);
+            mPreparedAttackIndex = GrabExit;
+            mPreparedCooldown = 0.0f;
+            if (!PlayPreparedAttack()) {
+                CancelAbility();
+                return;
+            }
+            ClearHitWindows();
+            Outgoing->SetPaused(true);
+            mIgnoreOutgoingAttackNotifies = true;
+            return;
+        }
+
+        ATestCharacter* Target = mGrabbedTarget.Get();
+        if (mLastAttackIndex != GrabExit || Target == nullptr) {
+            return;
+        }
+        if (Event.EventTag == TAG_Character_Event_Grab_Lift) {
+            mGrabLifting = true;
+        } else if (Event.EventTag == TAG_Character_Event_Grab_Impact && !mGrabImpaled) {
+            mGrabImpaled = true;
+            UpdateGrabbedTarget(0.0f);
+            UAbilitySystemComponent& Source = *GetAbilitySystemComponent();
+            FGameplayEffectSpec Spec = Source.MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+            Spec.SetSetByCallerMagnitude(TAG_Data_Damage, 30.0f);
+            Source.ApplyGameplayEffectSpecToTarget(Spec, UAbilitySystemComponent::Find(Target));
+        } else if (Event.EventTag == TAG_Character_Event_Grab_Release) {
+            const FVector Forward = Avatar->GetActorTransform().mRotation.ForwardVector();
+            ReleaseGrabbedTarget(Forward * 30.0f + FVector{0.0f, 0.0f, -4.0f});
+        }
+    }
+
+    void GA_MeleeAttack::UpdateGrabbedTarget(float DeltaTime) {
+        ATestCharacter* Target = mGrabbedTarget.Get();
+        if (Target == nullptr || !Target->IsGrabbed()) {
+            return;
+        }
+
+        ACharacter* Avatar = CoreUObject::Cast<ACharacter>(GetAvatarActor());
+        const USkeletalMeshComponent* Mesh = Avatar->GetMesh();
+        FTransform Anchor;
+        if (!Mesh->GetBoneWorldTransform(Mesh->GetBoneIndex(mGrabImpaled ? "R_Blade" : "L_Hand"), Anchor)) {
+            return;
+        }
+
+        FVector Position = Anchor.mLocation - FVector{0.0f, 0.0f, 0.30f};
+        if (mGrabImpaled) {
+            Position += Anchor.mRotation.UpVector() * 2.17f;
+        } else if (mGrabLifting) {
+            FTransform Blade;
+            if (Mesh->GetBoneWorldTransform(Mesh->GetBoneIndex("R_Blade"), Blade)) {
+                constexpr float LiftDuration = 38.0f / 30.0f;
+                mGrabLiftTime += DeltaTime;
+                const float Alpha = std::clamp(mGrabLiftTime / LiftDuration, 0.0f, 1.0f);
+                Position = Position.Lerp(Blade.mLocation + Blade.mRotation.UpVector() * 2.17f - FVector{0.0f, 0.0f, 0.30f}, Alpha);
+                Position.z += 10.0f * 4.0f * Alpha * (1.0f - Alpha);
+            }
+        }
+
+        FTransform Transform = Target->GetActorTransform();
+        Transform.mLocation = mGrabImpaled ? Position : Transform.mLocation.Lerp(Position, std::clamp(DeltaTime * 18.0f, 0.0f, 1.0f));
+        Target->SetActorTransform(Transform);
+    }
+
+    void GA_MeleeAttack::ReleaseGrabbedTarget(const FVector& Velocity) {
+        if (ATestCharacter* Target = mGrabbedTarget.Get()) {
+            Target->EndGrabbed(Velocity);
+        }
+        mGrabbedTarget.Reset();
+        mGrabLiftTime = 0.0f;
+        mGrabLifting = false;
+        mGrabImpaled = false;
+    }
+
     void GA_MeleeAttack::OnAttackHit(const FGameplayEventData&) {
         TryHitPlayer();
     }
 
-    bool GA_WeaponAttack::TryHitPlayer() {
+    AActor* GA_WeaponAttack::FindOverlappingPlayer(const Core::FString& HitComponentName) const {
         AActor& Avatar = *GetAvatarActor();
-        UAbilitySystemComponent& Source = *GetAbilitySystemComponent();
         AActor* Player = Avatar.GetWorld()->GetInputTarget();
         if (Player == nullptr || Player == &Avatar) {
-            return false;
+            return nullptr;
         }
 
-        const UBoxComponent* WeaponBox = nullptr;
+        const Core::FString ComponentName = HitComponentName.empty() ? "WeaponOverlapBox" : HitComponentName;
+        const UPrimitiveComponent* HitComponent = nullptr;
         for (const std::unique_ptr<UActorComponent>& Component : Avatar.GetComponents()) {
-            if (Component->GetName() == "WeaponOverlapBox") {
-                WeaponBox = CoreUObject::Cast<UBoxComponent>(Component.get());
+            if (Component->GetName() == ComponentName) {
+                HitComponent = CoreUObject::Cast<UPrimitiveComponent>(Component.get());
                 break;
             }
         }
 
-        if (WeaponBox == nullptr) {
-            MACAW_LOG(LogMeleeAttack, Warning, "Hit notify received, but WeaponOverlapBox was not found.");
-            return false;
+        if (HitComponent == nullptr) {
+            MACAW_LOG(LogMeleeAttack, Warning, "Hit notify could not find collision component '{}'.", ComponentName);
+            return nullptr;
         }
 
         Core::TArray<PhysicsRuntime::FBodyInstance*> Overlaps;
-        WeaponBox->ComponentOverlapMulti(Overlaps);
+        HitComponent->ComponentOverlapMulti(Overlaps);
 
         const bool HitPlayer = std::any_of(Overlaps.begin(), Overlaps.end(), [Player](const PhysicsRuntime::FBodyInstance* Body) {
             const UPrimitiveComponent* Component = Body->GetOwnerComponent();
             return Component != nullptr && Component->GetOwner() == Player;
         });
-        if (!HitPlayer) {
-            return false;
+        if (GA_MeleeAttack::bTestGrabOnly) {
+            const FVector PlayerOffset = Player->GetActorLocation() - HitComponent->GetWorldMatrix().Origin();
+            MACAW_LOG(LogMeleeAttack, Log, "Grab overlap: component={}, bodies={}, player={}, player offset=({}, {}, {})",
+                ComponentName, Overlaps.size(), HitPlayer, PlayerOffset.x, PlayerOffset.y, PlayerOffset.z);
         }
+        return HitPlayer ? Player : nullptr;
+    }
 
+    bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName) {
+        AActor* Player = FindOverlappingPlayer(HitComponentName);
+        UAbilitySystemComponent& Source = *GetAbilitySystemComponent();
         UAbilitySystemComponent* TargetASC = UAbilitySystemComponent::Find(Player);
         const UCharacterBaseAttributeSet* Attributes = TargetASC != nullptr ? TargetASC->GetAttributeSet<UCharacterBaseAttributeSet>() : nullptr;
         if (TargetASC == nullptr || !TargetASC->IsPlaying() || Attributes == nullptr || Attributes->GetHealth() <= 0.0f) {
@@ -417,7 +634,7 @@ namespace Engine {
 
         // Applying the effect can end this ability or synchronously dispatch another event.
         Window->second = true;
-        if (!TryHitPlayer()) {
+        if (!TryHitPlayer(Event.HitComponentName)) {
             const auto Pending = mHitWindows.find(Event.HitWindowId);
             if (Pending != mHitWindows.end()) {
                 Pending->second = false;
@@ -435,6 +652,7 @@ namespace Engine {
         Payload.Instigator = CoreUObject::MakeObjectRef(Owner);
         Payload.SourceAbilityTag = mResolvedAbilityTag;
         Payload.HitWindowId = mHitWindowId;
+        Payload.HitComponentName = mHitComponentName;
         SendGameplayEventToActor(Owner, EventTag, Payload);
     }
 
@@ -494,7 +712,7 @@ namespace Engine {
         GetAbilitySystemComponent()->mOnAbilityEnded.Remove(mComboDodgeEndedHandle);
         mComboDodgeEndedHandle = 0;
         if (IsActive() && GetAbilitySystemComponent()->IsPlaying()
-            && !Cancelled && !HasReachedChainLimit() && PrepareAttack(0.0f, true, true) > 0.0f && QueuePreparedAttack()) {
+            && !Cancelled && !HasReachedChainLimit() && PrepareAttack(0.0f, true, true, nullptr, true) > 0.0f && QueuePreparedAttack()) {
             return;
         }
 
@@ -505,6 +723,13 @@ namespace Engine {
 
     void GA_MeleeAttack::OnEndAbility(bool Cancelled) {
         GA_WeaponAttack::OnEndAbility(Cancelled);
+        ReleaseGrabbedTarget(FVector{});
+        if (mDelayedAttackIndex >= 0) {
+            if (FAnimNode_SequencePlayer* Player = FindAttackPlayer(GetAvatarActor(), mDelayedAttackIndex)) {
+                Player->mPlayRate = 1.0f;
+            }
+            mDelayedAttackIndex = -1;
+        }
         mWaitingForAim = false;
         mTurnInPlaceIndex = -1;
         mPreparedAttackIndex = -1;
@@ -514,11 +739,75 @@ namespace Engine {
         }
     }
 
+    void GA_MeleeAttack::OnCheckCombo(const FGameplayEventData&) {
+        if (mComboChecked || mIgnoreOutgoingAttackNotifies || !CanProcessHitWindow() || mLastAttackIndex < 0) {
+            return;
+        }
+        mComboChecked = true;
+
+        const bool JumpFollowUp = mLastAttackIndex == JumpDownwardSlashEnter;
+        FAnimNode_SequencePlayer* Outgoing = FindAttackPlayer(GetAvatarActor(), mLastAttackIndex);
+        if (Outgoing == nullptr) {
+            return;
+        }
+
+        static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
+        if (JumpFollowUp) {
+            mPreparedAttackIndex = JumpDownwardSlashExit;
+            mPreparedCooldown = 0.0f;
+        } else {
+            const Engine::AActor* Avatar = GetAvatarActor();
+            const Engine::AActor* Target = Avatar->GetWorld()->GetInputTarget();
+            if (Target == nullptr || Target == Avatar || HasReachedChainLimit()) {
+                return;
+            }
+
+            const FTransform Transform = Avatar->GetActorTransform();
+            const FVector Offset = Target->GetActorLocation() - Transform.mLocation;
+            const FVector HorizontalOffset = FVector{Offset.x, Offset.y, 0.0f};
+            const FRotator Facing = FRotator{Transform.mRotation};
+            const float TargetYaw = HorizontalOffset.LengthSquared() > 0.0001f ? HorizontalOffset.Rotation().yaw : Facing.yaw;
+            const float YawError = std::remainder(TargetYaw - Facing.yaw, 360.0f);
+            if (std::abs(YawError) > AttackYawTolerance) {
+                return;
+            }
+
+            mPreparedAttackIndex = -1;
+            if (PrepareAttack(0.0f, true, true, &ComboTargets[mLastAttackIndex]) <= 0.0f) {
+                return;
+            }
+
+            constexpr double ComboChance = 0.60;
+            std::bernoulli_distribution ShouldCombo{ComboChance};
+            if (!ShouldCombo(Random)) {
+                mPreparedAttackIndex = -1;
+                return;
+            }
+        }
+
+        if (PlayPreparedAttack()) {
+            ClearHitWindows();
+            Outgoing->SetPaused(true);
+            std::bernoulli_distribution DelayFollowUp{0.40};
+            mComboChecked = JumpFollowUp;
+            if (!JumpFollowUp && DelayFollowUp(Random)) {
+                if (FAnimNode_SequencePlayer* Incoming = FindAttackPlayer(GetAvatarActor(), mLastAttackIndex)) {
+                    Incoming->mPlayRate = 0.70f;
+                    mDelayedAttackIndex = mLastAttackIndex;
+                }
+            }
+            mIgnoreOutgoingAttackNotifies = true;
+        }
+    }
+
     void GA_MeleeAttack::OnAttackEnd(const FGameplayEventData&) {
+        if (mIgnoreOutgoingAttackNotifies) {
+            return;
+        }
         ClearHitWindows();
         MACAW_LOG(LogMeleeAttack, Log, "Melee attack end notify received: serial={}", GetActivationSerial());
         const bool ReachedLimit = HasReachedChainLimit();
-        if (!ReachedLimit && PrepareAttack(0.0f, true, true) > 0.0f) {
+        if (!mComboChecked && !ReachedLimit && PrepareAttack(0.0f, true, true) > 0.0f) {
             if (TryComboDodge() || QueuePreparedAttack()) {
                 return;
             }
@@ -526,7 +815,7 @@ namespace Engine {
 
         SetAnimationStateBool("Attacking", false);
         constexpr float BackstepDistance = 1.8f;
-        if (ReachedLimit && GetTargetDistance() <= BackstepDistance && SetAnimationStateBool("Backstepping", true)) {
+        if (!bTestGrabOnly && ReachedLimit && GetTargetDistance() <= BackstepDistance && SetAnimationStateBool("Backstepping", true)) {
             return;
         }
         FinishAttackChain();

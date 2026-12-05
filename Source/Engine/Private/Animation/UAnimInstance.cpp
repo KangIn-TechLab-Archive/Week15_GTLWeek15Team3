@@ -189,6 +189,7 @@ namespace Engine {
                     Object.release();
                     State->SetOuter(mOwner);
                     State->mSourceAbilityTag = Notify.mSourceAbilityTag;
+                    State->mHitComponentName = Notify.mHitComponentName;
                     mActiveNotifyStates.push_back({&Player, &Sequence, Index, std::shared_ptr<Engine::UAnimNotifyState>(State), Notify.mName, Notify.mDuration, true});
                     Active = std::prev(mActiveNotifyStates.end());
                     mNotifyStateCalls.push_back({*Active, ENotifyStatePhase::Begin});

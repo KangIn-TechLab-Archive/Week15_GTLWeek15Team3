@@ -63,6 +63,7 @@ namespace Engine {
 
     protected:
         Core::FString mSourceAbilityTag;
+        Core::FString mHitComponentName;
 
     private:
         friend class UAnimInstance;

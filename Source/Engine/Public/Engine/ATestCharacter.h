@@ -20,7 +20,14 @@ namespace Engine {
 		FHunterPose Hunter;
 		FHunterInput HunterInput;
 		GA_HunterStance* Stance() const;
+		bool BeginGrabbed();
+		void EndGrabbed(const FVector& ReleaseVelocity);
+		bool IsGrabbed() const { return mGrabbed; }
 	private:
+		bool mGrabbed = false;
+		bool mRecoveringFromGrab = false;
+		bool mGrabRootMotion = false;
+		PhysicsRuntime::ECollisionEnabled mGrabCapsuleCollision = PhysicsRuntime::ECollisionEnabled::QueryAndPhysics;
 		void BindHunter();
 		void UnbindHunter();
 		CoreUObject::TObjectRef<UAbilitySystemComponent> mHunterASC;

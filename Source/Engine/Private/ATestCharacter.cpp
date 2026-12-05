@@ -203,13 +203,59 @@ namespace Engine {
 
 		UpdateAnimationParameters();
 		Hunter.TickPreview(DeltaTime);
-		if (auto* Ability = Stance()) Ability->Tick(DeltaTime);
+		if (mRecoveringFromGrab && GetCharacterMovement()->IsMovingOnGround()) {
+			mRecoveringFromGrab = false;
+		}
+		if (!mGrabbed && !mRecoveringFromGrab) {
+			if (GA_HunterStance* Ability = Stance()) Ability->Tick(DeltaTime);
+		}
+	}
+
+	bool ATestCharacter::BeginGrabbed() {
+		if (mGrabbed || mRecoveringFromGrab) {
+			return false;
+		}
+
+		mGrabbed = true;
+		if (GA_HunterStance* Ability = Stance()) {
+			Ability->React();
+		}
+		StopJumping();
+		ConsumeMovementInputVector();
+		GetCharacterMovement()->StopMovementImmediately();
+		GetCharacterMovement()->SetMovementMode(EMovementMode::None);
+		mGrabCapsuleCollision = GetCapsuleComponent()->GetCollisionEnabled();
+		GetCapsuleComponent()->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
+		mGrabRootMotion = GetMesh()->IsRootMotionAppliedToActor();
+		GetMesh()->SetApplyRootMotionToActor(false);
+		return true;
+	}
+
+	void ATestCharacter::EndGrabbed(const FVector& ReleaseVelocity) {
+		if (!mGrabbed) {
+			return;
+		}
+		mGrabbed = false;
+		mRecoveringFromGrab = true;
+		GetCapsuleComponent()->SetCollisionEnabled(mGrabCapsuleCollision);
+		GetMesh()->SetApplyRootMotionToActor(mGrabRootMotion);
+		GetCharacterMovement()->SetMovementMode(EMovementMode::Falling);
+		GetCharacterMovement()->SetVelocity(ReleaseVelocity);
 	}
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
 		if (Input.WasPressed(Core::EKey::R, Core::EInputRoute::Game)) {
 			if (auto* ASC = UAbilitySystemComponent::Find(this)) HunterEffects::TryUseHealingFlask(*ASC);
+		}
+
+		if (mGrabbed || mRecoveringFromGrab) {
+			if (Engine::USpringArmComponent* Boom = GetCameraBoom()) {
+				const FVector2 MouseDelta = Input.GetMouseDelta(Core::EInputRoute::Game);
+				Boom->AddControlYawInput(MouseDelta.x * mLookSensitivity);
+				Boom->AddControlPitchInput(-MouseDelta.y * mLookSensitivity);
+			}
+			return;
 		}
 
 		if (auto* ASC = UAbilitySystemComponent::Find(this); ASC && !(Stance() && Stance()->Ready())) {

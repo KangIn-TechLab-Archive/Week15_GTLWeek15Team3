@@ -1,6 +1,5 @@
 #ifdef _DEBUG
 #include "FLuaRuntime.h"
-#include "Engine/AbilitySystem/CharacterBase/UCheckCharacterAttributeSet.h"
 #include "Engine/AbilitySystem/HunterEffects.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
@@ -10,14 +9,21 @@
 #include <cstdio>
 
 namespace Engine {
-bool FLuaRuntime::CheckGASBindings() {
+struct FLuaRuntimeAccess {
+    static bool Run();
+};
+
+bool RunLuaGASChecks() { return FLuaRuntimeAccess::Run(); }
+
+bool FLuaRuntimeAccess::Run() {
+    using FActorRef = FLuaRuntime::FActorRef;
 #define LUA_CHECK(x) do { if (!(x)) { std::printf("[GAS] Lua FAIL line %d\n", __LINE__); return false; } } while (false)
     FWorldContext context(EWorldType::PIE);
     auto* world = context.GetWorld();
     auto spawn = [&]() -> AActor* {
         auto* actor = world->SpawnActor(AActor::StaticClass());
         if (!actor || !actor->AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>())) return nullptr;
-        return UAbilitySystemComponent::Find(actor)->InitAttributeSet<UCheckCharacterAttributeSet>() ? actor : nullptr;
+        return UAbilitySystemComponent::Find(actor)->InitAttributeSet<UCharacterBaseAttributeSet>() ? actor : nullptr;
     };
     auto* owner = spawn();
     auto* target = spawn();
@@ -35,7 +41,7 @@ bool FLuaRuntime::CheckGASBindings() {
     const std::filesystem::path path = "Templates/ThirdPerson/Content/Scripts/MonsterCombat.lua";
     auto* instance = runtime.Start(*script, path);
     LUA_CHECK(instance && instance->mRunning);
-    Tick(*instance, 0.01f);
+    runtime.Tick(*instance, 0.01f);
     LUA_CHECK(instance->mRunning);
     auto run = [&](const char* code) {
         FLuaInstanceScope scope(instance);
@@ -51,7 +57,7 @@ bool FLuaRuntime::CheckGASBindings() {
         b = Target:GetAbilitySystem()
         hp = "UCharacterBaseAttributeSet.Health"
         assert(a:HasTag("Character.Monster") and a:GetBase(hp)==1000)
-        assert(a:GetCurrent("UCheckCharacterAttributeSet.Groggy")==0)
+        assert(Hunter:GetAbilitySystem():GetCurrent("UHunterAttributeSet.Stamina")==100)
         local hunter = Hunter:GetAbilitySystem()
         local level = "UHunterAttributeSet.SpiritLevel"
         local stamina = "UHunterAttributeSet.Stamina"
@@ -119,7 +125,7 @@ bool FLuaRuntime::CheckGASBindings() {
     LUA_CHECK(instance->mRunning);
     std::puts("[GAS] Lua API PASS derived attributes, tags, abilities, effects, event payload, reentry");
     runtime.Reload(path, runtime.mSources.at(path));
-    Tick(*instance, 0.01f);
+    runtime.Tick(*instance, 0.01f);
     LUA_CHECK(instance->mRunning && run(R"(
         a:AddLooseTag("Character.Player")
         assert(calls==1 and a:GetCurrent(hp)==995)

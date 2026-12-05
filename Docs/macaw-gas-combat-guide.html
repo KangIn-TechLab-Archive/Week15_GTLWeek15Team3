@@ -489,7 +489,8 @@ if (Applied) { /* 파트 전용 Cue 재생 */ }</code></pre>
     <div class="card"><h3><a href="AbilitySystem.md#team">팀 협업 규칙</a></h3><p>공통 기반 소스, 부활, 파트 분담, 통합 체크리스트.</p></div>
     <div class="card"><h3><a href="AbilitySystem.md#lua-gas">Lua에서 GAS 사용하기</a></h3><p>Lua API 전체 표, 구독 수명, 몬스터 예제 원문.</p></div>
   </div>
-  <p class="note" style="margin-top:1rem">저장소 원문: <code>Docs/AbilitySystem.md</code> · 공통 기반 <code>Source/Engine/*/AbilitySystem/CharacterBase/</code> · Lua 바인딩 <code>Source/Engine/Private/FLuaGASBindings.cpp</code> · 자체 검사 <code>Scripts/RunGASChecks.ps1</code></p>
+  <p class="note" style="margin-top:1rem">저장소 원문: <code>Docs/AbilitySystem.md</code> · 공통 기반 <code>Source/Engine/*/AbilitySystem/CharacterBase/</code> · Lua 바인딩 <code>Source/Engine/Private/FLuaGASBindings.cpp</code> · 선택 검사 <code>Scripts/RunGASChecks.ps1</code></p>
+  <p class="note">GASChecks는 선택적으로 실행하는 회귀 테스트다. 일반 Debug·Release 빌드와 PIE에서는 실행되지 않으며 새 Ability를 등록할 필요도 없다. 스크립트가 Tests/GAS를 별도 실행 파일로 빌드한다.</p>
 </section>
 
 <footer>Macaw GAS 전투 팀 설명서 · 내용은 <code>Docs/AbilitySystem.md</code> 기준이며, 코드 블록 중 “저장소에 이 파일은 없음” 표시가 있는 것은 설명용 예시다.</footer>

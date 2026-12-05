@@ -36,10 +36,12 @@ namespace Engine {
         mRecentDamage.push_back({Now, Damage});
     }
 
-    bool GA_Dodge::TryActivateForCombo() {
+    bool GA_Dodge::TryActivateForCombo(bool SideOnly) {
         mComboActivationRequested = true;
+        mSideDodgeRequested = SideOnly;
         const EAbilityActivationResult Result = GetAbilitySystemComponent()->TryActivateAbility(GetSpecHandle());
         mComboActivationRequested = false;
+        mSideDodgeRequested = false;
         return Result == EAbilityActivationResult::Success && IsActive();
     }
 
@@ -90,8 +92,9 @@ namespace Engine {
         }
 
         static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
-        std::uniform_int_distribution<Int32> DodgeChoices{0, 6};
-        const Int32 DodgeDirection = DodgeChoices(Random);
+        std::discrete_distribution<Int32> DodgeChoices{4, 4, 1, 4, 4, 1, 1};
+        std::uniform_int_distribution<Int32> Side{3, 4};
+        const Int32 DodgeDirection = mSideDodgeRequested ? Side(Random) : DodgeChoices(Random);
         constexpr const char* DodgeNames[]{"Left", "Right", "QuickBackStep", "QuickStepLeft", "QuickStepRight", "LongBackstep", "MassiveLongBackstep"};
         ListenForGameplayEvent(TAG_Character_Event_Dodge_End, &GA_Dodge::OnDodgeEnd);
         ListenForHitWindows(TAG_Character_Ability_Dodge);

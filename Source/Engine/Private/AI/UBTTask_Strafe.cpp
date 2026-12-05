@@ -2,6 +2,8 @@
 
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/ACharacter.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/UWorld.h"
 #include "Engine/Component/UBlackboardComponent.h"
 
@@ -27,6 +29,7 @@ namespace Engine {
             float DesiredSideInput = 0.0f;
             float NextDirectionTime = 0.0f;
             float ApproachTime = 0.0f;
+            bool Approaching = false;
         };
 
         std::mt19937& GetStrafeRandom() {
@@ -96,12 +99,25 @@ namespace Engine {
             return Asset::EBTNodeResult::Failed;
         }
 
+        Engine::UAbilitySystemComponent* AbilitySystem = Engine::UAbilitySystemComponent::Find(Character);
+        if (State->Approaching && AbilitySystem != nullptr && AbilitySystem->IsAbilityActive(TAG_Character_Ability_Approach)) {
+            return Asset::EBTNodeResult::InProgress;
+        }
+
         const FVector Offset = GetHorizontalOffset(*Character, *Target);
         const float Distance = Offset.Length();
-        if (ElapsedSeconds >= State->ApproachTime || Distance <= CloseAttackDistance) {
+        if (State->Approaching || ElapsedSeconds >= State->ApproachTime || Distance <= CloseAttackDistance) {
             Context.Blackboard->SetValueAsVector(Core::FName("TargetLocation"), GetFeetLocation(*Target));
 
             Character->GetCharacterMovement()->SetOrientRotationToMovement(State->OrientToMovement);
+            if (!State->Approaching && Distance > CloseAttackDistance && AbilitySystem != nullptr
+                && AbilitySystem->TryActivateAbilityByTag(TAG_Character_Ability_Approach) == Engine::EAbilityActivationResult::Success
+                && AbilitySystem->IsAbilityActive(TAG_Character_Ability_Approach)) {
+                State->Approaching = true;
+                Character->ConsumeMovementInputVector();
+                Character->GetCharacterMovement()->StopMovementImmediately();
+                return Asset::EBTNodeResult::InProgress;
+            }
             return Asset::EBTNodeResult::Succeeded;
         }
 
@@ -139,6 +155,13 @@ namespace Engine {
         Engine::ACharacter* Character = CoreUObject::Cast<Engine::ACharacter>(Context.Owner);
         Engine::UCharacterMovementComponent* Movement = Character != nullptr ? Character->GetCharacterMovement() : nullptr;
         if (State && Movement != nullptr) {
+            if (State->Approaching) {
+                Engine::UAbilitySystemComponent* AbilitySystem = Engine::UAbilitySystemComponent::Find(Character);
+                Engine::FGameplayAbilitySpec* Spec = AbilitySystem != nullptr ? AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Approach) : nullptr;
+                if (Spec != nullptr && Spec->Instance->IsActive()) {
+                    Spec->Instance->CancelAbility();
+                }
+            }
             Movement->SetOrientRotationToMovement(State->OrientToMovement);
             Movement->StopMovementImmediately();
         }

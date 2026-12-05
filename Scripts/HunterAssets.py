@@ -11,7 +11,7 @@ CONTENT = Path("GTLWeek15Team3Game/Content")
 LS = "plw_LongSword_100_"
 REQUIRED = (LS + "101", "plw_Hammer_100_105", LS + "147")
 CLIPS = {LS + f"{i:03d}" for i in (*range(1, 14), *range(101, 110), 112, 147, *range(151, 156))}
-CLIPS.update((*REQUIRED, "fbc_Damage_001_001"))
+CLIPS.update((*REQUIRED, "fbc_Damage_001_001", "plc_Damage_001_134"))
 CLIPS.update(LS + str(n) for n in (128,136,138))
 CLIPS.update(f"plw_Hammer_100_{i:03}" for i in (1,4,10,11,12,13,*range(101,121),134,136,138,140))
 AUDIO = {"121212951", "701037100", "428524109", "428658826"}
@@ -146,6 +146,19 @@ def main():
     if any(not (cache / (name+".masset")).exists() for name in clips):
         run("extend")
     verify(run("verify"), hack, clips, events)
+    death = json.loads((hack / "handoff5/death134/setup134.json").read_text(encoding="utf-8"))
+    values = list(death["mesh_lift_m"])
+    require(len(values) == 215 and death["fps"] == 60, "Unexpected death track")
+    for name in ("LS_Swd015", "LS_Saya015", "Ham054"):
+        prop = death["props"][name]
+        require(prop["rotation_matrix"] == [[1,0,0],[0,1,0],[0,0,1]], "Unexpected prop rotation")
+        values.extend(prop["local_origin_m"])
+    path = cache / "Death134.dat"
+    payload = "\n".join(map(str, values))
+    if not path.exists():
+        with path.open("x", encoding="ascii") as f:
+            f.write(payload)
+    require(path.read_text(encoding="ascii") == payload, "Death calibration mismatch")
 
 
 if __name__ == "__main__":

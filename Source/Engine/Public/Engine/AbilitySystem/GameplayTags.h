@@ -27,6 +27,11 @@ namespace Engine {
     DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Attack_HitWindow_Tick);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Attack_HitWindow_End);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Attack_End);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Check);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Lift);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Impact);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Release);
+    DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Attack_CheckCombo);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Event_Backstep_End);
     DECLARE_GAMEPLAY_TAG(TAG_Character_Ability_Dodge);
     DECLARE_GAMEPLAY_TAG(TAG_Character_State_Dodging);
