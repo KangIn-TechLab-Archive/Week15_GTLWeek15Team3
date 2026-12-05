@@ -1,191 +1,199 @@
-local Wraiths
-local Elapsed
-local Finished
-local Encounter, TriggerBox, PortalVeil
-local KillScore = 100
-local RestoredKills
--- 각 석관의 등장 간격과 상승 시간
-local Stagger = 0.28
-local RiseTime = 1.4
--- 전투실 출입구와 양옆 동선을 포함한 감지 반경
-local EncounterHalfLength = 15.5
-local EncounterHalfWidth = 12.5
+-- 필드에 배치한 24기를 빌려 쓰는 풀. 석관은 6개의 출구이며 어떤 망령이든 다음 출구에서 등장 가능
+local Pool, Encounter, TriggerBox, PortalVeil
+local Capacity, WaveSize, WavePeriod = 24, 6, 4.0
+local KillScore, RiseTime = 100, 1.4
+local EncounterHalfLength, EncounterHalfWidth = 15.5, 12.5
 
-local function RefreshEncounter()
-    -- 등장·사망 통지 때 석관 목록에서 남은 증원, 생존 수, 처치 수를 함께 산출
-    -- 첫 노출 전 사망한 항목은 증원에서 제외. 실제 교전에 등장한 망령의 사망에만 점수 부여
-    -- 재생성 필드의 석관 목록은 비어 있으므로 직전 전멸 시점의 처치 수를 집계의 시작값으로 사용
-    local Remaining, Alive, Kills = 0, 0, RestoredKills or 0
-    for _, Wraith in ipairs(Wraiths) do
-        if Wraith.Visible then
-            if Wraith.Dead then
-                Kills = Kills + 1
-            else
-                Alive = Alive + 1
-            end
-        elseif not Wraith.Dead then
-            Remaining = Remaining + 1
+local function Publish()
+    -- Remaining은 현재 전투에 나오지 않은 풀 개체 수(사망 연출 포함). 포탈은 여섯 출구의 최초 처치로 별도 판정
+    local Alive = 0
+    for _, Wraith in ipairs(Pool.Wraiths) do
+        if Wraith.State == "Rising" or Wraith.State == "Alive" then Alive = Alive + 1 end
+    end
+    local Open = #Pool.Graves > 0 or Encounter.PortalOpen == true
+    for _, Grave in ipairs(Pool.Graves) do
+        Open = Open and Grave.Cleared
+    end
+    local Remaining, Score = #Pool.Wraiths - Alive, Pool.Kills * KillScore
+    if Remaining == Encounter.Remaining and Alive == Encounter.Alive and Pool.Kills == Encounter.Kills and Open == Encounter.PortalOpen then return end
+
+    local ScoreChanged, GateChanged = Score ~= Encounter.Score, Open ~= Encounter.PortalOpen
+    -- 충돌 활성화나 UI 알림에서 곧바로 포탈 진입·추가 사망이 발생해도 완성된 집계를 읽도록 먼저 공개
+    Encounter.Remaining, Encounter.Alive, Encounter.Kills = Remaining, Alive, Pool.Kills
+    Encounter.Score, Encounter.PortalOpen = Score, Open
+    if ScoreChanged then
+        World.SetSessionValue("Ossuary.Score", tostring(Score))
+        if World.OssuaryPortal and World.OssuaryPortal.Pending then
+            World.SetSessionValue("Ossuary.PortalKills", tostring(Pool.Kills))
         end
     end
-
-    -- 처치 수에서 점수를 계산해 중복 가산 방지. 생존자가 0이어도 다음 증원이 남았으면 포탈 잠금 유지
-    local Score = Kills * KillScore
-    local Open = Remaining == 0 and Alive == 0
-    -- 같은 집계로 재진입한 경우 세션 기록·포탈 상태 변경·UI 알림 생략
-    if Remaining == Encounter.Remaining and Alive == Encounter.Alive and Kills == Encounter.Kills and Score == Encounter.Score then
-        return
-    end
-    if Score ~= Encounter.Score then
-        -- 현재 점수를 세션에 기록해 맵 전환 뒤에도 조회 가능. 석관별 상태와 액터 참조는 필드 월드에서 관리
-        World.SetSessionValue("Ossuary.Score", tostring(Score))
-    end
-    if Open ~= Encounter.PortalOpen then
-        -- 열린 상태에서 균열 표시와 겹침 감지만 활성화. 잠긴 상태에서 균열 은폐와 트리거 충돌 해제
+    if GateChanged then
         PortalVeil:SetHiddenInGame(not Open)
         TriggerBox:SetCollisionEnabled(Open and CollisionEnabled.QueryOnly or CollisionEnabled.NoCollision)
     end
-    -- UI 콜백이 월드 상태를 다시 읽거나 다른 사망을 처리할 수 있으므로 알림 전에 이번 집계 전체 반영
-    Encounter.Remaining, Encounter.Alive, Encounter.Kills = Remaining, Alive, Kills
-    Encounter.Score, Encounter.PortalOpen = Score, Open
     if World.OnOssuaryEncounterChanged then
-        World.OnOssuaryEncounterChanged(Remaining, Alive, Kills, Score, Open)
+        World.OnOssuaryEncounterChanged(Encounter.Remaining, Encounter.Alive, Encounter.Kills, Encounter.Score, Encounter.PortalOpen)
     end
 end
 
-local function RecordDeath(Id)
-    -- 이 필드에 등록된 UUID의 첫 사망만 수락. 같은 프레임에 쓰러진 다른 UUID는 각각 독립 처리
-    for _, Wraith in ipairs(Wraiths) do
-        if Wraith.Id == Id and not Wraith.Dead then
-            -- Dead로 중복 사망 통보 차단. Done으로 진행 중인 상승을 끝내 다음 틱의 사체 이동·노출 방지
-            Wraith.Dead, Wraith.Done = true, true
-            RefreshEncounter()
+local function RecordDeath(Id, LifeId)
+    for _, Wraith in ipairs(Pool.Wraiths) do
+        if Wraith.Id == Id and Wraith.LifeId == LifeId and (Wraith.State == "Rising" or Wraith.State == "Alive") then
+            -- 점수는 UUID와 생명 번호당 한 번, 해금은 이 생명이 실제 등장한 석관당 한 번
+            Wraith.State = "Corpse"
+            Pool.Graves[Wraith.GraveIndex].Cleared = true
+            Pool.Kills = Pool.Kills + 1
+            Publish()
             return
         end
     end
 end
 
-local function BindEncounter()
-    TriggerBox = World.FindActor("PortalTrigger"):GetComponentByName("TriggerBox")
-    PortalVeil = World.FindActor("PortalSeal"):GetComponentByClass("UStaticMeshComponent")
-    -- 같은 월드의 집계 표를 재사용하고 새 석관 목록을 참조하는 사망 처리 함수로 교체
-    -- 최초 바인딩 때도 집계해 첫 적이 나타나기 전에 포탈과 점수의 초기 상태 적용
-    Encounter = World.OssuaryEncounter or {}
-    Encounter.RecordDeath = RecordDeath
-    World.OssuaryEncounter = Encounter
-    RefreshEncounter()
+local function Park(Wraith)
+    -- 사망 클립을 끝까지 보여 준 뒤 은폐. GAS 사망 태그와 비충돌 상태는 다음 대여 시점까지 유지
+    Wraith.State = "Waiting"
+    Wraith.Mesh:SetHiddenInGame(true)
+    Wraith.Actor:SetActorLocation(Wraith.Grave - Vector.new(0, 0, math.max(4, Wraith.Depth)))
+end
+
+local function SpawnWave()
+    -- 한 파동에서 풀을 최대 한 바퀴만 탐색. 살아 있는 개체와 재생 중인 사체는 건너뛰고 대여 가능한 수만 소환
+    local Spawned = 0
+    for _ = 1, #Pool.Wraiths do
+        local Wraith = Pool.Wraiths[Pool.NextWraith]
+        Pool.NextWraith = Pool.NextWraith % #Pool.Wraiths + 1
+        if Wraith.State == "Waiting" then
+            local Combat = World.OssuaryCombat and World.OssuaryCombat[Wraith.Id]
+            local LifeId = Wraith.LifeId + 1
+            if Combat and Combat.BeginLife and Combat.BeginLife(LifeId) then
+                local GravePose = Pool.Graves[Pool.NextGrave].Pose
+                Wraith.GraveIndex, Wraith.RiseAt = Pool.NextGrave, Pool.Elapsed
+                Wraith.State, Wraith.LifeId = "Rising", LifeId
+                Pool.NextGrave = Pool.NextGrave % #Pool.Graves + 1
+
+                -- 이전 생명이 죽은 장소·방향을 지우고, 이 출구의 지하에서 같은 액터와 메시로 상승 시작
+                local Pose = Wraith.Actor:GetActorTransform()
+                Pose.Location, Pose.Rotation = GravePose.Location - Vector.new(0, 0, Wraith.Depth), GravePose.Rotation
+                Wraith.Actor:SetActorTransform(Pose)
+                Wraith.Mesh:SetAnimGraphBool("Rising", true)
+                Wraith.Mesh:SetHiddenInGame(false)
+                Spawned = Spawned + 1
+                if Spawned == WaveSize then break end
+            end
+        end
+    end
+    if Spawned > 0 then Publish() end
+end
+
+local function RestoreOldPool()
+    -- 이전 6기 필드에서 Lua만 교체한 경우 기존 액터·피격 체력·처치 기록 유지. 추가 예비 액터는 새 Field를 열 때 배치
+    Pool.Graves = {}
+    Pool.NextWraith, Pool.NextGrave = 1, 1
+    Pool.NextWave = Pool.Elapsed and Pool.Elapsed + WavePeriod or 0
+    Pool.Kills = Pool.Kills or Encounter.Kills or 0
+    for Index, Wraith in ipairs(Pool.Wraiths) do
+        Wraith.GraveIndex = (Index - 1) % WaveSize + 1
+        if not Wraith.State then
+            -- 최초 등장만 지원하던 구버전의 Visible·Done·Dead를 현재 생명과 상승 단계로 변환
+            Wraith.LifeId, Wraith.RiseAt = Wraith.Visible and 1 or 0, Wraith.Delay
+            Wraith.Cleared = Wraith.Visible == true and Wraith.Dead == true
+            if Wraith.Cleared then
+                Wraith.State = "Corpse"
+            elseif Wraith.Visible then
+                Wraith.State = Wraith.Done and "Alive" or "Rising"
+            else
+                Wraith.State = "Waiting"
+            end
+            local Combat = World.OssuaryCombat and World.OssuaryCombat[Wraith.Id]
+            if Combat and Wraith.Visible then Combat.LifeId = Wraith.LifeId end
+        end
+        if Index <= WaveSize then
+            local Pose = Wraith.Actor:GetActorTransform()
+            Pose.Location = Wraith.Grave
+            Pool.Graves[Index] = { Pose = Pose, Cleared = false }
+        end
+        if Wraith.Cleared then Pool.Graves[Wraith.GraveIndex].Cleared = true end
+    end
 end
 
 function BeginPlay()
-    -- 같은 월드에서 스크립트가 교체되면 기존 석관 목록과 경과 시간을 승계. 추적 중인 망령과 사체를 지하로 다시 옮기는 현상 방지
-    local Resume = World.OssuaryRiseResume
-    if Resume then
-        Wraiths, Elapsed, Finished = Resume.Wraiths, Resume.Elapsed, Resume.Finished
-        RestoredKills = Resume.RestoredKills
+    TriggerBox = World.FindActor("PortalTrigger"):GetComponentByName("TriggerBox")
+    PortalVeil = World.FindActor("PortalSeal"):GetComponentByClass("UStaticMeshComponent")
+    Encounter = World.OssuaryEncounter or {}
+    World.OssuaryEncounter = Encounter
+    Encounter.RecordDeath = RecordDeath
+
+    Pool = World.OssuaryRiseResume
+    if Pool then
         World.OssuaryRiseResume = nil
-        -- 리로드 이전에 전투 Lua가 처리한 사망까지 UUID로 대조. 사체 복원 후 한 번 집계해 중간 생존 상태 알림 방지
-        for _, Wraith in ipairs(Wraiths) do
+        if not Pool.Graves then RestoreOldPool() end
+        for _, Wraith in ipairs(Pool.Wraiths) do
             local Combat = World.OssuaryCombat and World.OssuaryCombat[Wraith.Id]
-            if Combat and Combat.State == "Dead" then
-                Wraith.Dead, Wraith.Done = true, true
+            if Combat and Combat.State == "Dead" then RecordDeath(Wraith.Id, Combat.LifeId) end
+        end
+    else
+        local Checkpoint = World.GetLastLevelTransitionError() and tonumber(World.GetSessionValue("Ossuary.PortalKills"))
+        -- 실패로 재구성된 필드는 점수와 열린 문을 즉시 복원하고 4초 뒤 첫 파동. 새 판의 시계는 광장 진입부터 시작
+        Pool = { Wraiths = {}, Graves = {}, Kills = Checkpoint or 0, Elapsed = Checkpoint and 0 or nil,
+                 NextWave = Checkpoint and WavePeriod or 0, NextWraith = 1, NextGrave = 1 }
+        for Index = 1, Capacity do
+            local ActorRef = World.FindActor(string.format("OssuaryWraith%02d", Index))
+            local Mesh = ActorRef and ActorRef:GetSkeletalMeshComponent()
+            if Mesh then
+                local Pose = ActorRef:GetActorTransform()
+                if Index <= WaveSize then
+                    table.insert(Pool.Graves, { Pose = Pose, Cleared = Checkpoint ~= nil })
+                end
+                local Wraith = { Id = ActorRef.UUID, Actor = ActorRef, Mesh = Mesh, Grave = ActorRef:GetActorLocation(),
+                                 Depth = 1.85 * math.abs(Pose.Scale.z) + 0.06, LifeId = 0 }
+                table.insert(Pool.Wraiths, Wraith)
+                Park(Wraith)
             end
         end
-        BindEncounter()
-        return
     end
-    Wraiths = {}
-    Elapsed = nil
-    -- 포탈 전환 오류와 접수 당시의 처치 수가 모두 있을 때만 전멸 상태 승계. 새 판은 기존 등장 순서로 시작
-    if World.GetLastLevelTransitionError() then
-        RestoredKills = tonumber(World.GetSessionValue("Ossuary.PortalKills"))
-    end
-    Finished = RestoredKills ~= nil
-
-    -- 에디터에서 지정한 도착 위치 보존과 지하 은폐
-    -- 안쪽 8자리와 바깥쪽 16자리를 모두 사용할 수 있도록 01~24번까지 검색. 맵에 배치되어 메시가 있는 망령만 등장 목록에 등록
-    for Index = 1, 24 do
-        local Wraith = World.FindActor(string.format("OssuaryWraith%02d", Index))
-        local Mesh = Wraith and Wraith:GetSkeletalMeshComponent()
-        if Wraith and RestoredKills then
-            -- 복구 맵이 새로 만든 망령은 목록 등록 전에 제거. 새 사망 이벤트 없이 저장한 점수와 열린 포탈 복원
-            World.DestroyActor(Wraith)
-        elseif Mesh then
-            local Grave = Wraith:GetActorLocation()
-            local Depth = 1.85 * math.abs(Wraith:GetActorTransform().Scale.z) + 0.06
-            Mesh:SetHiddenInGame(true)
-            Wraith:SetActorLocation(Grave - Vector.new(0, 0, math.max(4, Depth)))
-            table.insert(Wraiths, {
-                Actor = Wraith,
-                -- 전투 Lua가 사망을 통보할 때 석관 목록의 같은 망령을 찾는 액터 UUID
-                Id = Wraith.UUID,
-                Mesh = Mesh,
-                Grave = Grave,
-                Depth = Depth,
-                Delay = (Index - 1) * Stagger
-            })
-        end
-    end
-    BindEncounter()
+    Publish()
 end
 
 function Tick(DeltaTime)
-    if not Wraiths or Finished or DeltaTime <= 0 then
-        return
-    end
-
-    if not Elapsed then
-        -- 플레이어의 전투 마당 첫 진입에서 등장 시작
+    if DeltaTime <= 0 then return end
+    if not Pool.Elapsed then
         local Pawn = World.GetPlayerPawn()
         if not Pawn or not Pawn:IsValid() then return end
         local Offset = Pawn:GetActorLocation() - Actor:GetActorLocation()
-        if math.abs(Offset.x) > EncounterHalfLength or math.abs(Offset.y) > EncounterHalfWidth or math.abs(Offset.z) > 3.5 then
-            return
-        end
-        Elapsed = 0
+        if math.abs(Offset.x) > EncounterHalfLength or math.abs(Offset.y) > EncounterHalfWidth or math.abs(Offset.z) > 3.5 then return end
+        Pool.Elapsed = 0
     end
-
-    Elapsed = Elapsed + DeltaTime
-    local Pending = false
-    for _, Wraith in ipairs(Wraiths) do
-        if not Wraith.Done and Wraith.Actor:IsValid() and Wraith.Mesh:IsValid() then
-            local T = (Elapsed - Wraith.Delay) / RiseTime
-            if T >= 0 then
-                T = math.min(T, 1)
-                local Rise = T * T * (3 - 2 * T)
-                Wraith.Actor:SetActorLocation(Wraith.Grave - Vector.new(0, 0, (1 - Rise) * Wraith.Depth))
-                -- 첫 노출 알림에서 이 망령이 죽으면 RecordDeath가 Done을 확정하므로 상승 진행도부터 기록
-                Wraith.Done = T == 1
-                if not Wraith.Visible then
-                    -- 각 망령의 노출 시점에 등장 모션 시작, 이후 대기 루프 전환은 애니메이션 그래프에서 담당
-                    Wraith.Mesh:SetAnimGraphBool("Rising", true)
-                    Wraith.Mesh:SetHiddenInGame(false)
-                    Wraith.Visible = true
-                    RefreshEncounter()
-                end
-            end
-            if not Wraith.Done then Pending = true end
+    Pool.Elapsed = Pool.Elapsed + DeltaTime
+    for _, Wraith in ipairs(Pool.Wraiths) do
+        if Wraith.State == "Corpse" and Wraith.Mesh:IsAnimGraphPlayerFinished("Wraith Death") then
+            Park(Wraith)
+        elseif Wraith.State == "Rising" then
+            local T = math.min((Pool.Elapsed - Wraith.RiseAt) / RiseTime, 1)
+            local Rise = T * T * (3 - 2 * T)
+            Wraith.Actor:SetActorLocation(Pool.Graves[Wraith.GraveIndex].Pose.Location - Vector.new(0, 0, (1 - Rise) * Wraith.Depth))
+            if T == 1 then Wraith.State = "Alive" end
         end
     end
-
-    Finished = not Pending
+    if Pool.Elapsed >= Pool.NextWave and #Pool.Graves > 0 then
+        -- 정원이 찼거나 프레임 하나가 길어져도 지나간 파동은 누적하지 않고 다음 4초 경계 유지
+        Pool.NextWave = Pool.Elapsed + WavePeriod - (Pool.Elapsed - Pool.NextWave) % WavePeriod
+        SpawnWave()
+    end
 end
 
 function EndPlay(Reloading)
     if Reloading then
-        -- Lua 인스턴스만 교체되므로 현재 상승 진행도 보관. 실제 월드 종료에서만 아래 석관 위치 복원 실행
-        World.OssuaryRiseResume = { Wraiths = Wraiths, Elapsed = Elapsed, Finished = Finished, RestoredKills = RestoredKills }
+        -- 월드 내 핫 리로드에서는 파동 시각·풀 커서·석관 처치 기록과 현재 생명을 함께 승계
+        World.OssuaryRiseResume = Pool
         return
     end
-    -- 실제 월드 종료 시 석관 목록을 참조하는 사망 처리 함수 해제. 세션에 기록한 점수는 다음 맵까지 보존
     World.OssuaryEncounter = nil
-    if not Wraiths then
-        return
-    end
-    -- 같은 월드를 다시 시작할 때 사용할 석관 위치와 은폐 상태 복원
-    for _, Wraith in ipairs(Wraiths) do
+    if not Pool then return end
+    for _, Wraith in ipairs(Pool.Wraiths) do
         if Wraith.Actor:IsValid() and Wraith.Mesh:IsValid() then
             Wraith.Actor:SetActorLocation(Wraith.Grave)
             Wraith.Mesh:SetHiddenInGame(true)
         end
     end
-    Wraiths = nil
+    Pool = nil
 end

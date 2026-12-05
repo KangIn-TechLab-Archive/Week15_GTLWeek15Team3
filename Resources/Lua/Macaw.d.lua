@@ -408,6 +408,11 @@ function Tasks:WaitUntil(Predicate) end
 
 World = {}
 
+--- 현재 판을 끝내고 프로젝트의 새 판 시작 맵에서 처음부터 플레이하도록 요청
+--- true는 요청 접수. 접수 후 로딩 실패 사유는 World.GetLastLevelTransitionError()로 조회
+---@return boolean accepted
+function World.RequestNewRun() end
+
 --- 현재 세션에서 레벨 전환 로더가 마지막으로 보고한 실패 사유 반환. 기록이 없으면 nil 반환
 --- 조회와 월드 복구 후에도 값 유지. 새 요청 접수 시 초기화되며 즉시 거절된 요청은 이전 값 유지
 --- 요청이 겹치면 로더가 실패를 보고한 순서로 갱신
@@ -509,6 +514,10 @@ local AbilitySystem = {}
 
 ---@return AbilitySystem
 function Actor:GetAbilitySystem() end
+
+---빙의된 Pawn은 PlayerState의 ASC를 우선 조회. PlayerState가 없는 액터는 자체 ASC 조회
+---@return AbilitySystem? 유효한 액터에 ASC가 없으면 nil
+function Actor:FindAbilitySystem() end
 
 ---하위 Tag도 포함해 검사
 ---@param tag string

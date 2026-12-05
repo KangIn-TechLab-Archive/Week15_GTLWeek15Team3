@@ -50,6 +50,11 @@ bool FAssetManager::ValidateAssetIdentity(const std::filesystem::path& Path, con
         return false;
     }
 
+    // 새 파일이 이전 폴더의 리디렉터보다 우선하므로, 저장을 허용하기 전에 기존 메시 경로 해석을 무효화
+    if (Existing == mAssetPaths.end()) {
+        InvalidateMeshMaterialPaths();
+    }
+
     return true;
 }
 

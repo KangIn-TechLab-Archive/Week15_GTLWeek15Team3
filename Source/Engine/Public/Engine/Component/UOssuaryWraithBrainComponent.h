@@ -26,7 +26,7 @@ namespace Engine {
 
         /** @brief 최초 물리 설정 보관, 공통 체력 속성 준비, 추적 구성 확인 후 등장 대기 시작 */
         void BeginPlay() override;
-        /** @brief BT 진행 전에 GAS의 사망 태그를 확인하고 해당 망령의 이동·추적 재개 차단 */
+        /** @brief GAS 사망 시 추적 중단, 체력 복구와 사망 태그 해제 후 다음 등장 모션부터 재개 */
         void Tick(float DeltaTime) override;
         /** @brief 추적 Lua의 EndPlay를 통해 경로와 자리 예약을 반납한 뒤 BT 실행 중단 */
         void StopLogic() override;
@@ -38,7 +38,7 @@ namespace Engine {
 
         /**
          * @brief 이름이 Wraith Rise인 그래프 플레이어의 재생 완료를 기준으로 추적 시작 시점 판정
-         * @return 재생 확인 중이면 false, 원래 충돌·이동 모드를 복원했거나 이미 복원한 상태면 true 반환
+         * @return 재생 중이면 false, 원래 충돌·이동 모드를 복원한 틱에는 true 반환
          */
         bool FinishRise(ACharacter& Character);
         void RestoreMovement(ACharacter& Character);
@@ -54,6 +54,6 @@ namespace Engine {
         PhysicsRuntime::ECollisionEnabled mOriginalCollision{};
         EMovementMode mOriginalMovement{};
         bool mWaitingForRise{};
-        bool mDeathLocked{}; ///< 첫 사망 확인부터 EndPlay까지 같은 망령의 추적 재시작을 막는 잠금
+        bool mDeathLocked{}; ///< 사망 확인부터 다음 생명의 체력 복구와 사망 태그 해제까지 유지하는 추적 잠금
     };
 }

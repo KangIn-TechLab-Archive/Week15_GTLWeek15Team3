@@ -743,6 +743,10 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 	World["RequestLevelTransition"] = [this](const Core::FString& TargetScenePath, sol::optional<Core::FString> TargetTag) {
 		return mWorld.RequestLevelTransition(TargetScenePath, TargetTag.value_or(Core::FString{}));
 	};
+	// Lua에서 요청해도 C++ HUD 버튼과 동일한 시작 맵 선택·중복 접수 규칙 적용
+	World["RequestNewRun"] = [this]() {
+		return mWorld.RequestNewRun();
+	};
 	// 현재 월드와 세션을 공유하는 게임 인스턴스에서 마지막 로더 오류를 반복 조회
 	World["GetLastLevelTransitionError"] = [this]() -> sol::optional<Core::FString> {
 		const Engine::UGameInstance* GameInstance{mWorld.GetGameInstance()};

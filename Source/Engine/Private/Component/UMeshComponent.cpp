@@ -201,7 +201,7 @@ namespace Engine {
         }
 
         Core::FString Error{};
-        Asset::UMaterial* Material{Assets->LoadMaterial(Core::FilePath::FromUtf8(Path), Error)};
+        Asset::UMaterial* Material{Assets->LoadMeshMaterial(Path, Error)};
 
         if (Material == nullptr) {
             Core::ErrorHandler::Report("Material", "Cannot load material '" + Path + "': " + Error, Core::ErrorHandler::EErrorLevel::Warning);
