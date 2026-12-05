@@ -27,6 +27,9 @@ local function Publish()
     if KillsChanged and World.OssuaryPortal and World.OssuaryPortal.Pending then
         World.SetSessionValue("Ossuary.PortalKills", tostring(Pool.Kills))
     end
+    if Open and (GateChanged or KillsChanged) then
+        World.SetSessionValue("Ossuary.BossDoorKills", tostring(Pool.Kills))
+    end
     if GateChanged then
         PortalVeil:SetHiddenInGame(not Open)
         TriggerBox:SetCollisionEnabled(Open and CollisionEnabled.QueryOnly or CollisionEnabled.NoCollision)
@@ -132,10 +135,15 @@ function BeginPlay()
             if Combat and Combat.State == "Dead" then RecordDeath(Wraith.Id, Combat.LifeId) end
         end
     else
+        local BossReturn = World.GetSessionValue("Ossuary.BossReturnPending") == "1"
         local Checkpoint = World.GetLastLevelTransitionError() and tonumber(World.GetSessionValue("Ossuary.PortalKills"))
-        -- 실패로 복구된 필드는 처치 수와 열린 문을 복원하고 4초 뒤 증원. 새 판의 첫 파동은 광장 진입 시 시작
-        Pool = { Wraiths = {}, Graves = {}, Kills = Checkpoint or 0, Elapsed = Checkpoint and 0 or nil,
-                 NextWave = Checkpoint and WavePeriod or 0, NextWraith = 1, NextGrave = 1 }
+        if BossReturn then
+            Checkpoint = tonumber(World.GetSessionValue("Ossuary.BossDoorKills")) or WaveSize
+        end
+        -- 보스방에서 복귀하면 열린 문과 처치 수를 복원한다. 증원은 다시 광장에 접근할 때 시작한다.
+        local RecoveringPortal = Checkpoint ~= nil and not BossReturn
+        Pool = { Wraiths = {}, Graves = {}, Kills = Checkpoint or 0, Elapsed = RecoveringPortal and 0 or nil,
+                 NextWave = RecoveringPortal and WavePeriod or 0, NextWraith = 1, NextGrave = 1 }
         for Index = 1, Capacity do
             local ActorRef = World.FindActor(string.format("OssuaryWraith%02d", Index))
             local Mesh = ActorRef and ActorRef:GetSkeletalMeshComponent()

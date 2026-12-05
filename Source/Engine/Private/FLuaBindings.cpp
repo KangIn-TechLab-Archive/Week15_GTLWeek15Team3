@@ -11,6 +11,7 @@
 #include "Engine/ACharacter.h"
 #include "Engine/AEnemyCharacter.h"
 #include "Engine/AGameMode.h"
+#include "Engine/AProjectGameModeBase.h"
 #include "Engine/AHUD.h"
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
@@ -822,6 +823,31 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 
 		return sol::nullopt;
 	};
+	World["NotifyFieldNewGameReady"] = [this]() {
+		auto* Mode = CoreUObject::Cast<Engine::AFieldGameMode>(mWorld.GetAuthGameMode());
+		return Mode != nullptr && Mode->NotifyNewGameReady();
+	};
+	World["CaptureBossDoorCamera"] = [this]() {
+		if (auto* Mode = CoreUObject::Cast<Engine::AFieldGameMode>(mWorld.GetAuthGameMode())) {
+			Mode->CaptureBossDoorCamera();
+		}
+	};
+	World["TryRespawnPlayer"] = [this]() {
+		auto* Mode = CoreUObject::Cast<Engine::AFieldGameMode>(mWorld.GetAuthGameMode());
+		return Mode != nullptr && Mode->TryRespawnPlayer();
+	};
+	World["NotifyBossArenaEntered"] = [this]() {
+		auto* Mode = CoreUObject::Cast<Engine::ABossArenaGameMode>(mWorld.GetAuthGameMode());
+		return Mode != nullptr && Mode->NotifyArenaEntered();
+	};
+	World["GetProjectPhase"] = [this]() -> sol::optional<Core::FString> {
+		const auto* Mode = CoreUObject::Cast<Engine::AProjectGameModeBase>(mWorld.GetAuthGameMode());
+		if (!Mode) {
+			return sol::nullopt;
+		}
+		return Core::FString{Mode->GetPhaseName()};
+	};
+
 	World["GetPlayerController"] = [this]() -> sol::optional<FActorRef> {
 		if (Engine::APlayerController* Controller{mWorld.GetFirstPlayerController()}) {
 			return FActorRef{CoreUObject::MakeObjectRef(Controller)};

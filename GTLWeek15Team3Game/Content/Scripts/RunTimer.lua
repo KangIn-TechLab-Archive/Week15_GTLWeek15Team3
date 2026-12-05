@@ -1,5 +1,5 @@
 -- 한 판의 경과 초는 현재 월드에서 누적. 포탈 접수 시의 필드 구간과 최종 기록만 GameInstance에 보관
-local Elapsed, Cleared, Running, IsBoss
+local Elapsed, Cleared, Running, IsBoss, VictoryRecorded
 
 local function GetRunTime()
     return Elapsed, Cleared
@@ -19,16 +19,32 @@ function BeginPlay()
     if IsBoss then Result = tonumber(World.GetSessionValue("Ossuary.ClearTime")) end
     local Previous = World.GetRunTime and World.GetRunTime()
     -- 핫 리로드는 현재 초를 승계. 전환에 실패해 다시 만들어진 필드는 포탈 접수 시점부터 재개
-    Elapsed = Previous or Result or tonumber(World.GetSessionValue("Ossuary.FieldSeconds"))
+    local StartingNewGame = not IsBoss and World.GetSessionValue("TitleMenu.StartField") == "Pending"
+    Elapsed = Previous or Result or (not StartingNewGame and tonumber(World.GetSessionValue("Ossuary.FieldSeconds")))
     if not IsBoss then Elapsed = Elapsed or 0 end
     -- 필드를 거치지 않은 보스방 단독 PIE는 Elapsed가 nil이므로 한 판의 클리어 기록에서 제외
-    Cleared, Running = Result ~= nil, false
+    local Phase = World.GetProjectPhase and World.GetProjectPhase()
+    VictoryRecorded = Result ~= nil
+    Cleared, Running = VictoryRecorded and Phase ~= "VictoryCinematic", false
     World.GetRunTime = GetRunTime
 end
 
 function Tick(DeltaTime)
     if Cleared or Elapsed == nil then return end
-    if not Running then
+    local Phase = World.GetProjectPhase and World.GetProjectPhase()
+    if Phase then
+        if Phase == "VictoryCinematic" or Phase == "Cleared" then
+            if not VictoryRecorded then
+                VictoryRecorded = true
+                World.SetSessionValue("Ossuary.ClearTime", tostring(Elapsed))
+            end
+            Cleared = Phase == "Cleared"
+            return
+        end
+        local Counting = Phase == "Field" or Phase == "Combat"
+            or (Phase == "AwaitingEntry" and World.GetSessionValue("Ossuary.BossPhase") == "Ready")
+        if not Counting then return end
+    elseif not Running then
         if IsBoss then
             -- 목적지의 모든 액터가 시작되고 플레이어 상태가 복원된 뒤, 보스의 사망 태그를 한 번만 구독
             local Phase = World.GetSessionValue("Ossuary.BossPhase")

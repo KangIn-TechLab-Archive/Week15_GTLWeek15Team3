@@ -1394,6 +1394,10 @@ namespace Engine {
 
 		if (Ticked && mPlayState == Engine::EWorldPlayState::Playing && !mShuttingDown && !mShutdownRequested && !mEndPlayRequested) {
 			mSubsystems.TickWorldSubsystems(DeltaTime.GetBase());
+			if (auto* Mode = GetAuthGameMode(); Mode && Mode->HasBegunPlay() && !mEndPlayRequested && !mShutdownRequested) {
+				FDispatchScope Scope{this};
+				Mode->OnWorldUpdateFinished();
+			}
 		}
 
 		return Ticked;
