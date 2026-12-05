@@ -9,6 +9,7 @@
 #include "CoreUObject/Reflection/FReflectionRegistry.h"
 #include "Engine/AActor.h"
 #include "Engine/ACharacter.h"
+#include "Engine/AEnemyCharacter.h"
 #include "Engine/AGameMode.h"
 #include "Engine/AHUD.h"
 #include "Engine/APawn.h"
@@ -634,6 +635,11 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     };
     Actor["SetTickGroup"] = [](const FActorRef& Ref, Engine::ETickingGroup Group) {
         return Ref.Resolve().SetTickGroup(Group);
+    };
+    // 전투 시작 시점은 레벨 스크립트, 타깃 확인과 트리 소유권은 적 캐릭터가 담당
+    Actor["StartCombat"] = [](const FActorRef& Ref) {
+        auto* Enemy = CoreUObject::Cast<Engine::AEnemyCharacter>(&Ref.Resolve());
+        return Enemy != nullptr && Enemy->StartCombat();
     };
     Actor["GetActorTransform"] =[](const FActorRef& Ref) {
         return Ref.Resolve().GetActorTransform();
