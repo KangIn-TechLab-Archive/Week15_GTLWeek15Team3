@@ -16,6 +16,8 @@
 #include "Engine/UGameInstance.h"
 #include "Engine/AbilitySystem/HunterEffects.h"
 #include "Engine/AbilitySystem/GA_HunterStance.h"
+#include "Engine/Component/UCharacterMovementComponent.h"
+#include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/AbilitySystem/Examples/GA_Demo_MeleeSlash.h"
 #include "Core/Input.h"
 #include "Engine/AActor.h"
@@ -510,6 +512,7 @@ namespace Engine {
         Cooldown.AddTag(TAG_Demo_Cooldown_Attack_Slash);
         const auto Yado = FGameplayTag::Find("Ability.Hunter.Yado");
         FGameplayAbilitySpecHandle Original;
+        FActiveGameplayEffectHandle CapturedDeath;
         for (int Scene = 0; Scene < 3; ++Scene) {
             FWorldContext Context{EWorldType::PIE};
             auto* World = Context.GetWorld();
@@ -526,8 +529,13 @@ namespace Engine {
             auto* ASC = State->GetAbilitySystemComponent();
             GAS_CHECK(ASC && ASC->IsPlaying());
             if (Scene) {
+                int RestoreEvents = 0;
+                auto& DeathEvents = ASC->GetGameplayEventDelegate(TAG_Event_Death);
+                auto Watch = DeathEvents.Add([&](const FGameplayEventData&) { ++RestoreEvents; });
                 GAS_CHECK(Session.RestorePlayerState(*State));
                 GAS_CHECK(!Session.RestorePlayerState(*State));
+                DeathEvents.Remove(Watch);
+                GAS_CHECK(RestoreEvents == 0);
             }
             auto Spawn = [&]() {
                 return static_cast<APawn*>(World->SpawnActor(Hunter ? ATestCharacter::StaticClass() : APawn::StaticClass()));
@@ -539,6 +547,41 @@ namespace Engine {
             GAS_CHECK(ASC->FindAttributeSetFor(UCharacterBaseAttributeSet::GetHealthAttribute()) == Stats);
             auto* Resources = ASC->InitAttributeSet<UHunterAttributeSet>();
             GAS_CHECK(Stats && Resources);
+            auto CheckDeadTravel = [&](bool ReplacePawn) {
+                auto& Events = ASC->GetGameplayEventDelegate(TAG_Event_Death);
+                int Deaths = 0;
+                auto Watch = Events.Add([&](const FGameplayEventData&) { ++Deaths; });
+                const auto Handle = Stats->DeathEffect();
+                GAS_CHECK(Handle.IsValid() && ASC->GetTagCount(TAG_State_Dead)==1);
+                GAS_CHECK(ASC->MakeOutgoingSpec(GE_HunterDead::StaticClass()).Def->DurationPolicy ==
+                          EGameplayEffectDurationType::Infinite);
+                if (ReplacePawn) {
+                    PC->UnPossess();
+                    GAS_CHECK(World->DestroyActor(CoreUObject::MakeObjectRef(static_cast<AActor*>(First))));
+                    GAS_CHECK(!ASC->GetAvatarActor() && Stats->DeathEffect()==Handle);
+                    First = Spawn();
+                    GAS_CHECK(First && PC->Possess(First) && UAbilitySystemComponent::Find(First)==ASC);
+                } else GAS_CHECK(Handle != CapturedDeath);
+                auto* Pawn = static_cast<ATestCharacter*>(First);
+                GAS_CHECK(Pawn->Stance() && Pawn->Stance()->Locked() && Stats->GetHealth()==0);
+                World->Tick(Core::FTime::FromBase(10.f));
+                GAS_CHECK(Stats->DeathEffect()==Handle && ASC->GetTagCount(TAG_State_Dead)==1 && Deaths==0);
+                GAS_CHECK(HunterEffects::TryRevive(*ASC) && !HunterEffects::TryRevive(*ASC));
+                GAS_CHECK(!Stats->DeathEffect().IsValid() && !ASC->RemoveActiveGameplayEffect(Handle));
+                GAS_CHECK(!Pawn->Stance()->Locked() && Stats->GetHealth()==Stats->GetMaxHealth());
+                Pawn->GetCharacterMovement()->SetMovementMode(EMovementMode::Walking);
+                auto Lethal = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+                Lethal.SetSetByCallerMagnitude(TAG_Data_Damage, Stats->GetMaxHealth());
+                ASC->ApplyGameplayEffectSpecToSelf(Lethal);
+                ASC->ApplyGameplayEffectSpecToSelf(Lethal);
+                Events.Remove(Watch);
+                GAS_CHECK(Deaths==1 && ASC->GetTagCount(TAG_State_Dead)==1 && Stats->GetHealth()==0);
+                GAS_CHECK(Stats->DeathEffect().IsValid() && Stats->DeathEffect()!=Handle && Pawn->Hunter.DeathFrame()==0);
+                CapturedDeath = Stats->DeathEffect();
+                std::puts(ReplacePawn ? "[GAS] Hunter dead pawn replacement PASS preserved, revived, died once"
+                                      : "[GAS] Hunter dead scene restore PASS restored silently, revived, died once");
+                return true;
+            };
             auto Attack = [&](Core::EKey Key = Core::EKey::J) {
                 Core::FInput Input;
                 Input.SetFocused(true);
@@ -553,6 +596,7 @@ namespace Engine {
                 GAS_CHECK(!Hunter || !Attack());
                 World->Tick(Core::FTime::FromBase(.5f));
                 GAS_CHECK(!Hunter || Resources->GetStamina()==90);
+                GAS_CHECK(!Hunter || CheckDeadTravel(false));
                 World->EndPlay();
                 break;
             }
@@ -666,6 +710,49 @@ namespace Engine {
                     Resources->SetStamina(90.f);
                     std::puts("[GAS] Hunter hit stun PASS lock, .44/.45, protected recovery, re-hit");
                     std::puts("[GAS] Hunter hit protection PASS nested, same tick, .99/1/1.01");
+                    auto* Pawn = static_cast<ATestCharacter*>(First);
+                    auto* Movement = Pawn->GetCharacterMovement();
+                    Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 200.f);
+                    for (int Hz : {60,30}) {
+                        Movement->SetMovementMode(EMovementMode::Walking);
+                        GAS_CHECK(Stance->HammerEquipped() == (Hz == 30));
+                        const auto Charge = FGameplayTag::Find("Ability.Hunter.Graji.Charge");
+                        if (Hz == 30) {
+                            Stance->Action(ECombatAction::Weapon,ECombatEdge::Press,{});
+                            GAS_CHECK(ASC->IsAbilityActive(Charge));
+                        }
+                        else GAS_CHECK(Attack());
+                        const auto Life = Stance->LifeSerial();
+                        GAS_CHECK(Apply() && Apply());
+                        GAS_CHECK(Stance->LifeSerial()==Life+1 && !ASC->IsAbilityActive(Charge) && !ASC->IsAbilityActive(Yado));
+                        GAS_CHECK(Pawn->Hunter.DeathFrame() == 0 && Stance->Locked());
+                        for (int i=0; i<Hz; ++i) Stance->Tick(1.f/Hz);
+                        GAS_CHECK(Apply() && std::abs(Pawn->Hunter.DeathFrame()-60.f)<.001f);
+                        Stance->Tick(4.f);
+                        FTransform Final[135], Held;
+                        GAS_CHECK(Pawn->Hunter.DeathFrame()==214);
+                        for (int i=0; i<135; ++i)
+                            GAS_CHECK(Pawn->GetMesh()->GetBoneWorldTransform(i,Final[i]));
+                        GAS_CHECK(!Pawn->Hunter.Play(1));
+                        World->Tick(Core::FTime::FromBase(5.1f));
+                        for (int i=0; i<135; ++i) {
+                            GAS_CHECK(Pawn->GetMesh()->GetBoneWorldTransform(i,Held));
+                            for (auto P : {FVector{},FVector{1,0,0},FVector{0,1,0},FVector{0,0,1}})
+                                GAS_CHECK((Held.TransformPosition(P)-Final[i].TransformPosition(P)).Length()<.0001f);
+                        }
+                        ASC->ApplyGameplayEffectSpecToSelf(ASC->MakeOutgoingSpec(GE_HunterHitProtection::StaticClass()));
+                        GAS_CHECK(ASC->HasMatchingGameplayTag(Protection));
+                        GAS_CHECK(HunterEffects::TryRevive(*ASC) && !HunterEffects::TryRevive(*ASC));
+                        GAS_CHECK(!ASC->HasMatchingGameplayTag(Protection) && Stance->HammerEquipped()==(Hz==30));
+                        GAS_CHECK(Stats->GetHealth()==180 && Pawn->Hunter.DeathFrame()<0 &&
+                                  Movement->IsMovingOnGround() && !Stance->Locked());
+                        Stance->Action(ECombatAction::Equip,ECombatEdge::Press,{});
+                    }
+                    Movement->SetMovementMode(EMovementMode::Falling);
+                    GAS_CHECK(Apply() && Pawn->Hunter.DeathFrame()<0 && HunterEffects::TryRevive(*ASC));
+                    Stats->SetHealth(45.f);
+                    Resources->SetStamina(90.f);
+                    std::puts("[GAS] Hunter death PASS both weapons, 30/60 Hz, final hold, revive, airborne");
                 }
                 auto Damage = ASC->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
                 Damage.SetSetByCallerMagnitude(TAG_Data_Damage, 100.f);
@@ -677,6 +764,7 @@ namespace Engine {
                 ASC->ApplyGameplayEffectSpecToSelf(Damage);
                 Events.Remove(Listener);
                 GAS_CHECK(AvatarDeath);
+                GAS_CHECK(!Hunter || CheckDeadTravel(true));
                 GAS_CHECK(!Hunter || !ASC->HasMatchingGameplayTag(Protection));
                 GAS_CHECK(!Hunter || !ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
             }

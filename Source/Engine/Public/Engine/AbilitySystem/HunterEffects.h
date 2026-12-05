@@ -2,11 +2,24 @@
 
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/UGameplayEffect.h"
+#include "Engine/AbilitySystem/FActiveGameplayEffect.h"
 #include "Engine/AbilitySystem/UGameplayCueNotify_Burst.h"
 #include "Engine/AbilitySystem/UGameplayEffectExecutionCalculation.h"
 #include "HunterEffects.generated.h"
 
 namespace Engine {
+    UCLASS()
+    class GE_HunterDead final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterDead();
+    };
+    UCLASS()
+    class GE_HunterRevive final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterRevive();
+    };
     UCLASS()
     class GE_HunterHitStun final : public UGameplayEffect {
         GENERATED_BODY()
@@ -85,11 +98,14 @@ namespace Engine {
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, MaxFlaskCharges)
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, FlaskCharges)
         void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
+        bool ApplyDeathState(UAbilitySystemComponent& ASC) override;
+        FActiveGameplayEffectHandle DeathEffect() const { return DeadHandle; }
         void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const override;
         void PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) override;
         void PostAttributeChange(const FGameplayAttribute& Attribute, float Previous, float Value) override;
     private:
         bool ResolvingDamage = false;
+        FActiveGameplayEffectHandle DeadHandle;
         UPROPERTY(Transient)
         FGameplayAttributeData mMaxStamina{100.f};
         UPROPERTY(Transient)
@@ -196,6 +212,7 @@ namespace Engine {
         void AddHeadStrike(UAbilitySystemComponent& Source,UAbilitySystemComponent& Target);
         bool Init(UAbilitySystemComponent& ASC);
         bool TryUseHealingFlask(UAbilitySystemComponent& ASC);
+        bool TryRevive(UAbilitySystemComponent& ASC);
         float Spirit(const UAbilitySystemComponent& ASC);
         int Level(const UAbilitySystemComponent& ASC);
         void Change(UAbilitySystemComponent& ASC, float GaugeDelta, int LevelDelta = 0);

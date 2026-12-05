@@ -17,6 +17,9 @@ namespace Engine {
         void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
         void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 
+    protected:
+        virtual bool ApplyDeathState(UAbilitySystemComponent& ASC);
+
     private:
         UPROPERTY(Edit, Serialize)
         FGameplayAttributeData mHealth{0.f};

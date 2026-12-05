@@ -60,6 +60,7 @@ namespace Engine {
         bool Locked() const;
         FHunterView View() const;
         bool HammerEquipped() const { return Hammer; }
+        unsigned LifeSerial() const { return Life; }
         void Point(FVector WorldPoint, bool Select);
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
         void Tick(float Dt);
@@ -115,6 +116,8 @@ namespace Engine {
         void ClearRegen();
         void ClearDefense();
         void React();
+        void ClearHitEffects();
+        unsigned Life{};
         CoreUObject::FDelegateHandle HitStunListener{}, DeathListener{};
         bool Landed{}, Unfocused{}, ReceivedInput{};
         ECombatAction Buffered{};

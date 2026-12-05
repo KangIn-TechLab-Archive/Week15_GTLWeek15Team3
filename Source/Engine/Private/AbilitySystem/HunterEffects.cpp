@@ -52,6 +52,13 @@ namespace Engine {
     }
 
     void UHunterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) {
+        if (Data.EvaluatedAttribute == GetHealthAttribute() &&
+            Data.EffectSpec.Def->IsA(GE_HunterRevive::StaticClass()) && GetHealth() > 0.f) {
+            const auto Handle = DeadHandle;
+            DeadHandle = {};
+            Data.Target.RemoveActiveGameplayEffect(Handle);
+            return;
+        }
         if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f) {
             UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
             return;
@@ -61,7 +68,8 @@ namespace Engine {
         const float Incoming = GetDamage();
         InitDamage(0.f);
         // Other effects writing Damage may omit the common GE's application requirement.
-        if (ResolvingDamage || Data.Target.HasMatchingGameplayTag(TAG_Hunter_HitProtected)) return;
+        if (ResolvingDamage || Data.Target.HasMatchingGameplayTag(TAG_State_Dead) ||
+            Data.Target.HasMatchingGameplayTag(TAG_Hunter_HitProtected)) return;
         // Defense and health callbacks can submit another hit before protection starts.
         ResolvingDamage = true;
         if (Pawn && Pawn->Stance() && Pawn->Stance()->TryDefend()) {
@@ -81,6 +89,26 @@ namespace Engine {
             }
         }
         ResolvingDamage = false;
+    }
+
+    GE_HunterDead::GE_HunterDead() {
+        DurationPolicy = EGameplayEffectDurationType::Infinite;
+        ApplicationTagRequirements.IgnoreTags.AddTag(TAG_State_Dead);
+        GrantedTags.AddTag(TAG_State_Dead);
+    }
+
+    bool UHunterAttributeSet::ApplyDeathState(UAbilitySystemComponent& ASC) {
+        if (ASC.GetAttributeSet<UHunterAttributeSet>() != this || !ASC.IsPlaying()) return false;
+        if (ASC.HasMatchingGameplayTag(TAG_State_Dead)) return DeadHandle.IsValid();
+        DeadHandle = ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_HunterDead::StaticClass()));
+        return DeadHandle.IsValid();
+    }
+
+    GE_HunterRevive::GE_HunterRevive() {
+        DurationPolicy = EGameplayEffectDurationType::Instant;
+        ApplicationTagRequirements.RequireTags.AddTag(TAG_State_Dead);
+        Modifiers.push_back({UHunterAttributeSet::GetHealthAttribute(), EGameplayModOp::Override,
+                             FGameplayEffectMagnitude::SetByCaller(TAG_Data_MaxHealth)});
     }
 
     GE_HunterHitStun::GE_HunterHitStun() {
@@ -176,6 +204,17 @@ namespace Engine {
     }
 
     namespace HunterEffects {
+        bool TryRevive(UAbilitySystemComponent& ASC) {
+            const auto* Stats = ASC.GetAttributeSet<UHunterAttributeSet>();
+            if (!Stats || !Stats->DeathEffect().IsValid() || !ASC.IsPlaying() || !ASC.HasMatchingGameplayTag(TAG_State_Dead) ||
+                Stats->GetMaxHealth() <= 0.f) return false;
+            auto Spec = ASC.MakeOutgoingSpec(GE_HunterRevive::StaticClass());
+            Spec.SetSetByCallerMagnitude(TAG_Data_MaxHealth, Stats->GetMaxHealth());
+            bool Applied = false;
+            ASC.ApplyGameplayEffectSpecToSelf(Spec, &Applied);
+            return Applied && !ASC.HasMatchingGameplayTag(TAG_State_Dead);
+        }
+
         bool TryUseHealingFlask(UAbilitySystemComponent& ASC) {
             const auto* Stats = ASC.GetAttributeSet<UHunterAttributeSet>();
             if (!Stats || !ASC.IsPlaying() || Stats->GetFlaskCharges() < 1.f || Stats->GetHealth() <= 0.f ||

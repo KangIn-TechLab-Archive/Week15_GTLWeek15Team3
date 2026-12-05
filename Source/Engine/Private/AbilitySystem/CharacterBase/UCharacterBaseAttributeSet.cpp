@@ -35,8 +35,13 @@ namespace Engine {
             Event.Instigator = Data.EffectSpec.Instigator;
             Event.Target = CoreUObject::MakeObjectRef(Data.Target.GetAvatarActor());
             Event.EventMagnitude = Damage;
-            Data.Target.AddLooseGameplayTag(TAG_State_Dead);
+            if (!ApplyDeathState(Data.Target)) return;
             Data.Target.HandleGameplayEvent(TAG_Event_Death, Event);
         }
+    }
+
+    bool UCharacterBaseAttributeSet::ApplyDeathState(UAbilitySystemComponent& ASC) {
+        ASC.AddLooseGameplayTag(TAG_State_Dead);
+        return true;
     }
 }

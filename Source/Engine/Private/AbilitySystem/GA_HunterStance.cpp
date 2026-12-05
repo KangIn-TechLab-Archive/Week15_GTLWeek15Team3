@@ -123,7 +123,18 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
             else Log("recover");
         });
     DeathListener = S->RegisterGameplayTagEvent(TAG_State_Dead).Add(
-        [this](const FGameplayTag&, Int32 Count) { if (Count > 0) React(); });
+        [this](const FGameplayTag&, Int32 Count) {
+            if (!Ready() || (Count > 0) != Asc->HasMatchingGameplayTag(TAG_State_Dead)) return;
+            if (Count > 0) React();
+            else {
+                ClearHitEffects();
+                Player->Hunter.EndGroundDeath();
+                Player->HunterInput = {};
+                Age = 0;
+                Locomotion = 0;
+                if (Marker) Marker->SetHiddenInGame(!Hammer);
+            }
+        });
     if (S->HasMatchingGameplayTag(TAG_State_Dead) || S->HasMatchingGameplayTag(TAG_Character_State_Stunned)) React();
     Log("equipped");
     return true;
@@ -166,6 +177,7 @@ void GA_HunterStance::Stop() {
     if (!Ready()) return;
     Asc->RegisterGameplayTagEvent(TAG_Character_State_Stunned).Remove(HitStunListener);
     Asc->RegisterGameplayTagEvent(TAG_State_Dead).Remove(DeathListener);
+    Player->Hunter.EndGroundDeath();
     Interrupt();
     if (Hammer) {
         Equip(false);
@@ -415,17 +427,36 @@ bool GA_HunterStance::TryDefend() {
     return Active && Active->TryDefend(*this);
 }
 
+void GA_HunterStance::ClearHitEffects() {
+    FGameplayTagContainer Tags;
+    Tags.AddTag(TAG_Hunter_HitProtected);
+    Tags.AddTag(TAG_Character_State_Stunned);
+    Asc->RemoveActiveEffectsWithGrantedTags(Tags);
+}
+
 void GA_HunterStance::React() {
     if (!Ready()) return;
+    const bool Dead = Asc->HasMatchingGameplayTag(TAG_State_Dead);
+    // The airborne longsword phase animates above a grounded capsule.
+    const bool GroundDeath = Dead && Move != 136 && Player->GetCharacterMovement()->IsMovingOnGround();
+    if (Dead) ++Life;
     Interrupt();
     Age = 0;
     Locomotion = 0;
-    if (Asc->HasMatchingGameplayTag(TAG_State_Dead)) {
+    if (Dead) {
+        ClearHitEffects();
+        if (auto* Cuts = Echo(); Cuts && Cuts->IsActive()) Cuts->CancelAbility();
+        if (Visual) Visual->Break(true);
+        if (Marker) Marker->SetHiddenInGame(true);
         ClearRegen();
         ColorTime = Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime = 0;
         HunterEffects::Change(*Asc.Get(), -100, -3);
     }
     Player->GetCharacterMovement()->StopMovementImmediately();
+    if (GroundDeath && Player->Hunter.BeginGroundDeath()) {
+        Log("ground death");
+        return;
+    }
     Player->Hunter.Play(-1,Hammer);
     Log("hurt");
 }
@@ -484,6 +515,7 @@ void GA_HunterStance::Tick(float Dt) {
         ~FPublish(){ if (auto* Fx=Combat.Effects()) Fx->Publish(); }
     } Publish{*this};
     if (!Ready()) return;
+    if (Asc->HasMatchingGameplayTag(TAG_State_Dead) && Player->Hunter.TickGroundDeath(Dt)) return;
     ColorTime=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime;
     if (!ReceivedInput) Interrupt();
     if (!Active && NextBasic!=1101 && (ComboGrace-=Dt)<=0) NextBasic=1101;

@@ -14,6 +14,9 @@
 #include "Engine/Component/USpringArmComponent.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/UWorld.h"
+#include "PhysicsRuntime/FBodyInstance.h"
+#include "PhysicsRuntime/FPhysicsScene.h"
+#include <fstream>
 
 #include <algorithm>
 #include <cmath>
@@ -126,13 +129,100 @@ namespace Engine {
 		mSaya = Prop("LS_Saya015");
 		if (!mWeapon || !mSaya) return false;
 		mCharacter = &Character;
+		auto* Death = Assets->LoadAnimSequence(Dir+"plc_Damage_001_134.masset", Error);
+		std::ifstream Data(Assets->GetContentRoot()/Dir/"Death134.dat");
+		for (float& Lift : mDeathLift) Data >> Lift;
+		for (auto& P : mDeathOrigins) Data >> P.x >> P.y >> P.z;
+		mDeathReady = Data && Death && Death->IsValid() && !Death->IsRootLockForced()
+			&& std::abs(Death->GetPlayLength()-214./60.) < .0001;
+		if (!mDeathReady) MACAW_LOG(LogHunterPose, Warning, "Missing or invalid Hunter death 134 assets");
 		return Play(1);
 	}
 
+	void FHunterPose::PlaceDeathProp(int Index, const char* Name) {
+		auto* Scene = mCharacter->GetWorld()->GetPhysicsScene();
+		auto* Original = Index == 1 ? mSaya.Get() : mWeapon.Get();
+		if (!Scene || !Scene->IsInitialized() || !Original->GetStaticMesh()) return;
+		auto T = mDeathMesh;
+		T.mLocation = mDeathMesh.TransformPosition(mDeathOrigins[Index]);
+		const auto& Bounds = Original->GetStaticMesh()->GetBounds();
+		const auto Lo = Bounds.mMinimum, Hi = Bounds.mMaximum;
+		// Overlapping columns cover the footprint. Require flat support at the
+		// entry plane and reject obstacles above it; unknown terrain stays hidden.
+		const int Nx = std::max(1, int(std::ceil((Hi.x-Lo.x)/.10f)));
+		const int Ny = std::max(1, int(std::ceil((Hi.y-Lo.y)/.10f)));
+		if (Nx > 64 || Ny > 64) return;
+		for (int X=0; X<=Nx; ++X) for (int Y=0; Y<=Ny; ++Y) {
+			auto P = T.TransformPosition({std::lerp(Lo.x,Hi.x,float(X)/Nx),
+				std::lerp(Lo.y,Hi.y,float(Y)/Ny),Hi.z});
+			P.z += .12f;
+			const float Height = P.z-mDeathMesh.mLocation.z;
+			PhysicsRuntime::FBodySweepHit Hit{};
+			if (!Scene->SweepSphere(P,{0,0,-Height},Core::FLength::FromBase(.08f),Hit,
+				[this](const PhysicsRuntime::FBodyInstance& Body) {
+					auto* C = Body.GetOwnerComponent();
+					return C && C->GetOwner()==mCharacter;
+				}) || std::abs(Hit.mDistance.GetBase()-(Height-.08f)) > .004f) return;
+		}
+		auto Copy = CoreUObject::NewObject<UStaticMeshComponent>();
+		auto* Raw = Copy.get();
+		Raw->SetCollisionEnabled(false);
+		if (!mCharacter->AddComponent(std::move(Copy))) return;
+		if (!Raw->SetMeshPath(AssetFolder()+Name+".masset")) {
+			mCharacter->RemoveComponent(Raw);
+			return;
+		}
+		Raw->SetTransform(T);
+		mDeathProps[Index] = CoreUObject::MakeObjectRef(Raw);
+	}
+
+	bool FHunterPose::BeginGroundDeath() {
+		if (mGroundDeath) return true;
+		if (!mDeathReady) return false;
+		mDeathActor = mCharacter->GetActorTransform();
+		mDeathMesh = mCharacter->GetMesh()->GetTransform();
+		mDeathFrame = 0;
+		if (!Play(-134,mHammer)) return false;
+		mGroundDeath = true;
+		mCharacter->GetCharacterMovement()->SetMovementMode(EMovementMode::None);
+		mWeapon->SetHiddenInGame(true);
+		mSaya->SetHiddenInGame(true);
+		if (mHammer) PlaceDeathProp(2,"Ham054");
+		else {
+			PlaceDeathProp(0,"LS_Swd015");
+			PlaceDeathProp(1,"LS_Saya015");
+		}
+		return true;
+	}
+
+	bool FHunterPose::TickGroundDeath(float Dt) {
+		if (!mGroundDeath) return false;
+		mCharacter->SetActorTransform(mDeathActor);
+		if (mDeathFrame < 214.) {
+			mDeathFrame = std::min(214.,mDeathFrame+std::max(0.f,Dt)*60.);
+			Sample(float(mDeathFrame/60.),false);
+		}
+		return true;
+	}
+
+	void FHunterPose::EndGroundDeath() {
+		if (!mGroundDeath) return;
+		mGroundDeath = false;
+		for (auto& Prop : mDeathProps) {
+			if (Prop) mCharacter->RemoveComponent(Prop.Get());
+			Prop = {};
+		}
+		mCharacter->GetCharacterMovement()->SetMovementMode(EMovementMode::Walking);
+		mWeapon->SetHiddenInGame(false);
+		mSaya->SetHiddenInGame(mHammer);
+		Play(1,mHammer);
+	}
+
 	bool FHunterPose::Play(int Motion, bool Hammer) {
+		if (mGroundDeath) return false;
 		if (!mCharacter || !mWeapon || !mSaya) return false;
 		const auto Dir = AssetFolder();
-		const auto ID = Motion == -1 ? "fbc_Damage_001_001" :
+		const auto ID = Motion == -134 ? "plc_Damage_001_134" : Motion == -1 ? "fbc_Damage_001_001" :
 			std::format("plw_{}_100_{:03}", Hammer ? "Hammer" : "LongSword", Motion);
 		Core::FString Error;
 		auto* Sequence = mCharacter->GetWorld()->GetAssets()->LoadAnimSequence(Dir+ID+".masset", Error);
@@ -144,7 +234,7 @@ namespace Engine {
 			if (!mWeapon->SetMeshPath(Dir+(Hammer ? "Ham054.masset" : "LS_Swd015.masset"))) return false;
 			mSaya->SetHiddenInGame(Hammer);
 		}
-		mCaptureOffsets = !mPreview && mSequence && !Hammer && !mHammer;
+		mCaptureOffsets = Motion != -134 && mMotion != -134 && !mPreview && mSequence && !Hammer && !mHammer;
 		if (mCaptureOffsets) mBlendFrom = mPose;
 		else mBlendFrom.clear();
 		mMotion = Motion;
@@ -180,7 +270,9 @@ namespace Engine {
 		if (!mSequence || !mWeapon || !mSaya) return;
 		Time = std::clamp(Time, 0.f, Length());
 		auto* Mesh = mCharacter->GetMesh();
-		Mesh->GetAnimInstance()->EvaluateSequence(*mSequence, Time, false, mPose);
+		const bool Death = mMotion == -134;
+		const double At = Death ? std::min(mDeathFrame/60., mSequence->GetPlayLength()) : Time;
+		Mesh->GetAnimInstance()->EvaluateSequence(*mSequence, At, false, mPose);
 		// Accept both original Cog motion and a cache with XY already moved to RiseRoot.
 		FVector XY = mCog == 0 ? mPose[0].mLocation : mPose[0].TransformPosition(mPose[mCog].mLocation);
         // The exported falling loop drops 32m. Keep the capsule grounded
@@ -190,7 +282,7 @@ namespace Engine {
             mPose[0].mLocation.z+=.92f+8.f*T*(1.f-T)-XY.z;
         }
 		XY.z = 0;
-		if (Move && Time > mTime) {
+		if (!Death && Move && Time > mTime) {
 			auto* Movement = mCharacter->GetCharacterMovement();
 			auto Delta = Mesh->GetTransform().TransformVector(XY - mLastXY);
 			FHitResult Hit;
@@ -204,7 +296,12 @@ namespace Engine {
 		if (Time < mTime || Frame >= BlendFrames) mBlendFrom.clear();
 		mTime = Time;
 		mLastXY = XY;
-		mPose[0].mLocation -= XY;
+		if (Death) {
+			const int I = int(mDeathFrame);
+			// Fresh local root each sample: preserve horizontal travel and lift
+			// the entire skeleton without moving the capsule or attached copies.
+			mPose[0].mLocation.z += std::lerp(mDeathLift[I],mDeathLift[std::min(214,I+1)],float(mDeathFrame-I));
+		} else mPose[0].mLocation -= XY;
 		// The partially inserted sword and saya must stay aligned in both
 		// hands. Tilt their common spine ancestor while leaving legs and Cog alone.
 		if (mMotion == 151 && Frame >= 18.f) {
@@ -232,7 +329,7 @@ namespace Engine {
 		Matrices.reserve(mPose.size());
 		for (const auto& Bone : mPose) Matrices.push_back(Bone.ToMatrix());
 		Mesh->SetAnimatedLocalPose(std::move(Matrices));
-		Attach(Frame);
+		if (!Death) Attach(Frame);
 	}
 
 	void FHunterPose::Attach(float Frame) {
