@@ -2,8 +2,40 @@ local SnapshotKey = "Ossuary.PlayerHandoff"
 local HunterKey = "Ossuary.HunterHandoff"
 local PhaseKey = "Ossuary.BossPhase"
 local Scale, Combat, Ready, Started, PreviousX, CrossedEntry
+local BossMusic = "Audio/BossTheme.mp3"
+local MusicAttempted, MusicPlaying
+
+local function StopBossMusic()
+    if MusicPlaying then
+        Audio.StopMusic()
+        MusicPlaying = false
+    end
+end
+
+local function UpdateBossMusic()
+    local Phase = World.GetProjectPhase and World.GetProjectPhase()
+    if Phase == "Defeated" then
+        -- Keep playing until the engine opens the loading screen.
+        return
+    end
+    if Phase ~= "Combat" then
+        StopBossMusic()
+        return
+    end
+    if MusicAttempted then
+        return
+    end
+
+    MusicAttempted = true
+    local Ok, Playing = pcall(Audio.PlayMusic, BossMusic, 0.8, true)
+    MusicPlaying = Ok and Playing == true
+    if not MusicPlaying then
+        print("[BossArena] Failed to play " .. BossMusic .. (Ok and "" or ": " .. tostring(Playing)))
+    end
+end
 
 function BeginPlay()
+    MusicAttempted, MusicPlaying = false, false
     Ready, Started, PreviousX, CrossedEntry = false, false, nil, false
     Scale, Combat = nil, nil
     World.SetSessionValue(PhaseKey, "Entering")
@@ -19,6 +51,7 @@ function BeginPlay()
 end
 
 function Tick()
+    UpdateBossMusic()
     if Started then
         return
     end
@@ -75,4 +108,8 @@ function Tick()
             Started = World.SetSessionValue(PhaseKey, "Started")
         end
     end
+end
+
+function EndPlay()
+    StopBossMusic()
 end
