@@ -38,6 +38,7 @@ namespace Engine {
 using namespace HunterRules;
 namespace {
     DEFINE_LOG_CATEGORY_STATIC(LogHunter, Log, All);
+    DEFINE_GAMEPLAY_TAG(HammerEquippedTag, "Equipment.Weapon.Hammer");
     void FaceOpponent(ATestCharacter& P, bool TurnBody) {
         auto* World = P.GetWorld();
         float Distance = 24.f*24.f;
@@ -276,6 +277,8 @@ void GA_HunterStance::Equip(bool NewHammer) {
     Locomotion=0;
     ClearRegen();
     LastResult.clear();
+    if (Hammer) Asc->AddLooseGameplayTag(HammerEquippedTag);
+    else Asc->RemoveLooseGameplayTag(HammerEquippedTag);
     Log("equip");
 }
 
@@ -440,11 +443,36 @@ FHunterView GA_HunterStance::View() const {
     if (!Ready()) return {};
     auto& S=*Asc.Get();
     FGameplayTagContainer Tags; Tags.AddTag(WireCooldown);
-    return {true,Hammer,ParryAvailable(),Countered(),Landed,Whirlwind,
+    FHunterView Snapshot{true,Hammer,ParryAvailable(),Countered(),Landed,Whirlwind,
         Move%Bank,ChargeLevel(),HunterEffects::Level(S),Quick,
         HunterEffects::Spirit(S),ColorTime,S.GetCooldownTimeRemaining(Tags),
         Move==Charging && Active ? static_cast<GA_GrajiCharge*>(Active)->Elapsed : 0.f,
         S.GetAttributeSet<UHunterAttributeSet>()->GetStamina(), S.GetAttributeSet<UHunterAttributeSet>()->GetMaxStamina()};
+    Snapshot.WireDuration = WireCooldownSeconds;
+    if (const auto Evade = Skills.find(SkillFor(10)); Evade != Skills.end()) {
+        if (const auto* Spec = S.FindAbilitySpecFromHandle(Evade->second); Spec && Spec->Instance) {
+            Snapshot.HasEvadeStamina = Spec->Instance->CheckCost();
+        }
+    }
+    const int WeaponMove = Hammer ? 0 : Resolve(A::Weapon);
+    if (!Hammer) {
+        const int SpiritSlash = WeaponMove >= 106 && WeaponMove <= 109 ? WeaponMove : 106;
+        Snapshot.HasSpiritSlashResource = Snapshot.Spirit + Epsilon >= HunterRules::Cost(SpiritSlash);
+    }
+    if (!Blocked()) {
+        if (Hammer) {
+            Snapshot.ChargeQueued = Buffered == A::Weapon;
+            Snapshot.CanChainMovingAttack = Move == 1104 && Resolve(A::Primary) == 1105;
+            Snapshot.CanChainSlam = Move >= 1134 && Move < 1140 && Resolve(A::Secondary) == Move + 2;
+        } else {
+            Snapshot.CanForesight = Resolve(A::Counter) == 147;
+            Snapshot.CanSheathe = Resolve(A::Special) == 151;
+            Snapshot.DrawReady = Move == 152;
+            Snapshot.CanHelmBreaker = Move == 128 && WeaponMove == 136;
+            Snapshot.ForesightHasGuard = Snapshot.Spirit > Epsilon;
+        }
+    }
+    return Snapshot;
 }
 
 void GA_HunterStance::Tick(float Dt) {

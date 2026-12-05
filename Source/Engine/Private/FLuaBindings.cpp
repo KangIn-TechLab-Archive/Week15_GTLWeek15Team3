@@ -14,6 +14,8 @@
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
 #include "Engine/AStaticMeshActor.h"
+#include "Engine/ATestCharacter.h"
+#include "Engine/AbilitySystem/GA_HunterStance.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UI/UButton.h"
 #include "Engine/UI/UImage.h"
@@ -592,6 +594,31 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 
     auto Actor{Lua.new_usertype<FActorRef>("Actor", sol::no_constructor)};
     RegisterGASBindings(Lua, Actor);
+    Lua.new_usertype<Engine::FHunterView>("HunterHUDState", sol::no_constructor,
+        "Hammer", &Engine::FHunterView::Hammer,
+        "ChargeStage", &Engine::FHunterView::ChargeStage,
+        "ChargeQueued", &Engine::FHunterView::ChargeQueued,
+        "Whirlwind", &Engine::FHunterView::Whirlwind,
+        "QuickSheath", &Engine::FHunterView::QuickSheath,
+        "WireSeconds", &Engine::FHunterView::WireSeconds,
+        "WireDuration", &Engine::FHunterView::WireDuration,
+        "CanForesight", &Engine::FHunterView::CanForesight,
+        "CanSheathe", &Engine::FHunterView::CanSheathe,
+        "DrawReady", &Engine::FHunterView::DrawReady,
+        "CanHelmBreaker", &Engine::FHunterView::CanHelmBreaker,
+        "ForesightHasGuard", &Engine::FHunterView::ForesightHasGuard,
+        "HasSpiritSlashResource", &Engine::FHunterView::HasSpiritSlashResource,
+        "CanChainMovingAttack", &Engine::FHunterView::CanChainMovingAttack,
+        "CanChainSlam", &Engine::FHunterView::CanChainSlam,
+        "HasEvadeStamina", &Engine::FHunterView::HasEvadeStamina);
+    Actor["GetHunterHUDState"] = [](const FActorRef& Ref) -> sol::optional<Engine::FHunterView> {
+        const auto* Player{CoreUObject::Cast<Engine::ATestCharacter>(&Ref.Resolve())};
+        const auto* Stance{Player != nullptr ? Player->Stance() : nullptr};
+        if (Stance != nullptr && Stance->Ready()) {
+            return Stance->View();
+        }
+        return sol::nullopt;
+    };
     Actor["IsValid"] = [](const FActorRef& Ref) {
         const auto* Target{Ref.mActor.Get()};
         return Target != nullptr && !Target->IsPendingDestroy();
@@ -887,6 +914,21 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
 
 		return Widget != nullptr && Widget->SetRenderOpacity(Opacity);
+	};
+	UI["SetImageTexture"] = [this](const Core::FString& AssetPath, const Core::FString& Name, const Core::FString& TexturePath) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UImage* Image{CoreUObject::Cast<Engine::UImage>(Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr)};
+		auto* Assets{mWorld.GetAssets()};
+		if (Image == nullptr || Assets == nullptr) {
+			return false;
+		}
+		Core::FString Error{};
+		Asset::UTexture2D* Texture{Assets->LoadTexture(Core::FilePath::FromUtf8(TexturePath), Error)};
+		if (Texture == nullptr) {
+			return false;
+		}
+		Image->SetTexture(Texture);
+		return true;
 	};
 	// 앵커 기준 왼쪽/위 오프셋만 옮깁니다. 크기는 유지 (미니맵 마커 등)
 	UI["SetPosition"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float Left, float Top) {

@@ -52,7 +52,7 @@ void GA_HunterStance::ClearRegen() {
 }
 GE_YadoWireCooldown::GE_YadoWireCooldown() {
     DurationPolicy=EGameplayEffectDurationType::HasDuration;
-    DurationMagnitude=FGameplayEffectMagnitude::Constant(12.f);
+    DurationMagnitude=FGameplayEffectMagnitude::Constant(WireCooldownSeconds);
     GrantedTags.AddTag(WireCooldown);
 }
 namespace { DEFINE_GAMEPLAY_TAG(YadoActive,"Ability.Hunter.Yado.Basic"); }
