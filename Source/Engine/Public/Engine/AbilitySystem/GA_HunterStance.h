@@ -16,7 +16,6 @@ namespace Engine {
     class UAbilitySystemComponent;
     class GA_HunterMove;
     class UHunterVfx;
-    class USphereComponent;
 
     struct FHunterView {
         bool Ready{}, Hammer{}, ParryOpen{}, CounterEmpowered{}, Landed{}, Whirlwind{};
@@ -107,7 +106,6 @@ namespace Engine {
         bool SpinHeld{};
         bool Whirlwind{};
         FVector Cursor{}, Destination{}, Waypoint{};
-        CoreUObject::TObjectRef<USphereComponent> Marker;
         int Move{}, Locomotion{}, Quick{};
         FActiveGameplayEffectHandle DefenseWindow, CounterBoost;
         bool ParryAvailable() const;

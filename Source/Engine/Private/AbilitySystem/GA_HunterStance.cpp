@@ -1,6 +1,5 @@
 #include "Engine/AbilitySystem/GA_HunterStance.h"
 #include "Engine/HunterVfx.h"
-#include "Engine/Component/USphereComponent.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Navigation/UNavigationSystem.h"
 #include "CoreUObject/Reflection/NewObject.h"
@@ -132,7 +131,6 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
                 Player->HunterInput = {};
                 Age = 0;
                 Locomotion = 0;
-                if (Marker) Marker->SetHiddenInGame(!Hammer);
             }
         });
     if (S->HasMatchingGameplayTag(TAG_State_Dead) || S->HasMatchingGameplayTag(TAG_Character_State_Stunned)) React();
@@ -173,6 +171,7 @@ void GA_HunterStance::Interrupt() {
     Buffered = A::None;
 }
 void GA_HunterStance::Stop() {
+    FHunterInput::ReleasePointer(this);
     ClearRegen();
     if (!Ready()) return;
     Asc->RegisterGameplayTagEvent(TAG_Character_State_Stunned).Remove(HitStunListener);
@@ -184,7 +183,6 @@ void GA_HunterStance::Stop() {
         Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Hammer=true;
     }
     if (Visual) Player->RemoveComponent(Visual.Get());
-    if (Marker) Player->RemoveComponent(Marker.Get());
     if (Asc->GetOwner() == Player) {
         for (const auto& Skill:Skills) Asc->ClearAbility(Skill.second);
         Asc->RemoveLooseGameplayTag(TAG_Character_Player);
@@ -280,14 +278,8 @@ void GA_HunterStance::Equip(bool NewHammer) {
             R.pitch=-53; Boom->SetControlRotation(R); Boom->SetTargetArmLength(10);
         }
         Cursor=Player->GetActorTransform().mRotation.ForwardVector()*1.8f;
-        if (!Marker) {
-            auto Sphere=CoreUObject::NewObject<USphereComponent>();
-            Sphere->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
-            Sphere->SetSphereRadius(Core::FLength::FromBase(.23f));
-            auto* Raw=Sphere.get();
-            if (Player->AddComponent(std::move(Sphere))) Marker=CoreUObject::MakeObjectRef(Raw);
-        }
     } else {
+        FHunterInput::ReleasePointer(this);
         if (PC) PC->SetShowMouseCursor(SavedCursor);
         if (Boom) {
             auto R=Boom->GetControlRotation();
@@ -296,7 +288,6 @@ void GA_HunterStance::Equip(bool NewHammer) {
     }
     if (Visual) Visual->Break(true);
     Hammer=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Hammer=NewHammer;
-    if (Marker) Marker->SetHiddenInGame(!Hammer);
     Locomotion=0;
     ClearRegen();
     LastResult.clear();
@@ -315,13 +306,6 @@ void GA_HunterStance::Point(FVector WorldPoint, bool Select) {
     auto Origin=Player->GetActorLocation();
     Cursor=WorldPoint-Origin;
     Cursor.z=0;
-    if (Marker) {
-        auto T=Marker->GetTransform();
-        T.mLocation=Origin+Cursor;
-        T.mLocation.z-=Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight().GetBase()-.15f;
-        Marker->SetTransform(T);
-        Marker->SetShapeColor(FVector4{.05f,.82f,1,1});
-    }
     if (!Select) return;
     RepeatBasic=false;
     QueuedSwings=0;
@@ -447,7 +431,6 @@ void GA_HunterStance::React() {
         ClearHitEffects();
         if (auto* Cuts = Echo(); Cuts && Cuts->IsActive()) Cuts->CancelAbility();
         if (Visual) Visual->Break(true);
-        if (Marker) Marker->SetHiddenInGame(true);
         ClearRegen();
         ColorTime = Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime = 0;
         HunterEffects::Change(*Asc.Get(), -100, -3);
@@ -517,7 +500,10 @@ void GA_HunterStance::Tick(float Dt) {
     if (!Ready()) return;
     if (Asc->HasMatchingGameplayTag(TAG_State_Dead) && Player->Hunter.TickGroundDeath(Dt)) return;
     ColorTime=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime;
-    if (!ReceivedInput) Interrupt();
+    if (!ReceivedInput) {
+        FHunterInput::ReleasePointer(this);
+        Interrupt();
+    }
     if (!Active && NextBasic!=1101 && (ComboGrace-=Dt)<=0) NextBasic=1101;
     ReceivedInput = false;
     if (Player->GetWorld()->GetInputTarget()!=Player) { Interrupt(); return; }

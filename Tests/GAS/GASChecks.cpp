@@ -10,6 +10,8 @@
 #include "Engine/AbilitySystem/Examples/GE_Demo.h"
 #include "CoreUObject/Reflection/UClass.h"
 #include "Asset/FAssetManager.h"
+#include "Engine/APlayerStart.h"
+#include "Engine/FWorldHit.h"
 #include "Engine/ATestCharacter.h"
 #include "Engine/APlayerController.h"
 #include "Engine/APlayerState.h"
@@ -782,7 +784,23 @@ namespace Engine {
     bool RunGASCueChecks();
     bool RunGASAudioChecks();
 
+    static bool CheckPlayerStartCameraCollision() {
+        FWorldContext Context{EWorldType::PIE};
+        auto* World = Context.GetWorld();
+        auto* Start = World->SpawnActor(APlayerStart::StaticClass());
+        GAS_CHECK(Start);
+        const FVector Origin = Start->GetActorLocation() + FVector{2.f, 0.05f, 0.1f};
+        const FVector Back{-1.f, 0.f, 0.f};
+        GAS_CHECK(World->Raycast(Origin, Back, nullptr).mActor.Get() == Start);
+        GAS_CHECK(!World->Raycast(Origin, Back, nullptr, [](const AActor& Actor) {
+            return Actor.BlocksCameraCollision();
+        }).mActor.IsValid());
+        std::puts("[GAS] Player start PASS pickable marker does not block camera");
+        return true;
+    }
+
     bool RunGASSelfTests() {
+        if (!CheckPlayerStartCameraCollision()) return false;
         return RunGameplayTagSelfTest() && CheckAttributeChanges() && CheckInstant() && CheckInstant() &&
                CheckStaminaClock() && CheckPlayerTravel(false) && CheckPlayerTravel(true) && CheckCharacterBase() && RunLuaGASChecks() && CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
                CheckAbility(60) && CheckAbility(64) && CheckDeath() && RunGASGraphChecks() &&

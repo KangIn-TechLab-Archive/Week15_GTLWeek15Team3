@@ -26,6 +26,7 @@ namespace Engine {
 
     class FHunterInput {
     public:
+        static void ReleasePointer(const GA_HunterStance*);
         void Keyboard(GA_HunterStance&, const Core::FInput&, FVector Direction);
         void ClearClick() { PendingClick = {}; }
     private:
