@@ -2218,11 +2218,15 @@ Controller는 기존대로 입력을 Pawn에 전달한다. Hunter의 ASC는 Play
 **다른 월드**로 이동할 때는 씬 로더가 아래 순서를 연결해야 한다. API는 세션의 GameInstance 하나를 공유하는 로컬 플레이어 한 명을 대상으로 한다.
 
 1. 입력을 멈추고 기존 월드 EndPlay 전에 `Session->CapturePlayerState(*OldController->GetPlayerState())`를 호출한다. Controller와 State가 유효한지 먼저 확인한다. 실패하면 이동을 중단한다.
-2. 새 월드 BeginPlay 후 `NewController->EnsurePlayerState()`로 상태를 얻는다. 새 ASC가 플레이 중이고 활성 GE가 없는 시점에 `Session->RestorePlayerState(*State)`를 호출한다. 복원 성공은 스냅샷을 한 번 소비한다.
+2. 새 월드 BeginPlay 후 `NewController->EnsurePlayerState()`로 상태를 얻는다. 새 ASC가 플레이 중이고 기본 Stamina 회복 외의 활성 GE가 없는 시점에 `Session->RestorePlayerState(*State)`를 호출한다. 복원 성공은 스냅샷을 한 번 소비한다.
 3. 새 Pawn을 빙의하고 입력과 UI를 연결한다. 이미 자동 빙의했다면 첫 전투·입력 전에 복원한다. 복원 후 초기화 GE를 다시 적용하지 않는다.
 4. 로딩을 취소하면 `Session->DiscardPlayerState()`로 임시 데이터를 버린다. 복원 성공 전까지 기존 월드를 유지하고 실패 시 기존 입력을 재개하는 것은 로더의 책임이다.
 
-저장 대상은 Health·MaxHealth·Spirit·SpiritLevel의 Base, 사망 Tag, 부여한 Ability의 Cooldown GE 남은 시간이다. Cooldown은 클래스 기본 정의를 쓰는 비주기 유한 GE만 넘기며 로딩 중에는 시간이 줄지 않는다. 일반 버프·입력 버퍼·Actor 참조·구독·핸들은 넘기지 않는다. Health 0도 복원한다. 새 ASC에서 GA_Yado와 Character.Player를 다시 연결한다.
+플레이어 ASC에는 `UCharacterBaseAttributeSet`을 상속한 `UHunterAttributeSet` 하나를 등록한다. 부모 Set은 별도 등록하지 않는다. Health는 부모의 Attribute로 조회하거나 Hunter Set에서 읽는다.
+
+대시는 Stamina 30을 사용하고 최대치는 100이다. 마지막 대시 후 1초가 지나면 0.1초마다 2를 회복한다. 태도 공격의 Spirit 규칙은 별개다. [Hunter 조작과 Ability 구성](YadoPlaytest.md)에서 자세한 내용을 확인한다.
+
+저장 대상은 Health·MaxHealth·Spirit·SpiritLevel·Stamina·MaxStamina의 Base, 장비 설정, 사망 Tag, 남은 회복 대기 시간과 Ability Cooldown이다. Cooldown은 클래스 기본 정의를 쓰는 비주기 유한 GE만 넘기며 로딩 중에는 시간이 줄지 않는다. 일반 버프·입력 버퍼·Actor 참조·구독·핸들은 넘기지 않는다. Health 0도 복원한다. 새 ASC에서 GA_Yado와 Character.Player를 다시 연결한다.
 
 검사 예시는 `Source/Engine/Private/AbilitySystem/GASChecks.cpp`의 `CheckPlayerTravel`에 있다. 로컬 Hunter 에셋이 없으면 기본 상태 전환 검사만 실행한다.
 

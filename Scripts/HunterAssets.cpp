@@ -28,6 +28,7 @@
 #include <shellapi.h>
 #include <objbase.h>
 #include "HunterChecks.h"
+#include "HunterFxReview.h"
 
 namespace Game { int HunterAssets(int, wchar_t**); }
 
@@ -35,7 +36,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
     int Count{};
     auto Args = CommandLineToArgvW(GetCommandLineW(), &Count);
-    int Result = !Args ? 1 : Count==2 && std::wstring_view(Args[1])==L"--check-combat" ? Game::CheckHunter() : Game::HunterAssets(Count, Args);
+    int Result = !Args ? 1 : Count==5 && std::wstring_view(Args[1])==L"--review-fx"
+        ? Game::ReviewFx(_wtoi(Args[2])==30?30:60,_wtoi(Args[3])!=0,_wtoi(Args[4])!=0)
+        : Count==3 && std::wstring_view(Args[1])==L"--check-fx-targets" ? Game::CheckHunter(_wtoi(Args[2])==30?30:60)
+        : Count==2 && std::wstring_view(Args[1])==L"--check-combat" ? Game::CheckHunter() : Game::HunterAssets(Count, Args);
     if (Args) LocalFree(Args);
     CoUninitialize();
     return Result;
@@ -224,7 +228,8 @@ int HunterAssets(int Count, wchar_t** Args) {
     if (Count != 5) return 2;
     const bool Import = std::wstring_view(Args[2]) == L"import";
     const bool Extend = std::wstring_view(Args[2]) == L"extend";
-    if (!Import && !Extend && std::wstring_view(Args[2]) != L"verify") return 2;
+    const bool Masks=std::wstring_view(Args[2])==L"masks";
+    if (!Import && !Extend && !Masks && std::wstring_view(Args[2]) != L"verify") return 2;
     std::string Line;
     try {
         Engine::ReflectionModules::RegisterEngine();
@@ -232,6 +237,24 @@ int HunterAssets(int Count, wchar_t** Args) {
         Require(Engine::RegisterParticleAssetTypes(Run.Assets), "Particle type");
         Run.Cache = Args[3];
         Run.Source = Args[4];
+        if (Masks) {
+            Require(Run.Cache=="LocalHunter" || Run.Cache=="LocalHunterV2","cache");
+            for (std::string Name: {"blade","needle","core","star","glowSoft"}) {
+                Name+="Ink";
+                const auto T=Run.Path("T_FX_"+Name), M=Run.Path("M_FX_"+Name);
+                if (!fs::exists(Run.Assets.GetContentRoot()/T))
+                    Require(Run.Assets.ImportTexture(Run.Source/(Name+".png"),T,Run.Error),Run.Error);
+                if (!fs::exists(Run.Assets.GetContentRoot()/M)) {
+                    auto Mat=NewObject<UMaterial>();
+                    Mat->SetName("M_FX_"+Name);
+                    Mat->SetBaseColor({1,1,1,1});
+                    Mat->SetBlendMode(Asset::EBlendMode::Translucent);
+                    Require(Mat->SetBaseColorTexturePath(T.generic_string()),Name);
+                    Require(Run.Assets.SaveMaterial(M,*Mat,Run.Error),Run.Error);
+                }
+            }
+            return 0;
+        }
         Require(Run.Cache == "LocalHunter" || Run.Cache == "LocalHunterV2", "Unknown cache");
         const auto Root = Run.Assets.GetContentRoot() / Run.Cache;
         if (Import) Require(fs::create_directory(Root), "Cache already exists");

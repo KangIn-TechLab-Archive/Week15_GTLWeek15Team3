@@ -1,0 +1,125 @@
+#pragma once
+
+#include <map>
+#include "Engine/HunterInput.h"
+#include "Engine/AbilitySystem/FActiveGameplayEffect.h"
+#include "Core/Math/FVector.h"
+#include "CoreUObject/TObjectRef.h"
+#include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
+
+#include "Engine/AbilitySystem/UGameplayAbility.h"
+#include "GA_HunterStance.generated.h"
+
+namespace Engine {
+    class AActor;
+    class ATestCharacter;
+    class UAbilitySystemComponent;
+    class GA_HunterMove;
+    class UHunterVfx;
+    class USphereComponent;
+
+    struct FHunterView {
+        bool Ready{}, Hammer{}, ParryOpen{}, CounterEmpowered{}, Landed{}, Whirlwind{};
+        int Motion{}, ChargeStage{}, SpiritLevel{}, QuickSheath{};
+        float Spirit{}, ColorSeconds{}, WireSeconds{}, ChargeSeconds{}, Stamina{}, MaxStamina{};
+    };
+
+    // Delayed hits outlive the original motion, but never the avatar.
+    UCLASS()
+    class GA_HunterAfterCuts final : public UGameplayAbility {
+        GENERATED_BODY()
+        friend class GA_HunterMove;
+        friend class GA_HunterStance;
+        void ActivateAbility(const FGameplayEventData*) override {}
+        void OnEndAbility(bool) override { AfterCuts.clear(); }
+        void Tick(GA_HunterStance& Stance, float Dt);
+        struct FAfterCut {
+            CoreUObject::TObjectRef<AActor> Target;
+            FVector Offset, Normal, Axis;
+            float Damage, Elapsed{};
+            int Next{};
+        };
+        Core::TArray<FAfterCut> AfterCuts;
+    };
+
+    // One activation spans a possession. Motion abilities may end without
+    // losing weapon stance or queued input. Resources live in the AttributeSet.
+    UCLASS()
+    class GA_HunterStance final : public UGameplayAbility {
+        GENERATED_BODY()
+        void ActivateAbility(const FGameplayEventData*) override;
+        void OnEndAbility(bool) override;
+        bool Init(ATestCharacter& Owner);
+        void Stop();
+    public:
+        bool Ready() const;
+        bool Locked() const;
+        FHunterView View() const;
+        bool HammerEquipped() const { return Hammer; }
+        void Point(FVector WorldPoint, bool Select);
+        void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
+        void Tick(float Dt);
+        bool TryDefend();
+        void React();
+        void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0);
+        UHunterVfx* Effects() const;
+        struct FCueSnapshot {
+            int Motion, Level, Echo;
+            bool Hammer, Counter;
+            FVector Normal, Axis;
+        };
+        FCueSnapshot CueSnapshot() const;
+
+        Core::FString Status() const;
+
+    private:
+        friend class GA_HunterMove;
+        friend class GA_HunterAfterCuts;
+        friend class FHunterInput;
+        void BeginInput();
+        void Equip(bool NewHammer);
+        void HandlePointer(const FHunterPointerCommand& Command, FVector Direction);
+        int ChargeLevel() const;
+        int HammerNext(ECombatAction Button) const;
+        void Follow(FVector Manual);
+        bool Blocked() const;
+        void Interrupt();
+        void Request(int Motion);
+        int Resolve(ECombatAction Button) const;
+        void Log(const char* Reason) const;
+        void Upgrade();
+        void Finish(bool Cancelled);
+
+        ATestCharacter* Player{};
+        CoreUObject::TObjectRef<UAbilitySystemComponent> Asc;
+        std::map<const CoreUObject::UClass*, FGameplayAbilitySpecHandle> Skills;
+        GA_HunterMove* Active{};
+        bool Hammer{}, Following{}, RepeatBasic{}, SavedCursor{};
+        float SavedPitch{}, SavedLength{}, Repath{};
+        int ChargePose{}, Turns{};
+        int NextBasic{1101};
+        int QueuedSwings{};
+        float ComboGrace{};
+        bool SpinHeld{};
+        bool Whirlwind{};
+        FVector Cursor{}, Destination{}, Waypoint{};
+        CoreUObject::TObjectRef<USphereComponent> Marker;
+        int Move{}, Locomotion{}, Quick{};
+        FActiveGameplayEffectHandle DefenseWindow, CounterBoost;
+        bool ParryAvailable() const;
+        bool Countered() const;
+        FActiveGameplayEffectHandle RegenEffect;
+        void ClearRegen();
+        void ClearDefense();
+        bool Landed{}, Reacting{}, Unfocused{}, ReceivedInput{};
+        ECombatAction Buffered{};
+        FVector Aim{};
+        float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};
+        CoreUObject::TObjectRef<UHunterVfx> Visual;
+        FVector ContactNormal{}, ContactAxis{};
+        int EchoContact{};
+        GA_HunterAfterCuts* Echo() const;
+        FGameplayAbilitySpecHandle EchoHandle;
+        Core::FString LastResult;
+    };
+}

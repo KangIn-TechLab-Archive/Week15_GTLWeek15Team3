@@ -28,6 +28,9 @@ namespace Engine {
         Core::TArray<FGameplayTag> AbilityTriggers;
 
         virtual EAbilityActivationResult CanActivateAbility() const;
+        virtual EAbilityActivationResult CanActivateForRequest(const FGameplayEventData*) const {
+            return CanActivateAbility();
+        }
         virtual void ActivateAbility(const FGameplayEventData* TriggerEventData) = 0;
         virtual void OnEndAbility(bool /*bWasCancelled*/) {}
         bool CommitAbility();

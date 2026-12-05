@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/Math/FVector.h"
 #include "CoreUObject/TDelegate.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AbilitySystem/FGameplayTag.h"
@@ -11,6 +12,9 @@ namespace Engine {
         FGameplayTag EventTag;
         CoreUObject::TObjectRef<AActor> Instigator, Target;
         float EventMagnitude{};
+        // Optional activation context. Never retained across requests.
+        Int32 Variant{};
+        FVector Direction{};
     };
     using FOnGameplayEvent = CoreUObject::TDelegate<const FGameplayEventData&>;
 

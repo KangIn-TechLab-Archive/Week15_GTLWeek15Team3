@@ -106,7 +106,7 @@ namespace Engine {
         if (!Spec) return Result::NotGranted;
         auto* Ability = Spec->Instance.get(); // heap address stable until the outermost lock releases
         if (Ability->mActive || Ability->mEnding) return Result::AlreadyActive;
-        auto Check = Ability->CanActivateAbility();
+        auto Check = Ability->CanActivateForRequest(TriggerEventData);
         if (Check != Result::Success) return Check;
         if (!IsPlaying() || !FindAbilitySpecFromHandle(Handle) || Ability->mActive) return Result::Failed;
 
