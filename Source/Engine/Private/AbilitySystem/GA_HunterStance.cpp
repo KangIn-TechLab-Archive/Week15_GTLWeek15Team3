@@ -508,7 +508,7 @@ FHunterView GA_HunterStance::View() const {
             Snapshot.CanSheathe = Resolve(A::Special) == 151;
             Snapshot.DrawReady = Move == 152;
             Snapshot.CanHelmBreaker = Move == 128 && WeaponMove == 136;
-            Snapshot.ForesightHasGuard = Snapshot.Spirit > Epsilon;
+            Snapshot.ForesightHasGuard = true; // No Spirit requirement for the parry window.
         }
     }
     return Snapshot;

@@ -817,14 +817,16 @@ namespace Engine {
         GAS_CHECK(std::filesystem::exists(World->GetAssets()->GetContentRoot()/FHunterPose::AssetFolder()/"YadoParry65G60.wav"));
         for (int Case:{0,1,2,3,4}) {
             Pawn->SetActorTransform(Start);
-            Gauge->SetSpirit(Case==3?0:20);
+            const float Initial=Case==3?0.f:20.f;
+            Gauge->SetSpirit(Initial);
             Gauge->SetSpiritLevel(0);
             for(auto* H:Health) H->SetHealth(100);
             Miss.Variant=147;
             GAS_CHECK(ASC->TryActivateAbility(Foresight->Handle,&Miss)==EAbilityActivationResult::Success);
-            GAS_CHECK(Gauge->GetSpirit()==0 && Pawn->Stance()->View().ParryOpen==(Case!=3));
-            if(Case==2 || Case==3) {
+            GAS_CHECK(Gauge->GetSpirit()==Initial && Pawn->Stance()->View().ParryOpen);
+            if(Case==2) {
                 Step(35.f/60);
+                GAS_CHECK(Gauge->GetSpirit()==Initial);
                 EnemyBox->SetTransform(Start);
                 GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
                 GAS_CHECK(!Pawn->Stance()->View().ParryOpen && !Pawn->Stance()->View().CounterEmpowered);
@@ -851,12 +853,12 @@ namespace Engine {
                 GAS_CHECK((Melee->*MeleeAccess::Hit())(""));
                 GAS_CHECK(!Pawn->Stance()->TryForesightAlongBackstep(*Targets[0],""));
                 Pawn->SetActorTransform(Backstep);
-                GAS_CHECK(Gauge->GetHealth()==HP && Gauge->GetSpirit()==0);
+                GAS_CHECK(Gauge->GetHealth()==HP && Gauge->GetSpirit()==Initial);
                 GAS_CHECK(!Pawn->Stance()->View().ParryOpen && Pawn->Stance()->View().CounterEmpowered);
                 auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
                 if(Case==1) for(int j=0;j<2;++j) UAbilitySystemComponent::Find(Targets[j])->AddLooseGameplayTag(Guard);
                 Step(75.f/60);
-                GAS_CHECK(Gauge->GetSpirit()==(Case!=1?100:0));
+                GAS_CHECK(Gauge->GetSpirit()==(Case!=1?100:Initial));
                 Pawn->Stance()->Action(ECombatAction::Weapon,ECombatEdge::Press,{1,0,0});
                 Step(1.f/60);
                 GAS_CHECK(Pawn->Hunter.Sequence()==ClipFor(Case!=1?109:147));

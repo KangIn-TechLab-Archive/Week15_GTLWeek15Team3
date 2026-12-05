@@ -290,17 +290,12 @@ void GA_YadoSpirit::BeginPhase(GA_HunterStance&,int M) {
 }
 void GA_YadoForesight::BeginPhase(GA_HunterStance& C,int) {
     auto& S=*GetAbilitySystemComponent();
-    const float Gauge=HunterEffects::Spirit(S);
-    C.ForesightRadius=0;
-    if (Gauge>Epsilon) {
-        // Save the starting body bounds before the backstep moves the player.
-        auto* Capsule=C.Player->GetCapsuleComponent();
-        C.ForesightOrigin=Capsule->GetTransform().mLocation;
-        C.ForesightRadius=Capsule->GetScaledCapsuleRadius().GetBase();
-        C.ForesightHalfHeight=Capsule->GetScaledCapsuleHalfHeight().GetBase();
-        C.DefenseWindow=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_ForesightWindow::StaticClass()));
-    }
-    HunterEffects::Change(S,-Gauge);
+    // Save the starting body bounds before the backstep moves the player.
+    auto* Capsule=C.Player->GetCapsuleComponent();
+    C.ForesightOrigin=Capsule->GetTransform().mLocation;
+    C.ForesightRadius=Capsule->GetScaledCapsuleRadius().GetBase();
+    C.ForesightHalfHeight=Capsule->GetScaledCapsuleHalfHeight().GetBase();
+    C.DefenseWindow=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_ForesightWindow::StaticClass()));
 }
 void GA_YadoDraw::BeginPhase(GA_HunterStance& C,int M) {
     auto& S=*GetAbilitySystemComponent();
