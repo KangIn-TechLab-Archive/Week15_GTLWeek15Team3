@@ -565,8 +565,8 @@ namespace Engine {
         AActor* Player = FindOverlappingPlayer(HitComponentName);
         UAbilitySystemComponent& Source = *GetAbilitySystemComponent();
         UAbilitySystemComponent* TargetASC = UAbilitySystemComponent::Find(Player);
-        const UCharacterBaseAttributeSet* Attributes = TargetASC != nullptr ? TargetASC->GetAttributeSet<UCharacterBaseAttributeSet>() : nullptr;
-        if (TargetASC == nullptr || !TargetASC->IsPlaying() || Attributes == nullptr || Attributes->GetHealth() <= 0.0f) {
+        if (TargetASC == nullptr || !TargetASC->IsPlaying()
+            || TargetASC->GetNumericAttribute(UCharacterBaseAttributeSet::GetHealthAttribute()) <= 0.0f) {
             return false;
         }
 
