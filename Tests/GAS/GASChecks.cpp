@@ -4,7 +4,6 @@
 #include "Engine/AbilitySystem/FGameplayAbilitySpec.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
-#include "Engine/AbilitySystem/CharacterBase/UCheckCharacterAttributeSet.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/UGameplayAbility.h"
 #include "Engine/AbilitySystem/Examples/UDemoAttributeSet.h"
@@ -22,7 +21,7 @@
 #include "Engine/Particles/ParticleAssets.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UWorld.h"
-#include "../FLuaRuntime.h"
+namespace Engine { bool RunLuaGASChecks(); }
 #include <cmath>
 #include <cstdio>
 
@@ -167,10 +166,9 @@ namespace Engine {
         GAS_CHECK(Actor && Actor->AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>()));
         auto* ASC = UAbilitySystemComponent::Find(Actor);
         GAS_CHECK(ASC && World->BeginPlay());
-        auto* Stats = ASC->InitAttributeSet<UCheckCharacterAttributeSet>();
+        auto* Stats = ASC->InitAttributeSet<UCharacterBaseAttributeSet>();
         GAS_CHECK(Stats);
         ASC->AddLooseGameplayTag(TAG_Character_Boss);
-        Stats->SetGroggy(7.f);
         Stats->SetMaxHealth(50.f);
         Stats->SetHealth(35.f);
         auto Init = ASC->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass());
@@ -186,8 +184,19 @@ namespace Engine {
         Damage.SetSetByCallerMagnitude(TAG_Data_Damage, 20.f);
         ASC->ApplyGameplayEffectSpecToSelf(Damage);
         GAS_CHECK(Stats->GetHealth() == 80.f && ASC->GetNumericAttributeBase(Health) == 80.f);
-        GAS_CHECK(Stats->GetGroggy() == 7.f && Stats->GetDamage() == 0.f);
-        std::puts("[GAS] CharacterBase Init/Derived PASS Override 35->100->80 Groggy=7");
+        GAS_CHECK(Stats->GetDamage() == 0.f);
+        // Keep repeated-hit base checks independent of Hunter-specific damage handling.
+        auto* Derived = World->SpawnActor(AActor::StaticClass());
+        GAS_CHECK(Derived && Derived->AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>()));
+        auto* DerivedASC = UAbilitySystemComponent::Find(Derived);
+        GAS_CHECK(DerivedASC && DerivedASC->IsPlaying());
+        auto* Hunter = DerivedASC->InitAttributeSet<UHunterAttributeSet>();
+        GAS_CHECK(Hunter);
+        Hunter->SetStamina(7.f);
+        DerivedASC->ApplyGameplayEffectSpecToSelf(Init);
+        DerivedASC->ApplyGameplayEffectSpecToSelf(Damage);
+        GAS_CHECK(Hunter->GetHealth() == 80.f && Hunter->GetStamina() == 7.f && Hunter->GetDamage() == 0.f);
+        std::puts("[GAS] CharacterBase Init/Derived PASS Override 35->100->80 Stamina=7");
 
         auto Spec = ASC->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass());
         Spec.Def = &Bonus;
@@ -625,7 +634,7 @@ namespace Engine {
 
     bool RunGASSelfTests() {
         return RunGameplayTagSelfTest() && CheckAttributeChanges() && CheckInstant() && CheckInstant() &&
-               CheckStaminaClock() && CheckPlayerTravel(false) && CheckPlayerTravel(true) && CheckCharacterBase() && FLuaRuntime::CheckGASBindings() && CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
+               CheckStaminaClock() && CheckPlayerTravel(false) && CheckPlayerTravel(true) && CheckCharacterBase() && RunLuaGASChecks() && CheckDamageWithHealthModifier() && CheckAggregation() && CheckEffectClock(60) && CheckEffectClock(64) && CheckEffectPolicies() &&
                CheckAbility(60) && CheckAbility(64) && CheckDeath() && RunGASGraphChecks() &&
                RunGASLifetimeChecks() && RunGASCueChecks() && RunGASAudioChecks();
     }

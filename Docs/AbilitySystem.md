@@ -405,7 +405,7 @@ Player Lab의 모든 Tag는 `Demo.`로 시작하고 C++ 변수는 `TAG_Demo_`로
 <details>
 <summary>코드 보기 · Parent와 Child 양방향 조회 검사</summary>
 
-`Source/Engine/Private/AbilitySystem/GASChecks.cpp`
+`Tests/GAS/GASChecks.cpp`
 
 ```cpp
         const FGameplayTag Parent = TAG_Demo_Ability_Attack;
@@ -1960,7 +1960,7 @@ Player Lab에서는 Player만 자동 빙의된다. `EnableGASPlayerLab`도 켜 �
 ### ⑤ 빌드하고 한 번 맞히기
 
 1. 저장소 루트에서 `.\.tools\premake-5.0.0-beta8\premake5.exe vs2026`을 실행한다. 새 파일 두 개가 `Engine.vcxproj`와 `Engine.vcxproj.filters`에 들어갔는지 확인한다.
-2. 다른 빌드가 끝났는지 확인하고 Macaw 에디터를 다시 빌드한다. `.\Scripts\RunGASChecks.ps1`로 기존 기능을 검사한다.
+2. 다른 빌드가 끝났는지 확인하고 Macaw 에디터를 다시 빌드한다. `.\Scripts\RunGASChecks.ps1`는 기존 GAS 동작까지 검증할 때만 실행한다.
 3. 새 PIE에서 Focus·PowerUp 없이 시작 위치에서 H를 누른다. Output Log의 `[PlayerLab][Hit] Target_01 HP=60`과 Player 마나 20을 확인한다. 적중 파티클이 한 번 나오는지 화면에서 확인하고 타격음도 한 번 들리는지 확인한다. 체력 로그만으로 Cue 횟수를 판단할 수는 없다.
 4. H로 강공격을 시작하면 CommitAbility에서 3초 공유 Cooldown이 시작된다. 공격 동작이 끝나도 이 시간이 남아 있으면 F는 막힌다. Cooldown이 끝난 뒤 F로 같은 표적을 맞히면 체력은 40이다.
 
@@ -1997,7 +1997,7 @@ ThirdPerson의 캐릭터와 `Animation/BS_AllClips.masset`도 필요하다. 기�
 
 1. 헤더는 `Source/Engine/Public/Engine/AbilitySystem/Examples`, 구현은 `Source/Engine/Private/AbilitySystem/Examples`에 둔다. `*.generated.h`는 해당 헤더의 마지막 include로 넣고 직접 작성하지 않는다.
 2. 새 파일을 추가했다면 준비된 작업 트리에서 `.\.tools\premake-5.0.0-beta8\premake5.exe vs2026`으로 프로젝트를 재생성한다. 새 환경은 저장소의 `Build.bat`로 도구와 의존성을 준비한다. `Engine.vcxproj`와 `Engine.vcxproj.filters`에 새 파일이 포함됐는지 확인한다.
-3. 다른 빌드가 끝난 뒤 저장소 루트에서 `.\Scripts\RunGASChecks.ps1`을 실행한다. 오디오 검사에는 Windows MCI가 필요하다. 기존 검사 외에 새 Ability의 성공·Cost 부족·취소·중복 Event 사례를 추가한다.
+3. 선택 사항으로, 다른 빌드가 끝난 뒤 저장소 루트에서 `.\Scripts\RunGASChecks.ps1`을 실행한다. 오디오 검사에는 Windows MCI가 필요하다. 새 Ability의 성공·Cost 부족·취소·중복 Event는 PIE에서도 확인할 수 있다.
 
 </details>
 
@@ -2027,7 +2027,9 @@ ThirdPerson의 캐릭터와 `Animation/BS_AllClips.masset`도 필요하다. 기�
 
 파티클과 음원은 활성 개수로 검사했다. 렌더 화면과 실제 스피커 소리는 직접 확인하지 않았다.
 
-자동 검사 파일은 `Source/Engine/Private/AbilitySystem/` 아래의 `GASChecks.cpp`, `GASGraphChecks.cpp`, `GASLifetimeChecks.cpp`, `GASCueChecks.cpp`, `GASAudioChecks.cpp`다. Lua 호출·패턴은 05에서 다룬다. 네트워크, Montage, Ability Task는 구현 범위 밖이다.
+GASChecks는 선택적으로 실행하는 회귀 테스트다. 일반 Debug·Release 빌드와 PIE에서는 실행되지 않으며 새 Ability를 등록할 필요도 없다. 스크립트가 Tests/GAS를 별도 실행 파일로 빌드한다.
+
+자동 검사 파일은 `Tests/GAS/` 아래의 `GASChecks.cpp`, `GASGraphChecks.cpp`, `GASLifetimeChecks.cpp`, `GASCueChecks.cpp`, `GASAudioChecks.cpp`다. Lua 호출·패턴은 05에서 다룬다. 네트워크, Montage, Ability Task는 구현 범위 밖이다.
 
 [초기 구현 검증 기록 · 이전 이름 포함](https://app.notion.com/p/42b4b0d64c34810f88e3e62555867643)
 
@@ -2159,7 +2161,7 @@ namespace Engine {
 }
 ```
 
-**검사 근거**　`Source/Engine/Private/AbilitySystem/GASChecks.cpp`의 `CheckCharacterBase`에서 위 세 경우를 확인했다. Instant Override는 기존 Health 35를 100으로 덮어썼고 피해 20을 받은 뒤 Base·Current 모두 80이 됐다. Infinite 보너스 +10을 따로 적용한 경우 Base는 60 → 40, Current는 70 → 50 → 보너스 제거 후 40이었다. 반복 피해에도 Dead Count와 Death Event 횟수는 각각 1이었다. 필수 값 누락은 거부됐고, 체력 1000으로 부활한 뒤 다시 사망하면 Death Event가 한 번 더 발생했다.
+**검사 근거**　`Tests/GAS/GASChecks.cpp`의 `CheckCharacterBase`에서 위 세 경우를 확인했다. Instant Override는 기존 Health 35를 100으로 덮어썼고 피해 20을 받은 뒤 Base·Current 모두 80이 됐다. Infinite 보너스 +10을 따로 적용한 경우 Base는 60 → 40, Current는 70 → 50 → 보너스 제거 후 40이었다. 반복 피해에도 Dead Count와 Death Event 횟수는 각각 1이었다. 필수 값 누락은 거부됐고, 체력 1000으로 부활한 뒤 다시 사망하면 Death Event가 한 번 더 발생했다.
 
 ## 공통과 파트별을 나누는 기준
 
@@ -2179,30 +2181,40 @@ namespace Engine {
 
 캐릭터 ASC에는 해당 파트의 파생 Set만 등록한다. 부모를 따로 등록하면 먼저 찾은 Set이 선택된다. 파생에서 후처리를 확장할 때는 부모의 피해 처리를 한 번 호출한다.
 
-아래 검사용 파생 Set은 Groggy 하나를 추가한다. 게임용 Set을 만들 때는 클래스명·파일명·generated 헤더명과 매크로의 클래스명을 함께 바꾼다. 부모의 Health·MaxHealth·Damage는 다시 선언하지 않는다.
+실제 Hunter의 파생 Set은 Stamina와 Spirit 등을 추가한다. 부모의 Health·MaxHealth·Damage는 다시 선언하지 않는다. 공통 피해 GE가 Health를 줄여도 Stamina는 그대로다.
 
-`Source/Engine/Public/Engine/AbilitySystem/CharacterBase/UCheckCharacterAttributeSet.h` · 소스 원문
+`Source/Engine/Public/Engine/AbilitySystem/HunterEffects.h` · 소스 원문
 
 ```cpp
-#pragma once
-
-#include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
-#include "UCheckCharacterAttributeSet.generated.h"
-
-namespace Engine {
-    // Reflection fixture for GASChecks; not a gameplay loadout.
     UCLASS()
-    class UCheckCharacterAttributeSet : public Engine::UCharacterBaseAttributeSet {
+    class UHunterAttributeSet : public Engine::UCharacterBaseAttributeSet {
         GENERATED_BODY()
-
     public:
-        ATTRIBUTE_ACCESSORS(UCheckCharacterAttributeSet, Groggy)
-
+        FHunterLoadout Loadout;
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, MaxStamina)
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, Stamina)
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, Spirit)
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, SpiritLevel)
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, MaxFlaskCharges)
+        ATTRIBUTE_ACCESSORS(UHunterAttributeSet, FlaskCharges)
+        void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
+        void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const override;
+        void PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) override;
+        void PostAttributeChange(const FGameplayAttribute& Attribute, float Previous, float Value) override;
     private:
         UPROPERTY(Transient)
-        FGameplayAttributeData mGroggy{0.f};
+        FGameplayAttributeData mMaxStamina{100.f};
+        UPROPERTY(Transient)
+        FGameplayAttributeData mStamina{100.f};
+        UPROPERTY(Transient)
+        FGameplayAttributeData mSpirit{0.f};
+        UPROPERTY(Transient)
+        FGameplayAttributeData mSpiritLevel{0.f};
+        UPROPERTY(Transient)
+        FGameplayAttributeData mMaxFlaskCharges{3.f};
+        UPROPERTY(Transient)
+        FGameplayAttributeData mFlaskCharges{3.f};
     };
-}
 ```
 
 ### 계산식과 대상 필터는 어디에 둘까?
@@ -2265,7 +2277,7 @@ Controller는 기존대로 입력을 Pawn에 전달한다. Hunter의 ASC는 Play
 
 저장 대상은 Health·MaxHealth·Spirit·SpiritLevel·Stamina·MaxStamina의 Base, 장비 설정, 사망 Tag, 남은 회복 대기 시간과 Ability Cooldown이다. Cooldown은 클래스 기본 정의를 쓰는 비주기 유한 GE만 넘기며 로딩 중에는 시간이 줄지 않는다. 일반 버프·입력 버퍼·Actor 참조·구독·핸들은 넘기지 않는다. Health 0도 복원한다. 새 ASC에서 GA_Yado와 Character.Player를 다시 연결한다.
 
-검사 예시는 `Source/Engine/Private/AbilitySystem/GASChecks.cpp`의 `CheckPlayerTravel`에 있다. 로컬 Hunter 에셋이 없으면 기본 상태 전환 검사만 실행한다.
+검사 예시는 `Tests/GAS/GASChecks.cpp`의 `CheckPlayerTravel`에 있다. 로컬 Hunter 에셋이 없으면 기본 상태 전환 검사만 실행한다.
 
 ## 첫 통합에서 함께 확인할 것
 
@@ -2395,4 +2407,4 @@ end
 
 `Event.Death`를 받으면 패턴을 멈춘다. 이 예제는 부활 후 자동으로 재개하지 않는다. 부활을 쓰는 파트는 초기화 성공 후 패턴 상태도 다시 시작한다.
 
-타입 정의는 `Resources/Lua/Macaw.d.lua`, 바인딩은 `Source/Engine/Private/FLuaGASBindings.cpp`, 자체 검사는 같은 폴더의 `FLuaGASChecks.cpp`에 있다.
+타입 정의는 `Resources/Lua/Macaw.d.lua`, 바인딩은 `Source/Engine/Private/FLuaGASBindings.cpp`, 자체 검사는 `Tests/GAS/FLuaGASChecks.cpp`에 있다.
