@@ -827,6 +827,10 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		auto* Mode = CoreUObject::Cast<Engine::AFieldGameMode>(mWorld.GetAuthGameMode());
 		return Mode != nullptr && Mode->NotifyNewGameReady();
 	};
+	World["TryRespawnPlayer"] = [this]() {
+		auto* Mode = CoreUObject::Cast<Engine::AFieldGameMode>(mWorld.GetAuthGameMode());
+		return Mode != nullptr && Mode->TryRespawnPlayer();
+	};
 	World["NotifyBossArenaEntered"] = [this]() {
 		auto* Mode = CoreUObject::Cast<Engine::ABossArenaGameMode>(mWorld.GetAuthGameMode());
 		return Mode != nullptr && Mode->NotifyArenaEntered();

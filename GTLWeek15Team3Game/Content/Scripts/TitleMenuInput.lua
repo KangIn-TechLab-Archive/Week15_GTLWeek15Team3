@@ -67,6 +67,11 @@ function Tick()
             return
         end
         -- Commit after the destination starts ticking so a failed load can restore the title.
+        World.SetSessionValue("Ossuary.BossDoorKills", "")
+        World.SetSessionValue("Ossuary.BossIntroSeen", "")
+        World.SetSessionValue("Ossuary.BossReturnPending", "")
+        World.SetSessionValue("Ossuary.ClearTime", "")
+        World.SetSessionValue("Ossuary.FieldSeconds", "")
         World.SetSessionValue(StartKey, "Playing")
         FinishStart = false
     end

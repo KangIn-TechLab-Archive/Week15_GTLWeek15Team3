@@ -20,6 +20,7 @@ namespace Engine {
         void EndPlay() override;
         void OnWorldUpdateFinished() override;
         const char* GetPhaseName() const;
+        APlayerStart* FindRespawnStart() const;
 
     protected:
         enum class EPhase { Title, FieldIntro, Field, AwaitingEntry, BossIntro, StartingCombat, Combat, Defeated, VictoryCinematic, Cleared };
@@ -30,6 +31,7 @@ namespace Engine {
 
         EPhase mPhase{EPhase::Title};
         bool mSequenceFinished{};
+        bool mSequencePlayedToEnd{};
 
     private:
         void RefreshPlayerSubscription();
@@ -52,6 +54,7 @@ namespace Engine {
 
     public:
         bool NotifyNewGameReady();
+        bool TryRespawnPlayer();
 
     protected:
         void ResolveUpdate(bool PlayerDead) override;
@@ -63,6 +66,7 @@ namespace Engine {
 
     public:
         ABossArenaGameMode();
+        void InitGame(const Core::FString& IncomingPlayerStartTag) override;
         bool NotifyArenaEntered();
         void EndPlay() override;
 
@@ -73,9 +77,12 @@ namespace Engine {
         AEnemyCharacter* FindBoss() const;
         void BindBoss(UAbilitySystemComponent* ASC);
         void DisconnectBoss();
+        void ReturnToFieldAfterDefeat();
 
         CoreUObject::TObjectRef<UAbilitySystemComponent> mBossASC;
         CoreUObject::FDelegateHandle mBossDeath{};
         bool mBossDied{};
+        bool mBossReturnAttempted{};
+        float mBossReturnTime{};
     };
 }

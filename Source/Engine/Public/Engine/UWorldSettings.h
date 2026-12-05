@@ -25,6 +25,9 @@ namespace Engine {
 		const Core::FString& GetGameModeOverride() const;
 		bool SetGameModeOverride(const Core::FString& ClassName);
 
+		const Core::FString& GetRespawnStartTag() const;
+		bool SetRespawnStartTag(const Core::FString& Tag);
+
 		const Core::FString& GetDefaultPawnClass() const;
 		bool SetDefaultPawnClass(const Core::FString& ClassName);
 
@@ -92,6 +95,9 @@ namespace Engine {
 	private:
 		UPROPERTY(Edit, Serialize, Category = "Game Mode", Getter = GetGameModeOverride, Setter = SetGameModeOverride)
 		Core::FString mGameModeOverride{};
+
+		UPROPERTY(Edit, Serialize, Category = "Game Mode", Name = "RespawnStartTag", Getter = GetRespawnStartTag, Setter = SetRespawnStartTag)
+		Core::FString mRespawnStartTag{};
 
 		UPROPERTY(Edit, Serialize, Category = "Game Mode", Getter = GetDefaultPawnClass, Setter = SetDefaultPawnClass)
 		Core::FString mDefaultPawnClass{"ACharacter"};

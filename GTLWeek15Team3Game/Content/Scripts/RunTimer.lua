@@ -19,7 +19,8 @@ function BeginPlay()
     if IsBoss then Result = tonumber(World.GetSessionValue("Ossuary.ClearTime")) end
     local Previous = World.GetRunTime and World.GetRunTime()
     -- 핫 리로드는 현재 초를 승계. 전환에 실패해 다시 만들어진 필드는 포탈 접수 시점부터 재개
-    Elapsed = Previous or Result or tonumber(World.GetSessionValue("Ossuary.FieldSeconds"))
+    local StartingNewGame = not IsBoss and World.GetSessionValue("TitleMenu.StartField") == "Pending"
+    Elapsed = Previous or Result or (not StartingNewGame and tonumber(World.GetSessionValue("Ossuary.FieldSeconds")))
     if not IsBoss then Elapsed = Elapsed or 0 end
     -- 필드를 거치지 않은 보스방 단독 PIE는 Elapsed가 nil이므로 한 판의 클리어 기록에서 제외
     local Phase = World.GetProjectPhase and World.GetProjectPhase()

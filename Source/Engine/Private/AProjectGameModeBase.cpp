@@ -6,15 +6,29 @@
 #include "Engine/ALevelSequenceActor.h"
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
+#include "Engine/APlayerStart.h"
+#include "Engine/APlayerState.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AbilitySystem/HunterEffects.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/FWorldContext.h"
 #include "Engine/UGameInstance.h"
+#include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
+#include "Engine/UWorldSettings.h"
 
 namespace Engine {
     namespace {
         DEFINE_LOG_CATEGORY_STATIC(LogProjectGameMode, Log, All);
         constexpr auto TagEvent = EGameplayTagEventType::NewOrRemoved;
+        constexpr auto BossIntroSeenKey = "Ossuary.BossIntroSeen";
+        constexpr auto BossReturnKey = "Ossuary.BossReturnPending";
+        constexpr float DefeatDisplaySeconds = 4.0f;
+
+        bool SessionFlag(const UGameInstance* Instance, const char* Key) {
+            Core::FString Value;
+            return Instance && Instance->TryGetSessionValue(Key, Value) && Value == "1";
+        }
     }
 
     AProjectGameModeBase::AProjectGameModeBase() {
@@ -45,6 +59,27 @@ namespace Engine {
             mPhase = Phase;
             MACAW_LOG(LogProjectGameMode, Log, "Phase: {}", GetPhaseName());
         }
+    }
+
+    APlayerStart* AProjectGameModeBase::FindRespawnStart() const {
+        UWorld* World{GetWorld()};
+        const auto* Settings = World ? World->GetWorldSettings() : nullptr;
+        const auto* Level = World ? World->GetPersistentLevel() : nullptr;
+        if (!Settings || !Level || Settings->GetRespawnStartTag().empty()) {
+            return nullptr;
+        }
+
+        APlayerStart* Match{};
+        for (const auto& Actor : Level->GetActors()) {
+            auto* Start = CoreUObject::Cast<APlayerStart>(Actor.get());
+            if (Start && !Start->IsPendingDestroy() && Start->GetPlayerStartTag() == Settings->GetRespawnStartTag()) {
+                if (Match) {
+                    return nullptr;
+                }
+                Match = Start;
+            }
+        }
+        return Match;
     }
 
     void AProjectGameModeBase::SetGameplayInputLocked(bool Locked) {
@@ -98,6 +133,7 @@ namespace Engine {
 
     bool AProjectGameModeBase::PlaySequence(const char* ActorName) {
         mSequenceFinished = false;
+        mSequencePlayedToEnd = false;
         auto* Actor = CoreUObject::Cast<ALevelSequenceActor>(GetWorld()->FindActor(ActorName));
         if (Actor && Actor->HasBegunPlay()) {
             auto& Player = Actor->GetPlayer();
@@ -127,7 +163,8 @@ namespace Engine {
         if (Player.GetState() != ESequencePlayState::Stopped) {
             return;
         }
-        if (Player.HasReachedEnd()) {
+        mSequencePlayedToEnd = Player.HasReachedEnd();
+        if (mSequencePlayedToEnd) {
             MACAW_LOG(LogProjectGameMode, Log, "Sequence finished: {}", Actor->GetName());
         } else {
             MACAW_LOG(LogProjectGameMode, Warning, "Sequence stopped early: {}", Actor->GetName());
@@ -178,12 +215,46 @@ namespace Engine {
         return true;
     }
 
+    bool AFieldGameMode::TryRespawnPlayer() {
+        if (mPhase != EPhase::Defeated) {
+            return false;
+        }
+
+        const auto* Start = FindRespawnStart();
+        auto* Controller = GetWorld()->GetFirstPlayerController();
+        auto* Pawn = Controller ? Controller->GetPawn() : nullptr;
+        auto* PlayerState = Pawn ? Pawn->GetPlayerState() : nullptr;
+        auto* ASC = PlayerState ? PlayerState->GetAbilitySystemComponent() : nullptr;
+        if (!Start || !ASC || ASC->GetAvatarActor() != Pawn) {
+            return false;
+        }
+
+        const FTransform Previous = Pawn->GetActorTransform();
+        FTransform Spawn = Start->GetActorTransform();
+        Spawn.mScale = Previous.mScale;
+        if (!Pawn->SetActorTransform(Spawn)) {
+            return false;
+        }
+
+        if (!HunterEffects::TryRevive(*ASC)) {
+            Pawn->SetActorTransform(Previous);
+            return false;
+        }
+
+        Controller->SetControlRotation(FRotator{Spawn.mRotation});
+        SetPhase(EPhase::Field);
+        SetGameplayInputLocked(false);
+        return true;
+    }
+
     void AFieldGameMode::ResolveUpdate(bool PlayerDead) {
         if (mPhase == EPhase::Title) {
             // Portal rollback recreates Field with the title already dismissed.
             Core::FString Phase;
             auto* Instance = GetGameInstance();
             if (Instance && Instance->TryGetSessionValue("TitleMenu.StartField", Phase) && Phase == "Playing") {
+                // The destination scripts have read the return flag while initializing the portal.
+                Instance->RemoveSessionValue(BossReturnKey);
                 SetPhase(EPhase::Field);
             }
         }
@@ -197,6 +268,39 @@ namespace Engine {
 
     ABossArenaGameMode::ABossArenaGameMode() {
         mPhase = EPhase::AwaitingEntry;
+    }
+
+    void ABossArenaGameMode::InitGame(const Core::FString& IncomingPlayerStartTag) {
+        AProjectGameModeBase::InitGame(IncomingPlayerStartTag);
+
+        auto* Instance = GetGameInstance();
+        if (SessionFlag(Instance, BossReturnKey) && !Instance->GetLastLevelTransitionError().empty()) {
+            // The loader can recreate BossArena if returning to Field failed.
+            Instance->RemoveSessionValue(BossReturnKey);
+            mBossReturnAttempted = true;
+            SetPhase(EPhase::Defeated);
+            SetGameplayInputLocked(true);
+        }
+    }
+
+    void ABossArenaGameMode::ReturnToFieldAfterDefeat() {
+        mBossReturnAttempted = true;
+        auto* Instance = GetGameInstance();
+        if (!Instance) {
+            return;
+        }
+
+        FLevelTransitionRequest Request{};
+        Request.mMode = ELevelTransitionMode::LoadingScreen;
+        Request.mTargetScenePath = "Maps/Field.masset";
+        Request.mTargetPlayerStartTag = "BossDoorRespawn";
+        if (!GetWorld()->RequestLevelTransitionWithConfig(Request)) {
+            MACAW_LOG(LogProjectGameMode, Warning, "Could not request return to the Field boss door");
+            return;
+        }
+
+        Instance->SetSessionValue("TitleMenu.StartField", "Playing");
+        Instance->SetSessionValue(BossReturnKey, "1");
     }
 
     AEnemyCharacter* ABossArenaGameMode::FindBoss() const {
@@ -230,8 +334,12 @@ namespace Engine {
                 return false;
             }
             SetGameplayInputLocked(true);
-            SetPhase(EPhase::BossIntro);
-            PlaySequence("BossIntro");
+            if (SessionFlag(GetGameInstance(), BossIntroSeenKey)) {
+                SetPhase(EPhase::StartingCombat);
+            } else {
+                SetPhase(EPhase::BossIntro);
+                PlaySequence("BossIntro");
+            }
         }
         return true;
     }
@@ -244,17 +352,28 @@ namespace Engine {
             }
             return;
         }
-        if (mPhase == EPhase::Defeated || mPhase == EPhase::Cleared) {
+        if (mPhase == EPhase::Defeated) {
+            if (!mBossReturnAttempted && GetWorld()->GetTimeSeconds() >= mBossReturnTime) {
+                ReturnToFieldAfterDefeat();
+            }
             return;
         }
-
-        if (PlayerDead) {
-            SetPhase(EPhase::Defeated);
+        if (mPhase == EPhase::Cleared) {
             return;
         }
 
         if (mPhase == EPhase::BossIntro && mSequenceFinished) {
+            if (mSequencePlayedToEnd) {
+                if (auto* Instance = GetGameInstance()) {
+                    Instance->SetSessionValue(BossIntroSeenKey, "1");
+                }
+            }
             SetPhase(EPhase::StartingCombat);
+        }
+        if (PlayerDead) {
+            SetPhase(EPhase::Defeated);
+            mBossReturnTime = GetWorld()->GetTimeSeconds() + DefeatDisplaySeconds;
+            return;
         }
         auto* Boss = FindBoss();
         if (mPhase == EPhase::StartingCombat && Boss) {
