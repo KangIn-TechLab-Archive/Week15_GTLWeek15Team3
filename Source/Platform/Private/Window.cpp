@@ -16,6 +16,7 @@
 #include <cmath>
 #include <string>
 #include <utility>
+#include <vector>
 
 #undef IsMinimized
 #undef IsMaximized
@@ -29,14 +30,98 @@ namespace Platform {
      */
     namespace {
 
-        void PollGamepadMenuButtons(Core::FInput& Input, bool& NeedsRelease) {
+        FVector2 Stick(SHORT X, SHORT Y, float Dead) {
+            const float Length = sqrtf(float(X)*X + float(Y)*Y);
+            if (Length <= Dead) return {};
+            const float Scale = ((Length >= 32767.f) ? 1.f : (Length-Dead)/(32767.f-Dead))/Length;
+            return {X*Scale, Y*Scale};
+        }
+
+        // Sony DualShock 4 (1세대 · 2세대 · USB 동글). XInput 드라이버가 없으므로 HID 리포트를 직접 읽습니다.
+        bool IsDualShock4(HANDLE Device) {
+            RID_DEVICE_INFO Info{};
+            Info.cbSize = sizeof(Info);
+            UINT Size = sizeof(Info);
+            if (GetRawInputDeviceInfoW(Device, RIDI_DEVICEINFO, &Info, &Size) == static_cast<UINT>(-1) || Info.dwType != RIM_TYPEHID) return false;
+            const DWORD Product = Info.hid.dwProductId;
+            return Info.hid.dwVendorId == 0x054C && (Product == 0x05C4 || Product == 0x09CC || Product == 0x0BA0);
+        }
+
+        SHORT Ds4Axis(BYTE Value, bool Invert) {
+            const int Centered = (Invert ? 128 - int(Value) : int(Value) - 128) * 258;
+            return static_cast<SHORT>(std::clamp(Centered, -32768, 32767));
+        }
+
+        /**
+         * @brief DS4 입력 리포트를 XInput 버튼·축으로 바꿉니다. USB·Bluetooth 기본 0x01과 Bluetooth 확장 0x11을 지원합니다.
+         */
+        template <class FPadState>
+        bool ParseDualShock4(const BYTE* Report, DWORD Size, FPadState& Out) {
+            DWORD O{};
+            if (Size >= 10 && Report[0] == 0x01) O = 1;
+            else if (Size >= 12 && Report[0] == 0x11) O = 3;
+            else return false;
+            const BYTE Face = Report[O+4], Shoulder = Report[O+5], Hat = Face & 0x0F;
+            WORD B{};
+            if (Hat == 7 || Hat == 0 || Hat == 1) B |= XINPUT_GAMEPAD_DPAD_UP;
+            if (Hat >= 1 && Hat <= 3) B |= XINPUT_GAMEPAD_DPAD_RIGHT;
+            if (Hat >= 3 && Hat <= 5) B |= XINPUT_GAMEPAD_DPAD_DOWN;
+            if (Hat >= 5 && Hat <= 7) B |= XINPUT_GAMEPAD_DPAD_LEFT;
+            if (Face & 0x10) B |= XINPUT_GAMEPAD_X;  // □
+            if (Face & 0x20) B |= XINPUT_GAMEPAD_A;  // ×
+            if (Face & 0x40) B |= XINPUT_GAMEPAD_B;  // ○
+            if (Face & 0x80) B |= XINPUT_GAMEPAD_Y;  // △
+            if (Shoulder & 0x01) B |= XINPUT_GAMEPAD_LEFT_SHOULDER;
+            if (Shoulder & 0x02) B |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
+            if (Shoulder & 0x10) B |= XINPUT_GAMEPAD_BACK;
+            if (Shoulder & 0x20) B |= XINPUT_GAMEPAD_START;
+            if (Shoulder & 0x40) B |= XINPUT_GAMEPAD_LEFT_THUMB;
+            if (Shoulder & 0x80) B |= XINPUT_GAMEPAD_RIGHT_THUMB;
+            Out.Buttons = B;
+            Out.LX = Ds4Axis(Report[O], false);
+            Out.LY = Ds4Axis(Report[O+1], true);
+            Out.RX = Ds4Axis(Report[O+2], false);
+            Out.RY = Ds4Axis(Report[O+3], true);
+            Out.LeftTrigger = Report[O+7];
+            Out.RightTrigger = Report[O+8];
+            return true;
+        }
+
+        template <class FPadState>
+        void PollGamepad(Core::FInput& Input, bool& NeedsRelease, const FPadState& Hid) {
+            ++Input.PadFrame;
+            Input.Pad = {};
             if (!Input.IsFocused() || Input.LostFocusThisFrame()) {
                 NeedsRelease = true;
                 return;
             }
 
             XINPUT_STATE State{};
-            const WORD Buttons{XInputGetState(0, &State) == ERROR_SUCCESS ? State.Gamepad.wButtons : WORD{0}};
+            using P = Core::FInput::FPad;
+            auto& Pad = Input.Pad;
+            Pad.Connected = XInputGetState(0, &State) == ERROR_SUCCESS;
+            // XInput 패드가 우선이고, 없을 때만 최근 0.5초 안에 리포트를 보낸 DS4를 씁니다.
+            if (!Pad.Connected && Hid.Device != nullptr && GetTickCount64() - Hid.Time < 500) {
+                Pad.Connected = true;
+                auto& H = State.Gamepad;
+                H.wButtons = Hid.Buttons;
+                H.bLeftTrigger = Hid.LeftTrigger;
+                H.bRightTrigger = Hid.RightTrigger;
+                H.sThumbLX = Hid.LX; H.sThumbLY = Hid.LY;
+                H.sThumbRX = Hid.RX; H.sThumbRY = Hid.RY;
+            }
+            const auto& G = State.Gamepad;
+            const WORD Buttons = Pad.Connected ? G.wButtons : 0;
+            if (Pad.Connected) {
+                Pad.Move = Stick(G.sThumbLX,G.sThumbLY,XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE);
+                Pad.Look = Stick(G.sThumbRX,G.sThumbRY,XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE);
+                if (Buttons & XINPUT_GAMEPAD_A) Pad.Buttons |= P::South;
+                if (Buttons & XINPUT_GAMEPAD_B) Pad.Buttons |= P::East;
+                if (Buttons & XINPUT_GAMEPAD_X) Pad.Buttons |= P::West;
+                if (Buttons & XINPUT_GAMEPAD_Y) Pad.Buttons |= P::North;
+                if (G.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) Pad.Buttons |= P::LT;
+                if (G.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) Pad.Buttons |= P::RT;
+            }
             constexpr WORD MenuMask{XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN};
             if (NeedsRelease && (Buttons & MenuMask) != 0) return;
             NeedsRelease = false;
@@ -192,6 +277,10 @@ namespace Platform {
 
         mRunning = true;
 
+        // HID 게임패드(Generic Desktop · Game Pad)를 포커스 중에만 받습니다. 마우스 Raw Input 등록과 독립입니다.
+        const RAWINPUTDEVICE Gamepad{0x01, 0x05, RIDEV_DEVNOTIFY, mWindow};
+        RegisterRawInputDevices(&Gamepad, 1, sizeof(Gamepad));
+
         if (Visible) {
             ShowWindow(mWindow, SW_SHOWDEFAULT);
             UpdateWindow(mWindow);
@@ -202,6 +291,32 @@ namespace Platform {
 
     void Platform::FWindowsApplication::SetQuitOnClose(bool QuitOnClose) {
         mQuitOnClose = QuitOnClose;
+    }
+
+    void FWindowsApplication::ReadHidPad(LPARAM Handle) {
+        UINT Size{};
+        const auto Raw = reinterpret_cast<HRAWINPUT>(Handle);
+        if (GetRawInputData(Raw, RID_INPUT, nullptr, &Size, sizeof(RAWINPUTHEADER)) != 0 || Size < sizeof(RAWINPUTHEADER)) return;
+        std::vector<BYTE> Buffer(Size);
+        if (GetRawInputData(Raw, RID_INPUT, Buffer.data(), &Size, sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1)) return;
+        const auto* Data = reinterpret_cast<const RAWINPUT*>(Buffer.data());
+        if (Data->header.dwType != RIM_TYPEHID || Data->data.hid.dwCount == 0 || Data->data.hid.dwSizeHid == 0) return;
+
+        HANDLE Device = Data->header.hDevice;
+        if (Device != mHidPad.Checked) {
+            mHidPad.Checked = Device;
+            mHidPad.CheckedMatch = IsDualShock4(Device);
+        }
+        if (!mHidPad.CheckedMatch) return;
+        // 두 대 이상이면 먼저 입력을 보낸 DS4 하나만 씁니다.
+        if (mHidPad.Device != nullptr && mHidPad.Device != Device && GetTickCount64() - mHidPad.Time < 500) return;
+
+        const DWORD ReportSize = Data->data.hid.dwSizeHid;
+        const BYTE* Last = Data->data.hid.bRawData + ReportSize * (Data->data.hid.dwCount - 1);
+        if (ParseDualShock4(Last, ReportSize, mHidPad)) {
+            mHidPad.Device = Device;
+            mHidPad.Time = GetTickCount64();
+        }
     }
 
     /**
@@ -223,7 +338,7 @@ namespace Platform {
             DispatchMessageW(&Message);
         }
 
-        if (mRunning) PollGamepadMenuButtons(mInput, mGamepadNeedsRelease);
+        if (mRunning) PollGamepad(mInput, mGamepadNeedsRelease, mHidPad);
         return mRunning;
     }
 
@@ -248,6 +363,7 @@ namespace Platform {
         mMinimumHeight = 0;
         mInput = {};
         mGamepadNeedsRelease = true;
+        mHidPad = {};
     }
 
     bool FWindowsApplication::CaptureMouse(const RECT& Bounds) {
@@ -606,6 +722,14 @@ namespace Platform {
         case WM_INPUT:
             if (mMouseCapture != nullptr) {
                 mMouseCapture->ReadInput(LParam, mInput);
+            }
+
+            ReadHidPad(LParam);
+
+            break;
+        case WM_INPUT_DEVICE_CHANGE:
+            if (WParam == GIDC_REMOVAL && reinterpret_cast<HANDLE>(LParam) == mHidPad.Device) {
+                mHidPad = {};
             }
 
             break;

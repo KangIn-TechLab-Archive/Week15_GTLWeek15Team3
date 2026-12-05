@@ -527,6 +527,28 @@ namespace Engine {
         Core::FInput Input;
         Input.SetFocused(true);
         Input.SetGameInputEnabled(true);
+        for (int Hz : {30,60}) {
+            using P = Core::FInput::FPad;
+            auto Frame = [&](unsigned Buttons, bool Connected=true) {
+                Input.BeginFrame();
+                ++Input.PadFrame;
+                Input.Pad.Connected = Connected;
+                Input.Pad.Buttons = Buttons;
+                Pawn->Input(Input,1.f/Hz);
+            };
+            Frame(0);
+            Frame(P::North);
+            Frame(0,false);
+            Frame(P::North|P::East);
+            GAS_CHECK(!ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive() && !ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Yado.FadeSlash")));
+            Frame(0);
+            Frame(P::North);
+            Frame(P::North|P::East);
+            GAS_CHECK(ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Yado.FadeSlash")) && !ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
+            Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
+            Frame(0,false);
+        }
+        std::puts("[GAS] Hunter pad reconnect and adjacent chord PASS");
         // Two overlapping hurt volumes and one distant target, without AI or obstruction.
         AActor* Targets[3];
         UCharacterBaseAttributeSet* Health[3];

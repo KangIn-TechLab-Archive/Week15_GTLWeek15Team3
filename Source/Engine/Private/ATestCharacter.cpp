@@ -252,7 +252,11 @@ namespace Engine {
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
-		if (Input.WasPressed(Core::EKey::R, Core::EInputRoute::Game)) {
+		auto* Combat = Stance();
+		auto* Stats = UAbilitySystemComponent::Find(this);
+		const auto Pad = HunterInput.Sample(Input, Combat && Combat->Ready() && !Combat->HammerEquipped() &&
+			Stats && !Stats->HasMatchingGameplayTag(TAG_State_Dead) && !mGrabbed && !mRecoveringFromGrab);
+		if (HunterInput.FlaskPressed() || Input.WasPressed(Core::EKey::R, Core::EInputRoute::Game)) {
 			if (auto* ASC = UAbilitySystemComponent::Find(this)) HunterEffects::TryUseHealingFlask(*ASC);
 		}
 
@@ -283,6 +287,10 @@ namespace Engine {
 		const FVector2 MouseDelta{Input.GetMouseDelta(Core::EInputRoute::Game)};
 
 		if (Boom != nullptr && (!Stance() || !Stance()->HammerEquipped())) {
+			if (!MouseDelta.x && !MouseDelta.y && (Pad.Look.x || Pad.Look.y)) {
+				Boom->AddControlYawInput(Pad.Look.x * 150.f * DeltaTime);
+				Boom->AddControlPitchInput(Pad.Look.y * 100.f * DeltaTime);
+			}
 			if (std::fabs(MouseDelta.x) > 0.0001f) {
 				Boom->AddControlYawInput(MouseDelta.x * mLookSensitivity);
 			}
@@ -328,6 +336,10 @@ namespace Engine {
 		}
 
 		const bool HammerInput = Stance() && Stance()->HammerEquipped();
+		if (!ForwardInput && !RightInput) {
+			ForwardInput = Pad.Move.y;
+			RightInput = Pad.Move.x;
+		}
 		if (HammerInput) ForwardInput = RightInput = 0.f;
 		const bool HasMoveInput{std::fabs(ForwardInput) > 0.0001f || std::fabs(RightInput) > 0.0001f};
 

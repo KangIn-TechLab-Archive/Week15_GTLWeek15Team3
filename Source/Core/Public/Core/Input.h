@@ -347,6 +347,15 @@ namespace Core {
          */
         void BeginFrame();
 
+        struct FPad {
+            enum : unsigned { South=1, East=2, West=4, North=8, LT=16, RT=32 };
+            unsigned Buttons{};
+            FVector2 Move{}, Look{};
+            bool Connected{};
+        };
+        FPad Pad{};
+        unsigned PadFrame{};
+
         /**
          * @brief 창의 포커스를 갱신하고 포커스를 잃으면 눌린 키와 게임 입력을 해제합니다.
          * @param[in] Focused 창의 입력 포커스 여부입니다.

@@ -26,10 +26,15 @@ namespace Engine {
 
     class FHunterInput {
     public:
+        using Pad = Core::FInput::FPad;
+        Pad Sample(const Core::FInput& Input, bool Enabled);
+        bool FlaskPressed() const { return (Pressed & Pad::West) != 0; }
         static void ReleasePointer(const GA_HunterStance*);
         void Keyboard(GA_HunterStance&, const Core::FInput&, FVector Direction);
         void ClearClick() { PendingClick = {}; }
     private:
+        unsigned Frame{}, Held{}, Pressed{}, Released{};
+        bool Armed{}, UsingPad{};
         void Pointer(GA_HunterStance&, const Core::FInput&);
         FCombatBinding PendingClick{};
         float ClickAt{};
