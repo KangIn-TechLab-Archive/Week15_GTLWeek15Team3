@@ -53,6 +53,7 @@ namespace Engine {
                 const auto Handle = Active.Handle;
                 if (Active.StackCount < Def.StackLimitCount) ++Active.StackCount;
                 Active.StartTime = Now;
+                Active.Duration = Duration;
                 if (OutApplied) *OutApplied = true;
                 RecalculateModifiedAttributes(Def);
                 return Handle;

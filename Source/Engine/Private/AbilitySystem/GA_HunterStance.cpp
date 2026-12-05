@@ -1,0 +1,525 @@
+#include "Engine/AbilitySystem/GA_HunterStance.h"
+#include "Engine/HunterVfx.h"
+#include "Engine/Component/USphereComponent.h"
+#include "Engine/Component/UCameraComponent.h"
+#include "Engine/Navigation/UNavigationSystem.h"
+#include "CoreUObject/Reflection/NewObject.h"
+#include "Engine/ATestCharacter.h"
+#include "Engine/APlayerController.h"
+#include "Engine/Component/USpringArmComponent.h"
+#include "Engine/ULevel.h"
+#include "Engine/FSceneView.h"
+#include "Core/Math/FRay.h"
+#include <Windows.h>
+#include "HunterMoveRules.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
+#include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AEnemyCharacter.h"
+#include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
+#include "Engine/Component/USkeletalMeshComponent.h"
+#include "PhysicsRuntime/FBodyInstance.h"
+#include "PhysicsRuntime/FPhysicsScene.h"
+#include "Engine/Component/UCapsuleComponent.h"
+#include "Engine/Component/UCharacterMovementComponent.h"
+#include "Engine/UWorld.h"
+#include "Asset/Animation/UAnimSequence.h"
+#include "Core/Log/Log.h"
+#include "Core/Math/FRotator.h"
+#include "CoreUObject/Reflection/Cast.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <sstream>
+
+namespace Engine {
+using namespace HunterRules;
+namespace {
+    DEFINE_LOG_CATEGORY_STATIC(LogHunter, Log, All);
+    void FaceOpponent(ATestCharacter& P, bool TurnBody) {
+        auto* World = P.GetWorld();
+        float Distance = 24.f*24.f;
+        FVector Direction{};
+        for (auto* Level : World->GetActiveLevels()) {
+            if (!Level) continue;
+            for (const auto& Enemy : Level->GetActors()) {
+                if (!Enemy || Enemy->IsPendingDestroy() || !Enemy->IsVisible() ||
+                    !CanTarget(*Enemy)) continue;
+                auto D = Enemy->GetActorLocation()-P.GetActorLocation();
+                D.z = 0;
+                if (D.LengthSquared() > .001f && D.LengthSquared() < Distance) {
+                    Direction = D;
+                    Distance = D.LengthSquared();
+                }
+            }
+        }
+        if (Direction.LengthSquared() == 0) return;
+        float Yaw = std::atan2(Direction.y,Direction.x)*57.2957795f;
+        if (auto* Boom = P.GetCameraBoom(); Boom && World->GetActiveCamera() == P.GetFollowCamera()) {
+            auto Rotation = Boom->GetControlRotation();
+            Rotation.yaw = Yaw;
+            Boom->SetControlRotation(Rotation);
+            if (auto* Controller = World->GetFirstPlayerController()) Controller->SetControlRotation(Rotation);
+        }
+        if (TurnBody) {
+            auto T = P.GetActorTransform();
+            T.mRotation = FQuat{FRotator{0,Yaw,0}};
+            P.SetActorTransform(T);
+        }
+    }
+}
+
+void GA_HunterStance::ActivateAbility(const FGameplayEventData*) {
+    auto* Pawn = CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
+    if (!Pawn || !Init(*Pawn)) CancelAbility();
+}
+void GA_HunterStance::OnEndAbility(bool) { Stop(); }
+
+bool GA_HunterStance::Init(ATestCharacter& Owner) {
+    if (Ready()) return true;
+    auto* S = UAbilitySystemComponent::Find(&Owner);
+    if (!S || !Owner.Hunter.Init(Owner)) return false;
+    Player = &Owner;
+    Asc = CoreUObject::MakeObjectRef(S);
+    if (!S->GetAttributeSet<UHunterAttributeSet>()) {
+        if (!S->InitAttributeSet<UHunterAttributeSet>()) return false;
+        auto Init = S->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass());
+        Init.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 150.f);
+        bool Applied = false;
+        S->ApplyGameplayEffectSpecToSelf(Init, &Applied);
+        if (!Applied) return false;
+    }
+    if (!HunterEffects::Init(*S)) return false;
+    EchoHandle = S->GiveAbility(GA_HunterAfterCuts::StaticClass());
+    if (!EchoHandle.IsValid()) return false;
+    // GiveAbility reuses the PlayerState spec on repossession.
+    for (int EntryMotion : {101,106,147,151,128,1101,Charging,1111,1134,10}) {
+        auto* Class=SkillFor(EntryMotion);
+        auto Handle=S->GiveAbility(Class);
+        if (!Handle.IsValid()) { Skills.clear(); return false; }
+        Skills.emplace(Class,Handle);
+    }
+    if (!S->HasMatchingGameplayTag(TAG_Character_Player)) S->AddLooseGameplayTag(TAG_Character_Player);
+    Owner.GetCapsuleComponent()->SetHiddenInGame(true);
+    auto Component=CoreUObject::NewObject<UHunterVfx>();
+    Component->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
+    auto* Fx=Component.get();
+    if (Owner.AddComponent(std::move(Component))) {
+        if (Fx->Load()) Visual=CoreUObject::MakeObjectRef(Fx);
+        else Owner.RemoveComponent(Fx);
+    }
+    MACAW_LOG(LogHunter,Log,"Hunter masks ready={}",bool(Visual));
+    auto Loadout=S->GetAttributeSet<UHunterAttributeSet>()->Loadout;
+    Quick=Loadout.Quick;
+    ColorTime=Loadout.ColorTime;
+    if (Loadout.Hammer) Equip(true);
+    Log("equipped");
+    return true;
+}
+bool GA_HunterStance::Ready() const { return Player && Asc.Get() && !Skills.empty(); }
+bool GA_HunterStance::Blocked() const {
+    return Reacting || Unfocused || Asc->HasMatchingGameplayTag(TAG_State_Dead) ||
+        Asc->HasMatchingGameplayTag(TAG_Character_State_Dead) || Asc->HasMatchingGameplayTag(TAG_Character_State_Stunned);
+}
+bool GA_HunterStance::Locked() const { return Ready() && ((Active && Move!=Charging) || Blocked()); }
+
+void GA_HunterStance::Finish(bool Cancelled) {
+    if (Visual) Visual->Break();
+    Player->HunterInput.ClearClick();
+    if (Counter(Move)) {
+        LastResult = std::format("{} {} / {}{}", Move, Countered() ? "COUNTER" : "FAIL",
+            Landed ? "HIT" : "MISS", Move != 155 ? "" : Countered() ? " #63" : " #62");
+    }
+    Log(Cancelled ? "cancel" : "end");
+    if (Cancelled) { Following=RepeatBasic=Whirlwind=false; NextBasic=1101; QueuedSwings=0; }
+    Active = nullptr;
+    Move = Locomotion = 0;
+    Age = 0;
+    ClearDefense();
+    Landed = false;
+    Buffered = A::None;
+}
+void GA_HunterStance::Interrupt() {
+    QueuedSwings=0;
+    NextBasic=1101;
+    Whirlwind=false;
+    Following=RepeatBasic=false;
+    Player->HunterInput.ClearClick();
+    if (Active) Active->CancelAbility();
+    ClearDefense();
+    Buffered = A::None;
+}
+void GA_HunterStance::Stop() {
+    ClearRegen();
+    if (!Ready()) return;
+    Interrupt();
+    if (Hammer) {
+        Equip(false);
+        Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Hammer=true;
+    }
+    if (Visual) Player->RemoveComponent(Visual.Get());
+    if (Marker) Player->RemoveComponent(Marker.Get());
+    if (Asc->GetOwner() == Player) {
+        for (const auto& Skill:Skills) Asc->ClearAbility(Skill.second);
+        Asc->RemoveLooseGameplayTag(TAG_Character_Player);
+    }
+    if (auto* Cuts = Echo()) Cuts->CancelAbility();
+    Asc->ClearAbility(EchoHandle);
+    Skills.clear();
+    Player = nullptr;
+    Asc = {};
+}
+
+void GA_HunterStance::BeginInput() {
+    Unfocused = false;
+    ReceivedInput = true;
+    const auto& Loadout = Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout;
+    Quick = Loadout.Quick;
+    ColorTime = Loadout.ColorTime;
+    if (Hammer != Loadout.Hammer) Equip(Loadout.Hammer);
+}
+
+void GA_HunterStance::Action(A Button, ECombatEdge Edge, FVector Direction) {
+    if (!Ready()) return;
+    if (Edge == ECombatEdge::Cancel) { Interrupt(); return; }
+    if (Hammer && Move==Charging && Edge==ECombatEdge::Release && Button==A::Weapon && !Blocked()) {
+        bool Moving=Direction.LengthSquared()>.01f || Following;
+        Aim=Cursor;
+        Following=RepeatBasic=false;
+        Request(Active->ReleaseCharge(*this,Moving));
+        return;
+    }
+    if (Edge != ECombatEdge::Press) return;
+    if (Button == A::Inspect) { Log("inspect"); return; }
+    if (Blocked()) return;
+    if (Button == A::Face) { FaceOpponent(*Player,!Active || Move==152); Log("face"); return; }
+    if (Button == A::QuickSheath) { Quick = (Quick+1)%4; Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Quick=Quick; Log("quick"); return; }
+    Aim = Direction;
+    if (Button == A::Equip) { Equip(!Hammer); return; }
+    if (Button == A::Evade && !Dodge(Move)) {
+        const int Motion = FHunterActionSelector::Evade(Hammer, Player->GetActorTransform().GetRotator().yaw, Direction);
+        Request(Motion);
+        return;
+    }
+    Buffered = A::None;
+    if (int M = Resolve(Button)) { Request(M); return; }
+    if (Hammer && Button==A::Weapon) {
+        if (!HoldsEnd(Move)) return;
+        // Pointer clears this request on release, before Advance can consume it.
+        QueuedSwings=0;
+        RepeatBasic=false;
+    }
+    if ((Attack(Move) || Move==138 || Dodge(Move)) && (Button == A::Primary || Button == A::Secondary ||
+        Button == A::Kick || Button == A::Special || Button == A::Weapon || Button == A::Fade)) {
+        Buffered = Button;
+        BufferTime = HoldsEnd(Move) && Button!=A::Special
+            ? Player->Hunter.Length()/Rate + AttackEndHold + BufferSeconds : BufferSeconds;
+    }
+}
+
+int GA_HunterStance::Resolve(A Button) const {
+    if (HoldsEnd(Move) && (Hammer || (Button!=A::Counter && Button!=A::Special)) &&
+        EndHold+Epsilon<AttackEndHold) return 0;
+    const auto* Info = Attack(Move);
+    if (Move!=152 && Active && (!Info || Age*60+.001f<Info->Link)) return 0;
+    if (Move==128 && Button==A::Weapon && (!Landed || !HunterEffects::Level(*Asc.Get()))) return 0;
+    return FHunterActionSelector::Resolve({Hammer,Landed,Countered(),Move,NextBasic,Turns},Button);
+}
+void GA_HunterStance::Request(int M) {
+    Buffered = A::None;
+    auto Skill=Skills.find(SkillFor(M));
+    if (Skill==Skills.end() || Blocked() || (M==128 && Asc->HasMatchingGameplayTag(WireCooldown))) return;
+    if (Active && Active->GetClass()==Skill->first && M!=128) {
+        Active->ContinuePhase(M);
+        return;
+    }
+    FGameplayEventData Request;
+    Request.Variant = M;
+    Request.Direction = Aim;
+    const auto Result = Asc->TryActivateAbility(Skill->second, &Request);
+    if (Result != EAbilityActivationResult::Success) Log(ToString(Result));
+}
+
+void GA_HunterStance::Equip(bool NewHammer) {
+    if (NewHammer==Hammer) return;
+    Interrupt();
+    if (!Player->Hunter.Play(1,NewHammer)) { Log("missing equipment assets"); return; }
+    auto* PC=Player->GetWorld()->GetFirstPlayerController();
+    auto* Boom=Player->GetCameraBoom();
+    if (NewHammer) {
+        if (PC) { SavedCursor=PC->ShouldShowMouseCursor(); PC->SetShowMouseCursor(true); }
+        if (Boom) {
+            auto R=Boom->GetControlRotation();
+            SavedPitch=R.pitch; SavedLength=Boom->GetTargetArmLength();
+            R.pitch=-53; Boom->SetControlRotation(R); Boom->SetTargetArmLength(10);
+        }
+        Cursor=Player->GetActorTransform().mRotation.ForwardVector()*1.8f;
+        if (!Marker) {
+            auto Sphere=CoreUObject::NewObject<USphereComponent>();
+            Sphere->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
+            Sphere->SetSphereRadius(Core::FLength::FromBase(.23f));
+            auto* Raw=Sphere.get();
+            if (Player->AddComponent(std::move(Sphere))) Marker=CoreUObject::MakeObjectRef(Raw);
+        }
+    } else {
+        if (PC) PC->SetShowMouseCursor(SavedCursor);
+        if (Boom) {
+            auto R=Boom->GetControlRotation();
+            R.pitch=SavedPitch; Boom->SetControlRotation(R); Boom->SetTargetArmLength(SavedLength);
+        }
+    }
+    if (Visual) Visual->Break(true);
+    Hammer=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Hammer=NewHammer;
+    if (Marker) Marker->SetHiddenInGame(!Hammer);
+    Locomotion=0;
+    ClearRegen();
+    LastResult.clear();
+    Log("equip");
+}
+
+int GA_HunterStance::ChargeLevel() const { return Move==Charging && Active ? static_cast<GA_GrajiCharge*>(Active)->Stage() : 0; }
+
+int GA_HunterStance::HammerNext(A Button) const {
+    return Resolve(Button);
+}
+void GA_HunterStance::Point(FVector WorldPoint, bool Select) {
+    if (!Ready() || !Hammer || Blocked()) return;
+    auto Origin=Player->GetActorLocation();
+    Cursor=WorldPoint-Origin;
+    Cursor.z=0;
+    if (Marker) {
+        auto T=Marker->GetTransform();
+        T.mLocation=Origin+Cursor;
+        T.mLocation.z-=Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight().GetBase()-.15f;
+        Marker->SetTransform(T);
+        Marker->SetShapeColor(FVector4{.05f,.82f,1,1});
+    }
+    if (!Select) return;
+    RepeatBasic=false;
+    QueuedSwings=0;
+    Buffered=A::None;
+    if (Active && Move!=Charging && !Dodge(Move)) Interrupt();
+    Following=true; Destination=WorldPoint; Repath=0;
+    Log("walk");
+}
+
+void GA_HunterStance::Follow(FVector Manual) {
+    if (Manual.LengthSquared()>.01f) Following=false;
+    if (!Following || Blocked()) return;
+    auto Start=Player->GetActorLocation();
+    auto D=Destination-Start; D.z=0;
+    if (D.Length()<.18f) { Following=false; return; }
+    if (Locked()) return;
+    auto* W=Player->GetWorld();
+    if (W->GetTimeSeconds()>=Repath) {
+        Waypoint=Destination;
+        if (auto* Nav=W->GetSubsystem<UNavigationSystem>(); Nav && Nav->GetDefaultNavData()) {
+            const auto Path=Nav->FindPath(Start,Destination);
+            for (auto Node:Path.mPoints) {
+                if (std::hypot(Node.x-Start.x,Node.y-Start.y)>.25f) { Waypoint=Node; break; }
+            }
+        }
+        Repath=W->GetTimeSeconds()+.15f;
+    }
+    D=Waypoint-Start; D.z=0;
+    if (D.Length()>.08f) Player->AddMovementInput(D.Normalized(),1.f);
+}
+
+void GA_HunterStance::HandlePointer(const FHunterPointerCommand& Command, FVector Direction) {
+    using K=Core::EKey;
+    if (Buffered==A::Weapon && (!Command.ChargeHeld || Command.ChargeReleased))
+        Buffered=A::None;
+    const bool Walk=Command.Walk;
+    Point(Player->GetActorLocation()+Cursor,Walk);
+    if (Walk) {
+        if (Move==Charging && Command.ChargeReleased) Interrupt();
+        Following=true;
+        Follow({});
+        return;
+    }
+    if (!Command.RepeatHeld) RepeatBasic=false;
+    // A fresh edge starts a channel. The original key owns its release.
+    if (!Active && (Command.Spin)) {
+        Following=RepeatBasic=false;
+        SpinHeld=true;
+        Aim=Direction.LengthSquared()>.01f ? Direction : Cursor;
+        Turns=0;
+        Request(1111);
+        Whirlwind=Move==1111;
+        return;
+    }
+    if (Whirlwind) {
+        if (Command.SpinReleased) SpinHeld=false;
+        Aim=Direction.LengthSquared()>.01f ? Direction : Cursor;
+        if (Command.PrimaryClick || Command.PrimaryKey) Action(A::Primary,ECombatEdge::Press,Aim);
+        return;
+    }
+    if (Command.Charge) Action(A::Weapon,ECombatEdge::Press,Cursor);
+    if (Command.ChargeReleased) {
+        if (Buffered==A::Weapon) Buffered=A::None;
+        Action(A::Weapon,ECombatEdge::Release,Direction);
+    }
+    if (!Active && NextBasic==1101 && Command.PrimaryKey && Direction.LengthSquared()>.01f) {
+        Following=RepeatBasic=false;
+        Aim=Direction;
+        Request(1104);
+    } else if (Command.PrimaryKey || Command.PrimaryClick) {
+        Following=false;
+        RepeatBasic=Command.PrimaryClick && (!Active || (Move>=1101 && Move<=1103));
+        if (RepeatBasic && Active) QueuedSwings=std::min(2,QueuedSwings+1);
+        else Action(A::Primary,ECombatEdge::Press,Cursor);
+    }
+    if ((QueuedSwings || RepeatBasic) && Buffered==A::None && HammerNext(A::Primary)) {
+        if (QueuedSwings) --QueuedSwings;
+        Action(A::Primary,ECombatEdge::Press,Cursor);
+    }
+    if (Command.Secondary) {
+        RepeatBasic=Following=false;
+        Action(A::Secondary,ECombatEdge::Press,Cursor);
+    }
+    Follow(Direction);
+}
+
+void GA_HunterStance::Upgrade() {
+    HunterEffects::Change(*Asc.Get(),0,1);
+    ColorTime = Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime = LevelSeconds;
+}
+bool GA_HunterStance::Countered() const {
+    return CounterBoost.IsValid() && Asc && Asc->HasMatchingGameplayTag(Empowered);
+}
+bool GA_HunterStance::ParryAvailable() const {
+    // Guard the exact motion boundary even if the ASC expires effects later this tick.
+    return Counter(Move) && DefenseWindow.IsValid() && Asc->HasMatchingGameplayTag(ParryOpen)
+        && Age*60 < (Move==147 ? ForesightFrames : IaiFrames);
+}
+void GA_HunterStance::ClearDefense() {
+    if (Asc && DefenseWindow.IsValid()) Asc->RemoveActiveGameplayEffect(DefenseWindow);
+    if (Asc && CounterBoost.IsValid()) Asc->RemoveActiveGameplayEffect(CounterBoost);
+    DefenseWindow={};
+    CounterBoost={};
+}
+GA_HunterAfterCuts* GA_HunterStance::Echo() const {
+    auto* Spec = Asc->FindAbilitySpecFromHandle(EchoHandle);
+    return Spec ? static_cast<GA_HunterAfterCuts*>(Spec->Instance.get()) : nullptr;
+}
+
+bool GA_HunterStance::TryDefend() {
+    return Active && Active->TryDefend(*this);
+}
+
+void GA_HunterStance::React() {
+    if (!Ready()) return;
+    Interrupt();
+    Reacting = true;
+    Age = 0;
+    Locomotion = 0;
+    if (Asc->HasMatchingGameplayTag(TAG_State_Dead)) {
+        ClearRegen();
+        ColorTime = Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime = 0;
+        HunterEffects::Change(*Asc.Get(), -100, -3);
+    }
+    Player->GetCharacterMovement()->StopMovementImmediately();
+    Player->Hunter.Play(-1,Hammer);
+    Log("hurt");
+}
+UHunterVfx* GA_HunterStance::Effects() const { return Visual.Get(); }
+GA_HunterStance::FCueSnapshot GA_HunterStance::CueSnapshot() const {
+    return {Move,HunterEffects::Level(*Asc.Get()),EchoContact,Hammer,Countered(),ContactNormal,ContactAxis};
+}
+void GA_HunterStance::Contact(FVector Point,FVector Normal,FVector Direction,int Echo) {
+    ContactNormal=Normal;
+    ContactAxis=Direction;
+    EchoContact=Echo;
+    HunterEffects::Cue(*Asc.Get(),"Hunter.Contact",Point);
+    EchoContact=0;
+}
+
+FHunterView GA_HunterStance::View() const {
+    if (!Ready()) return {};
+    auto& S=*Asc.Get();
+    FGameplayTagContainer Tags; Tags.AddTag(WireCooldown);
+    return {true,Hammer,ParryAvailable(),Countered(),Landed,Whirlwind,
+        Move%Bank,ChargeLevel(),HunterEffects::Level(S),Quick,
+        HunterEffects::Spirit(S),ColorTime,S.GetCooldownTimeRemaining(Tags),
+        Move==Charging && Active ? static_cast<GA_GrajiCharge*>(Active)->Elapsed : 0.f,
+        S.GetAttributeSet<UHunterAttributeSet>()->GetStamina(), S.GetAttributeSet<UHunterAttributeSet>()->GetMaxStamina()};
+}
+
+void GA_HunterStance::Tick(float Dt) {
+    if (Visual) Visual->AgeBy(Dt);
+    struct FPublish {
+        GA_HunterStance& Combat;
+        ~FPublish(){ if (auto* Fx=Combat.Effects()) Fx->Publish(); }
+    } Publish{*this};
+    if (!Ready()) return;
+    ColorTime=Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime;
+    if (!ReceivedInput) Interrupt();
+    if (!Active && NextBasic!=1101 && (ComboGrace-=Dt)<=0) NextBasic=1101;
+    ReceivedInput = false;
+    if (Player->GetWorld()->GetInputTarget()!=Player) { Interrupt(); return; }
+    auto& Pose = Player->Hunter;
+    auto& S = *Asc.Get();
+    const bool Dead = S.HasMatchingGameplayTag(TAG_State_Dead);
+    if (auto* Cuts = Echo(); Cuts && Cuts->IsActive()) {
+        if (Dead || S.HasMatchingGameplayTag(TAG_Character_State_Dead)) Cuts->CancelAbility();
+        else Cuts->Tick(*this, Dt);
+    }
+    if (Dead && !Reacting) React();
+    if (Blocked()) Interrupt();
+    if (ColorTime>0 && (ColorTime-=Dt)<=0) {
+        HunterEffects::Change(S,0,-1);
+        ColorTime = HunterEffects::Level(S)>0 ? LevelSeconds : 0.f;
+        Log("fade");
+    }
+    auto& Saved=S.GetAttributeSet<UHunterAttributeSet>()->Loadout;
+    Saved.ColorTime=ColorTime;
+    if (Move==Charging) { Active->ChargeTick(*this, Dt); return; }
+    if (Reacting) {
+        Age = std::min(Age+Dt,Pose.Length());
+        Pose.Sample(Age,false);
+        if (Dead || Age < std::min(.45f,Pose.Length())) return;
+        Reacting=false;
+        Log("recover");
+    }
+    if (Active) { Active->Advance(*this, Dt); return; }
+    auto Velocity = Player->GetCharacterMovement()->GetVelocity();
+    float Speed = std::hypot(Velocity.x,Velocity.y);
+    int Desired = Speed > .15f ? 4 : 1;
+    if (Locomotion != Desired) {
+        if (!Pose.Play(Desired,Hammer)) return;
+        Locomotion = Desired;
+        Age = 0;
+    }
+    Age = std::fmod(Age+Dt*(Desired==4 ? Speed/4.31f : 1.f),std::max(.01f,Pose.Length()));
+    Pose.Sample(Age,false);
+}
+
+Core::FString GA_HunterStance::Status() const {
+    if (!Ready()) return {};
+    auto& S = *Asc.Get();
+    if (Hammer) return std::format("Graji HP={:.0f} clip={} charge={} walking={} hit={}",
+        S.GetAttributeSet<UHunterAttributeSet>()->GetHealth(),Move%Bank,Move==Charging?ChargeLevel():0,Following,Landed);
+    constexpr const char* Colors[]{"None","White","Yellow","Red"};
+    auto* Info = Attack(Move);
+    const char* Hint = S.HasMatchingGameplayTag(TAG_State_Dead) ? "DEAD" :
+        Reacting ? "HURT" : Move==152 ? "DRAW LMB/MB4 (J/K)" : Move==151 ? "Sheathing" :
+        Info && Age*60+.001f>=Info->Link ? "LINK" : !Active ? "Ready" : "";
+    auto Result = LastResult;
+    if (Counter(Move) && Active && Active->IsActive()) {
+        const bool Window = ParryAvailable();
+        Result = std::format("{} {} / {}{}",Move,Countered() ? "COUNTER" : Window ? "OPEN" : "FAIL",
+            Landed ? "HIT" : Age*60 >= Info->Hits[0].End ? "MISS" : "...",
+            Move!=155 ? "" : Countered() ? " #63" : Window ? "" : " #62");
+    }
+    return std::format("Yado HP={:.0f} Spirit={:.0f} {} QS={} | {} {} | {}",
+        S.GetAttributeSet<UHunterAttributeSet>()->GetHealth(),HunterEffects::Spirit(S),
+        Colors[HunterEffects::Level(S)], Quick, Move, Hint, Result);
+}
+void GA_HunterStance::Log(const char* Reason) const {
+    auto Pos = Player->GetActorLocation();
+    MACAW_LOG(LogHunter,Log,"f={:.0f} {} move={} age={:.1f} counter={} hit={} strike={} xy=({:.3f},{:.3f}) {}",
+        Player->GetWorld()->GetTimeSeconds()*60,Reason,Move,Age*60,Countered(),Landed,Active ? Active->Strike : -1,Pos.x,Pos.y,Status());
+}
+}

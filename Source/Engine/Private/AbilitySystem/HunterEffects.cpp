@@ -4,14 +4,20 @@
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
 #include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/HunterPose.h"
+#include "Engine/HunterVfx.h"
+#include "Engine/ATestCharacter.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Engine/UWorld.h"
 #include "Core/Log/Log.h"
 
+#include "Engine/AbilitySystem/GameplayTags.h"
 #include <algorithm>
 #include <cmath>
 
 namespace Engine {
     namespace {
+        DEFINE_GAMEPLAY_TAG(RegenBlocked, "State.Hunter.StaminaRegenBlocked");
+        DEFINE_GAMEPLAY_TAG(RegenInstalled, "State.Hunter.StaminaRegen");
         DEFINE_LOG_CATEGORY_STATIC(LogHunterCue, Log, All);
         DEFINE_GAMEPLAY_TAG(SpiritDelta, "Data.Hunter.Spirit");
         DEFINE_GAMEPLAY_TAG(SpiritLevelDelta, "Data.Hunter.SpiritLevel");
@@ -24,12 +30,66 @@ namespace Engine {
     }
 
     void UHunterAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const {
+        UCharacterBaseAttributeSet::PreAttributeBaseChange(Attribute, Value);
+        if (Attribute == GetMaxStaminaAttribute()) Value = std::max(0.f, Value);
+        if (Attribute == GetStaminaAttribute()) Value = std::clamp(Value, 0.f, GetMaxStamina());
         if (Attribute == GetSpiritAttribute()) Value = std::clamp(Value, 0.f, 100.f);
         if (Attribute == GetSpiritLevelAttribute()) Value = std::round(std::clamp(Value, 0.f, 3.f));
     }
 
     void UHunterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) {
         PreAttributeBaseChange(Attribute, Value);
+    }
+
+    void UHunterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) {
+        if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f) {
+            UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
+            return;
+        }
+        auto* Pawn = CoreUObject::Cast<ATestCharacter>(Data.Target.GetAvatarActor());
+        // Consume before dispatching defense effects: their callbacks may deal damage too.
+        const float Incoming = GetDamage();
+        InitDamage(0.f);
+        if (Pawn && Pawn->Stance() && Pawn->Stance()->TryDefend()) return;
+        InitDamage(Incoming);
+        const float Before = GetHealth();
+        UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
+        if (Pawn && Data.Target.IsPlaying() && Data.Target.GetAvatarActor() == Pawn &&
+            Pawn->Stance() && GetHealth() < Before) Pawn->Stance()->React();
+    }
+
+    GE_HunterEvadeCost::GE_HunterEvadeCost() {
+        DurationPolicy = EGameplayEffectDurationType::Instant;
+        Modifiers.push_back({UHunterAttributeSet::GetStaminaAttribute(), EGameplayModOp::AddBase,
+                             FGameplayEffectMagnitude::Constant(-30.f)});
+    }
+
+    GE_HunterStaminaRegenDelay::GE_HunterStaminaRegenDelay() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(1.f);
+        StackingType = EGameplayEffectStackingType::AggregateByTarget;
+        StackLimitCount = 1;
+        GrantedTags.AddTag(RegenBlocked);
+    }
+
+    GE_HunterStaminaRegen::GE_HunterStaminaRegen() {
+        DurationPolicy = EGameplayEffectDurationType::Infinite;
+        Period = .1f;
+        bExecutePeriodicEffectOnApplication = false;
+        StackingType = EGameplayEffectStackingType::AggregateByTarget;
+        StackLimitCount = 1;
+        GrantedTags.AddTag(RegenInstalled);
+        Execution = UHunterStaminaExecution::StaticClass();
+    }
+
+    void UHunterStaminaExecution::Execute(const FGameplayEffectSpec&, UAbilitySystemComponent*,
+                                            UAbilitySystemComponent& Target, FOutput& Out) const {
+        const auto* Stats = Target.GetAttributeSet<UHunterAttributeSet>();
+        if (!Stats || Target.HasMatchingGameplayTag(RegenBlocked) ||
+            Target.HasMatchingGameplayTag(TAG_State_Dead) || Target.HasMatchingGameplayTag(TAG_Character_State_Dead)) return;
+        const float Gain = std::min(2.f, Stats->GetMaxStamina() - Stats->GetStamina());
+        if (Gain > 0.f) Out.Modifiers.push_back({UHunterAttributeSet::GetStaminaAttribute(),
+            EGameplayModOp::AddBase, FGameplayEffectMagnitude::Constant(Gain)});
     }
 
     GE_HunterSpirit::GE_HunterSpirit() {
@@ -80,7 +140,9 @@ namespace Engine {
             Manager->RegisterBurst(GC_HunterContact::StaticClass());
             Manager->RegisterBurst(GC_HunterCounter::StaticClass());
             Manager->RegisterBurst(GC_HunterGlint::StaticClass());
-            return ASC.InitAttributeSet<UHunterAttributeSet>() != nullptr;
+            if (!ASC.InitAttributeSet<UHunterAttributeSet>()) return false;
+            return ASC.HasMatchingGameplayTag(RegenInstalled) ||
+                ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_HunterStaminaRegen::StaticClass())).IsValid();
         }
 
         float Spirit(const UAbilitySystemComponent& ASC) {
@@ -127,4 +189,50 @@ namespace Engine {
                     Audio->GetActiveSoundCount(), Manager->GetActiveLoopCount());
         }
     }
+}
+
+namespace Engine {
+namespace {
+    bool RenderHunterCue(ATestCharacter& Player, int Kind, FVector Position) {
+        auto* Stance = Player.Stance();
+        auto* Visual = Stance && Stance->Ready() ? Stance->Effects() : nullptr;
+        if (!Visual) return false;
+        const auto C = Stance->CueSnapshot();
+        if (Kind == 0 && !C.Echo && (C.Hammer || C.Motion == 128)) Kind = 1;
+        Visual->Style(C.Echo ? 155 : C.Motion, C.Level, C.Counter, C.Echo);
+        if (Kind == 2) {
+            FVector Tip;
+            Player.Hunter.Blade(Position, Tip);
+        }
+        Visual->Burst(Kind, Position, C.Normal, C.Axis);
+        Visual->Publish();
+        return true;
+    }
+
+    void PlayerBurst(int Kind,AActor& Target,const FGameplayCueParameters& Params,
+                     const FGameplayCueEffects& Legacy) {
+        auto* World=Target.GetWorld();
+        auto* Manager=World?World->GetSubsystem<UGameplayCueManager>():nullptr;
+        if (!Manager) return;
+        auto* Player=CoreUObject::Cast<ATestCharacter>(&Target);
+        if (!Player || !RenderHunterCue(*Player, Kind, Params.Location)) {
+            Manager->PlayBurst(Legacy,Target,Params);
+            return;
+        }
+        if (!Legacy.SoundPath.empty()) {
+            auto Sound=Legacy;
+            Sound.ParticleTemplatePath.clear();
+            Manager->PlayBurst(Sound,Target,Params);
+        }
+    }
+}
+void GC_HunterContact::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
+    PlayerBurst(0,Target,Params,BurstEffects);
+}
+void GC_HunterCounter::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
+    PlayerBurst(2,Target,Params,BurstEffects);
+}
+void GC_HunterGlint::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
+    PlayerBurst(3,Target,Params,BurstEffects);
+}
 }
