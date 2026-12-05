@@ -11,26 +11,27 @@ namespace Engine {
 
 	// Session-local data only. No world objects, subscriptions, or live GAS handles.
 	struct FPlayerTravelData {
-		struct FCooldown {
+		struct FTimedEffect {
 			const CoreUObject::UClass* Class;
 			float Remaining, Level;
 			Int32 Stacks;
 			decltype(FGameplayEffectSpec::SetByCallerMagnitudes) Values;
 		};
-		float Health{}, MaxHealth{}, Spirit{}, SpiritLevel{};
+		float Health{}, MaxHealth{}, Spirit{}, SpiritLevel{}, Stamina{}, MaxStamina{};
 		FHunterLoadout Loadout;
 		bool Dead{}, CharacterDead{};
-		Core::TArray<FCooldown> Cooldowns;
+		Core::TArray<FTimedEffect> TimedEffects;
 	};
 
 	bool UGameInstance::CapturePlayerState(const APlayerState& Source) {
 		auto* ASC = Source.GetAbilitySystemComponent();
-		if (!ASC || !ASC->IsPlaying() || !ASC->GetAttributeSet<UCharacterBaseAttributeSet>() ||
-			!ASC->GetAttributeSet<UHunterAttributeSet>()) return false;
+		if (!ASC || !ASC->IsPlaying() || !ASC->GetAttributeSet<UHunterAttributeSet>()) return false;
 		auto Data = std::make_unique<FPlayerTravelData>();
 		Data->Loadout = ASC->GetAttributeSet<UHunterAttributeSet>()->Loadout;
 		Data->MaxHealth = ASC->GetNumericAttributeBase(UCharacterBaseAttributeSet::GetMaxHealthAttribute());
 		Data->Health = ASC->GetNumericAttributeBase(UCharacterBaseAttributeSet::GetHealthAttribute());
+		Data->MaxStamina = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetMaxStaminaAttribute());
+		Data->Stamina = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetStaminaAttribute());
 		Data->Spirit = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetSpiritAttribute());
 		Data->SpiritLevel = ASC->GetNumericAttributeBase(UHunterAttributeSet::GetSpiritLevelAttribute());
 		Data->Dead = ASC->HasMatchingGameplayTag(TAG_State_Dead);
@@ -38,10 +39,10 @@ namespace Engine {
 		const float Now = Source.GetWorld()->GetTimeSeconds();
 		for (const auto& Effect : ASC->mActiveEffects) {
 			const auto& Spec = Effect.Spec;
-			if (!Effect.bAbilityCooldown || Effect.bPendingRemove || Effect.IsExpired(Now) ||
+			if ((!Effect.bAbilityCooldown && Spec.Def->GetClass() != GE_HunterStaminaRegenDelay::StaticClass()) || Effect.bPendingRemove || Effect.IsExpired(Now) ||
 				Effect.Duration <= 0 || Spec.Def->Period > 0 ||
 				Spec.Def != UGameplayEffect::GetDefault(Spec.Def->GetClass())) continue;
-			Data->Cooldowns.push_back({Spec.Def->GetClass(), Effect.GetEndTime() - Now,
+			Data->TimedEffects.push_back({Spec.Def->GetClass(), Effect.GetEndTime() - Now,
 				Spec.Level, Effect.StackCount, Spec.SetByCallerMagnitudes});
 		}
 		mPlayerTravel = std::move(Data);
@@ -50,9 +51,12 @@ namespace Engine {
 
 	bool UGameInstance::RestorePlayerState(APlayerState& Target) {
 		auto* ASC = Target.GetAbilitySystemComponent();
-		if (!mPlayerTravel || !ASC || !ASC->IsPlaying() || !ASC->mActiveEffects.empty()) return false;
-		auto* Stats = ASC->InitAttributeSet<UCharacterBaseAttributeSet>();
+		if (!mPlayerTravel || !ASC || !ASC->IsPlaying()) return false;
+		// Automatic possession may already have installed the passive regen.
+		for (const auto& Effect : ASC->mActiveEffects)
+			if (Effect.Spec.Def->GetClass() != GE_HunterStaminaRegen::StaticClass()) return false;
 		auto* Hunter = ASC->InitAttributeSet<UHunterAttributeSet>();
+		auto* Stats = Hunter;
 		if (!Stats || !Hunter) return false;
 
 		UWorld::FDispatchScope Scope{Target.GetWorld()};
@@ -61,18 +65,20 @@ namespace Engine {
 		// Restore before gameplay starts, without damage, death or cost callbacks.
 		Stats->InitMaxHealth(Data->MaxHealth);
 		Stats->InitHealth(std::clamp(Data->Health, 0.f, Data->MaxHealth));
+		Hunter->InitMaxStamina(Data->MaxStamina);
+		Hunter->InitStamina(std::clamp(Data->Stamina, 0.f, Data->MaxStamina));
 		Hunter->InitSpirit(Data->Spirit);
 		Hunter->InitSpiritLevel(Data->SpiritLevel);
 		Hunter->Loadout = Data->Loadout;
 		if (Data->Dead) ASC->AddLooseGameplayTag(TAG_State_Dead);
 		if (Data->CharacterDead) ASC->AddLooseGameplayTag(TAG_Character_State_Dead);
 		const float Now = Target.GetWorld()->GetTimeSeconds();
-		for (const auto& Saved : Data->Cooldowns) {
+		for (const auto& Saved : Data->TimedEffects) {
 			auto Spec = ASC->MakeOutgoingSpec(Saved.Class, Saved.Level);
 			Spec.SetByCallerMagnitudes = Saved.Values;
 			const auto& Def = *Spec.Def;
 			ASC->mActiveEffects.push_back({FActiveGameplayEffectHandle::New(), Spec, Now,
-				Saved.Remaining, Now, Saved.Stacks, false, true});
+				Saved.Remaining, Now, Saved.Stacks, false, Saved.Class != GE_HunterStaminaRegenDelay::StaticClass()});
 			ASC->mTags.UpdateTagCountDeferred(Def.GrantedTags, 1);
 			ASC->mBlockedAbilityTags.UpdateTagCountDeferred(Def.BlockAbilityTags, 1);
 			ASC->RecalculateModifiedAttributes(Def);

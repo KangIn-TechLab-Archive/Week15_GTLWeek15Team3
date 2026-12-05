@@ -1,8 +1,9 @@
 #pragma once
-#include "Engine/HunterCombat.h"
+#include "Engine/AbilitySystem/GA_HunterStance.h"
 #include "Engine/AbilitySystem/GA_Yado.h"
 
 namespace Engine::HunterRules {
+    bool CanTarget(AActor& Actor);
     const CoreUObject::UClass* SkillFor(int Motion);
     extern FNativeGameplayTag Yado;
     extern FNativeGameplayTag Busy;
