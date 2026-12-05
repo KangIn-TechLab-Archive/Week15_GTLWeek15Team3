@@ -44,12 +44,12 @@ void UHunterVfx::Style(int M,int Spirit,bool Empowered,int Echo) {
     const FVector Levels[]={{.53f,.75f,1},{.95f,.98f,1},{1,.65f,.13f},{1,.14f,.09f}};
     Tint=SpiritBlade?Levels[std::clamp(Spirit,0,3)]:FVector{.694f,.847f,1};
     if (M==147 || M==154 || M==155) Tint=Empowered?FVector{.33f,1,1}:FVector{.43f,.69f,1};
-    if (M==136) Tint={1,.24f,.13f};
+    if (M==138) Tint={1,.24f,.13f};
     if (M>=1000) Tint=Spin?FVector{1,.63f,.23f}:FVector{1,.83f,.50f};
     Width=Spin?.30f:Heavy || Empowered?.28f:.22f;
-    Strength=Spin?.54f:M>=1000?.36f:Empowered || SpiritBlade || M==136?.85f:.58f;
+    Strength=Spin?.54f:M>=1000?.36f:Empowered || SpiritBlade || M==138?.85f:.58f;
     Scale=Echo? (Echo==3?1.12f:.82f) : Heavy || Empowered?1.2f :
-          Spin || M==136 || M==104 || M==128?.78f:1.f;
+          Spin || M==138 || M==104 || M==128?.78f:1.f;
 }
 void UHunterVfx::ChargeGlow(FVector P,int Stage) {
     Head=P;

@@ -23,6 +23,7 @@ namespace HunterRules {
     DEFINE_GAMEPLAY_TAG(HeadStrike,"Event.Hunter.Hammer.Head");
     DEFINE_GAMEPLAY_TAG(Buildup,"State.Hunter.Hammer.Buildup");
     DEFINE_GAMEPLAY_TAG(StunEligible,"Combat.Hammer.Stunnable");
+    DEFINE_GAMEPLAY_TAG(WireSuperArmor,"State.Hunter.Yado.Wire.SuperArmor");
     DEFINE_GAMEPLAY_TAG(WireCooldown,"Cooldown.Hunter.Yado.Wire");
     const CoreUObject::UClass* SkillFor(int M) {
         if (Dodge(M)) return GA_HunterEvade::StaticClass();
@@ -32,7 +33,7 @@ namespace HunterRules {
         if (M>=106 && M<=109) return GA_YadoSpirit::StaticClass();
         if (M==147) return GA_YadoForesight::StaticClass();
         if (M>=151 && M<=155) return GA_YadoDraw::StaticClass();
-        if (M==128 || M==136 || M==138) return GA_YadoWire::StaticClass();
+        if (M==128 || M==138) return GA_YadoWire::StaticClass();
         if (M>=1101 && M<=1105) return GA_Graji::StaticClass();
         if (M==Charging || (M>=1106 && M<=1109)) return GA_GrajiCharge::StaticClass();
         if (M>=1110 && M<=1115) return GA_GrajiSpin::StaticClass();
@@ -124,11 +125,12 @@ GA_YadoDraw::GA_YadoDraw() {
     AbilityTags.AddTag(Yado);
 }
 namespace { DEFINE_GAMEPLAY_TAG(YadoWireActive,"Ability.Hunter.Yado.Wire"); }
+FGameplayTag GA_YadoWire::BladeTag() const { return YadoWireActive; }
 GA_YadoWire::GA_YadoWire() {
     AbilityTags.AddTag(YadoWireActive);
     ActivationOwnedTags.AddTag(YadoWireActive);
+    ActivationOwnedTags.AddTag(WireSuperArmor);
     AbilityTags.AddTag(Yado);
-    CooldownGameplayEffectClass=GE_YadoWireCooldown::StaticClass();
 }
 namespace { DEFINE_GAMEPLAY_TAG(GrajiChargeActive,"Ability.Hunter.Graji.Charge"); }
 GA_GrajiCharge::GA_GrajiCharge() {
@@ -211,7 +213,11 @@ EAbilityActivationResult GA_HunterMove::CanActivateForRequest(const FGameplayEve
         return EAbilityActivationResult::Failed;
     int M=Request->Variant;
     if ((M>=Bank)!=P->Stance()->Hammer ||
-        SkillFor(M)!=GetClass() || M==136 || M==138) return EAbilityActivationResult::Failed;
+        SkillFor(M)!=GetClass() || M==138) return EAbilityActivationResult::Failed;
+    // A legacy full gauge converts to one level in BeginPhase, after activation.
+    if (M==128 && !HunterEffects::Level(*GetAbilitySystemComponent()) &&
+        HunterEffects::Spirit(*GetAbilitySystemComponent())<100.f)
+        return EAbilityActivationResult::CannotAffordCost;
     if (!Dodge(M) && !P->Stance()->FreeRoundslash(M) && HunterEffects::Spirit(*GetAbilitySystemComponent()) + Epsilon < Cost(Request->Variant))
         return EAbilityActivationResult::CannotAffordCost;
     return R;
@@ -246,8 +252,7 @@ void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
     auto& P = *CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
     auto& C = *P.Stance();
     if (!IsActive() || SkillFor(M)!=GetClass() || C.Blocked() ||
-        (!Dodge(M) && !FromForesight && HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Cost(M)) ||
-        (M==136 && (C.Move!=128 || !C.Landed || !HunterEffects::Level(*C.Asc.Get())))) return;
+        (!Dodge(M) && !FromForesight && HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Cost(M))) return;
     // Evades start only through ActivateAbility, never as a free repeated phase.
     if (Dodge(M) && C.Active==this) return;
     if (!Dodge(M) && !P.Hunter.Play(M%Bank,C.Hammer)) { CancelAbility(); return; }
@@ -285,7 +290,6 @@ void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
 void GA_HunterMove::BeginPhase(GA_HunterStance& C,int M) {
     auto& S=*GetAbilitySystemComponent();
     if (Dodge(M)) C.DefenseWindow=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_HunterEvadeWindow::StaticClass()));
-    else if (M==136) HunterEffects::Change(S,0,-1);
     else HunterEffects::Change(S,-Cost(M));
 }
 void GA_YadoSpirit::BeginPhase(GA_HunterStance&,int M) {
@@ -307,6 +311,19 @@ void GA_YadoDraw::BeginPhase(GA_HunterStance& C,int M) {
         HunterEffects::Cue(S,"Hunter.IaiDraw",C.Player->GetActorLocation());
     }
 }
+void GA_YadoWire::BeginPhase(GA_HunterStance& C,int M) {
+    // Recover an unconverted full gauge from older sessions before checking the follow-up.
+    auto& S=*GetAbilitySystemComponent();
+    if (M==128 && !HunterEffects::Level(S) && HunterEffects::Spirit(S)>=100.f)
+        C.EarnSpirit(0.f);
+    if (M==138 && C.Player->Hunter.KickTarget() && HunterEffects::Level(S)>0) {
+        HunterEffects::Change(S,0,-1);
+        DelayedHits=std::make_shared<FDelayedBladeHits>(FDelayedBladeHits{138,6,.40f,.10f,0.f});
+        C.Player->Hunter.AimPlunge();
+        HunterEffects::Cue(S,"Hunter.SpiritSwing",C.Player->GetActorLocation());
+    }
+}
+
 void GA_HunterMove::OnEndAbility(bool Cancelled) {
     CloseHitWindow();
     Victims.clear();
@@ -314,9 +331,7 @@ void GA_HunterMove::OnEndAbility(bool Cancelled) {
         P->Stance()->Finish(Cancelled);
 }
 
-float GA_HunterMove::Damage(const GA_HunterStance& C,float Base) const {
-    return C.Hammer ? Base : Base*(1.f+.1f*HunterEffects::Level(*C.Asc.Get()));
-}
+float GA_HunterMove::Damage(const GA_HunterStance&,float Base) const { return Base; }
 void GA_HunterMove::FirstHit(GA_HunterStance&) {}
 void GA_YadoSpirit::FirstHit(GA_HunterStance& C) {
     if(C.Move==109 && !ForesightRoundslash) C.Upgrade();
@@ -329,6 +344,21 @@ float GA_YadoDraw::Damage(const GA_HunterStance& C,float Base) const {
 }
 int GA_YadoDraw::FollowUp(const GA_HunterStance& C) const {
     return C.Move==151?152:C.Move==152?153:0;
+}
+void GA_YadoWire::FirstHit(GA_HunterStance& C) {
+    if (C.Move==128) C.Player->Hunter.BeginKickLift();
+}
+void GA_YadoWire::OnEndAbility(bool Cancelled) {
+    if (auto* P=CoreUObject::Cast<ATestCharacter>(GetAvatarActor())) P->Hunter.EndKickLift();
+    GA_HunterMove::OnEndAbility(Cancelled);
+}
+int GA_YadoWire::FollowUp(const GA_HunterStance& C) const {
+    return C.Move==128 ? 138 : 0;
+}
+UBoxComponent* GA_YadoWire::HitBox() const {
+    auto* P=CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
+    if(P && P->Stance() && P->Stance()->Move==128) return P->Hunter.KickBox();
+    return GA_YadoBase::HitBox();
 }
 void GA_YadoDraw::FirstHit(GA_HunterStance& C) {
     auto& S=*GetAbilitySystemComponent();
@@ -343,7 +373,6 @@ int GA_HunterMove::ReleaseCharge(const GA_HunterStance& C,bool Moving) const {
 }
 int GA_HunterMove::FollowUp(const GA_HunterStance& C) const {
     switch (C.Move) {
-    case 128: case 136: return 138;
     case 1110: case 1111:
         return (C.Whirlwind ? C.SpinHeld : C.Turns<3) ? 1111 : 1112;
     default: return 0;

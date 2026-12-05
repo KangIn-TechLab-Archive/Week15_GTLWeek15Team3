@@ -1,4 +1,5 @@
 #include "Engine/AbilitySystem/HunterEffects.h"
+#include "HunterMoveRules.h"
 #include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
 
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
@@ -122,6 +123,7 @@ namespace Engine {
     }
 
     GE_HunterHitStun::GE_HunterHitStun() {
+        ApplicationTagRequirements.IgnoreTags.AddTag(HunterRules::WireSuperArmor);
         DurationPolicy = EGameplayEffectDurationType::HasDuration;
         DurationMagnitude = FGameplayEffectMagnitude::Constant(.45f);
         GrantedTags.AddTag(TAG_Character_State_Stunned);
@@ -382,13 +384,13 @@ void GC_HunterContact::OnBurst(AActor& Target,const FGameplayCueParameters& Para
         const auto C=Stance->CueSnapshot();
         if (C.Motion==155 && !C.Echo) {
             Blade.SoundPath.clear(); // failed Iai: preserve contact VFX only
-        } else if (C.Echo || C.Motion==128) {
-            Blade.Volume=0.45f; // keep the Iai multi-hit layer and kick separate
+        } else if (C.Echo && C.Motion!=138) {
+            Blade.Volume=0.45f; // Iai multi-hit layer only
         } else if (C.Motion==104) {
             Blade.SoundPath=FHunterPose::AssetFolder()+"YadoThrust40.wav";
         } else {
             const bool Heavy=C.Motion==106 || C.Motion==107 || C.Motion==109 ||
-                C.Motion==136 || C.Motion==147 || (C.Motion==108 && C.Window>=3);
+                C.Motion==138 || C.Motion==147 || (C.Motion==108 && C.Window>=3);
             Blade.SoundPath=FHunterPose::AssetFolder()+(Heavy?"77872984.wav":"12607224.wav");
         }
         PlayerBurst(0,Target,Params,Blade);

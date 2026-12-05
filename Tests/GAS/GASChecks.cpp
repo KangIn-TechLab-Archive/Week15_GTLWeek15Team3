@@ -1,6 +1,7 @@
 #ifdef _DEBUG
 
 #include "Engine/AbilitySystem/GA_MeleeAttack.h"
+#include "Engine/Component/UCapsuleComponent.h"
 #include "Engine/Component/UBoxComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/AbilitySystem/GA_Yado.h"
@@ -668,6 +669,7 @@ namespace Engine {
             {107,"Ability.Hunter.Yado.Spirit",{22,47},18},
             {108,"Ability.Hunter.Yado.Spirit",{11,26,31,48,77,100},27},
             {109,"Ability.Hunter.Yado.Spirit",{22,49},26},
+            {128,"Ability.Hunter.Yado.Wire",{6,30},6},
             {147,"Ability.Hunter.Yado.Foresight",{62,85},18},
             {154,"Ability.Hunter.Yado.Draw",{8,22,29,45},22},
             {155,"Ability.Hunter.Yado.Draw",{18,42},16},
@@ -758,6 +760,191 @@ namespace Engine {
             ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Spirit"))->Instance->CancelAbility();
         }
         std::puts("[GAS] Spirit progression PASS empty to 75 to 15; only damaging roundslash upgrades");
+        auto Kick=[&]() {
+            Input.BeginFrame();
+            Input.SetKey(Core::EKey::Y,true);
+            World->Input(Input,1.f/60);
+            Input.BeginFrame();
+            Input.SetKey(Core::EKey::Y,false);
+            World->Input(Input,1.f/60);
+        };
+        for(int Case:{0,1,2,3,4}) {
+            const bool Legacy=Case==4;
+            const int Mode=Legacy?0:Case;
+            auto X=Start;
+            if(Mode==1) X.mLocation.y+=60;
+            Pawn->SetActorTransform(X);
+            Gauge->SetSpiritLevel(0);
+            Gauge->SetSpirit(Legacy?100:0);
+            if (!Legacy && Mode!=2) Pawn->Stance()->EarnSpirit(225.f);
+            Gauge->Loadout.ColorTime=60;
+            auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
+            for(int j=0;j<2;++j) {
+                Health[j]->SetHealth(100);
+                if(Mode==3) UAbilitySystemComponent::Find(Targets[j])->AddLooseGameplayTag(Guard);
+            }
+            const auto Armor=FGameplayTag::Find("State.Hunter.Yado.Wire.SuperArmor");
+            GAS_CHECK(Armor.IsValid() && !ASC->HasMatchingGameplayTag(Armor));
+            if(Mode==0) { Health[0]->SetMaxHealth(500); Health[0]->SetHealth(500); }
+            if(Mode==2) {
+                auto* Spec=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Wire"));
+                FGameplayEventData Request;
+                Request.Variant=128;
+                for(float Partial:{0.f,99.f}) {
+                    Gauge->SetSpirit(Partial);
+                    auto* Previous=Pawn->Hunter.Sequence();
+                    GAS_CHECK(ASC->TryActivateAbility(Spec->Handle,&Request)==EAbilityActivationResult::CannotAffordCost);
+                    Kick();
+                    GAS_CHECK(!Spec->Instance->IsActive() && Pawn->Hunter.Sequence()==Previous);
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(Armor) && Health[0]->GetHealth()==100);
+                    GAS_CHECK(Gauge->GetSpirit()==Partial && Gauge->GetSpiritLevel()==0);
+                }
+                std::puts("[GAS] Wire PASS insufficient level rejected before animation");
+                continue;
+            }
+            Kick();
+            if(Legacy) Gauge->Loadout.ColorTime=.001f;
+            GAS_CHECK(Gauge->GetSpiritLevel()==(Legacy?1:2));
+            GAS_CHECK(Gauge->GetSpirit()==(Legacy?0:25));
+            GAS_CHECK(ASC->HasMatchingGameplayTag(Armor));
+            auto* Wire=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Wire"));
+            GAS_CHECK(Wire && Wire->Instance->IsActive());
+            auto* Clip=Pawn->Hunter.Sequence();
+            for(int n=0;n<180 && Pawn->Hunter.Sequence()==Clip;++n) Step(1.f/60);
+            Core::FString Err;
+            GAS_CHECK(Pawn->Hunter.Sequence()==World->GetAssets()->LoadAnimSequence(
+                FHunterPose::AssetFolder()+"plw_LongSword_100_138.masset",Err));
+            GAS_CHECK(Gauge->GetSpiritLevel()==(Legacy?0:Mode==0?1:2));
+            GAS_CHECK(Wire->Instance->IsActive());
+            GAS_CHECK(!ASC->HasMatchingGameplayTag(FGameplayTag::Find("Ability.Hunter.Yado.HelmBreaker")));
+            const float Height=Pawn->GetActorLocation().z-X.mLocation.z;
+            std::printf("[GAS] kick mode=%d height=%.3f\n",Mode,Height);
+            GAS_CHECK(std::abs(Height-(Mode==0?5.f:0.f))<.02f);
+            if(Mode==0) {
+                GAS_CHECK(ASC->HasMatchingGameplayTag(Armor));
+                const float HP=Gauge->GetHealth();
+                auto* Enemy=UAbilitySystemComponent::Find(Targets[0]);
+                auto Incoming=Enemy->MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+                Incoming.SetSetByCallerMagnitude(TAG_Data_Damage,10);
+                Enemy->ApplyGameplayEffectSpecToTarget(Incoming,ASC);
+                GAS_CHECK(Gauge->GetHealth()==HP-10 && Wire->Instance->IsActive());
+                GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
+                Gauge->SetHealth(HP);
+                FGameplayTagContainer Protection;
+                Protection.AddTag(Guard);
+                ASC->RemoveActiveEffectsWithGrantedTags(Protection);
+                const auto Near=Targets[1]->GetActorTransform();
+                auto Far=Near;
+                Far.mLocation.x+=100;
+                Targets[1]->SetActorTransform(Far);
+                const auto Original=Targets[0]->GetActorTransform();
+                auto Side=Original;
+                Side.mScale={1,1,1};
+                const auto Facing=Pawn->GetActorTransform().mRotation.ForwardVector();
+                Side.mLocation=Pawn->GetActorLocation();
+                Side.mLocation.x-=Facing.y;
+                Side.mLocation.y+=Facing.x;
+                Side.mLocation.z=Start.mLocation.z-.9f;
+                Targets[0]->SetActorTransform(Side);
+                GAS_CHECK(Pawn->GetCharacterMovement()->GetMovementMode()==EMovementMode::None);
+                Step(.42f);
+                Side.mLocation.x+=30;
+                Targets[0]->SetActorTransform(Side); // guaranteed even outside blade reach
+                const float Before=Health[0]->GetHealth(), MissHP=Health[1]->GetHealth();
+                const auto& Hits=static_cast<GA_YadoWire*>(Wire->Instance.get())->HitWindows();
+                GAS_CHECK(!Hits.Contacts);
+                Step(.031f);
+                GAS_CHECK(Hits.Contacts==1 && Health[0]->GetHealth()==Before);
+                Targets[0]->SetActorTransform(Far);
+                Step(.39f);
+                GAS_CHECK(Health[0]->GetHealth()==Before);
+                Step(.01f);
+                for(int n=1;n<=6;++n) {
+                    if(n>1) Step(.10f);
+                    GAS_CHECK(std::abs(Health[0]->GetHealth()-(Before-n*(Legacy?60.f:66.f)))<.01f);
+                    if(n==4) Targets[1]->SetActorTransform(Near);
+                }
+                Targets[0]->SetActorTransform(Original);
+                GAS_CHECK(Hits.Begins==0 && Hits.Contacts==1 && Health[1]->GetHealth()==MissHP);
+                std::puts("[GAS] Helm PASS delayed six hits, moving victim, late miss and no duplicate");
+                GAS_CHECK(Pawn->Hunter.Sequence()==World->GetAssets()->LoadAnimSequence(
+                    FHunterPose::AssetFolder()+"plw_LongSword_100_138.masset",Err));
+                GAS_CHECK(Gauge->GetSpiritLevel()==(Legacy?0:1) && Gauge->GetSpirit()==(Legacy?0:25));
+            }
+            // This fixture ticks the stance without gravity. 138 releases 10 cm above ground.
+            GAS_CHECK(std::abs(Pawn->GetActorLocation().z-X.mLocation.z-(Mode==0?.10f:0.f))<.02f);
+            GAS_CHECK(Pawn->GetCharacterMovement()->GetMovementMode()!=EMovementMode::Flying);
+            if(Mode==0) {
+                GAS_CHECK(ASC->HasMatchingGameplayTag(Armor));
+                for(int n=0;n<360 && Wire->Instance->IsActive();++n) Step(1.f/60);
+                GAS_CHECK(!Wire->Instance->IsActive());
+                Health[0]->SetMaxHealth(100);
+                std::puts("[GAS] Wire armor PASS damage without stun, six hits and natural expiry");
+            }
+            Wire->Instance->CancelAbility();
+            GAS_CHECK(!ASC->HasMatchingGameplayTag(Armor));
+            if(Mode==3) for(int j=0;j<2;++j) UAbilitySystemComponent::Find(Targets[j])->RemoveLooseGameplayTag(Guard);
+            GAS_CHECK(!ASC->HasMatchingGameplayTag(FGameplayTag::Find("Cooldown.Hunter.Yado.Wire")));
+        }
+        {
+            auto* Actor=World->SpawnActor(ACharacter::StaticClass());
+            auto* Body=static_cast<ACharacter*>(Actor);
+            GAS_CHECK(Body && Body->GetCapsuleComponent());
+            for(bool Aim:{false,true}) {
+                auto Far=Start;
+                Far.mLocation.x+=100;
+                Body->SetActorTransform(Far);
+                Pawn->SetActorTransform(Start);
+                auto& Pose=Pawn->Hunter;
+                GAS_CHECK(Pose.Play(128));
+                Pose.RememberKickTarget(Body);
+                Pose.BeginKickLift();
+                Pose.Sample(Pose.Length(),true);
+                GAS_CHECK(Pose.Play(138));
+                auto Below=Pawn->GetActorTransform();
+                Below.mLocation.z=Start.mLocation.z;
+                Body->SetActorTransform(Below);
+                if(Aim) Pose.AimPlunge();
+                Pose.Sample(.45f,true);
+                auto Gap=Pawn->GetActorLocation()-Body->GetActorLocation();
+                GAS_CHECK(std::abs(Gap.z-.10f)<.02f);
+                Gap.z=0;
+                GAS_CHECK(Gap.Length()>=Body->GetCapsuleComponent()->GetScaledCapsuleRadius().GetBase()
+                    +Pawn->GetCapsuleComponent()->GetScaledCapsuleRadius().GetBase());
+                GAS_CHECK(Pawn->GetCharacterMovement()->GetMovementMode()==EMovementMode::Falling);
+            }
+            World->DestroyActor(CoreUObject::MakeObjectRef(Actor));
+            std::puts("[GAS] Wire landing PASS both drops clear victim capsule");
+        }
+        Pawn->SetActorTransform(Start);
+        Gauge->SetSpiritLevel(1);
+        for(auto* H:Health) H->SetHealth(100);
+        Kick();
+        Step(.3f);
+        auto* PendingKick=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Wire"));
+        GAS_CHECK(PendingKick->Instance->IsActive() && Health[0]->GetHealth()<100);
+        PendingKick->Instance->CancelAbility();
+        GAS_CHECK(Gauge->GetSpiritLevel()==1);
+        FGameplayTagContainer WireCleanup;
+        WireCleanup.AddTag(FGameplayTag::Find("Cooldown.Hunter.Yado.Wire"));
+        ASC->RemoveActiveEffectsWithGrantedTags(WireCleanup);
+        std::puts("[GAS] Auto kick PASS hit, miss, no color, protected, cancel before plunge");
+        Pawn->SetActorTransform(Start);
+        Kick();
+        Step(.6f);
+        GAS_CHECK(Gauge->GetSpiritLevel()==0);
+        Step(.2f);
+        const float BeforeCancel=Health[0]->GetHealth();
+        PendingKick->Instance->CancelAbility();
+        GAS_CHECK(Pawn->GetCharacterMovement()->GetMovementMode()==EMovementMode::Falling);
+        Step(1.f);
+        GAS_CHECK(Health[0]->GetHealth()==BeforeCancel);
+        Gauge->SetSpiritLevel(1);
+        std::puts("[GAS] Wire PASS cancel during descent, no orphan hits");
+        FGameplayEventData DirectDrop;
+        DirectDrop.Variant=136;
+        GAS_CHECK(ASC->TryActivateAbility(PendingKick->Handle,&DirectDrop)!=EAbilityActivationResult::Success);
+        GAS_CHECK(!PendingKick->Instance->IsActive() && Gauge->GetSpiritLevel()==1);
         for(const auto& Skill:Skills) for(int Hz:{30,60,1,0}) {
             Pawn->SetActorTransform(Start);
             Gauge->SetSpirit(100);
@@ -770,6 +957,7 @@ namespace Engine {
             Miss.Variant=Skill.Motion;
             GAS_CHECK(ASC->TryActivateAbility(S->Handle,&Miss)==EAbilityActivationResult::Success);
             if(Skill.Motion<=109) GAS_CHECK(Gauge->GetSpirit()==85);
+            if(Skill.Motion==147) GAS_CHECK(Gauge->GetSpirit()==100);
             int Count=0;
             for(const auto& K:Pawn->Hunter.Sequence()->GetNotifies()) if(K.mName=="Hunter.HitWindow") {
                 GAS_CHECK(Count<3 && K.mSourceAbilityTag==Skill.Tag &&
@@ -789,9 +977,11 @@ namespace Engine {
             GAS_CHECK(W.Begins==(Hz?Count:1) && W.Ends==W.Begins && W.Contacts==2*W.Begins);
             GAS_CHECK(!Hz || W.NotifyEnds==Count);
             GAS_CHECK(Health[2]->GetHealth()==100);
-            if(Hz) for(int j=0;j<2;++j) GAS_CHECK(std::abs(Health[j]->GetHealth()-(100-Expected))<.01f);
+            const float InitialHP=100.f;
+            if(Hz) for(int j=0;j<2;++j) GAS_CHECK(std::abs(Health[j]->GetHealth()-(InitialHP-Expected))<.01f);
             if(Attack->IsActive()) Attack->CancelAbility();
             FGameplayTagContainer Cleanup;
+            Cleanup.AddTag(FGameplayTag::Find("Cooldown.Hunter.Yado.Wire"));
             Cleanup.AddTag(FGameplayTag::Find("State.Yado.SpiritRegen"));
             ASC->RemoveActiveEffectsWithGrantedTags(Cleanup);
         }
@@ -1004,7 +1194,7 @@ namespace Engine {
         Gauge->SetSpiritLevel(SavedLevel);
         Gauge->Loadout=SavedLoadout;
         Miss.Variant=101;
-        std::puts("[GAS] Sword skills PASS costs, multi-hit windows, cancel, spirit and draw");
+        std::puts("[GAS] Sword skills PASS costs, multi-hit windows, cancel, kick to plunge");
         const auto Protected=FGameplayTag::Find("State.Hunter.HitProtected");
         const auto Contact=ASC->MakeOutgoingSpec(GE_HunterBladeContact::StaticClass());
         GAS_CHECK(Contact.Def && Contact.Def->GameplayCues.size()==1 &&

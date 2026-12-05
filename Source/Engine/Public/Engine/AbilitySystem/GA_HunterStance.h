@@ -83,6 +83,7 @@ namespace Engine {
         friend class GA_YadoSpirit;
         friend class GA_YadoForesight;
         friend class GA_YadoDraw;
+        friend class GA_YadoWire;
         friend class GA_HunterAfterCuts;
         friend class FHunterInput;
         void BeginInput();

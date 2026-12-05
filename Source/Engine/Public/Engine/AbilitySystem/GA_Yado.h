@@ -137,10 +137,16 @@ namespace Engine {
         float Damage(const GA_HunterStance&,float) const override;
     };
     UCLASS()
-    class GA_YadoWire final : public GA_HunterMove {
+    class GA_YadoWire final : public GA_YadoBase {
         GENERATED_BODY()
     public:
         GA_YadoWire();
+        void FirstHit(GA_HunterStance&) override;
+        void OnEndAbility(bool Cancelled) override;
+        void BeginPhase(GA_HunterStance&,int) override;
+        FGameplayTag BladeTag() const override;
+        int FollowUp(const GA_HunterStance&) const override;
+        UBoxComponent* HitBox() const override;
     };
     UCLASS()
     class GA_GrajiCharge final : public GA_HunterMove {

@@ -7,6 +7,7 @@ namespace Asset { class UAnimSequence; }
 
 namespace Engine {
 	class ACharacter;
+	class AActor;
 	class UBoxComponent;
 	class UStaticMeshComponent;
 
@@ -25,7 +26,14 @@ namespace Engine {
 		void Sample(float Time, bool Move);
 		float Length() const;
 		const Asset::UAnimSequence* Sequence() const;
+		void BeginKickLift();
+		void RememberKickTarget(AActor* Target);
+		void AimPlunge();
+		float LandingTime() const { return Length()<.45f?Length():.45f; }
+		auto KickTarget() const { return mKickTarget; }
+		void EndKickLift();
 		UBoxComponent* BladeBox() const;
+		UBoxComponent* KickBox() const;
 		void Blade(FVector& Base, FVector& Tip) const;
 		bool BeginPreview(ACharacter& Character);
 		void TickPreview(float DeltaTime);
@@ -44,7 +52,7 @@ namespace Engine {
 		void Attach(float Frame);
 		FTransform BonePose(Index_t Bone) const;
 		ACharacter* mCharacter{}; // containing character
-		CoreUObject::TObjectRef<UBoxComponent> mBladeBox;
+		CoreUObject::TObjectRef<UBoxComponent> mBladeBox, mKickBox;
 		CoreUObject::TObjectRef<UStaticMeshComponent> mWeapon, mSaya;
 		CoreUObject::TObjectRef<Asset::UAnimSequence> mSequence;
 		Core::TArray<FTransform> mPose, mBlendFrom;
@@ -53,6 +61,10 @@ namespace Engine {
 		bool mCaptureOffsets{};
 		Index_t mCog{}, mLeft{}, mRight{}, mSpine{}, mWrist{};
 		FVector mLastXY{};
+		void MoveWireVertical(float Time);
+		bool mWireAirborne{};
+		CoreUObject::TObjectRef<AActor> mKickTarget;
+		float mLaunchZ{},mLaunchFloorZ{},mRootAtHit{},mKickRoot{},mApexZ{};
 		float mTime{};
 		int mMotion{};
 		bool mHammer{}, mPreview{};

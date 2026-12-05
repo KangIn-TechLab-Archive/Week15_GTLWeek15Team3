@@ -260,13 +260,13 @@ int GA_HunterStance::Resolve(A Button) const {
         EndHold+Epsilon<AttackEndHold) return 0;
     const auto* Info = Attack(Move);
     if (Move!=152 && Active && (!Info || Age*60+.001f<Info->Link)) return 0;
-    if (Move==128 && Button==A::Weapon && (!Landed || !HunterEffects::Level(*Asc.Get()))) return 0;
+    if (Move==128) return 0; // Wire owns the follow-up. Evade is handled before Resolve.
     return FHunterActionSelector::Resolve({Hammer,Landed,Countered(),Move,NextBasic,Turns},Button);
 }
 void GA_HunterStance::Request(int M) {
     Buffered = A::None;
     auto Skill=Skills.find(SkillFor(M));
-    if (Skill==Skills.end() || Blocked() || (M==128 && Asc->HasMatchingGameplayTag(WireCooldown))) return;
+    if (Skill==Skills.end() || Blocked()) return;
     if (Active && Active->GetClass()==Skill->first && M!=128) {
         Active->ContinuePhase(M);
         return;
@@ -454,7 +454,7 @@ void GA_HunterStance::React() {
     if (!Ready()) return;
     const bool Dead = Asc->HasMatchingGameplayTag(TAG_State_Dead);
     // The airborne longsword phase animates above a grounded capsule.
-    const bool GroundDeath = Dead && Move != 136 && Player->GetCharacterMovement()->IsMovingOnGround();
+    const bool GroundDeath = Dead && Player->GetCharacterMovement()->IsMovingOnGround();
     if (Dead) ++Life;
     Interrupt();
     Age = 0;
@@ -521,7 +521,7 @@ FHunterView GA_HunterStance::View() const {
             Snapshot.CanForesight = Resolve(A::Counter) == 147;
             Snapshot.CanSheathe = Resolve(A::Special) == 151;
             Snapshot.DrawReady = Move == 152;
-            Snapshot.CanHelmBreaker = Move == 128 && WeaponMove == 136;
+            Snapshot.CanHelmBreaker = Move == 128 && Active && Landed && HunterEffects::Level(S)>0;
             Snapshot.ForesightHasGuard = true; // No Spirit requirement for the parry window.
         }
     }
@@ -552,7 +552,8 @@ void GA_HunterStance::Tick(float Dt) {
         else Cuts->Tick(*this, Dt);
     }
     if (Blocked()) Interrupt();
-    if (ColorTime>0 && (ColorTime-=Dt)<=0) {
+    // Reserve the last level until the kick resolves.
+    if (!(Move==128 && HunterEffects::Level(S)==1) && ColorTime>0 && (ColorTime-=Dt)<=0) {
         HunterEffects::Change(S,0,-1);
         ColorTime = HunterEffects::Level(S)>0 ? LevelSeconds : 0.f;
         Log("fade");

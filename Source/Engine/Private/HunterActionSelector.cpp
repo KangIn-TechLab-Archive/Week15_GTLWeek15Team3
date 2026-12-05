@@ -50,7 +50,6 @@ int FHunterActionSelector::Resolve(const FHunterSelection& C,A Button) {
         if (C.Move == 104) return 105;
         return 101;
     case A::Weapon:
-        if (C.Move==128) return 136;
         if (C.Move == 147 && C.Countered && C.Landed) return 109; // Roundslash loadout
         if (C.Move == 155 && C.Countered) return 108;
         if (C.Move >= 106 && C.Move <= 108) return C.Move+1;

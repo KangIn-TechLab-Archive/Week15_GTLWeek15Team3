@@ -146,6 +146,19 @@ namespace Engine {
 			T.mRotation*=FQuat{FRotator{R.x,R.y,R.z}};
 			Raw->SetTransform(T);
 			mBladeBox=Raw;
+			auto Kick=CoreUObject::NewObject<UBoxComponent>();
+			auto* Foot=Kick.get();
+			Foot->SetName("HunterKickBox");
+			Foot->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
+			Foot->SetDrawOnlyIfSelected(true);
+			Foot->SetShapeColor({0.f,.8f,1.f,1.f});
+			Foot->SetBoxExtent({.665f,.60f,.30f});
+			if (!Character.AddComponent(std::move(Kick)) || !Foot->SetAttachParent(Character.GetRootComponent())) return false;
+			auto K=Character.GetActorTransform();
+			K.mScale={1,1,1};
+			K.mLocation+=K.mRotation.ForwardVector()*.6f;
+			Foot->SetTransform(K);
+			mKickBox=Foot;
 		}
 		mCharacter = &Character;
 		auto* Death = Assets->LoadAnimSequence(Dir+"plc_Damage_001_134.masset", Error);
@@ -271,7 +284,9 @@ namespace Engine {
 		if (mCaptureOffsets) mBlendFrom = mPose;
 		else mBlendFrom.clear();
 		mMotion = Motion;
-		if (mBladeBox) mBladeBox->SetDrawOnlyIfSelected(Hammer);
+		if (Motion==128) mKickTarget={};
+		if (mBladeBox) mBladeBox->SetDrawOnlyIfSelected(Hammer || Motion==128);
+		if (mKickBox) mKickBox->SetDrawOnlyIfSelected(Hammer || Motion!=128);
 		mSequence = Sequence;
 		mHammer = Hammer;
 		auto* Mesh = mCharacter->GetMesh();
@@ -300,6 +315,114 @@ namespace Engine {
 		return Result;
 	}
 
+	void FHunterPose::BeginKickLift() {
+		if (mMotion!=128 || mWireAirborne || !mSequence) return;
+		mLaunchZ=mCharacter->GetActorLocation().z;
+		mLaunchFloorZ=mLaunchZ-mCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight().GetBase();
+		mRootAtHit=mKickRoot;
+		mWireAirborne=true;
+		auto* Movement=mCharacter->GetCharacterMovement();
+		Movement->StopMovementImmediately();
+		Movement->SetMovementMode(EMovementMode::None);
+	}
+
+	void FHunterPose::RememberKickTarget(AActor* Target) {
+		if (!mKickTarget && Target) mKickTarget=CoreUObject::MakeObjectRef(Target);
+	}
+
+	void FHunterPose::AimPlunge() {
+		auto* Target=mKickTarget.Get();
+		if (!Target || !mBladeBox || Target->GetWorld()!=mCharacter->GetWorld()) return;
+		auto T=mCharacter->GetActorTransform();
+		auto Aim=Target->GetActorLocation()-T.mLocation;
+		Aim.z=0;
+		const float Distance=Aim.Length();
+		if (Distance<.001f) Aim=T.mRotation.ForwardVector();
+		else Aim=Aim*(1.f/Distance);
+		const float Back=std::clamp(1.25f-Distance,0.f,.35f);
+		mCharacter->GetCharacterMovement()->MoveUpdatedComponent(Aim*(-Back),T.mRotation,true);
+		T=mCharacter->GetActorTransform();
+		// Predict blade position near ground level without moving or firing notifies.
+		const float At=mTime;
+		const auto XY=mLastXY;
+		Sample(LandingTime(),false);
+		auto Blade=mBladeBox->GetTransform().mLocation-T.mLocation
+			+mCharacter->GetMesh()->GetTransform().TransformVector(mLastXY-XY);
+		if (Blade.x*Blade.x+Blade.y*Blade.y<.0001f) Blade=T.mRotation.ForwardVector();
+		const float Turn=(std::atan2(Aim.y,Aim.x)-std::atan2(Blade.y,Blade.x))*57.2957795f;
+		T.mRotation=FQuat{FRotator{0,Turn,0}}*T.mRotation;
+		mCharacter->SetActorTransform(T);
+		Sample(At,false);
+	}
+
+	void FHunterPose::EndKickLift() {
+		mKickTarget={};
+		if (!mWireAirborne) return;
+		mWireAirborne=false;
+		auto* Movement=mCharacter->GetCharacterMovement();
+		if (Movement->GetMovementMode()==EMovementMode::None)
+			Movement->SetMovementMode(EMovementMode::Falling);
+	}
+
+	void FHunterPose::MoveWireVertical(float Time) {
+		if (!mWireAirborne) return;
+		auto* Movement=mCharacter->GetCharacterMovement();
+		if (Movement->GetMovementMode()!=EMovementMode::None) { EndKickLift(); return; }
+		auto T=mCharacter->GetActorTransform();
+		float Z=T.mLocation.z;
+		if (mMotion==128) {
+			// Consume the remaining authored curve even on a late hit.
+			const auto& Root=mSequence->GetDataModel().GetBoneAnimationTracks().front().mInternalTrack.mPosKeys;
+			const float Peak=Root.back().z;
+			const float Alpha=std::clamp((mKickRoot-mRootAtHit)/std::max(.0001f,Peak-mRootAtHit),0.f,1.f);
+			Z=mLaunchZ+Peak*Alpha;
+		} else if (mMotion==138) {
+			const float Alpha=std::clamp(Time/std::max(.001f,LandingTime()),0.f,1.f);
+			if (Alpha<=0.f) return;
+			auto* Capsule=mCharacter->GetCapsuleComponent();
+			const float Half=Capsule->GetScaledCapsuleHalfHeight().GetBase();
+			const float ReleaseZ=mLaunchFloorZ+Half+.10f;
+			T.mLocation.z=std::lerp(mApexZ,ReleaseZ,Alpha*Alpha);
+			// Avoid releasing inside the victim: normal floor recovery can push
+			// the player back onto its head. Keep world geometry blocking sideways.
+			auto* Victim=CoreUObject::Cast<ACharacter>(mKickTarget.Get());
+			if (Victim && Victim->GetWorld()==mCharacter->GetWorld()) {
+				auto* Body=Victim->GetCapsuleComponent();
+				const auto Center=Body->GetTransform().mLocation;
+				const float Radius=Capsule->GetScaledCapsuleRadius().GetBase();
+				auto Away=T.mLocation-Center;
+				Away.z=0;
+				const float Dist=Away.Length();
+				float Push=Radius+Body->GetScaledCapsuleRadius().GetBase()+.05f-Dist;
+				if (Push>0 && std::abs(ReleaseZ-Center.z)<Half+Body->GetScaledCapsuleHalfHeight().GetBase()) {
+					Away=Dist>.001f ? Away*(1.f/Dist) : T.mRotation.ForwardVector()*-1.f;
+					if (auto* Scene=mCharacter->GetWorld()->GetPhysicsScene()) {
+						for (float Dz : {Radius-Half,0.f,Half-Radius}) {
+							auto P=T.mLocation;
+							P.z+=Dz;
+							PhysicsRuntime::FBodySweepHit Wall{};
+							if (Scene->SweepSphere(P,Away*Push,Core::FLength::FromBase(Radius),Wall,
+								[&](const PhysicsRuntime::FBodyInstance& B) {
+									auto* C=B.GetOwnerComponent();
+									return C && (C->GetOwner()==mCharacter || C->GetOwner()==Victim);
+								})) Push=std::clamp(Wall.mDistance.GetBase()-.01f,0.f,Push);
+						}
+					}
+					T.mLocation+=Away*Push;
+				}
+			}
+			mCharacter->SetActorTransform(T);
+			if (Alpha>=1.f) {
+				Movement->StopMovementImmediately();
+				EndKickLift();
+			}
+			return;
+		} else { EndKickLift(); return; }
+		FHitResult Hit;
+		Movement->SafeMoveUpdatedComponent({0,0,Z-T.mLocation.z},T.mRotation,true,Hit);
+		if (mMotion==128) mApexZ=mCharacter->GetActorLocation().z;
+	}
+
 	void FHunterPose::Sample(float Time, bool Move) {
 		if (!mSequence || !mWeapon || !mSaya) return;
 		Time = std::clamp(Time, 0.f, Length());
@@ -307,20 +430,22 @@ namespace Engine {
 		const bool Death = mMotion == -134;
 		const double At = Death ? std::min(mDeathFrame/60., mSequence->GetPlayLength()) : Time;
 		Mesh->GetAnimInstance()->EvaluateSequence(*mSequence, At, false, mPose);
+		if (!mHammer && mMotion==128) {
+			mKickRoot=mPose[0].mLocation.z;
+			mPose[0].mLocation.z=0; // the capsule consumes this channel only after damage
+		}
 		// Accept both original Cog motion and a cache with XY already moved to RiseRoot.
 		FVector XY = mCog == 0 ? mPose[0].mLocation : mPose[0].TransformPosition(mPose[mCog].mLocation);
-        // The exported falling loop drops 32m. Keep the capsule grounded
-        // and author a bounded leap instead of consuming that vertical track.
-        if (!mHammer && mMotion==136) {
-            float T=std::clamp(Time/.92f,0.f,1.f);
-            mPose[0].mLocation.z+=.92f+8.f*T*(1.f-T)-XY.z;
-        }
 		XY.z = 0;
 		if (!Death && Move && Time > mTime) {
 			auto* Movement = mCharacter->GetCharacterMovement();
 			auto Delta = Mesh->GetTransform().TransformVector(XY - mLastXY);
 			FHitResult Hit;
-			Movement->SafeMoveUpdatedComponent(Delta, mCharacter->GetActorTransform().mRotation, true, Hit);
+			if (mWireAirborne && mMotion==138)
+				Movement->MoveUpdatedComponent(Delta,mCharacter->GetActorTransform().mRotation,true,&Hit);
+			else
+				Movement->SafeMoveUpdatedComponent(Delta,mCharacter->GetActorTransform().mRotation,true,Hit);
+			MoveWireVertical(Time);
 			if (mPreview) {
 				mRequested += Delta;
 				if (Hit.mBlockingHit) mBlocked += Delta.Length() * (1.f - Hit.mTime);
@@ -438,6 +563,7 @@ namespace Engine {
 		mSaya->SetTransform(Saya);
 	}
 
+	UBoxComponent* FHunterPose::KickBox() const { return mKickBox.Get(); }
 	UBoxComponent* FHunterPose::BladeBox() const { return mBladeBox.Get(); }
 
 	void FHunterPose::Blade(FVector& Base, FVector& Tip) const {
