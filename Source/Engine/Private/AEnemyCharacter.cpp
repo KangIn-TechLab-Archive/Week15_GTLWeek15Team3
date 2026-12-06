@@ -163,8 +163,27 @@ namespace Engine {
                     break;
                 }
             }
-            if (mWeaponPivot.Get() != nullptr) {
+            if (Engine::USceneComponent* Pivot = mWeaponPivot.Get()) {
                 mWeaponBoneIndex = Mesh->GetBoneIndex("R_Blade");
+                if (GetName() == "Malenia") {
+                    for (const std::unique_ptr<Engine::UActorComponent>& Component : GetComponents()) {
+                        if (Component->GetName() != "WeaponOverlapBox") {
+                            continue;
+                        }
+                        Engine::UBoxComponent* WeaponBox = CoreUObject::Cast<Engine::UBoxComponent>(Component.get());
+                        if (WeaponBox != nullptr) {
+                            constexpr float ArmExtension = 1.3f;
+                            constexpr float ThicknessScale = 1.8f;
+                            FTransform BoxTransform = WeaponBox->GetTransform();
+                            BoxTransform.mLocation -= Pivot->GetTransform().mRotation.UpVector() * (ArmExtension * 0.5f);
+                            BoxTransform.mScale.x *= ThicknessScale;
+                            BoxTransform.mScale.y *= ThicknessScale;
+                            BoxTransform.mScale.z *= 1.0f + (ArmExtension * 0.5f) / WeaponBox->GetScaledBoxExtent().z;
+                            WeaponBox->SetTransform(BoxTransform);
+                        }
+                        break;
+                    }
+                }
             }
         }
 
