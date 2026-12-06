@@ -258,8 +258,28 @@ local function Finish()
     if UI.SetCinematicSubtitle then UI.SetCinematicSubtitle("", 0) end
 end
 
+-- 인트로가 끝나면(또는 이미 본 인트로라 건너뛰면) 숨겨 둔 대역·소품과 인트로 파티클을 지움. 숨겨도 애니메이션과
+-- 파티클 갱신이 계속 돌아 전투 중 프레임을 약 7ms 잡아먹음. 시퀀스가 바인딩을 놓은 뒤(페이즈가 바뀐 뒤)에만 지움
+local CleanupPhases = { StartingCombat = true, Combat = true, Defeated = true, VictoryCinematic = true, Cleared = true }
+local CleanedUp = false
+local function Cleanup()
+    CleanedUp = true
+    for _, Set in ipairs(Props) do
+        World.DestroyActor(Set[2])
+        World.DestroyActor(Set[3])
+    end
+    Props, MeshVisible = {}, {}
+    for _, Name in ipairs({ "BossIntro_HunterIdle", "BossIntro_HunterWalk", "BossIntro_Malenia", "BossIntro_Flowers", "BossIntro_Motes" }) do
+        local Actor = World.FindActor(Name)
+        if Actor then World.DestroyActor(Actor) end
+    end
+    HunterIdle, HunterIdleMesh, HunterWalk, HunterWalkMesh, Boss, BossMesh = nil, nil, nil, nil, nil, nil
+end
+
 function Tick(DeltaTime)
-    local Time = World.GetProjectPhase() == Sequence and World.GetSequencePlaybackTime(Sequence)
+    local Phase = World.GetProjectPhase()
+    if not CleanedUp and not Playing and CleanupPhases[Phase] then Cleanup() end
+    local Time = Phase == Sequence and World.GetSequencePlaybackTime(Sequence)
     if Time then
         if not Playing then
             Playing, ReturnFade, Snapped = true, nil, false
