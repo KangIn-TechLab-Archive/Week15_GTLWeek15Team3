@@ -26,8 +26,12 @@ local CreditNodes = {
 local SongSeconds = 7.13                               -- EnemyFelled.mp3 길이. 곡이 끝나면 암전
 local FelledIn, FelledOut = 0.6, 1.0                   -- 띠는 0.6초 나타나고 곡 끝에 맞춰 1초 동안 사라짐
 local BlackoutSeconds = 1.5
--- 화면 아래(+1000)에서 출발해 마지막 이름이 화면 위로 완전히 빠질 때(-860)까지 일정한 속도로 올라감
-local ScrollFrom, ScrollTo, ScrollSpeed = 1000, -860, 65
+-- 엔딩 테마는 암전과 함께 시작해 마지막 이름이 화면 위로 빠지는 순간 끝나고, 끝부분은 서서히 줄임
+local EndingTheme = "Audio/EndingTheme.mp3"
+local EndingThemeSeconds, EndingThemeFade = 21.91, 2.5
+-- 화면 아래(+1000)에서 출발해 마지막 이름이 화면 위로 완전히 빠질 때(-860)까지 곡 길이에 맞춘 일정한 속도로 올라감
+local ScrollFrom, ScrollTo = 1000, -860
+local ScrollSpeed = (ScrollFrom - ScrollTo) / (EndingThemeSeconds - BlackoutSeconds)
 local TitleDelay = 3.5                                 -- 크레딧이 다 지나간 뒤 검은 화면 유지 시간
 local TitleScene = "Maps/Field.masset"
 local Ending
@@ -43,6 +47,18 @@ end
 
 local function PlaceCredits(Offset)
     for _, Node in ipairs(CreditNodes) do UI.SetPosition(CreditsView, Node[1], Node[2], Node[3] + Offset) end
+end
+
+local function UpdateEndingMusic(E, Delta)
+    if not E.Music or E.MusicDone then return end
+    E.Music = E.Music + Delta
+    local FadeStart = EndingThemeSeconds - EndingThemeFade
+    if E.Music >= EndingThemeSeconds then
+        E.MusicDone = true
+        Audio.StopMusic()
+    elseif E.Music > FadeStart then
+        Audio.SetMusicVolume(1 - Smooth((E.Music - FadeStart) / EndingThemeFade))
+    end
 end
 
 local function UpdateEnding(DeltaTime, Phase)
@@ -80,10 +96,13 @@ local function UpdateEnding(DeltaTime, Phase)
         E.Blackout = 0
         UI.SetOpacity(CreditsView, "Shade", 0)
         PlaceCredits(ScrollFrom)
+        local Ok, Played = pcall(Audio.PlayMusic, EndingTheme, 1, false)
+        if Ok and Played then E.Music = 0 else print("[BossArena] Failed to play " .. EndingTheme) end
         return
     end
 
     local Delta = math.max(0, DeltaTime or 0)
+    UpdateEndingMusic(E, Delta)
     if E.Blackout < BlackoutSeconds then
         E.Blackout = E.Blackout + Delta
         UI.SetOpacity(CreditsView, "Shade", Smooth(E.Blackout / BlackoutSeconds))
@@ -235,6 +254,7 @@ end
 function EndPlay()
     StopBossMusic()
     if Ending then
+        if Ending.Music and not Ending.MusicDone then Audio.StopMusic() end
         UI.Remove(FelledView)
         UI.Remove(CreditsView)
         Ending = nil

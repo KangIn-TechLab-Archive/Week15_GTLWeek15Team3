@@ -1047,17 +1047,20 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		return Core::FString{Mode->GetPhaseName()};
 	};
 
-    World["SkipBossIntro"] = [this]() {
+    // Enter를 누른 프레임에 재생 중인 시퀀스를 멈춤. 게임 모드는 시퀀스가 멈추면 다음 단계로 넘어감
+    const auto SkipSequence = [this](const Core::FString& ActorName) {
         if (!mFrameInput.WasPressed(Core::EKey::Enter, Core::EInputRoute::Application)) {
             return false;
         }
-        Engine::ALevelSequenceActor* Sequence = CoreUObject::Cast<Engine::ALevelSequenceActor>(mWorld.FindActor("BossIntro"));
+        Engine::ALevelSequenceActor* Sequence = CoreUObject::Cast<Engine::ALevelSequenceActor>(mWorld.FindActor(ActorName));
         if (Sequence == nullptr || Sequence->GetPlayer().GetState() != Engine::ESequencePlayState::Playing) {
             return false;
         }
         Sequence->GetPlayer().Stop();
         return true;
     };
+    World["SkipBossIntro"] = [SkipSequence]() { return SkipSequence("BossIntro"); };
+    World["SkipSequence"] = SkipSequence;
     World["GetSequencePlaybackTime"] = [this](const Core::FString& ActorName) -> sol::optional<double> {
         auto* Sequence = CoreUObject::Cast<Engine::ALevelSequenceActor>(mWorld.FindActor(ActorName));
         if (Sequence == nullptr || Sequence->GetPlayer().GetState() != Engine::ESequencePlayState::Playing) {
@@ -1431,6 +1434,12 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     Audio["PlaySound"] = [this](const Core::FString& Path, sol::optional<float> Volume) {
         auto* Sound = mWorld.GetSubsystem<UAudioSubsystem>();
         return Sound != nullptr && Sound->PlaySound(Path, Volume.value_or(1.0f)).IsValid();
+    };
+    // 컷신을 건너뛸 때 재생 중인 대사 등 Lua 단발 효과음을 모두 멈춤
+    Audio["StopAllSounds"] = [this]() {
+        if (auto* Sound = mWorld.GetSubsystem<UAudioSubsystem>()) {
+            Sound->StopAllSounds();
+        }
     };
     const auto ResolveMusic = [this](const Core::FString& Path) {
         Core::FString Error{};
