@@ -273,6 +273,7 @@ namespace Game {
             Engine::FLevelTransitionRequest Request{};
             Request.mMode = Engine::ELevelTransitionMode::LoadingScreen;
             Request.mTargetScenePath = mProject.GetStartupScene();
+            Request.mLoadingWidgetAssetPath = "UI/LoadingScreen.masset";
             Request.mStartNewRun = true;
 
             if (!World->RequestLevelTransitionWithConfig(Request)) {
