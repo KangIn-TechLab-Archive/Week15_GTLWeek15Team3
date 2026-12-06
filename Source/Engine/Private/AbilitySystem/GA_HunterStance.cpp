@@ -15,6 +15,7 @@
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/HunterSound.h"
 #include "Engine/AEnemyCharacter.h"
 #include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
@@ -94,6 +95,7 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
     if (!HunterEffects::Init(*S)) return false;
     EchoHandle = S->GiveAbility(GA_HunterAfterCuts::StaticClass());
     if (!EchoHandle.IsValid()) return false;
+    if (!S->GiveAbility(GA_HunterSound::StaticClass()).IsValid()) return false;
     // GiveAbility reuses the PlayerState spec on repossession.
     for (int EntryMotion : {101,103,104,106,147,151,128,1101,1104,1106,1108,1109,Charging,1111,1134,10}) {
         auto* Class=SkillFor(EntryMotion);
