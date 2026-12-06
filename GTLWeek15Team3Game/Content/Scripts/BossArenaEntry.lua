@@ -20,7 +20,7 @@ end
 for Index = 1, 6 do FelledNodes[#FelledNodes + 1] = "Glow" .. Index end
 -- 노드 이름, 블록이 화면 가운데 멈췄을 때 왼쪽/위 (CreateEndingWidgets.ps1과 같은 값)
 local CreditNodes = {
-    { "Emblem", -230, -400 }, { "Studio", -600, -80 }, { "Team", -600, -5 },
+    { "Emblem", -230, -470 }, { "Jungle", -600, -152 }, { "Studio", -641, -80 }, { "Cohort", 140, -80 }, { "Team", -600, -5 },
     { "Member1", -600, 70 }, { "Member2", -600, 140 }, { "Member3", -600, 210 }, { "Member4", -600, 280 },
 }
 local SongSeconds = 7.13                               -- EnemyFelled.mp3 길이. 곡이 끝나면 암전
@@ -29,8 +29,8 @@ local BlackoutSeconds = 1.5
 -- 엔딩 테마는 암전과 함께 시작해 마지막 이름이 화면 위로 빠지는 순간 끝나고, 끝부분은 서서히 줄임
 local EndingTheme = "Audio/EndingTheme.mp3"
 local EndingThemeSeconds, EndingThemeFade = 21.91, 2.5
--- 화면 아래(+1000)에서 출발해 마지막 이름이 화면 위로 완전히 빠질 때(-860)까지 곡 길이에 맞춘 일정한 속도로 올라감
-local ScrollFrom, ScrollTo = 1000, -860
+-- 화면 아래(+1070)에서 출발해 마지막 이름이 화면 위로 완전히 빠질 때(-860)까지 곡 길이에 맞춘 일정한 속도로 올라감
+local ScrollFrom, ScrollTo = 1070, -860
 local ScrollSpeed = (ScrollFrom - ScrollTo) / (EndingThemeSeconds - BlackoutSeconds)
 local TitleDelay = 3.5                                 -- 크레딧이 다 지나간 뒤 검은 화면 유지 시간
 local TitleScene = "Maps/Field.masset"
