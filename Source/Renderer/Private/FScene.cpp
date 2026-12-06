@@ -18,6 +18,7 @@
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
 #include "Engine/Landscape/ULandscapeComponent.h"
 #include "FScenePrimitive.h"
+#include "FMeshPass.h"
 #include "FVertexFactory.h"
 #include "Core/Base/ErrorHandler.h"
 
@@ -235,13 +236,14 @@ namespace Renderer {
 
         const Core::FGuid Id{Proxy->mId};
         const auto Position{mIndices.find(Id)};
-        bool CasterChanged{IsShadowCaster(*Proxy)};
+        // 같은 GUID라도 새 프록시는 메시·뼈 포즈·천 데이터가 달라질 수 있어 독립적인 깊이 변경 번호 발급
+        const Core::FRevision DepthRevision{IsShadowCaster(*Proxy) ? Core::FRevision::Next() : Core::FRevision{}};
 
         if (Position != mIndices.end()) {
             Renderer::FScenePrimitive& Primitive{mPrimitives[Position->second]};
 
             // 같은 GUID의 프록시를 교체할 때 기존 렌더 항목의 GPU 버퍼를 재사용합니다.
-            CasterChanged = CasterChanged || IsShadowCaster(*Primitive.mProxy);
+            Primitive.mShadowDepthRevision = DepthRevision;
             Primitive.mProxy = std::move(Proxy);
             Primitive.mLandscapeHeightmapConstants = std::move(LandscapeHeightmapConstants);
             Primitive.mLandscapeHoleMask = std::move(LandscapeHoleMask);
@@ -249,6 +251,7 @@ namespace Renderer {
             Upload(Primitive);
         } else {
             Renderer::FScenePrimitive Primitive{std::move(Proxy)};
+            Primitive.mShadowDepthRevision = DepthRevision;
             Primitive.mLandscapeHeightmapConstants = std::move(LandscapeHeightmapConstants);
             Primitive.mLandscapeHoleMask = std::move(LandscapeHoleMask);
 
@@ -256,10 +259,6 @@ namespace Renderer {
 
             mIndices.emplace(Id, mPrimitives.size());
             mPrimitives.push_back(std::move(Primitive));
-        }
-
-        if (CasterChanged) {
-            mCasterRevision = Core::FRevision::Next();
         }
     }
 
@@ -275,7 +274,7 @@ namespace Renderer {
 
         Renderer::FScenePrimitive& Primitive{mPrimitives[Position->second]};
 
-        if (Primitive.mProxy->mWorld == World) {
+        if (Primitive.mProxy->mWorld == World && Primitive.mProxy->mBounds.mMinimum == Bounds.mMinimum && Primitive.mProxy->mBounds.mMaximum == Bounds.mMaximum) {
             return;
         }
 
@@ -284,8 +283,8 @@ namespace Renderer {
 
         Upload(Primitive);
 
-        if (IsShadowCaster(*Primitive.mProxy)) {
-            mCasterRevision = Core::FRevision::Next();
+        if (Primitive.mShadowDepthRevision.IsValid()) {
+            Primitive.mShadowDepthRevision = Core::FRevision::Next();
         }
     }
 
@@ -300,10 +299,6 @@ namespace Renderer {
         }
 
         const Index_t Index{static_cast<Index_t>(Position->second)};
-
-        if (IsShadowCaster(*mPrimitives[Index].mProxy)) {
-            mCasterRevision = Core::FRevision::Next();
-        }
 
         if (Index + 1 != mPrimitives.size()) {
             mPrimitives[Index] = std::move(mPrimitives.back());
@@ -336,10 +331,11 @@ namespace Renderer {
     }
 
     /**
-     * @brief 그림자 깊이 결과에 영향을 주는 캐스터 상태의 리비전을 반환합니다.
+     * @brief 광원 한 면의 캐스터 목록과 섹션의 불투명 여부를 결정하는 재질 변경 번호 수집
      */
-    Core::FRevision Renderer::FScene::GetCasterRevision() const {
-        Core::FRevision Revision{mCasterRevision};
+    Core::FRevision Renderer::FScene::GetShadowCasterRevisions(const FMatrix& ViewProjection, Core::TArray<Core::FRevision>& Casters) const {
+        Casters.clear();
+        Core::FRevision Revision{};
 
         const auto IncludeMaterial{[&Revision](const Asset::UMaterial* Material) {
             if (Material != nullptr && Material->GetBlendModeRevision().GetValue() > Revision.GetValue()) {
@@ -348,10 +344,12 @@ namespace Renderer {
         }};
 
         for (const Renderer::FScenePrimitive& Primitive : mPrimitives) {
-            if (!IsShadowCaster(*Primitive.mProxy)) {
+            if (!Primitive.mShadowDepthRevision.IsValid() || !FMeshPass::IsShadowCasterVisible(ViewProjection, Primitive)) {
                 continue;
             }
 
+            // 캐스터가 면 밖으로 나가거나 삭제되면 목록 자체가 달라져 이전 위치에 남은 그림자도 갱신 대상
+            Casters.push_back(Primitive.mShadowDepthRevision);
             if (Primitive.mProxy->mMaterial != nullptr) {
                 IncludeMaterial(Primitive.mProxy->mMaterial.Get());
             } else {
@@ -368,7 +366,7 @@ namespace Renderer {
      * @brief 프록시가 그림자 깊이 패스에 그려지는 캐스터인지 검사합니다.
      */
     bool Renderer::FScene::IsShadowCaster(const Engine::FPrimitiveSceneProxy& Proxy) {
-        return Proxy.mCastShadow && !Proxy.mSprite.has_value() && !Proxy.mText.has_value();
+        return Proxy.mCastShadow && !Proxy.mSprite.has_value() && !Proxy.mText.has_value() && Proxy.mParticles == nullptr;
     }
 
     /**

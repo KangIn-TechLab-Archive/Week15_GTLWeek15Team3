@@ -49,6 +49,9 @@ namespace Renderer {
          */
         static bool IsVisible(const FMatrix& ViewProjection, const FBox& Bounds);
 
+        // 실제 깊이 드로와 캐시가 같은 캐스터를 선택하도록 공유하는 광원 면 판정
+        static bool IsShadowCasterVisible(const FMatrix& ViewProjection, const FScenePrimitive& Primitive, const FDirectionalShadowCull* DirectionalCull = nullptr);
+
         /**
          * @brief 파이프라인 조회와 메시 자원 생성에 사용할 렌더러 의존성을 보관합니다.
          * @param[in] Renderer 파이프라인과 기본 머티리얼을 조회할 렌더러입니다.

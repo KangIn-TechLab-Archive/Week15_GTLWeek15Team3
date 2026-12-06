@@ -642,7 +642,6 @@ namespace Renderer {
 
         Stats.mShadowAtlasBytes = mAtlas->GetResourceBytes() + mPreview->GetResourceBytes();
         mSceneIdentity = Scene.GetIdentity();
-        mCasterRevision = Scene.GetCasterRevision();
 
         return true;
     }
@@ -683,10 +682,15 @@ namespace Renderer {
     /**
      * @brief 그림자 맵 하나의 깊이 내용을 결정하는 현재 입력 스탬프를 만듭니다.
      */
-    Renderer::FShadowTileStamp Renderer::FShadowResources::MakeTileStamp(Index_t Index, Uint64 DepthShaderRevision, Core::FRevision LandscapeLodRevision) const {
+    Renderer::FShadowTileStamp Renderer::FShadowResources::MakeTileStamp(const FScene& Scene, Index_t Index, Uint64 DepthShaderRevision, Core::FRevision LandscapeLodRevision) const {
         const FTileDepth& Tile{mTileDepths[Index]};
 
-        return {Tile.mBlock, mMaps[Index].mViewProjection, mCasterRevision, DepthShaderRevision, Tile.mBiasPreset, Tile.mSlopeBiasPreset, LandscapeLodRevision};
+        Renderer::FShadowTileStamp Stamp{Tile.mBlock, mMaps[Index].mViewProjection, {}, DepthShaderRevision, Tile.mBiasPreset, Tile.mSlopeBiasPreset, LandscapeLodRevision};
+        // 방향광 캐스케이드는 매 프레임 렌더링. 캐시를 실제로 조회하는 점광원·스포트라이트 면에만 입력 수집
+        if (mSettings.mCacheWholeSceneShadows && !Tile.mDirectionalCull.has_value()) {
+            Stamp.mMaterialRevision = Scene.GetShadowCasterRevisions(Stamp.mViewProjection, Stamp.mCasterRevisions);
+        }
+        return Stamp;
     }
 
     /**
@@ -704,7 +708,7 @@ namespace Renderer {
         mTileCache.InvalidateIf([&Block](const Renderer::FShadowTileKey&, const Renderer::FShadowTileStamp& Cached) {
             return Cached.mBlock.Overlaps(Block);
         });
-        if (!mTileDepths[Index].mDirectionalCull.has_value()) {
+        if (mSettings.mCacheWholeSceneShadows && !mTileDepths[Index].mDirectionalCull.has_value()) {
             mTileCache.Commit(MakeTileKey(Index), Stamp, {});
         }
 

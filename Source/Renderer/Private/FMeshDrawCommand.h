@@ -54,6 +54,9 @@ namespace Renderer {
          */
         friend class FMeshPass;
 
+        // 같은 깊이 파이프라인의 연속된 불투명 서브메시 인덱스 범위 병합
+        friend class FShadowDepthPass;
+
         /**
          * @brief FTranslucencyMeshPass에서 내부 연결 또는 저장 상태에 접근하도록 허용합니다.
          */

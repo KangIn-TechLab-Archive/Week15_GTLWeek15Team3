@@ -2016,7 +2016,7 @@ namespace Renderer {
         }
 
         for (Index_t Index{}; Index < Maps.size(); ++Index) {
-            const Renderer::FShadowTileStamp Stamp{mShadowResources->MakeTileStamp(Index, DepthShaderRevision, LandscapeLods.mShadowRevision)};
+            const Renderer::FShadowTileStamp Stamp{mShadowResources->MakeTileStamp(Scene, Index, DepthShaderRevision, LandscapeLods.mShadowRevision)};
 
             if (mShadowResources->IsTileCurrent(Index, Stamp)) {
                 ++mStats.mShadowCachedTiles;
