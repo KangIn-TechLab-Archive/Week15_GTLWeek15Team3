@@ -1217,6 +1217,15 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		return true;
 	};
 	// 앵커 한 점 기준 노드의 너비/높이를 바꿉니다. 위치는 유지 (키 아이콘처럼 그림 비율이 다른 경우)
+	// 월드 위치를 HUD 기준 좌표(왼쪽 위 원점)로 변환. 화면 뒤쪽이면 nil. 예: local X, Y = UI.ProjectWorld(Actor:GetActorLocation())
+	UI["ProjectWorld"] = [this](const FVector& Location) -> std::tuple<sol::optional<float>, sol::optional<float>> {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		FVector2 Position{};
+		if (Hud == nullptr || !Hud->ProjectWorldToHUD(Location, Position)) {
+			return {sol::nullopt, sol::nullopt};
+		}
+		return {Position.x, Position.y};
+	};
 	UI["SetSize"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float Width, float Height) {
 		const Engine::AHUD* Hud{mWorld.GetHUD()};
 		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
