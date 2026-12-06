@@ -738,18 +738,26 @@ namespace Engine {
 
     bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName, float DamageRatio) {
         // A successful weapon parry consumes this melee window before damage.
-        auto* Attacker=GetAvatarActor();
-        auto* Hunter=CoreUObject::Cast<ATestCharacter>(Attacker->GetWorld()->GetInputTarget());
+        AActor* Attacker = GetAvatarActor();
+        const bool RequiresBladeContact = Attacker->GetName() == "Malenia"
+            && (HitComponentName == "MeleeAttackOverlapBox" || HitComponentName == "ThrustAttackOverlapBox"
+                || HitComponentName == "OverheadAttackOverlapBox" || HitComponentName == "SpinningAttackOverlapBox"
+                || HitComponentName == "RetreatAttackOverlapBox" || HitComponentName == "FlurryAttackOverlapBox");
+        const Core::FString ContactComponentName = RequiresBladeContact ? "WeaponOverlapBox" : HitComponentName;
+        ATestCharacter* Hunter = CoreUObject::Cast<ATestCharacter>(Attacker->GetWorld()->GetInputTarget());
         if (Hunter && Hunter!=Attacker && Hunter->Stance()) {
             const bool BuildsBleed=Attacker->GetName()=="Malenia" && DamageRatio>0.f &&
                 GetAbilitySystemComponent()->GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute())>0.f;
             const auto Defender=CoreUObject::MakeObjectRef(UAbilitySystemComponent::Find(Hunter));
-            if (Hunter->Stance()->TryMeleeParry(*Attacker,HitComponentName)) {
+            if (Hunter->Stance()->TryMeleeParry(*Attacker, ContactComponentName)) {
                 if (BuildsBleed && Defender) ConsumeBleedThreshold(*Defender.Get());
                 return true;
             }
         }
         AActor* Player = FindOverlappingPlayer(HitComponentName);
+        if (RequiresBladeContact && Player != nullptr && FindOverlappingPlayer(ContactComponentName) == nullptr) {
+            return false;
+        }
         return ApplyWeaponDamage(*GetAbilitySystemComponent(), UAbilitySystemComponent::Find(Player), DamageRatio);
     }
 
