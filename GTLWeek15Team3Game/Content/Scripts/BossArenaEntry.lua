@@ -156,7 +156,20 @@ function BeginPlay()
     end
 end
 
+-- [임시 테스트] 전투 중 M 키로 보스를 즉시 처치해 클리어 연출 확인. 출시 전 삭제
+local function DebugKillBoss()
+    if not Input.WasPressed(Key.M) then return end
+    local Phase = World.GetProjectPhase and World.GetProjectPhase()
+    if Phase and Phase ~= "Combat" then return end
+    local Boss = World.FindActor("Malenia")
+    if not Boss then return end
+    pcall(function()
+        Boss:GetAbilitySystem():ApplyEffectToSelf("GE_CharacterBase_DecreaseHealth", { ["Data.Damage"] = 1000000 })
+    end)
+end
+
 function Tick(DeltaTime)
+    DebugKillBoss()
     UpdateBossMusic()
     UpdateEnding(DeltaTime, World.GetProjectPhase and World.GetProjectPhase())
     if Started then
