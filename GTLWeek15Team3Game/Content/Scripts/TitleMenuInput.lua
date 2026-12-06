@@ -67,7 +67,7 @@ local function HandleAction(Action)
         local _, Item = UI.ListConfirm(View, List)
         if Item == "NEW GAME" or Item == "QUIT GAME" then StopTheme() end
         if Item == "NEW GAME" then
-            if World.RequestLevelTransitionWithLoadingScreen(Field) then
+            if World.RequestLevelTransitionWithLoadingScreen(Field, nil, "UI/LoadingScreen.masset") then
                 World.FieldNewGamePending = true
                 World.SetSessionValue(StartKey, "Pending")
             end
