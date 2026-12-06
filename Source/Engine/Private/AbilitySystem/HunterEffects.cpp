@@ -167,9 +167,8 @@ namespace Engine {
     }
 
     GE_YadoCounterProtection::GE_YadoCounterProtection() {
-        DurationPolicy = EGameplayEffectDurationType::HasDuration;
-        // 155 반격 후속타 지연(FDelayedBladeHits Delay 1초)과 같은 길이
-        DurationMagnitude = FGameplayEffectMagnitude::Constant(1.f);
+        // 모션 종료 시 GA_HunterStance::ClearDefense가 제거
+        DurationPolicy = EGameplayEffectDurationType::Infinite;
         GrantedTags.AddTag(TAG_Hunter_HitProtected);
     }
 

@@ -245,6 +245,23 @@ namespace Platform {
         bool IsMinimized() const;
 
         /**
+         * @brief 창을 모니터 크기의 테두리 없는 전체화면으로 바꾸거나, 전체화면 전 창 위치·크기로 되돌립니다.
+         * @param[in] Fullscreen true면 전체화면, false면 창 모드입니다.
+         * @return 창이 요청한 모드가 되면 true입니다. 사용자 정의 제목 표시줄 창은 지원하지 않습니다.
+         */
+        bool SetFullscreen(bool Fullscreen);
+
+        /**
+         * @brief 창이 테두리 없는 전체화면인지 반환합니다.
+         */
+        bool IsFullscreen() const;
+
+        /**
+         * @brief Alt+Enter로 전체화면과 창 모드를 오가게 할지 정합니다. 켜면 Alt+Enter의 Enter는 입력으로 넘기지 않습니다.
+         */
+        void SetFullscreenToggleEnabled(bool Enabled);
+
+        /**
          * @brief 창 또는 뷰포트가 최대화 상태인지 검사합니다.
          * @return 최대화 상태이면 true입니다.
          */
@@ -308,6 +325,26 @@ namespace Platform {
          * @brief 창을 닫을 때 종료 메시지를 보낼지 나타냅니다.
          */
         bool mQuitOnClose{true};
+
+        /**
+         * @brief 창이 테두리 없는 전체화면인지 나타냅니다.
+         */
+        bool mFullscreen{};
+
+        /**
+         * @brief Alt+Enter 전체화면 전환을 처리할지 나타냅니다.
+         */
+        bool mFullscreenToggle{};
+
+        /**
+         * @brief 전체화면으로 바꾸기 전의 창 스타일입니다.
+         */
+        LONG_PTR mWindowedStyle{};
+
+        /**
+         * @brief 전체화면으로 바꾸기 전의 창 위치·크기입니다.
+         */
+        WINDOWPLACEMENT mWindowedPlacement{};
 
         /**
          * @brief 첫 프레임 표시 후 창 공개 완료를 기다리는지 나타냅니다.

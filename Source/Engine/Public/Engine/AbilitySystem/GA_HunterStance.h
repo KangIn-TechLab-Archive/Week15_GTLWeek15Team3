@@ -120,7 +120,7 @@ namespace Engine {
         bool Whirlwind{};
         FVector Cursor{}, Destination{}, Waypoint{};
         int Move{}, Locomotion{}, Quick{};
-        FActiveGameplayEffectHandle DefenseWindow, CounterBoost;
+        FActiveGameplayEffectHandle DefenseWindow, CounterBoost, CounterGuard;
         bool ParryAvailable() const;
         bool Countered() const;
         FActiveGameplayEffectHandle RegenEffect;

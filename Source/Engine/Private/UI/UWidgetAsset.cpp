@@ -420,6 +420,10 @@ namespace Engine {
 			} else if (Node.mType == Engine::EWidgetNodeType::Button) {
 				std::unique_ptr<Engine::UButton> Button{CoreUObject::NewObject<Engine::UButton>()};
 				Button->SetNormalColor(Node.mColor);
+				// 에셋에는 기본 색만 저장되므로 호버/눌림 색은 기본 색에서 밝기만 바꿔 맞춥니다.
+				const FVector4& Base{Node.mColor};
+				Button->SetHoveredColor({(std::min)(Base.x + 0.12f, 1.0f), (std::min)(Base.y + 0.10f, 1.0f), (std::min)(Base.z + 0.06f, 1.0f), (std::min)(Base.w + 0.1f, 1.0f)});
+				Button->SetPressedColor({Base.x * 0.7f, Base.y * 0.7f, Base.z * 0.7f, Base.w});
 
 				if (!Node.mText.empty()) {
 					std::unique_ptr<Engine::UTextBlock> Label{CoreUObject::NewObject<Engine::UTextBlock>()};

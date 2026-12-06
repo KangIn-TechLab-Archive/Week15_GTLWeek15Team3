@@ -62,7 +62,46 @@ namespace Game {
          */
         void Shutdown();
 
+        /**
+         * @brief 마지막 입력 장치가 패드면 커서를 숨기고, 키보드·마우스 입력이 오면 다시 보입니다.
+         * @param[in] Hidden 커서를 숨길지 여부입니다.
+         */
+        void SetCursorHidden(bool Hidden);
+
+        /**
+         * @brief 게임 입력 모드에서 마우스를 창 안에 가두고, 메뉴나 포커스를 잃었을 때 풉니다.
+         */
+        void UpdateMouseCapture();
+
+        /**
+         * @brief 게임 중 ESC로 일시정지 메뉴를 열고, 메뉴가 열려 있으면 타이틀 메뉴와 같은 키로 재개·메인 메뉴를 고릅니다.
+         */
+        void UpdatePauseMenu();
+
+        /**
+         * @brief 일시정지 메뉴를 닫습니다.
+         * @param[in] World 메뉴를 띄운 월드입니다.
+         * @param[in] Resume true면 게임 입력 모드로 돌리고 일시정지를 풉니다.
+         */
+        void ClosePauseMenu(Engine::UWorld& World, bool Resume);
+
     private:
+        /**
+         * @brief UpdatePauseMenu가 일시정지 메뉴를 띄운 월드입니다. 메뉴가 닫혀 있으면 nullptr입니다.
+         * @note 비교에만 쓰고 역참조하지 않습니다. 월드가 바뀌면 메뉴 상태만 지웁니다.
+         */
+        const Engine::UWorld* mPauseWorld{};
+
+        /**
+         * @brief SetCursorHidden이 Windows 커서 표시 카운터를 내렸는지 나타냅니다.
+         */
+        bool mCursorHidden{};
+
+        /**
+         * @brief 마지막으로 확인한 마우스 캡처 필요 여부입니다. 장면 로딩 중에는 이 값을 유지합니다.
+         */
+        bool mWantsMouseCapture{};
+
         /**
          * @brief 게임 창과 Windows 메시지 처리 객체입니다.
          */

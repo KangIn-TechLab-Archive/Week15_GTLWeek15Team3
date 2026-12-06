@@ -7,12 +7,17 @@ local DeathScreen = "UI/DeathScreen.masset"
 local DeathFadeSeconds = 0.45
 -- 사망 화면과 함께 한 번 재생. 음악 채널을 같이 쓰므로 보스 테마는 여기서 끊김
 local DeathSound = "Audio/YouDied.mp3"
+local BossName = "미켈라의 칼날 말레니아"
+-- 보스전 사망 시 YOU DIED와 함께 보스 체력바 아래에 띄우는 말레니아의 대사와 음성
+local BossDeathVoice = "Audio/Malenia/Voice/DeathTaunt.wav"
+local BossDeathVoiceDelay = 0.6
 local AttributeSets = { "UCharacterBaseAttributeSet", "UDemoAttributeSet", "UHunterAttributeSet" }
 local View
 local IsBoss
 local PlayerBinding
 local PlayerDead = false
 local DeathFadeElapsed
+local BossDeathVoiceTimer
 local TargetBinding
 local PendingTarget
 local BossHealthPercent
@@ -575,6 +580,7 @@ local function UpdateDeathScreen(DeltaTime, Defeated)
         if DeathFadeElapsed then
             UI.Remove(DeathScreen)
             DeathFadeElapsed = nil
+            BossDeathVoiceTimer = nil
         end
         return
     end
@@ -584,15 +590,25 @@ local function UpdateDeathScreen(DeltaTime, Defeated)
         DeathFadeElapsed = 0
         local Ok, Played = pcall(Audio.PlayMusic, DeathSound, 1, false)
         if not Ok or not Played then print("[CombatHUD] Failed to play " .. DeathSound) end
-    elseif DeathFadeElapsed >= DeathFadeSeconds then
-        return
+        UI.SetVisible(DeathScreen, "BossLine", IsBoss == true)
+        BossDeathVoiceTimer = IsBoss and BossDeathVoiceDelay or nil
     end
+
+    if BossDeathVoiceTimer then
+        BossDeathVoiceTimer = BossDeathVoiceTimer - math.max(0, DeltaTime)
+        if BossDeathVoiceTimer <= 0 then
+            BossDeathVoiceTimer = nil
+            pcall(Audio.PlaySound, BossDeathVoice, 1)
+        end
+    end
+    if DeathFadeElapsed >= DeathFadeSeconds then return end
 
     DeathFadeElapsed = math.min(DeathFadeSeconds, DeathFadeElapsed + math.max(0, DeltaTime))
     local Progress = DeathFadeElapsed / DeathFadeSeconds
     local Opacity = Progress * Progress * (3 - 2 * Progress)
     UI.SetOpacity(DeathScreen, "Shade", Opacity)
     UI.SetOpacity(DeathScreen, "Message", Opacity)
+    UI.SetOpacity(DeathScreen, "BossLine", Opacity)
 end
 
 local function RefreshPlayer(Pawn)
@@ -684,7 +700,7 @@ local function RefreshBossTarget()
     if Phase and BeforeEntry[Phase] then return end
     if not TargetBinding then
         local Boss = World.FindActor("Malenia")
-        if Boss then SetTarget(Boss, "말레니아") end
+        if Boss then SetTarget(Boss, BossName) end
     end
 end
 
@@ -753,6 +769,7 @@ function BeginPlay()
     SetVisible({ "WeaponHammerHighlight", "WeaponSwordHighlight", "WeaponKey" }, false)
     SetHunterVisible(false)
     if IsBoss then
+        if Audio.PreloadSound then pcall(Audio.PreloadSound, BossDeathVoice) end
         RefreshBossTarget()
     else
         World.OnOssuaryEncounterChanged = RefreshObjective

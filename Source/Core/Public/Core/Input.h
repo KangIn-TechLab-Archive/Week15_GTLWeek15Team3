@@ -348,7 +348,7 @@ namespace Core {
         void BeginFrame();
 
         struct FPad {
-            enum : unsigned { South=1, East=2, West=4, North=8, LT=16, RT=32, RB=64 };
+            enum : unsigned { South=1, East=2, West=4, North=8, LT=16, RT=32, RB=64, RS=128 };
             unsigned Buttons{};
             FVector2 Move{}, Look{};
             bool Connected{};
