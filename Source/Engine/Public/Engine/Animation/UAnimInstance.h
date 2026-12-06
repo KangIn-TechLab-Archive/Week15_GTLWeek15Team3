@@ -425,6 +425,7 @@ namespace Engine {
         const FSequenceBoneMapping& GetSequenceBoneMapping(const Asset::UAnimSequence& Sequence);
 
         friend struct FAnimNode_SequencePlayer;
+        friend struct FAnimNode_BlendSpacePlayer;
         friend class USkeletalMeshComponent;
 
         void QueueSequenceNotifies(const Engine::FAnimNode_Base& Player, const Asset::UAnimSequence& Sequence, double PreviousTime, double CurrentTime, double DeltaTime, bool Looping, bool PlaybackStarted);
