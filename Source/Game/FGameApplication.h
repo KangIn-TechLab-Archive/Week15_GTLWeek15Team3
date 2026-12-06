@@ -73,7 +73,25 @@ namespace Game {
          */
         void UpdateMouseCapture();
 
+        /**
+         * @brief 게임 중 ESC로 일시정지 메뉴를 열고, 메뉴가 열려 있으면 타이틀 메뉴와 같은 키로 재개·메인 메뉴를 고릅니다.
+         */
+        void UpdatePauseMenu();
+
+        /**
+         * @brief 일시정지 메뉴를 닫습니다.
+         * @param[in] World 메뉴를 띄운 월드입니다.
+         * @param[in] Resume true면 게임 입력 모드로 돌리고 일시정지를 풉니다.
+         */
+        void ClosePauseMenu(Engine::UWorld& World, bool Resume);
+
     private:
+        /**
+         * @brief UpdatePauseMenu가 일시정지 메뉴를 띄운 월드입니다. 메뉴가 닫혀 있으면 nullptr입니다.
+         * @note 비교에만 쓰고 역참조하지 않습니다. 월드가 바뀌면 메뉴 상태만 지웁니다.
+         */
+        const Engine::UWorld* mPauseWorld{};
+
         /**
          * @brief SetCursorHidden이 Windows 커서 표시 카운터를 내렸는지 나타냅니다.
          */

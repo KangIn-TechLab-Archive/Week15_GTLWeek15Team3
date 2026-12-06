@@ -392,6 +392,10 @@ namespace Platform {
         mInput = {};
         mGamepadNeedsRelease = true;
         mHidPad = {};
+        mFullscreen = false;
+        mFullscreenToggle = false;
+        mWindowedStyle = 0;
+        mWindowedPlacement = {};
     }
 
     bool FWindowsApplication::CaptureMouse(const RECT& Bounds) {
@@ -627,6 +631,48 @@ namespace Platform {
     /**
      * @brief 창의 클라이언트 영역이 최소화된 크기인지 검사합니다.
      */
+    bool Platform::FWindowsApplication::SetFullscreen(bool Fullscreen) {
+        if (mWindow == nullptr || mCustomTitleBar) {
+            return false;
+        }
+
+        if (Fullscreen == mFullscreen) {
+            return true;
+        }
+
+        if (Fullscreen) {
+            MONITORINFO Monitor{};
+            Monitor.cbSize = sizeof(Monitor);
+            mWindowedPlacement.length = sizeof(mWindowedPlacement);
+
+            if (!GetWindowPlacement(mWindow, &mWindowedPlacement) || !GetMonitorInfoW(MonitorFromWindow(mWindow, MONITOR_DEFAULTTONEAREST), &Monitor)) {
+                return false;
+            }
+
+            mWindowedStyle = GetWindowLongPtrW(mWindow, GWL_STYLE);
+            SetWindowLongPtrW(mWindow, GWL_STYLE, (mWindowedStyle & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW)) | WS_POPUP);
+
+            const RECT& Bounds{Monitor.rcMonitor};
+            SetWindowPos(mWindow, HWND_TOP, Bounds.left, Bounds.top, Bounds.right - Bounds.left, Bounds.bottom - Bounds.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        } else {
+            SetWindowLongPtrW(mWindow, GWL_STYLE, mWindowedStyle);
+            SetWindowPlacement(mWindow, &mWindowedPlacement);
+            SetWindowPos(mWindow, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        }
+
+        mFullscreen = Fullscreen;
+
+        return true;
+    }
+
+    bool Platform::FWindowsApplication::IsFullscreen() const {
+        return mFullscreen;
+    }
+
+    void Platform::FWindowsApplication::SetFullscreenToggleEnabled(bool Enabled) {
+        mFullscreenToggle = Enabled;
+    }
+
     bool Platform::FWindowsApplication::IsMinimized() const {
         return mWidth == 0 || mHeight == 0;
     }
@@ -786,6 +832,16 @@ namespace Platform {
         }
 
         if (Application != nullptr) {
+            // Alt+Enter는 전체화면 전환에만 쓰고 Enter 입력·경고음으로 넘기지 않음
+            if (Application->mFullscreenToggle && WParam == VK_RETURN && (HIWORD(LParam) & KF_ALTDOWN) != 0 &&
+                (Message == WM_SYSKEYDOWN || Message == WM_SYSKEYUP || Message == WM_SYSCHAR)) {
+                if (Message == WM_SYSKEYDOWN && (HIWORD(LParam) & KF_REPEAT) == 0) {
+                    Application->SetFullscreen(!Application->mFullscreen);
+                }
+
+                return 0;
+            }
+
             Application->ProcessInputMessage(Window, Message, WParam, LParam);
 
             if (Application->mCustomTitleBar) {

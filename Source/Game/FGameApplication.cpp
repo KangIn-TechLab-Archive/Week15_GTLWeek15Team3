@@ -12,7 +12,12 @@
 #include "Core/FilePath.h"
 #include "Core/Log/Log.h"
 #include "Core/Stats.h"
+#include "CoreUObject/Reflection/Cast.h"
+#include "Engine/AHUD.h"
 #include "Engine/APlayerController.h"
+#include "Engine/Audio/UAudioSubsystem.h"
+#include "Engine/UGameInstance.h"
+#include "Engine/UI/UListBox.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/SceneSerializer.h"
 #include "Engine/UWorld.h"
@@ -25,6 +30,25 @@ using namespace Core::Literals;
 namespace Game {
 
     DEFINE_LOG_CATEGORY_STATIC(LogGame, Log, All);
+
+    namespace {
+        constexpr const char* PauseMenuAsset{"UI/PauseMenu.masset"};
+        constexpr const char* PauseMenuList{"PauseList"};
+        constexpr const char* MenuMoveSound{"Audio/UI/MenuMove.wav"};
+        // 전투 HUD와 보스 락온 표시보다 위에 그림
+        constexpr Int32 PauseMenuZOrder{1 << 21};
+        enum EPauseItem : Int32 { Resume, MainMenu };
+
+        Engine::UListBox* FindPauseList(const Engine::UWorld& World) {
+            const Engine::AHUD* Hud{World.GetHUD()};
+
+            return CoreUObject::Cast<Engine::UListBox>(Hud != nullptr ? Hud->FindWidget(PauseMenuAsset, PauseMenuList) : nullptr);
+        }
+
+        bool AnyPressed(const Core::FInput& Input, std::initializer_list<Core::EKey> Keys) {
+            return std::any_of(Keys.begin(), Keys.end(), [&Input](Core::EKey Key) { return Input.WasPressed(Key); });
+        }
+    }
 
     /**
      * @brief Game 모듈의 리플렉션 타입을 등록합니다.
@@ -77,6 +101,7 @@ namespace Game {
             }
 
             mPlatform.GetInput().SetGameInputEnabled(true);
+            UpdatePauseMenu();
             UpdateMouseCapture();
 
 			Engine::UWorld* InputWorld{mEngine.GetWorld()};
@@ -158,6 +183,112 @@ namespace Game {
         }
     }
 
+    void Game::FGameApplication::UpdatePauseMenu() {
+        using Core::EKey;
+        const Core::FInput& Input{mPlatform.GetInput()};
+        const Engine::FWorldContext* Context{mEngine.GetWorldContext(mEngine.GetWorldHandle())};
+        Engine::UWorld* World{Context != nullptr && !Context->IsLoadingScene() ? Context->GetWorld() : nullptr};
+
+        if (mPauseWorld != nullptr && mPauseWorld != World) {
+            mPauseWorld = nullptr;   // 장면이 바뀌어 메뉴를 띄운 월드가 사라짐
+        }
+
+        if (mPauseWorld == nullptr) {
+            // 타이틀·사망 화면처럼 UI 입력 모드인 곳에서는 열지 않음
+            Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
+            if (World == nullptr || World->GetPlayState() != Engine::EWorldPlayState::Playing || Controller == nullptr ||
+                Controller->GetInputMode() != Engine::EPlayerInputMode::GameOnly || !Input.WasPressed(EKey::Escape)) {
+                return;
+            }
+
+            Engine::AHUD* Hud{World->EnsureHUD()};
+            if (Hud == nullptr || Hud->ShowWidgetAsset(PauseMenuAsset, PauseMenuZOrder) == nullptr) {
+                MACAW_LOG(LogGame, Warning, "Cannot show the pause menu '{}'.", PauseMenuAsset);
+                return;
+            }
+
+            Engine::UListBox* List{FindPauseList(*World)};
+            if (List == nullptr) {
+                Hud->RemoveWidgetAsset(PauseMenuAsset);
+                MACAW_LOG(LogGame, Warning, "The pause menu has no '{}' list.", PauseMenuList);
+                return;
+            }
+
+            List->SetItems({"재개", "메인 메뉴"});
+            List->SetSelectedIndex(EPauseItem::Resume);
+            Controller->SetInputMode(Engine::EPlayerInputMode::UIOnly);
+            World->SetPaused(true);
+            mPauseWorld = World;
+
+            return;
+        }
+
+        // 다른 이유로 일시정지가 풀렸거나 메뉴 위젯이 사라졌으면 메뉴를 닫고 게임으로 돌아감
+        Engine::UListBox* List{FindPauseList(*World)};
+        if (World->GetPlayState() != Engine::EWorldPlayState::Paused || List == nullptr) {
+            ClosePauseMenu(*World, true);
+            return;
+        }
+
+        const auto PlayMoveSound{[World] {
+            if (auto* Audio{World->GetSubsystem<Engine::UAudioSubsystem>()}) {
+                Audio->PlaySound(MenuMoveSound, 0.6f);
+            }
+        }};
+
+        // 조작은 TitleMenuInput.lua와 같음. ESC는 바로 재개
+        if (Input.WasPressed(EKey::Escape)) {
+            ClosePauseMenu(*World, true);
+        } else if (AnyPressed(Input, {EKey::W, EKey::Up, EKey::GamepadUp})) {
+            List->SelectPrevious();
+            PlayMoveSound();
+        } else if (AnyPressed(Input, {EKey::S, EKey::Down, EKey::GamepadDown})) {
+            List->SelectNext();
+            PlayMoveSound();
+        } else if (AnyPressed(Input, {EKey::Backspace, EKey::GamepadB})) {
+            List->SetSelectedIndex(EPauseItem::Resume);
+        } else if (AnyPressed(Input, {EKey::Space, EKey::Enter, EKey::GamepadA})) {
+            const Int32 Selected{List->GetSelectedIndex()};
+            List->Confirm();
+
+            if (Selected != EPauseItem::MainMenu) {
+                ClosePauseMenu(*World, true);
+                return;
+            }
+
+            // 새 판 전환으로 게임 인스턴스를 새로 만들어 세션 값을 비움. 시작 맵의 TitleMenuInput.lua가 타이틀 메뉴를 다시 띄움
+            Engine::FLevelTransitionRequest Request{};
+            Request.mMode = Engine::ELevelTransitionMode::LoadingScreen;
+            Request.mTargetScenePath = mProject.GetStartupScene();
+            Request.mStartNewRun = true;
+
+            if (!World->RequestLevelTransitionWithConfig(Request)) {
+                MACAW_LOG(LogGame, Warning, "Cannot return to the main menu scene '{}'.", Request.mTargetScenePath);
+                return;
+            }
+
+            ClosePauseMenu(*World, false);
+        }
+    }
+
+    void Game::FGameApplication::ClosePauseMenu(Engine::UWorld& World, bool Resume) {
+        mPauseWorld = nullptr;
+
+        if (Engine::AHUD* Hud{World.GetHUD()}) {
+            Hud->RemoveWidgetAsset(PauseMenuAsset);
+        }
+
+        if (!Resume) {
+            return;
+        }
+
+        if (Engine::APlayerController* Controller{World.GetFirstPlayerController()}) {
+            Controller->SetInputMode(Engine::EPlayerInputMode::GameOnly);
+        }
+
+        World.SetPaused(false);
+    }
+
     void Game::FGameApplication::SetCursorHidden(bool Hidden) {
         if (Hidden == mCursorHidden) {
             return;
@@ -189,6 +320,10 @@ namespace Game {
 
             return false;
         }
+
+        // 빌드한 게임은 테두리 없는 전체화면으로 시작하고 Alt+Enter로 창 모드와 오감
+        mPlatform.SetFullscreenToggleEnabled(true);
+        mPlatform.SetFullscreen(true);
 
         mRenderer.SetProjectPaths(*mProject.GetAssets(), mProject.GetRootPath() / "Saved/ShaderCache", mProject.UsesForwardShading());
         mEngine.SetProject(&mProject);
