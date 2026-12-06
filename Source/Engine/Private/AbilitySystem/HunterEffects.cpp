@@ -166,6 +166,13 @@ namespace Engine {
         GrantedTags.AddTag(TAG_Hunter_HitProtected);
     }
 
+    GE_YadoCounterProtection::GE_YadoCounterProtection() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        // 155 반격 후속타 지연(FDelayedBladeHits Delay 1초)과 같은 길이
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(1.f);
+        GrantedTags.AddTag(TAG_Hunter_HitProtected);
+    }
+
     GE_YadoForesightSuccess::GE_YadoForesightSuccess() {
         DurationPolicy=EGameplayEffectDurationType::Instant;
         GameplayCues.push_back(ForesightCue);

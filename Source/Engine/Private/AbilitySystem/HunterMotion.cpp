@@ -342,6 +342,7 @@ bool GA_HunterMove::TryDefend(GA_HunterStance& C) {
     if (!C.ParryAvailable() || !C.Asc->RemoveActiveGameplayEffect(C.DefenseWindow)) return false;
     C.DefenseWindow={};
     C.CounterBoost=C.Asc->ApplyGameplayEffectSpecToSelf(C.Asc->MakeOutgoingSpec(GE_YadoCounterEmpowered::StaticClass()));
+    if (C.Move==155) C.Asc->ApplyGameplayEffectSpecToSelf(C.Asc->MakeOutgoingSpec(GE_YadoCounterProtection::StaticClass()));
     OnCounter(C);
     PlayCounterCue(C);
     return true;
