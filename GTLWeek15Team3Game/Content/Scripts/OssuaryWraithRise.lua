@@ -1,7 +1,7 @@
 -- 필드에 배치한 24기를 빌려 쓰는 풀. 석관은 6개의 출구이며 어떤 망령이든 다음 출구에서 등장 가능
 local Pool, Encounter, TriggerBox, PortalVeil
 local Capacity, WaveSize, WavePeriod = 24, 6, 4.0
-local MaxWaves = 3
+local MaxWaves = 5
 local RiseTime = 1.4
 local EncounterHalfLength, EncounterHalfWidth = 15.5, 12.5
 
