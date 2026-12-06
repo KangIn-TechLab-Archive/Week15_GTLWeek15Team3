@@ -654,7 +654,7 @@ namespace Platform {
             SetWindowLongPtrW(mWindow, GWL_STYLE, (mWindowedStyle & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW)) | WS_POPUP);
 
             const RECT& Bounds{Monitor.rcMonitor};
-            SetWindowPos(mWindow, HWND_TOP, Bounds.left, Bounds.top, Bounds.right - Bounds.left, Bounds.bottom - Bounds.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            SetWindowPos(mWindow, HWND_TOP, Bounds.left, Bounds.top, Bounds.right - Bounds.left, Bounds.bottom - Bounds.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
         } else {
             SetWindowLongPtrW(mWindow, GWL_STYLE, mWindowedStyle);
             SetWindowPlacement(mWindow, &mWindowedPlacement);
