@@ -124,7 +124,7 @@ local function UpdateEnding(DeltaTime, Phase)
         World.SetSessionValue("Ossuary.BossReturnPending", "")
         World.SetSessionValue("Ossuary.BossDoorCamera", "")
         World.SetSessionValue(PhaseKey, "")
-        E.TitleRequested = World.RequestLevelTransitionWithLoadingScreen(TitleScene)
+        E.TitleRequested = World.RequestLevelTransitionWithLoadingScreen(TitleScene, nil, "UI/LoadingScreen.masset")
     end
 end
 

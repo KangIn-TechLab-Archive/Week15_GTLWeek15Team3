@@ -63,7 +63,7 @@ function OnOverlap(Other)
     if Hunter and not World.CapturePlayerTravelState() then return end
 
     -- 반환값은 로더의 요청 접수 여부. 접수된 경우에만 출발 월드 해제에 대비해 실제 처치 수 보관
-    Portal.Pending = World.RequestLevelTransitionWithLoadingScreen(BossMap, BossEntry)
+    Portal.Pending = World.RequestLevelTransitionWithLoadingScreen(BossMap, BossEntry, "UI/LoadingScreen_Boss.masset")
     if Portal.Pending then
         if World.CaptureBossDoorCamera then World.CaptureBossDoorCamera() end
         Portal.Error = nil
