@@ -28,6 +28,7 @@ namespace Engine {
     namespace {
         DEFINE_GAMEPLAY_TAG(RegenBlocked, "State.Hunter.StaminaRegenBlocked");
         DEFINE_GAMEPLAY_TAG(RegenInstalled, "State.Hunter.StaminaRegen");
+        DEFINE_GAMEPLAY_TAG(HitProtectionDisabled, "State.Hunter.HitProtectionDisabled");
         DEFINE_LOG_CATEGORY_STATIC(LogHunterCue, Log, All);
         DEFINE_GAMEPLAY_TAG(SpiritDelta, "Data.Hunter.Spirit");
         DEFINE_GAMEPLAY_TAG(SpiritLevelDelta, "Data.Hunter.SpiritLevel");
@@ -117,6 +118,12 @@ namespace Engine {
             Data.Target.ApplyGameplayEffectSpecToSelf(
                 Data.Target.MakeOutgoingSpec(GE_HunterHitProtection::StaticClass()));
             if (Data.Target.IsPlaying() && !Data.Target.HasMatchingGameplayTag(TAG_State_Dead) && (!Pawn || (Data.Target.GetAvatarActor() == Pawn && !Pawn->IsGrabbed()))) {
+                // 무적 없이 경직 중 다시 맞으면 경직을 새로 걸어 피격 모션을 처음부터 재생
+                if (Data.Target.HasMatchingGameplayTag(TAG_Character_State_Stunned)) {
+                    FGameplayTagContainer Stunned;
+                    Stunned.AddTag(TAG_Character_State_Stunned);
+                    Data.Target.RemoveActiveEffectsWithGrantedTags(Stunned);
+                }
                 Data.Target.ApplyGameplayEffectSpecToSelf(
                     Data.Target.MakeOutgoingSpec(GE_HunterHitStun::StaticClass()));
             }
@@ -155,6 +162,7 @@ namespace Engine {
     GE_HunterHitProtection::GE_HunterHitProtection() {
         DurationPolicy = EGameplayEffectDurationType::HasDuration;
         DurationMagnitude = FGameplayEffectMagnitude::Constant(HitReactionSeconds);
+        ApplicationTagRequirements.IgnoreTags.AddTag(HitProtectionDisabled);
         GrantedTags.AddTag(TAG_Hunter_HitProtected);
     }
 
@@ -326,6 +334,10 @@ namespace Engine {
     }
 
     namespace HunterEffects {
+        void DisableHitProtection(UAbilitySystemComponent& ASC) {
+            if (!ASC.HasMatchingGameplayTag(HitProtectionDisabled)) ASC.AddLooseGameplayTag(HitProtectionDisabled);
+        }
+
         bool TryRevive(UAbilitySystemComponent& ASC) {
             const auto* Stats = ASC.GetAttributeSet<UHunterAttributeSet>();
             if (!Stats || !Stats->DeathEffect().IsValid() || !ASC.IsPlaying() || !ASC.HasMatchingGameplayTag(TAG_State_Dead) ||

@@ -301,6 +301,8 @@ namespace Engine {
         bool Init(UAbilitySystemComponent& ASC);
         bool TryUseHealingFlask(UAbilitySystemComponent& ASC);
         bool TryRevive(UAbilitySystemComponent& ASC);
+        // 보스방처럼 피격 무적 없이 경직만 거는 규칙. PlayerState와 함께 사라지는 태그로 유지
+        void DisableHitProtection(UAbilitySystemComponent& ASC);
         float Spirit(const UAbilitySystemComponent& ASC);
         int Level(const UAbilitySystemComponent& ASC);
         void Change(UAbilitySystemComponent& ASC, float GaugeDelta, int LevelDelta = 0);
