@@ -13,16 +13,19 @@ local HunterStride = 4.31           -- plw_LongSword_100_004 at rate 1 (GA_Hunte
 local WalkStart, WalkSpeed = 4.3, 1.8
 local PushSlide = 0.18              -- the Hunter's half step into the door while the leaves give
 
+-- Voice track (Scripts/MixBossIntro.js) starts with the sequence; each line spans its clip's speech. The first line
+-- is voice-over on the establishing shot, the rest play once she has stopped on her mark.
+local Soundtrack = "Audio/BossIntro/BossIntro.wav"
 local Subtitles = {
-    { 14.1, 16.1, "…긴 꿈을 꾸었다." },
-    { 16.2, 18.3, "몸은 금빛을 잃고, 피는 부패하니." },
-    { 18.4, 20.6, "수만의 시체를 쌓아올리며, 기다린다." },
-    { 20.8, 22.5, "…귀공도, 알도록 하라." },
-    { 22.6, 24.3, "미켈라의 칼날, 말레니아를." },
-    { 24.4, 26.3, "패배를 모르는 싸움을." },
+    { 11.2, 12.95, "…긴 꿈을 꾸었다." },
+    { 13.95, 18.65, "몸은 금빛을 잃고, 피는 부패하니." },
+    { 19.0, 22.65, "수만의 시체를 쌓아올리며, 단 한 명을 기다린다." },
+    { 23.25, 25.5, "…귀공도, 알도록 하라." },
+    { 25.85, 30.05, "미켈라의 칼날, 말레니아를." },
+    { 30.35, 32.95, "패배를 모르는 싸움을." },
 }
 
-local Playing, ReturnFade, Snapped = false, nil, false
+local Playing, ReturnFade, Snapped, LastTime = false, nil, false, 0
 local HunterIdle, HunterIdleMesh, HunterWalk, HunterWalkMesh, Boss, BossMesh, BossCameraActor, BossCamera
 local RealHidden = {}
 
@@ -160,7 +163,15 @@ local function AnimateBoss(Time)
     local Distance = BossDistance(Time)
     local X = BossFrom - Distance
     Place(Boss, X, 0, BossZ, 90)
-    BossMesh:SampleInPlaceAnimation(Distance / BossStride, "Malenia_Rig")
+    -- Once she stops, the held walk frame breathes and the head settles while she speaks (component-space degrees, kept small).
+    local Still = Ramp(Time, BossWalk[2] - 0.4, BossWalk[2] + 1.0)
+    local Breath = math.sin((Time - BossWalk[2]) * 2 * math.pi / 3.4) * Still
+    BossMesh:SampleInPlaceAnimation(Distance / BossStride, "Malenia_Rig", {}, {
+        { Bone = "Spine1", Pitch = 0.8 * Breath },
+        { Bone = "Spine2", Pitch = 1.2 * Breath },
+        { Bone = "Neck", Pitch = -0.6 * Breath },
+        { Bone = "Head", Pitch = 2.5 * Ramp(Time, 25.6, 26.6) * Still, Yaw = 1.5 * math.sin(Time * 0.7) * Still },
+    })
     if BossCamera then
         local At = BossCameraActor:GetActorLocation()
         BossCamera:SetDepthOfFieldFocalDistance(math.max(0.5, math.sqrt((X - At.x) ^ 2 + At.y ^ 2 + (1.6 - At.z) ^ 2)))
@@ -177,8 +188,8 @@ local function UpdateOverlay(Time)
         Fade = Smooth((Time - 12.7) / 0.3)
     elseif Time >= 13.0 and Time < 13.6 then
         Fade = 1 - Smooth((Time - 13.0) / 0.6)
-    elseif Time >= 26.35 then
-        Fade = Smooth((Time - 26.35) / 0.6)
+    elseif Time >= 33.35 then
+        Fade = Smooth((Time - 33.35) / 0.6)
     end
     UI.SetCinematicOverlay(AspectRatio, Fade)
 
@@ -220,7 +231,10 @@ function Tick(DeltaTime)
         if not Playing then
             Playing, ReturnFade, Snapped = true, nil, false
             HideReal(true)
+            local Ok, Started = pcall(Audio.PlayMusic, Soundtrack, 1, false, Time)
+            if not Ok or not Started then print("[BossIntro] Failed to play " .. Soundtrack) end
         end
+        LastTime = Time
         if not Snapped then SnapPawn() end
         if HunterIdle and HunterWalk and Boss then
             if Time < 7 then AnimateDoor(Time)
@@ -230,6 +244,9 @@ function Tick(DeltaTime)
         UpdateOverlay(Time)
     elseif Playing then
         Playing = false
+        -- The track ends on its own; stop it only when the intro was cut short, and never once combat has begun,
+        -- because BossArenaEntry.lua may already have started the boss theme on the shared music channel.
+        if LastTime < 33.0 and World.GetProjectPhase() ~= "Combat" then Audio.StopMusic() end
         Finish()
         ReturnFade = 1
         UI.SetCinematicOverlay(0, ReturnFade)
@@ -241,6 +258,9 @@ function Tick(DeltaTime)
 end
 
 function EndPlay()
-    if Playing then Finish() end
+    if Playing then
+        Audio.StopMusic()
+        Finish()
+    end
     if Playing or ReturnFade then UI.SetCinematicOverlay(0, 0) end
 end

@@ -1,11 +1,12 @@
-// Builds the 27 s boss intro cutscene: set actors in Maps/BossArena.masset and Sequences/BossIntro.masset.
+// Builds the 34 s boss intro cutscene: set actors in Maps/BossArena.masset and Sequences/BossIntro.masset.
 // Run from the repository root with Node 18+ (Visual Studio ships one under MSBuild/Microsoft/VisualStudio/NodeJs):
 //   node Scripts/GenerateBossIntro.js
-// The map is rebuilt from HEAD's BossArena.masset each time, so committed arena edits are kept and old intro actors are replaced.
+// The map is rebuilt from the pre-intro BossArena.masset (baseRef below) each time, so committed arena edits are kept and old intro actors are replaced.
 //
 // Cut 1 (0-7 s)   high-angle fixed camera: the Hunter pushes the great doors open and vanishes into the light.
 // Cut 2 (7-13 s)  establishing shot behind the Hunter: the vault, the roots on the far wall, falling motes.
-// Cut 3 (13-27 s) medium close-up on the boss walking through the flowers, slow tilt up and dolly-in, subtitles.
+// Cut 3 (13-34 s) medium close-up on the boss walking through the flowers, slow tilt up and dolly-in; she stops
+//                 at 21.7 s and speaks the rest of her lines (voice: Scripts/MixBossIntro.js, subtitles: BossIntro.lua).
 // Characters, subtitles, letterbox and fades are driven by Scripts/BossIntro.lua.
 "use strict";
 const fs = require("node:fs");
@@ -29,7 +30,7 @@ const intro = byName("BossIntro");
 const clone = structuredClone;
 
 // ---------------------------------------------------------------- helpers
-const Length = 27;
+const Length = 34;
 const time = seconds => Math.round(seconds * 24000);
 const lastTick = time(Length);
 const generated = [], bindings = [], cuts = [], targets = [];
