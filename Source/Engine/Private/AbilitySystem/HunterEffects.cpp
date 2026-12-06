@@ -188,9 +188,11 @@ namespace Engine {
         BurstEffects.SoundPath = FHunterPose::AssetFolder() + "428658826.wav";
     }
 
+    constexpr char HunterContactSoundFile[] = "121212951.wav";
+
     GC_HunterContact::GC_HunterContact() {
         GameplayCueTag = ContactTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "121212951.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + HunterContactSoundFile;
         BurstEffects.ParticleTemplatePath = FHunterPose::AssetFolder() + "P_Contact.masset";
     }
 
@@ -235,12 +237,18 @@ namespace Engine {
         }
 
         bool Init(UAbilitySystemComponent& ASC) {
-            auto* Manager = ASC.GetWorld()->GetSubsystem<UGameplayCueManager>();
+            auto* World = ASC.GetWorld();
+            auto* Manager = World->GetSubsystem<UGameplayCueManager>();
             if (!Manager) return false;
             Manager->RegisterBurst(GC_HunterSwing::StaticClass());
             Manager->RegisterBurst(GC_HunterSpiritSwing::StaticClass());
             Manager->RegisterBurst(GC_HunterSheathe::StaticClass());
             Manager->RegisterBurst(GC_HunterContact::StaticClass());
+            // 첫 명중 프레임의 파일 열기를 피하도록 현재 헌터 에셋 폴더의 명중음만 월드 캐시에 준비
+            // 같은 월드에서 재빙의하면 캐시 재사용. 오디오 준비 실패와 무관하게 전투 초기화 계속 진행
+            if (auto* Audio = World->GetSubsystem<UAudioSubsystem>()) {
+                Audio->PreloadSound(FHunterPose::AssetFolder() + HunterContactSoundFile);
+            }
             Manager->RegisterBurst(GC_HunterCounter::StaticClass());
             Manager->RegisterBurst(GC_HunterGlint::StaticClass());
             if (!ASC.InitAttributeSet<UHunterAttributeSet>()) return false;
