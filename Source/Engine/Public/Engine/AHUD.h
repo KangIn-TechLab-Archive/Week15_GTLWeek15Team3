@@ -69,6 +69,9 @@ namespace Engine {
 		// 현재 HUD에 등록된 가시 위젯을 드로우 리스트에 수집
 		virtual void CollectHUDDrawCommands(Engine::FWidgetDrawList& OutDrawList, const FVector2& ViewportSize) const;
 
+		// 월드 위치를 기준 해상도 HUD 좌표(왼쪽 위 원점)로 변환. 카메라 뒤이거나 뷰포트를 아직 모르면 false
+		bool ProjectWorldToHUD(const FVector& WorldLocation, FVector2& OutPosition) const;
+
 		// 포인터 이동 및 클릭 입력을 활성 위젯에 전달
 		virtual bool HandlePointerMove(const FVector2& PointerPosition, const FVector2& ViewportSize);
 		virtual bool HandlePointerDown(const FVector2& PointerPosition, const FVector2& ViewportSize);
@@ -85,6 +88,7 @@ namespace Engine {
 		float mCinematicFadeOpacity{};
 		Core::FString mCinematicSubtitle{};
 		float mCinematicSubtitleOpacity{};
+		mutable FVector2 mLastViewportSize{};
 
 		CoreUObject::TObjectRef<Engine::APlayerController> mPlayerOwner{};
 		Core::TArray<std::unique_ptr<Engine::UUserWidget>> mWidgets{};

@@ -1,7 +1,10 @@
 #include "Engine/AHUD.h"
 #include "Core/FilePath.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "Engine/APlayerCameraManager.h"
 #include "Engine/APlayerController.h"
+#include "Engine/Component/UCameraComponent.h"
+#include "Engine/FSceneView.h"
 #include "Engine/UI/FWidgetDrawList.h"
 #include "Engine/UI/UUserWidget.h"
 #include "Engine/UI/UWidgetAsset.h"
@@ -239,7 +242,33 @@ namespace Engine {
 		mCinematicSubtitleOpacity = std::isfinite(Opacity) ? std::clamp(Opacity, 0.0f, 1.0f) : 0.0f;
 	}
 
+	bool AHUD::ProjectWorldToHUD(const FVector& WorldLocation, FVector2& OutPosition) const {
+		const UWorld* World{GetWorld()};
+		const FVector2 Size{mLastViewportSize};
+		if (World == nullptr || Size.x <= 0.0f || Size.y <= 0.0f || !WorldLocation.IsFinite()) {
+			return false;
+		}
+		// 게임 뷰포트와 같은 순서로 카메라 매니저 캐시, 없으면 활성 카메라 사용
+		Engine::FSceneView View{};
+		const Engine::APlayerCameraManager* Manager{World->GetPlayerCameraManager()};
+		const Engine::UCameraComponent* Camera{World->GetActiveCamera()};
+		const bool HasView{Manager != nullptr && Manager->HasCameraCache() ? Manager->GetCameraCacheView().CalcSceneView(Size, View)
+			: Camera != nullptr && Camera->GetCameraView(Size, View)};
+		if (!HasView) {
+			return false;
+		}
+		// 카메라 앞쪽 거리로 뒤에 있는 점을 걸러냄
+		if ((WorldLocation - View.mLocation).Dot(View.mForward) <= 0.05f) {
+			return false;
+		}
+		const FVector Ndc{View.mViewProjection.TransformPosition(WorldLocation)};
+		const float Scale{ComputeHUDScale(mDesignHeight, Size)};
+		OutPosition = FVector2{(Ndc.x * 0.5f + 0.5f) * Size.x / Scale, (0.5f - Ndc.y * 0.5f) * Size.y / Scale};
+		return std::isfinite(OutPosition.x) && std::isfinite(OutPosition.y);
+	}
+
 	void AHUD::CollectHUDDrawCommands(Engine::FWidgetDrawList& OutDrawList, const FVector2& ViewportSize) const {
+		mLastViewportSize = ViewportSize;
 		if (!mShowHUD || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
 			return;
 		}
