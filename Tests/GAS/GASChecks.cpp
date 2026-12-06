@@ -33,7 +33,10 @@
 #include "Engine/Particles/ParticleAssets.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UWorld.h"
-namespace Engine { bool RunLuaGASChecks(); }
+namespace Engine {
+    bool RunLuaGASChecks();
+    bool RunLuaHunterHUDCheck(UWorld& World, AActor& Pawn, bool CanWire, float ColorSeconds);
+}
 #include <cmath>
 #include <cstdio>
 
@@ -949,6 +952,15 @@ namespace Engine {
             }
             const auto Armor=FGameplayTag::Find("State.Hunter.Yado.Wire.SuperArmor");
             GAS_CHECK(Armor.IsValid() && !ASC->HasMatchingGameplayTag(Armor));
+            {
+                // HUD: Y is usable with a color level (or a legacy full gauge) and the 75 s color timer reaches Lua.
+                Step(1.f/60);
+                const auto View=Pawn->Stance()->View();
+                GAS_CHECK(View.CanWire==(Mode!=2) && View.ColorDuration==75.f);
+                GAS_CHECK(View.ColorSeconds>59.9f && View.ColorSeconds<=60.f);
+                GAS_CHECK(RunLuaHunterHUDCheck(*World,*Pawn,View.CanWire,View.ColorSeconds));
+                if(Case==4) std::puts("[GAS] Hunter HUD state PASS CanWire level/legacy/empty, 75 s ColorSeconds, Lua HunterHUDState");
+            }
             if(Mode==0) { Health[0]->SetMaxHealth(500); Health[0]->SetHealth(500); }
             if(Mode==2) {
                 auto* Spec=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Wire"));
@@ -973,6 +985,7 @@ namespace Engine {
             GAS_CHECK(ASC->HasMatchingGameplayTag(Armor));
             auto* Wire=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Wire"));
             GAS_CHECK(Wire && Wire->Instance->IsActive());
+            GAS_CHECK(!Pawn->Stance()->View().CanWire); // the kick owns its follow-up; Y is not shown as ready
             auto* Clip=Pawn->Hunter.Sequence();
             for(int n=0;n<180 && Pawn->Hunter.Sequence()==Clip;++n) Step(1.f/60);
             Core::FString Err;
