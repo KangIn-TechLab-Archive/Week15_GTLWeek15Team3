@@ -31,12 +31,32 @@ namespace Engine {
         return mTilingDistance;
     }
 
+    float UParticleModuleTypeDataRibbon::GetUVScrollSpeed() const {
+        return mUVScrollSpeed;
+    }
+
+    float UParticleModuleTypeDataRibbon::GetTextureAlphaScale() const {
+        return std::max(mTextureAlphaScale, 0.0f);
+    }
+
+    float UParticleModuleTypeDataRibbon::GetEdgeFadeExponent() const {
+        return std::max(mEdgeFadeExponent, 0.0f);
+    }
+
     Core::FLength Engine::UParticleModuleTypeDataRibbon::GetMaxSpawnDistance() const {
         return mMaxSpawnDistance;
     }
 
     Uint32 Engine::UParticleModuleTypeDataRibbon::GetSheets() const {
         return std::max<Uint32>(mSheets, 1);
+    }
+
+    EParticleRibbonFacingMode UParticleModuleTypeDataRibbon::GetFacingMode() const {
+        return mFacingMode;
+    }
+
+    const FVector& UParticleModuleTypeDataRibbon::GetPlaneNormal() const {
+        return mPlaneNormal;
     }
 
     bool Engine::UParticleModuleTypeDataRibbon::IsRenderHead() const {

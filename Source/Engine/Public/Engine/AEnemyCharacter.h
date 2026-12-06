@@ -16,6 +16,7 @@ namespace Asset {
 namespace Engine {
 
     class UAbilitySystemComponent;
+    class UPointLightComponent;
     class UBTTask_ActivateAbility;
     class UBTTask_MoveTo;
     class UBTTask_Strafe;
@@ -38,6 +39,7 @@ namespace Engine {
 
         /** @brief 현재 플레이의 입력 대상에 대한 전투 트리 시작. 이미 시작한 호출은 성공, 아직 대상이 없으면 재시도 가능 */
         bool StartCombat();
+        void FlashHiltLight(const FVector& Position);
 
     private:
         friend class UAnimNotifyState_LockStumble;
@@ -80,6 +82,8 @@ namespace Engine {
         Int32 mStumbleLockCount = 0;
         Int32 mTrackTargetCount = 0;
         CoreUObject::TObjectRef<Engine::USceneComponent> mWeaponPivot;
+        CoreUObject::TObjectRef<Engine::UPointLightComponent> mHiltLight;
+        float mHiltLightTimeRemaining = 0.0f;
         Index_t mWeaponBoneIndex = InvalidIndex;
 
         std::unique_ptr<Asset::UBehaviorTree> mInitialTree;

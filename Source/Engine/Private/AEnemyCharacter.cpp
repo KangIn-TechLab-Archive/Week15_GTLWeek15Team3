@@ -20,6 +20,8 @@
 #include "Engine/Animation/FAnimNode_StateMachine.h"
 #include "Engine/Animation/UAnimInstance.h"
 #include "Engine/Collision/FHitResult.h"
+#include "Engine/Component/UParticleSystemComponent.h"
+#include "Engine/Component/UPointLightComponent.h"
 #include "Engine/Component/UBehaviorTreeComponent.h"
 #include "Engine/Component/UBlackboardComponent.h"
 #include "Engine/Component/UPathFollowingComponent.h"
@@ -37,6 +39,9 @@ namespace Engine {
     DEFINE_LOG_CATEGORY_STATIC(LogEnemyCharacter, Log, All);
 
     namespace {
+        constexpr float HiltLightDuration = 0.10f;
+        constexpr float HiltLightIntensity = 1.25f;
+
         bool IsCombatAbilityActive(const Engine::UAbilitySystemComponent& AbilitySystem) {
             return AbilitySystem.IsAbilityActive(TAG_Character_Ability_Attack) || AbilitySystem.IsAbilityActive(TAG_Character_Ability_Approach) || AbilitySystem.IsAbilityActive(TAG_Character_Ability_Dodge);
         }
@@ -67,10 +72,48 @@ namespace Engine {
         mHitReactionOwnsStunnedTag = false;
         mInitialTree.reset();
         mWeaponPivot.Reset();
+        mHiltLight.Reset();
+        mHiltLightTimeRemaining = 0.0f;
         mWeaponBoneIndex = InvalidIndex;
 
         if (Engine::USkeletalMeshComponent* Mesh = GetMesh()) {
             Mesh->GetPrimaryComponentTick().AddPrerequisite(GetPrimaryActorTick());
+            if (GetName() == "Malenia") {
+                const auto InitializeTrail = [this, Mesh](const char* Name, const char* TemplatePath) {
+                    for (const std::unique_ptr<Engine::UActorComponent>& Component : GetComponents()) {
+                        if (Component->GetName() != Name) {
+                            continue;
+                        }
+                        if (Engine::UParticleSystemComponent* Trail = CoreUObject::Cast<Engine::UParticleSystemComponent>(Component.get())) {
+                            Trail->SetAutoActivate(false);
+                            Trail->DeactivateSystem();
+                            Trail->GetPrimaryComponentTick().AddPrerequisite(Mesh->GetPrimaryComponentTick());
+                            return;
+                        }
+                    }
+
+                    std::unique_ptr<Engine::UParticleSystemComponent> Trail = CoreUObject::NewObject<Engine::UParticleSystemComponent>();
+                    Trail->SetName(Name);
+                    Trail->SetAutoActivate(false);
+                    Trail->SetTemplatePath(TemplatePath);
+                    Trail->GetPrimaryComponentTick().AddPrerequisite(Mesh->GetPrimaryComponentTick());
+                    AddComponent(std::move(Trail));
+                };
+                InitializeTrail("BladeTrail", "Particles/P_BladeTrail.masset");
+                InitializeTrail("KickTrail", "Particles/P_KickTrail.masset");
+                InitializeTrail("HiltSparks", "Particles/P_HiltSparks.masset");
+
+                std::unique_ptr<Engine::UPointLightComponent> HiltLight = CoreUObject::NewObject<Engine::UPointLightComponent>();
+                HiltLight->SetName("HiltLight");
+                HiltLight->SetLightColor(FVector4{1.0f, 0.23f, 0.035f, 1.0f});
+                HiltLight->SetAttenuationRadius(Core::FLength::FromBase(1.25f));
+                HiltLight->SetCastShadows(false);
+                HiltLight->SetIntensity(0.0f);
+                Engine::UPointLightComponent* Light = HiltLight.get();
+                if (AddComponent(std::move(HiltLight))) {
+                    mHiltLight = CoreUObject::MakeObjectRef(Light);
+                }
+            }
             for (const std::unique_ptr<Engine::UActorComponent>& Component : GetComponents()) {
                 if (Component->GetName() == "WeaponPivot") {
                     mWeaponPivot = CoreUObject::MakeObjectRef(CoreUObject::Cast<Engine::USceneComponent>(Component.get()));
@@ -158,9 +201,11 @@ namespace Engine {
         auto Tree = CoreUObject::NewObject<Asset::UBehaviorTree>();
         mCombatSelector = CoreUObject::NewObject<Asset::UBTComposite_Selector>();
         Tree->SetRootNode(mCombatSelector.get());
-        mWaterfowlDance = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
-        mWaterfowlDance->SetAbilityTag(TAG_Character_Ability_Attack_WaterfowlDance);
-        mCombatSelector->AddChild(*mWaterfowlDance);
+        if (GetName() != "Malenia") {
+            mWaterfowlDance = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
+            mWaterfowlDance->SetAbilityTag(TAG_Character_Ability_Attack_WaterfowlDance);
+            mCombatSelector->AddChild(*mWaterfowlDance);
+        }
         mApproach = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
         mApproach->SetAbilityTag(TAG_Character_Ability_Approach);
         mCombatSelector->AddChild(*mApproach);
@@ -198,8 +243,26 @@ namespace Engine {
         return true;
     }
 
+    void AEnemyCharacter::FlashHiltLight(const FVector& Position) {
+        if (Engine::UPointLightComponent* Light = mHiltLight.Get()) {
+            FTransform Transform = Light->GetTransform();
+            Transform.mLocation = Position;
+            Light->SetTransform(Transform);
+            mHiltLightTimeRemaining = HiltLightDuration;
+            Light->SetIntensity(HiltLightIntensity);
+        }
+    }
+
     void AEnemyCharacter::Tick(float DeltaTime) {
         Engine::ACharacter::Tick(DeltaTime);
+        if (mHiltLightTimeRemaining > 0.0f) {
+            mHiltLightTimeRemaining = std::max(0.0f, mHiltLightTimeRemaining - DeltaTime);
+            if (Engine::UPointLightComponent* Light = mHiltLight.Get()) {
+                const float Fade = mHiltLightTimeRemaining / HiltLightDuration;
+                Light->SetIntensity(HiltLightIntensity * Fade * Fade);
+            }
+        }
+
         if (mDeathStarted || !HasBegunPlay()) {
             return;
         }
@@ -365,6 +428,16 @@ namespace Engine {
     }
 
     void AEnemyCharacter::OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent& Mesh) {
+        if (&Mesh == GetMesh() && GetName() == "Malenia") {
+            Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
+            const Engine::FGameplayAbilitySpec* Spec = AbilitySystem != nullptr ? AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee) : nullptr;
+            Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr;
+            if (Attack != nullptr && Attack->IsActive()) {
+                Attack->UpdateKickTrail(Mesh);
+                Attack->UpdateHiltSparks(Mesh);
+            }
+        }
+
         if (mHitReactionOwnsStunnedTag && &Mesh == GetMesh()) {
             const Engine::UAnimInstance* Instance = Mesh.GetAnimInstance();
             const Engine::FAnimNode_StateMachine* StateMachine = Instance != nullptr ? dynamic_cast<const Engine::FAnimNode_StateMachine*>(Instance->GetRootNode()) : nullptr;

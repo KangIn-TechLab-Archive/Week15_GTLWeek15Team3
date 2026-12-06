@@ -94,7 +94,7 @@ namespace Renderer {
          * @brief 띠 묶음을 카메라를 향한 삼각형 목록으로 펼쳐 그립니다.
          * @return 그렸으면 true입니다.
          */
-        bool DrawTrail(ID3D11DeviceContext* Context, const Engine::FParticleTrailBatch& Batch, const Engine::FSceneView& View);
+        bool DrawTrail(ID3D11DeviceContext* Context, const Engine::FParticleTrailBatch& Batch, const Engine::FSceneView& View, ID3D11ShaderResourceView* SceneColor, ID3D11BlendState* AlphaBlend);
 
         /**
          * @brief 묶음을 뷰 기준으로 정렬해 그립니다.
@@ -119,7 +119,7 @@ namespace Renderer {
         /**
          * @brief 점 목록 하나를 판 수만큼 카메라를 향한 띠로 펼쳐 mTrailScratch에 붙입니다.
          */
-        void AppendStrip(std::span<const Engine::FParticleTrailPoint> Points, Uint32 Sheets, const Engine::FSceneView& View);
+        void AppendStrip(std::span<const Engine::FParticleTrailPoint> Points, Uint32 Sheets, const FVector& PlaneNormal, const Engine::FSceneView& View);
 
     private:
         RenderCore::TConstantBuffer<FConstants> mConstants{};

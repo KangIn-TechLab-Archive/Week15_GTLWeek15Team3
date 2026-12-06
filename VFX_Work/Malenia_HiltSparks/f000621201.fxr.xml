@@ -1,0 +1,4507 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<FXR3 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" WitchyVersion="2150000">
+  <filename>f000621201.fxr</filename>
+  <compression>None</compression>
+  <Version>Sekiro</Version>
+  <Id>621201</Id>
+  <StateMap>
+    <State>
+      <StayCondition ElseMoveToStateIndex="-1">
+        <LeftOperand xsi:type="External" Value="0" />
+        <Op Unk="2">LessThan</Op>
+        <RightOperand xsi:type="Literal" Value="1" />
+      </StayCondition>
+    </State>
+  </StateMap>
+  <Container Id="2000">
+    <Actions>
+      <Action Id="700">
+        <Unk02>false</Unk02>
+        <Unk03>true</Unk03>
+        <Unk04>0</Unk04>
+        <UnkFieldLists />
+        <Fields1 />
+        <Fields2 />
+        <Properties1 />
+        <Properties2 />
+      </Action>
+      <Action Id="10100">
+        <Unk02>false</Unk02>
+        <Unk03>true</Unk03>
+        <Unk04>0</Unk04>
+        <UnkFieldLists />
+        <Fields1>
+          <Int Value="0" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="-1" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+        </Fields1>
+        <Fields2 />
+        <Properties1 />
+        <Properties2 />
+      </Action>
+      <Action Id="10400">
+        <Unk02>false</Unk02>
+        <Unk03>true</Unk03>
+        <Unk04>0</Unk04>
+        <UnkFieldLists />
+        <Fields1>
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+          <Int Value="1" />
+        </Fields1>
+        <Fields2 />
+        <Properties1 />
+        <Properties2 />
+      </Action>
+      <Action Id="10500">
+        <Unk02>false</Unk02>
+        <Unk03>true</Unk03>
+        <Unk04>0</Unk04>
+        <UnkFieldLists />
+        <Fields1>
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+          <Int Value="0" />
+        </Fields1>
+        <Fields2 />
+        <Properties1>
+          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+            <Fields>
+              <Float Value="1.25" />
+            </Fields>
+            <Modifiers />
+          </Property>
+        </Properties1>
+        <Properties2 />
+      </Action>
+    </Actions>
+    <Effects />
+    <Containers>
+      <Container Id="2200">
+        <Actions>
+          <Action Id="199">
+            <Unk02>true</Unk02>
+            <Unk03>false</Unk03>
+            <Unk04>0</Unk04>
+            <UnkFieldLists>
+              <UnkFieldList>
+                <Fields>
+                  <Int Value="0" />
+                </Fields>
+              </UnkFieldList>
+            </UnkFieldLists>
+            <Fields1 />
+            <Fields2 />
+            <Properties1 />
+            <Properties2 />
+          </Action>
+        </Actions>
+        <Effects>
+          <Effect Id="1004">
+            <Actions>
+              <Action Id="128">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                  <Int Value="1" />
+                  <Int Value="1" />
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="3" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="35">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="1">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="399">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>2</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="400">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="500">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="131">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="129">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="1" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="3" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="130">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="1" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+            </Actions>
+          </Effect>
+        </Effects>
+        <Containers>
+          <Container Id="2200">
+            <Actions>
+              <Action Id="199">
+                <Unk02>true</Unk02>
+                <Unk03>false</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists>
+                  <UnkFieldList>
+                    <Fields>
+                      <Int Value="0" />
+                    </Fields>
+                  </UnkFieldList>
+                </UnkFieldLists>
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+            </Actions>
+            <Effects>
+              <Effect Id="1004">
+                <Actions>
+                  <Action Id="128">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-0.033333335" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="35">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="1">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="399">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>2</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="400">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="500">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="131">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="129">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-0.033333335" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="609">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2>
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Float Value="1" />
+                      <Float Value="0.05" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="0.1" />
+                      <Float Value="0.2" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="0.8" />
+                      <Int Value="0" />
+                      <Int Value="2" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="100" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="0.5" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="0.2" />
+                      <Float Value="1" />
+                      <Int Value="1" />
+                      <Float Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                    </Fields2>
+                    <Properties1>
+                      <Property PropertyType="Color" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="1" />
+                          <Float Value="0.70980394" />
+                          <Float Value="0.5019608" />
+                          <Float Value="1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="1" />
+                          <Float Value="0.70980394" />
+                          <Float Value="0.5019608" />
+                          <Float Value="1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="1.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="0.375" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="25.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="25.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties2>
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="130">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                </Actions>
+              </Effect>
+            </Effects>
+            <Containers />
+          </Container>
+          <Container Id="2200">
+            <Actions>
+              <Action Id="199">
+                <Unk02>true</Unk02>
+                <Unk03>false</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists>
+                  <UnkFieldList>
+                    <Fields>
+                      <Int Value="0" />
+                    </Fields>
+                  </UnkFieldList>
+                </UnkFieldLists>
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+            </Actions>
+            <Effects>
+              <Effect Id="1004">
+                <Actions>
+                  <Action Id="128">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Float Value="-20" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-0.033333335" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="35">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="1">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="300">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="400">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="501">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>1</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="112.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-0.75" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="131">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="1.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="0.375" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="129">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="0.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="603">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Float Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="4" />
+                      <Int Value="16" />
+                      <Int Value="1" />
+                      <Int Value="-1" />
+                      <Int Value="-1" />
+                      <Float Value="-1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="8" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Float Value="1" />
+                      <Float Value="0.5" />
+                      <Float Value="0.25" />
+                      <Float Value="0.1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="3" />
+                      <Float Value="1" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Float Value="0.5" />
+                      <Int Value="-1" />
+                      <Int Value="-2" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields2>
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="31411" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Curve2" IsLoop="false">
+                        <Fields>
+                          <Int Value="2" />
+                          <Float Value="0.25" />
+                          <Float Value="1.5" />
+                          <Float Value="0" />
+                          <Float Value="0.5" />
+                          <Float Value="0.25" />
+                          <Float Value="1.5" />
+                          <Float Value="0.785398" />
+                          <Float Value="0" />
+                          <Float Value="0" />
+                          <Float Value="0" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="Linear" IsLoop="false">
+                        <Fields>
+                          <Int Value="3" />
+                          <Float Value="1" />
+                          <Float Value="0.5803922" />
+                          <Float Value="0.36862746" />
+                          <Float Value="0" />
+                          <Float Value="1" />
+                          <Float Value="0.5803922" />
+                          <Float Value="0.36862746" />
+                          <Float Value="1" />
+                          <Float Value="0" />
+                          <Float Value="0.3" />
+                          <Float Value="0.5" />
+                          <Float Value="1" />
+                          <Float Value="0.5803922" />
+                          <Float Value="0.36862746" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="0.5803922" />
+                          <Float Value="0.36862746" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="0.5803922" />
+                          <Float Value="0.36862746" />
+                          <Float Value="0" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="Linear" IsLoop="false">
+                        <Fields>
+                          <Int Value="2" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="1.5" />
+                          <Float Value="1.5" />
+                          <Float Value="1.5" />
+                          <Float Value="1.5" />
+                          <Float Value="0" />
+                          <Float Value="0.5" />
+                          <Float Value="1.5" />
+                          <Float Value="1.5" />
+                          <Float Value="1.5" />
+                          <Float Value="1.5" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Linear" IsLoop="false">
+                        <Fields>
+                          <Int Value="2" />
+                          <Float Value="0" />
+                          <Float Value="96" />
+                          <Float Value="0" />
+                          <Float Value="0.5" />
+                          <Float Value="0" />
+                          <Float Value="96" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="360" />
+                        </Fields>
+                        <Modifiers>
+                          <PropertyModifier TypeEnumA="53376" TypeEnumB="4">
+                            <Fields>
+                              <Int Value="631599813" />
+                              <Float Value="-360" />
+                              <Int Value="0" />
+                            </Fields>
+                            <Properties />
+                          </PropertyModifier>
+                        </Modifiers>
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers>
+                          <PropertyModifier TypeEnumA="53376" TypeEnumB="4">
+                            <Fields>
+                              <Int Value="1602926242" />
+                              <Int Value="0" />
+                              <Float Value="12" />
+                            </Fields>
+                            <Properties />
+                          </PropertyModifier>
+                        </Modifiers>
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Linear" IsLoop="false">
+                        <Fields>
+                          <Int Value="2" />
+                          <Float Value="0" />
+                          <Float Value="3" />
+                          <Float Value="0" />
+                          <Float Value="0.5" />
+                          <Float Value="0" />
+                          <Float Value="3" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="20" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties2>
+                  </Action>
+                  <Action Id="55">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="2.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="130">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                </Actions>
+              </Effect>
+            </Effects>
+            <Containers />
+          </Container>
+          <Container Id="2200">
+            <Actions>
+              <Action Id="199">
+                <Unk02>true</Unk02>
+                <Unk03>false</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists>
+                  <UnkFieldList>
+                    <Fields>
+                      <Int Value="0" />
+                    </Fields>
+                  </UnkFieldList>
+                </UnkFieldLists>
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+            </Actions>
+            <Effects>
+              <Effect Id="1004">
+                <Actions>
+                  <Action Id="128">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Float Value="-20" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-0.033333335" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="35">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="300">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="3" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="400">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="501">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>1</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="112.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-0.75" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="131">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="4.375" />
+                        </Fields>
+                        <Modifiers>
+                          <PropertyModifier TypeEnumA="61520" TypeEnumB="16">
+                            <Fields>
+                              <Int Value="1702907146" />
+                              <Float Value="0.42857143" />
+                            </Fields>
+                            <Properties />
+                          </PropertyModifier>
+                        </Modifiers>
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="0.0875" />
+                        </Fields>
+                        <Modifiers>
+                          <PropertyModifier TypeEnumA="61520" TypeEnumB="16">
+                            <Fields>
+                              <Int Value="44140821" />
+                              <Float Value="0.42857143" />
+                            </Fields>
+                            <Properties />
+                          </PropertyModifier>
+                        </Modifiers>
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="129">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="603">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="7" />
+                      <Int Value="0" />
+                      <Float Value="1.5" />
+                      <Float Value="1.5" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Int Value="-1" />
+                      <Int Value="-1" />
+                      <Float Value="-1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="8" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Float Value="1" />
+                      <Float Value="0.5" />
+                      <Float Value="0.25" />
+                      <Float Value="0.25" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Float Value="1" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Float Value="0.5" />
+                      <Int Value="-1" />
+                      <Int Value="-2" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields2>
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10020" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="4" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Linear" IsLoop="false">
+                        <Fields>
+                          <Int Value="2" />
+                          <Float Value="0.5" />
+                          <Float Value="1" />
+                          <Float Value="0" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="0.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="0.05" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="Linear" IsLoop="false">
+                        <Fields>
+                          <Int Value="4" />
+                          <Float Value="1" />
+                          <Float Value="0.56078434" />
+                          <Float Value="0.2509804" />
+                          <Float Value="0" />
+                          <Float Value="1" />
+                          <Float Value="0.56078434" />
+                          <Float Value="0.2509804" />
+                          <Float Value="1" />
+                          <Float Value="0" />
+                          <Float Value="0.1" />
+                          <Float Value="0.8" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="0.56078434" />
+                          <Float Value="0.2509804" />
+                          <Float Value="0" />
+                          <Float Value="1" />
+                          <Float Value="0.56078434" />
+                          <Float Value="0.2509804" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="0.56078434" />
+                          <Float Value="0.2509804" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="0.56078434" />
+                          <Float Value="0.2509804" />
+                          <Float Value="0" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="2.5" />
+                          <Float Value="2.5" />
+                          <Float Value="2.5" />
+                          <Float Value="1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="180" />
+                        </Fields>
+                        <Modifiers>
+                          <PropertyModifier TypeEnumA="53376" TypeEnumB="4">
+                            <Fields>
+                              <Int Value="211607774" />
+                              <Float Value="-180" />
+                              <Int Value="0" />
+                            </Fields>
+                            <Properties />
+                          </PropertyModifier>
+                        </Modifiers>
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties2>
+                  </Action>
+                  <Action Id="55">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="130">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                </Actions>
+              </Effect>
+            </Effects>
+            <Containers />
+          </Container>
+          <Container Id="2200">
+            <Actions>
+              <Action Id="199">
+                <Unk02>true</Unk02>
+                <Unk03>false</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists>
+                  <UnkFieldList>
+                    <Fields>
+                      <Int Value="0" />
+                    </Fields>
+                  </UnkFieldList>
+                </UnkFieldLists>
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+            </Actions>
+            <Effects>
+              <Effect Id="1004">
+                <Actions>
+                  <Action Id="128">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Float Value="-20" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-0.033333335" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="35">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="1">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="300">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="3" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="400">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="501">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>1</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="112.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-0.75" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="131">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="2.1875" />
+                        </Fields>
+                        <Modifiers>
+                          <PropertyModifier TypeEnumA="61520" TypeEnumB="16">
+                            <Fields>
+                              <Int Value="111769673" />
+                              <Float Value="0.42857143" />
+                            </Fields>
+                            <Properties />
+                          </PropertyModifier>
+                        </Modifiers>
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="0.0105" />
+                        </Fields>
+                        <Modifiers>
+                          <PropertyModifier TypeEnumA="61520" TypeEnumB="16">
+                            <Fields>
+                              <Int Value="1629916555" />
+                              <Float Value="0.42857143" />
+                            </Fields>
+                            <Properties />
+                          </PropertyModifier>
+                        </Modifiers>
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="129">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="603">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Float Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="-2" />
+                      <Int Value="-2" />
+                      <Float Value="-1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="8" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Float Value="1" />
+                      <Float Value="0.5" />
+                      <Float Value="0.25" />
+                      <Float Value="0.25" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Float Value="0.5" />
+                      <Int Value="-2" />
+                      <Int Value="-2" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields2>
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10020" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="1" />
+                          <Float Value="0.4862745" />
+                          <Float Value="0.12156863" />
+                          <Float Value="1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="2.5" />
+                          <Float Value="2.5" />
+                          <Float Value="2.5" />
+                          <Float Value="1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties2>
+                  </Action>
+                  <Action Id="55">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="130">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                </Actions>
+              </Effect>
+            </Effects>
+            <Containers />
+          </Container>
+        </Containers>
+      </Container>
+      <Container Id="2200">
+        <Actions>
+          <Action Id="199">
+            <Unk02>true</Unk02>
+            <Unk03>false</Unk03>
+            <Unk04>0</Unk04>
+            <UnkFieldLists>
+              <UnkFieldList>
+                <Fields>
+                  <Int Value="0" />
+                </Fields>
+              </UnkFieldList>
+            </UnkFieldLists>
+            <Fields1 />
+            <Fields2 />
+            <Properties1 />
+            <Properties2 />
+          </Action>
+        </Actions>
+        <Effects>
+          <Effect Id="1004">
+            <Actions>
+              <Action Id="128">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                  <Int Value="1" />
+                  <Int Value="1" />
+                  <Float Value="-25" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="-0.033333335" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="35">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="300">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="1" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="0.06666667" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="-1" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="9" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="400">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="501">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>1</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="131">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="1" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="1.25" />
+                    </Fields>
+                    <Modifiers>
+                      <PropertyModifier TypeEnumA="61520" TypeEnumB="16">
+                        <Fields>
+                          <Int Value="1874938267" />
+                          <Float Value="0.2" />
+                        </Fields>
+                        <Properties />
+                      </PropertyModifier>
+                    </Modifiers>
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="129">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="1" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="0.6" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="603">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="1" />
+                  <Int Value="0" />
+                  <Float Value="1" />
+                  <Float Value="1" />
+                  <Int Value="0" />
+                  <Int Value="1" />
+                  <Int Value="1" />
+                  <Int Value="1" />
+                  <Int Value="0" />
+                  <Int Value="-1" />
+                  <Int Value="-1" />
+                  <Float Value="-1" />
+                  <Int Value="1" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="1" />
+                  <Int Value="1" />
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2>
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="8" />
+                  <Int Value="0" />
+                  <Int Value="1" />
+                  <Float Value="1" />
+                  <Float Value="0.5" />
+                  <Float Value="0.25" />
+                  <Float Value="0.1" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Float Value="-1" />
+                  <Float Value="-1" />
+                  <Float Value="-1" />
+                  <Float Value="-1" />
+                  <Float Value="-1" />
+                  <Float Value="-1" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Float Value="0.1" />
+                  <Int Value="0" />
+                  <Int Value="1" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Float Value="1" />
+                  <Int Value="0" />
+                  <Int Value="1" />
+                  <Int Value="0" />
+                  <Float Value="0.5" />
+                  <Int Value="-1" />
+                  <Int Value="-2" />
+                  <Int Value="0" />
+                  <Float Value="1" />
+                  <Int Value="1" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                </Fields2>
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="10030" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="4" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Curve2" IsLoop="false">
+                    <Fields>
+                      <Int Value="3" />
+                      <Float Value="0" />
+                      <Float Value="1" />
+                      <Float Value="0" />
+                      <Float Value="0.1" />
+                      <Float Value="0.6" />
+                      <Float Value="0.5" />
+                      <Float Value="1" />
+                      <Float Value="0" />
+                      <Float Value="0.785398" />
+                      <Float Value="0.785398" />
+                      <Float Value="0" />
+                      <Float Value="0.785398" />
+                      <Float Value="0" />
+                      <Float Value="0" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Curve2" IsLoop="false">
+                    <Fields>
+                      <Int Value="3" />
+                      <Float Value="0" />
+                      <Float Value="0.25" />
+                      <Float Value="0" />
+                      <Float Value="0.1" />
+                      <Float Value="0.6" />
+                      <Float Value="0.125" />
+                      <Float Value="0.25" />
+                      <Float Value="0" />
+                      <Float Value="0.785398" />
+                      <Float Value="0.785398" />
+                      <Float Value="0" />
+                      <Float Value="0.785398" />
+                      <Float Value="0" />
+                      <Float Value="0" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Color" InterpolationType="Linear" IsLoop="false">
+                    <Fields>
+                      <Int Value="2" />
+                      <Float Value="1" />
+                      <Float Value="0.5019608" />
+                      <Float Value="0.2509804" />
+                      <Float Value="1" />
+                      <Float Value="1" />
+                      <Float Value="0.5803922" />
+                      <Float Value="0.36862746" />
+                      <Float Value="1" />
+                      <Float Value="0" />
+                      <Float Value="0.6" />
+                      <Float Value="1" />
+                      <Float Value="0.5803922" />
+                      <Float Value="0.36862746" />
+                      <Float Value="1" />
+                      <Float Value="1" />
+                      <Float Value="0.5019608" />
+                      <Float Value="0.2509804" />
+                      <Float Value="1" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="360" />
+                    </Fields>
+                    <Modifiers>
+                      <PropertyModifier TypeEnumA="53376" TypeEnumB="4">
+                        <Fields>
+                          <Int Value="-2068787539" />
+                          <Float Value="-360" />
+                          <Int Value="0" />
+                        </Fields>
+                        <Properties />
+                      </PropertyModifier>
+                    </Modifiers>
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="90" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="-1" />
+                    </Fields>
+                    <Modifiers>
+                      <PropertyModifier TypeEnumA="53376" TypeEnumB="4">
+                        <Fields>
+                          <Int Value="-912882366" />
+                          <Int Value="0" />
+                          <Float Value="2" />
+                        </Fields>
+                        <Properties />
+                      </PropertyModifier>
+                    </Modifiers>
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2>
+                  <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                    <Fields>
+                      <Float Value="3" />
+                    </Fields>
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers>
+                      <PropertyModifier TypeEnumA="57440" TypeEnumB="8">
+                        <Fields>
+                          <Int Value="0" />
+                        </Fields>
+                        <Properties>
+                          <Property PropertyType="Scalar" InterpolationType="Linear" IsLoop="false">
+                            <Fields>
+                              <Int Value="2" />
+                              <Float Value="0" />
+                              <Float Value="1.5" />
+                              <Float Value="0" />
+                              <Float Value="1" />
+                              <Float Value="1.5" />
+                              <Float Value="0" />
+                            </Fields>
+                          </Property>
+                        </Properties>
+                      </PropertyModifier>
+                    </Modifiers>
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                </Properties2>
+              </Action>
+              <Action Id="55">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="130">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1>
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                  <Int Value="0" />
+                </Fields1>
+                <Fields2 />
+                <Properties1>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                  <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                    <Fields />
+                    <Modifiers />
+                  </Property>
+                </Properties1>
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+              <Action Id="0">
+                <Unk02>false</Unk02>
+                <Unk03>true</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists />
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+            </Actions>
+          </Effect>
+        </Effects>
+        <Containers>
+          <Container Id="2200">
+            <Actions>
+              <Action Id="199">
+                <Unk02>true</Unk02>
+                <Unk03>false</Unk03>
+                <Unk04>0</Unk04>
+                <UnkFieldLists>
+                  <UnkFieldList>
+                    <Fields>
+                      <Int Value="0" />
+                    </Fields>
+                  </UnkFieldList>
+                </UnkFieldLists>
+                <Fields1 />
+                <Fields2 />
+                <Properties1 />
+                <Properties2 />
+              </Action>
+            </Actions>
+            <Effects>
+              <Effect Id="1004">
+                <Actions>
+                  <Action Id="128">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Float Value="-25" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-0.033333335" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="35">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="300">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="400">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="501">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>1</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="131">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="15" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="7.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="129">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="-0.033333335" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="603">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Float Value="1" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="-1" />
+                      <Int Value="-1" />
+                      <Float Value="-1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="8" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Float Value="1" />
+                      <Float Value="0.5" />
+                      <Float Value="0.25" />
+                      <Float Value="0.1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Float Value="-1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="0.1" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Int Value="0" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Float Value="0.5" />
+                      <Int Value="-1" />
+                      <Int Value="-2" />
+                      <Int Value="0" />
+                      <Float Value="1" />
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields2>
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="10020" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="4" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="0.025" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="1" />
+                          <Float Value="0.5019608" />
+                          <Float Value="0.2509804" />
+                          <Float Value="1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="Linear" IsLoop="true">
+                        <Fields>
+                          <Int Value="3" />
+                          <Float Value="1" />
+                          <Float Value="0.75" />
+                          <Float Value="0.75" />
+                          <Float Value="0.1" />
+                          <Float Value="1" />
+                          <Float Value="0.75" />
+                          <Float Value="0.75" />
+                          <Float Value="1" />
+                          <Float Value="0" />
+                          <Float Value="0.067" />
+                          <Float Value="0.133" />
+                          <Float Value="1" />
+                          <Float Value="0.75" />
+                          <Float Value="0.75" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Float Value="0.75" />
+                          <Float Value="0.75" />
+                          <Float Value="0.1" />
+                          <Float Value="1" />
+                          <Float Value="0.75" />
+                          <Float Value="0.75" />
+                          <Float Value="1" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                        <Fields>
+                          <Float Value="0.5" />
+                        </Fields>
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties2>
+                  </Action>
+                  <Action Id="55">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="130">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1>
+                      <Int Value="1" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                      <Int Value="0" />
+                    </Fields1>
+                    <Fields2 />
+                    <Properties1>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                      <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                        <Fields />
+                        <Modifiers />
+                      </Property>
+                    </Properties1>
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                  <Action Id="0">
+                    <Unk02>false</Unk02>
+                    <Unk03>true</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists />
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                </Actions>
+              </Effect>
+            </Effects>
+            <Containers>
+              <Container Id="2200">
+                <Actions>
+                  <Action Id="199">
+                    <Unk02>true</Unk02>
+                    <Unk03>false</Unk03>
+                    <Unk04>0</Unk04>
+                    <UnkFieldLists>
+                      <UnkFieldList>
+                        <Fields>
+                          <Int Value="0" />
+                        </Fields>
+                      </UnkFieldList>
+                    </UnkFieldLists>
+                    <Fields1 />
+                    <Fields2 />
+                    <Properties1 />
+                    <Properties2 />
+                  </Action>
+                </Actions>
+                <Effects>
+                  <Effect Id="1004">
+                    <Actions>
+                      <Action Id="128">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1>
+                          <Int Value="0" />
+                          <Int Value="1" />
+                          <Int Value="1" />
+                          <Float Value="-25" />
+                        </Fields1>
+                        <Fields2 />
+                        <Properties1>
+                          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="-0.033333335" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                        </Properties1>
+                        <Properties2 />
+                      </Action>
+                      <Action Id="35">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1>
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                        </Fields1>
+                        <Fields2 />
+                        <Properties1 />
+                        <Properties2 />
+                      </Action>
+                      <Action Id="0">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1 />
+                        <Fields2 />
+                        <Properties1 />
+                        <Properties2 />
+                      </Action>
+                      <Action Id="0">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1 />
+                        <Fields2 />
+                        <Properties1 />
+                        <Properties2 />
+                      </Action>
+                      <Action Id="300">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1>
+                          <Int Value="1" />
+                        </Fields1>
+                        <Fields2 />
+                        <Properties1>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                        </Properties1>
+                        <Properties2 />
+                      </Action>
+                      <Action Id="400">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1>
+                          <Int Value="0" />
+                        </Fields1>
+                        <Fields2 />
+                        <Properties1 />
+                        <Properties2 />
+                      </Action>
+                      <Action Id="501">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>1</Unk04>
+                        <UnkFieldLists />
+                        <Fields1>
+                          <Int Value="0" />
+                        </Fields1>
+                        <Fields2 />
+                        <Properties1>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                        </Properties1>
+                        <Properties2 />
+                      </Action>
+                      <Action Id="131">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1>
+                          <Int Value="0" />
+                        </Fields1>
+                        <Fields2 />
+                        <Properties1>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="15" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="7.5" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                        </Properties1>
+                        <Properties2 />
+                      </Action>
+                      <Action Id="129">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1>
+                          <Int Value="1" />
+                        </Fields1>
+                        <Fields2 />
+                        <Properties1>
+                          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="-0.033333335" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                        </Properties1>
+                        <Properties2 />
+                      </Action>
+                      <Action Id="603">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1>
+                          <Int Value="1" />
+                          <Int Value="0" />
+                          <Float Value="1" />
+                          <Float Value="1" />
+                          <Int Value="0" />
+                          <Int Value="1" />
+                          <Int Value="1" />
+                          <Int Value="1" />
+                          <Int Value="0" />
+                          <Int Value="-1" />
+                          <Int Value="-1" />
+                          <Float Value="-1" />
+                          <Int Value="1" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="1" />
+                          <Int Value="1" />
+                          <Int Value="0" />
+                        </Fields1>
+                        <Fields2>
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="8" />
+                          <Int Value="0" />
+                          <Int Value="1" />
+                          <Float Value="1" />
+                          <Float Value="0.5" />
+                          <Float Value="0.25" />
+                          <Float Value="0.1" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Float Value="-1" />
+                          <Float Value="-1" />
+                          <Float Value="-1" />
+                          <Float Value="-1" />
+                          <Float Value="-1" />
+                          <Float Value="-1" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Float Value="0.1" />
+                          <Int Value="0" />
+                          <Int Value="1" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Float Value="1" />
+                          <Int Value="0" />
+                          <Int Value="1" />
+                          <Int Value="0" />
+                          <Float Value="0.5" />
+                          <Int Value="-1" />
+                          <Int Value="-2" />
+                          <Int Value="0" />
+                          <Float Value="1" />
+                          <Int Value="1" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                        </Fields2>
+                        <Properties1>
+                          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="10020" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="4" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="0.5" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="0.0125" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Color" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="1" />
+                              <Float Value="0.5019608" />
+                              <Float Value="0.2509804" />
+                              <Float Value="1" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Color" InterpolationType="Linear" IsLoop="true">
+                            <Fields>
+                              <Int Value="3" />
+                              <Float Value="1" />
+                              <Float Value="0.75" />
+                              <Float Value="0.75" />
+                              <Float Value="0.1" />
+                              <Float Value="1" />
+                              <Float Value="0.75" />
+                              <Float Value="0.75" />
+                              <Float Value="1" />
+                              <Float Value="0" />
+                              <Float Value="0.067" />
+                              <Float Value="0.133" />
+                              <Float Value="1" />
+                              <Float Value="0.75" />
+                              <Float Value="0.75" />
+                              <Float Value="1" />
+                              <Float Value="1" />
+                              <Float Value="0.75" />
+                              <Float Value="0.75" />
+                              <Float Value="0.1" />
+                              <Float Value="1" />
+                              <Float Value="0.75" />
+                              <Float Value="0.75" />
+                              <Float Value="1" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                        </Properties1>
+                        <Properties2>
+                          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="2.5" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Constant" IsLoop="false">
+                            <Fields>
+                              <Float Value="0.5" />
+                            </Fields>
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Color" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                        </Properties2>
+                      </Action>
+                      <Action Id="55">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1>
+                          <Int Value="0" />
+                          <Int Value="0" />
+                        </Fields1>
+                        <Fields2 />
+                        <Properties1>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="One" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                        </Properties1>
+                        <Properties2 />
+                      </Action>
+                      <Action Id="0">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1 />
+                        <Fields2 />
+                        <Properties1 />
+                        <Properties2 />
+                      </Action>
+                      <Action Id="130">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1>
+                          <Int Value="1" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                          <Int Value="0" />
+                        </Fields1>
+                        <Fields2 />
+                        <Properties1>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                          <Property PropertyType="Scalar" InterpolationType="Zero" IsLoop="false">
+                            <Fields />
+                            <Modifiers />
+                          </Property>
+                        </Properties1>
+                        <Properties2 />
+                      </Action>
+                      <Action Id="0">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1 />
+                        <Fields2 />
+                        <Properties1 />
+                        <Properties2 />
+                      </Action>
+                      <Action Id="0">
+                        <Unk02>false</Unk02>
+                        <Unk03>true</Unk03>
+                        <Unk04>0</Unk04>
+                        <UnkFieldLists />
+                        <Fields1 />
+                        <Fields2 />
+                        <Properties1 />
+                        <Properties2 />
+                      </Action>
+                    </Actions>
+                  </Effect>
+                </Effects>
+                <Containers />
+              </Container>
+            </Containers>
+          </Container>
+        </Containers>
+      </Container>
+    </Containers>
+  </Container>
+  <ReferenceList />
+  <ExternalValueList>
+    <int>0</int>
+  </ExternalValueList>
+  <UnkBloodEnabler />
+</FXR3>

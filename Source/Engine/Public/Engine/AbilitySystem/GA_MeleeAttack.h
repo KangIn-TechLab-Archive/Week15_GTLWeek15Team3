@@ -46,6 +46,8 @@ namespace Engine {
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
         void OnEndAbility(bool Cancelled) override;
         void TickAttackFacing(float DeltaTime);
+        void UpdateKickTrail(const USkeletalMeshComponent& Mesh);
+        void UpdateHiltSparks(const USkeletalMeshComponent& Mesh);
 
     private:
         float GetTargetDistance() const;
@@ -57,6 +59,9 @@ namespace Engine {
         void FinishAttackChain();
         void OnCheckCombo(const FGameplayEventData&);
         void OnAttackEnd(const FGameplayEventData&);
+        void OnBladeTrailHitWindow(const FGameplayEventData& Event);
+        void StopBladeTrail();
+        void StopKickTrail();
         void OnTurnInPlaceEnd(const FGameplayEventData&);
         void OnBackstepEnd(const FGameplayEventData&);
 
@@ -72,6 +77,9 @@ namespace Engine {
         float mPreparedCooldown = 0.0f;
         float mAimElapsed = 0.0f;
         bool mWaitingForAim = false;
+        bool mKickTrailStarted = false;
+        Uint64 mBladeTrailHitWindowId = 0;
+        double mHiltSparkTime = -1.0;
         bool mTriedTurnInPlace = false;
         Int32 mTurnInPlaceIndex = -1;
         Int32 mLastAttackIndex = -1;
