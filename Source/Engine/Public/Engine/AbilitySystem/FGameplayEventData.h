@@ -17,6 +17,7 @@ namespace Engine {
         FVector Direction{};
         FGameplayTag SourceAbilityTag;
         Uint64 HitWindowId = 0;
+        Core::FString HitComponentName;
     };
     using FOnGameplayEvent = CoreUObject::TDelegate<const FGameplayEventData&>;
 

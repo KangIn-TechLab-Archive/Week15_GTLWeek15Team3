@@ -16,6 +16,7 @@ namespace Asset {
 namespace Engine {
 
     class UAbilitySystemComponent;
+    class UPointLightComponent;
     class UBTTask_ActivateAbility;
     class UBTTask_MoveTo;
     class UBTTask_Strafe;
@@ -32,13 +33,23 @@ namespace Engine {
         void BeginPlay() override;
         void Tick(float DeltaTime) override;
         void ConstrainRootMotionTransform(FTransform& Transform) const override;
+        void ApplyRootMotionTransform(const FTransform& Transform) override;
         void OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent& Mesh) override;
         bool BlocksCameraCollision() const override { return false; }
 
+        /** @brief 현재 플레이의 입력 대상에 대한 전투 트리 시작. 이미 시작한 호출은 성공, 아직 대상이 없으면 재시도 가능 */
+        bool StartCombat();
+        void FlashHiltLight(const FVector& Position);
+
     private:
         friend class UAnimNotifyState_LockStumble;
+        friend class UAnimNotifyState_TrackTarget;
         void PlayHitReaction(Engine::UAbilitySystemComponent& AbilitySystem);
         void UpdateFacingTowardsTarget(float DeltaTime, float YawRate);
+
+        // 기존 맵은 BeginPlay에서 자동 시작, 입장 연출이 있는 배치만 외부의 StartCombat 호출까지 대기
+        UPROPERTY(Edit, Serialize, Category = "AI", Name = "StartCombatOnBeginPlay")
+        bool mStartCombatOnBeginPlay = true;
 
         UPROPERTY(Edit, Serialize, Category = "AI", Name = "InitialApproachDistance")
         float mInitialApproachDistance = 0.0f;
@@ -60,10 +71,19 @@ namespace Engine {
 
         float mNextDodgeCheckTime = 0.0f;
         bool mBehaviorPausedForDodge = false;
+        bool mDodgeCompleted = false;
+        bool mSideDodgeAfterStumble = false;
         bool mDeathStarted = false;
+        Int32 mStumbleInterruptedAttacks = 0;
+        bool mBackstepAfterStumble = false;
+        bool mCounterAttackAfterStumble = false;
         bool mHitReactionRequested = false;
+        bool mHitReactionOwnsStunnedTag = false;
         Int32 mStumbleLockCount = 0;
+        Int32 mTrackTargetCount = 0;
         CoreUObject::TObjectRef<Engine::USceneComponent> mWeaponPivot;
+        CoreUObject::TObjectRef<Engine::UPointLightComponent> mHiltLight;
+        float mHiltLightTimeRemaining = 0.0f;
         Index_t mWeaponBoneIndex = InvalidIndex;
 
         std::unique_ptr<Asset::UBehaviorTree> mInitialTree;
@@ -78,6 +98,15 @@ namespace Engine {
 
     UCLASS()
     class UAnimNotifyState_LockStumble : public UAnimNotifyState {
+        GENERATED_BODY()
+
+    public:
+        void NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double Duration) override;
+        void NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name) override;
+    };
+
+    UCLASS()
+    class UAnimNotifyState_TrackTarget : public UAnimNotifyState {
         GENERATED_BODY()
 
     public:

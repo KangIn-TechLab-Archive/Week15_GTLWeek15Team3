@@ -19,6 +19,9 @@
 #include "Engine/AI/UBTTask_Strafe.h"
 #include "Engine/Animation/FAnimNode_StateMachine.h"
 #include "Engine/Animation/UAnimInstance.h"
+#include "Engine/Collision/FHitResult.h"
+#include "Engine/Component/UParticleSystemComponent.h"
+#include "Engine/Component/UPointLightComponent.h"
 #include "Engine/Component/UBehaviorTreeComponent.h"
 #include "Engine/Component/UBlackboardComponent.h"
 #include "Engine/Component/UPathFollowingComponent.h"
@@ -29,12 +32,16 @@
 #include <cmath>
 #include <numbers>
 #include <random>
+#include <utility>
 
 namespace Engine {
 
     DEFINE_LOG_CATEGORY_STATIC(LogEnemyCharacter, Log, All);
 
     namespace {
+        constexpr float HiltLightDuration = 0.10f;
+        constexpr float HiltLightIntensity = 1.25f;
+
         bool IsCombatAbilityActive(const Engine::UAbilitySystemComponent& AbilitySystem) {
             return AbilitySystem.IsAbilityActive(TAG_Character_Ability_Attack) || AbilitySystem.IsAbilityActive(TAG_Character_Ability_Approach) || AbilitySystem.IsAbilityActive(TAG_Character_Ability_Dodge);
         }
@@ -55,13 +62,58 @@ namespace Engine {
         Engine::ACharacter::BeginPlay();
         mNextDodgeCheckTime = 0.0f;
         mBehaviorPausedForDodge = false;
+        mDodgeCompleted = false;
+        mSideDodgeAfterStumble = false;
         mDeathStarted = false;
+        mStumbleInterruptedAttacks = 0;
+        mBackstepAfterStumble = false;
+        mCounterAttackAfterStumble = false;
         mHitReactionRequested = false;
+        mHitReactionOwnsStunnedTag = false;
+        mInitialTree.reset();
         mWeaponPivot.Reset();
+        mHiltLight.Reset();
+        mHiltLightTimeRemaining = 0.0f;
         mWeaponBoneIndex = InvalidIndex;
 
         if (Engine::USkeletalMeshComponent* Mesh = GetMesh()) {
             Mesh->GetPrimaryComponentTick().AddPrerequisite(GetPrimaryActorTick());
+            if (GetName() == "Malenia") {
+                const auto InitializeTrail = [this, Mesh](const char* Name, const char* TemplatePath) {
+                    for (const std::unique_ptr<Engine::UActorComponent>& Component : GetComponents()) {
+                        if (Component->GetName() != Name) {
+                            continue;
+                        }
+                        if (Engine::UParticleSystemComponent* Trail = CoreUObject::Cast<Engine::UParticleSystemComponent>(Component.get())) {
+                            Trail->SetAutoActivate(false);
+                            Trail->DeactivateSystem();
+                            Trail->GetPrimaryComponentTick().AddPrerequisite(Mesh->GetPrimaryComponentTick());
+                            return;
+                        }
+                    }
+
+                    std::unique_ptr<Engine::UParticleSystemComponent> Trail = CoreUObject::NewObject<Engine::UParticleSystemComponent>();
+                    Trail->SetName(Name);
+                    Trail->SetAutoActivate(false);
+                    Trail->SetTemplatePath(TemplatePath);
+                    Trail->GetPrimaryComponentTick().AddPrerequisite(Mesh->GetPrimaryComponentTick());
+                    AddComponent(std::move(Trail));
+                };
+                InitializeTrail("BladeTrail", "Particles/P_BladeTrail.masset");
+                InitializeTrail("KickTrail", "Particles/P_KickTrail.masset");
+                InitializeTrail("HiltSparks", "Particles/P_HiltSparks.masset");
+
+                std::unique_ptr<Engine::UPointLightComponent> HiltLight = CoreUObject::NewObject<Engine::UPointLightComponent>();
+                HiltLight->SetName("HiltLight");
+                HiltLight->SetLightColor(FVector4{1.0f, 0.23f, 0.035f, 1.0f});
+                HiltLight->SetAttenuationRadius(Core::FLength::FromBase(1.25f));
+                HiltLight->SetCastShadows(false);
+                HiltLight->SetIntensity(0.0f);
+                Engine::UPointLightComponent* Light = HiltLight.get();
+                if (AddComponent(std::move(HiltLight))) {
+                    mHiltLight = CoreUObject::MakeObjectRef(Light);
+                }
+            }
             for (const std::unique_ptr<Engine::UActorComponent>& Component : GetComponents()) {
                 if (Component->GetName() == "WeaponPivot") {
                     mWeaponPivot = CoreUObject::MakeObjectRef(CoreUObject::Cast<Engine::USceneComponent>(Component.get()));
@@ -74,10 +126,20 @@ namespace Engine {
         }
 
         if (Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>()) {
-            AbilitySystem->GiveAbility(Engine::GA_MeleeAttack::StaticClass());
-            AbilitySystem->GiveAbility(Engine::GA_WaterfowlDance::StaticClass());
+            const Engine::FGameplayAbilitySpecHandle MeleeHandle = AbilitySystem->GiveAbility(Engine::GA_MeleeAttack::StaticClass());
+            const Engine::FGameplayAbilitySpecHandle WaterfowlHandle = AbilitySystem->GiveAbility(Engine::GA_WaterfowlDance::StaticClass());
+            AbilitySystem->mOnAbilityEnded.Add([this, MeleeHandle, WaterfowlHandle](Engine::FGameplayAbilitySpecHandle Handle, bool Cancelled) {
+                if (!Cancelled && (Handle == MeleeHandle || Handle == WaterfowlHandle)) {
+                    mStumbleInterruptedAttacks = 0;
+                }
+            });
             AbilitySystem->GiveAbility(Engine::GA_Approach::StaticClass());
             const Engine::FGameplayAbilitySpecHandle DodgeHandle = AbilitySystem->GiveAbility(Engine::GA_Dodge::StaticClass());
+            AbilitySystem->mOnAbilityEnded.Add([this, DodgeHandle](Engine::FGameplayAbilitySpecHandle Handle, bool Cancelled) {
+                if (Handle == DodgeHandle) {
+                    mDodgeCompleted = !Cancelled;
+                }
+            });
             const Engine::UCharacterBaseAttributeSet* Attributes = AbilitySystem->InitAttributeSet<Engine::UCharacterBaseAttributeSet>();
             if (Attributes != nullptr && Attributes->GetMaxHealth() <= 0.0f) {
                 Engine::FGameplayEffectSpec InitialHealth = AbilitySystem->MakeOutgoingSpec(Engine::GE_CharacterBase_Init::StaticClass());
@@ -86,6 +148,9 @@ namespace Engine {
             }
 
             if (Attributes != nullptr) {
+                if (GetName() == "Malenia") {
+                    AbilitySystem->SetNumericAttributeBase(Engine::UCharacterBaseAttributeSet::GetPowerAttribute(), 40.0f);
+                }
                 AbilitySystem->GetGameplayAttributeValueChangeDelegate(Engine::UCharacterBaseAttributeSet::GetHealthAttribute()).Add(
                     [this, AbilitySystem, DodgeHandle](const Engine::FGameplayAttribute&, float Previous, float Current) {
                         if (Current >= Previous) {
@@ -101,19 +166,30 @@ namespace Engine {
             }
         }
 
-        if (mInitialApproachDistance <= 0.0f) {
-            return;
+        // 체력과 피격 처리는 입장 즉시 준비하고, 자동 시작을 끈 배치는 전투 명령까지 대기
+        if (mStartCombatOnBeginPlay) {
+            StartCombat();
+        }
+    }
+
+    bool AEnemyCharacter::StartCombat() {
+        if (!HasBegunPlay() || mDeathStarted || mInitialApproachDistance <= 0.0f) {
+            return false;
+        }
+        // 회피 도중에는 트리가 잠시 정지하므로 IsRunning 대신 최초로 시작한 트리의 소유권으로 중복 호출 판정
+        if (mInitialTree != nullptr) {
+            return true;
         }
 
         Engine::UWorld* World = GetWorld();
         const Engine::ACharacter* Target = CoreUObject::Cast<Engine::ACharacter>(World->GetInputTarget());
         if (Target == nullptr || Target == this) {
-            return;
+            return false;
         }
 
         Engine::UBehaviorTreeComponent* BehaviorTree = GetComponentByClass<Engine::UBehaviorTreeComponent>();
         if (BehaviorTree == nullptr) {
-            return;
+            return false;
         }
 
         Engine::UNavigationSystem* Navigation = World->GetSubsystem<Engine::UNavigationSystem>();
@@ -122,12 +198,14 @@ namespace Engine {
             MACAW_LOG(LogEnemyCharacter, Warning, "Cannot prepare startup movement: {}", Error);
         }
 
-        mInitialTree = CoreUObject::NewObject<Asset::UBehaviorTree>();
+        auto Tree = CoreUObject::NewObject<Asset::UBehaviorTree>();
         mCombatSelector = CoreUObject::NewObject<Asset::UBTComposite_Selector>();
-        mInitialTree->SetRootNode(mCombatSelector.get());
-        mWaterfowlDance = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
-        mWaterfowlDance->SetAbilityTag(TAG_Character_Ability_Attack_WaterfowlDance);
-        mCombatSelector->AddChild(*mWaterfowlDance);
+        Tree->SetRootNode(mCombatSelector.get());
+        if (GetName() != "Malenia") {
+            mWaterfowlDance = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
+            mWaterfowlDance->SetAbilityTag(TAG_Character_Ability_Attack_WaterfowlDance);
+            mCombatSelector->AddChild(*mWaterfowlDance);
+        }
         mApproach = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
         mApproach->SetAbilityTag(TAG_Character_Ability_Approach);
         mCombatSelector->AddChild(*mApproach);
@@ -157,11 +235,34 @@ namespace Engine {
         mInitialAttack->SetAbilityTag(TAG_Character_Ability_Attack_Melee);
         mInitialSequence->AddChild(*mInitialAttack);
 
-        BehaviorTree->StartTree(*mInitialTree, Engine::EBTExecutionMode::Looped);
+        // 트리를 실제로 기동한 뒤에만 시작 완료로 기록. 실패 시 다음 호출에서 기동 재시도
+        if (!BehaviorTree->StartTree(*Tree, Engine::EBTExecutionMode::Looped)) {
+            return false;
+        }
+        mInitialTree = std::move(Tree);
+        return true;
+    }
+
+    void AEnemyCharacter::FlashHiltLight(const FVector& Position) {
+        if (Engine::UPointLightComponent* Light = mHiltLight.Get()) {
+            FTransform Transform = Light->GetTransform();
+            Transform.mLocation = Position;
+            Light->SetTransform(Transform);
+            mHiltLightTimeRemaining = HiltLightDuration;
+            Light->SetIntensity(HiltLightIntensity);
+        }
     }
 
     void AEnemyCharacter::Tick(float DeltaTime) {
         Engine::ACharacter::Tick(DeltaTime);
+        if (mHiltLightTimeRemaining > 0.0f) {
+            mHiltLightTimeRemaining = std::max(0.0f, mHiltLightTimeRemaining - DeltaTime);
+            if (Engine::UPointLightComponent* Light = mHiltLight.Get()) {
+                const float Fade = mHiltLightTimeRemaining / HiltLightDuration;
+                Light->SetIntensity(HiltLightIntensity * Fade * Fade);
+            }
+        }
+
         if (mDeathStarted || !HasBegunPlay()) {
             return;
         }
@@ -194,10 +295,17 @@ namespace Engine {
             return;
         }
 
-        constexpr float WaterfowlDanceYawRate = 300.0f;
+        constexpr float ApproachYawRate = 300.0f;
+        constexpr float TargetTrackingYawRate = 300.0f;
         constexpr float DodgeYawRate = 150.0f;
-        if (AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_WaterfowlDance) || AbilitySystem->IsAbilityActive(TAG_Character_Ability_Approach)) {
-            UpdateFacingTowardsTarget(DeltaTime, WaterfowlDanceYawRate);
+        if (AbilitySystem->IsAbilityActive(TAG_Character_Ability_Approach)) {
+            UpdateFacingTowardsTarget(DeltaTime, ApproachYawRate);
+            return;
+        }
+        if (AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_WaterfowlDance)) {
+            if (mTrackTargetCount > 0) {
+                UpdateFacingTowardsTarget(DeltaTime, TargetTrackingYawRate);
+            }
             return;
         }
         if (AbilitySystem->IsAbilityActive(TAG_Character_Ability_Dodge)) {
@@ -207,11 +315,24 @@ namespace Engine {
         if (AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_Melee)) {
             const Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee);
             if (Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr) {
+                const Engine::USkeletalMeshComponent* Mesh = GetMesh();
+                const Engine::UAnimInstance* AnimInstance = Mesh != nullptr ? Mesh->GetAnimInstance() : nullptr;
+                if (mTrackTargetCount > 0 && AnimInstance != nullptr && AnimInstance->GetBoolVariable("Attacking")) {
+                    UpdateFacingTowardsTarget(DeltaTime, TargetTrackingYawRate);
+                }
                 Attack->TickAttackFacing(DeltaTime);
             }
             return;
         }
         if (mBehaviorPausedForDodge) {
+            if (mDodgeCompleted && !mHitReactionOwnsStunnedTag) {
+                mDodgeCompleted = false;
+                Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee);
+                Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr;
+                if (Attack != nullptr && Attack->TryActivateCounterAttack()) {
+                    return;
+                }
+            }
             mBehaviorPausedForDodge = false;
             if (!AbilitySystem->HasMatchingGameplayTag(TAG_State_Dead) && !AbilitySystem->HasMatchingGameplayTag(TAG_Character_State_Dead)) {
                 BehaviorTree->StartLogic();
@@ -234,6 +355,7 @@ namespace Engine {
             ConsumeMovementInputVector();
             GetCharacterMovement()->StopMovementImmediately();
             mBehaviorPausedForDodge = true;
+            mDodgeCompleted = false;
             UpdateFacingTowardsTarget(DeltaTime, DodgeYawRate);
         }
     }
@@ -252,8 +374,22 @@ namespace Engine {
         }
     }
 
+    void UAnimNotifyState_TrackTarget::NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString&, double) {
+        Engine::AEnemyCharacter* Enemy = CoreUObject::Cast<Engine::AEnemyCharacter>(Mesh.GetOwner());
+        if (Enemy != nullptr && Enemy->GetMesh() == &Mesh) {
+            ++Enemy->mTrackTargetCount;
+        }
+    }
+
+    void UAnimNotifyState_TrackTarget::NotifyEnd(Engine::USkeletalMeshComponent& Mesh, const Core::FString&) {
+        Engine::AEnemyCharacter* Enemy = CoreUObject::Cast<Engine::AEnemyCharacter>(Mesh.GetOwner());
+        if (Enemy != nullptr && Enemy->GetMesh() == &Mesh && Enemy->mTrackTargetCount > 0) {
+            --Enemy->mTrackTargetCount;
+        }
+    }
+
     void AEnemyCharacter::PlayHitReaction(Engine::UAbilitySystemComponent& AbilitySystem) {
-        if (mStumbleLockCount > 0) {
+        if (mStumbleLockCount > 0 || mHitReactionOwnsStunnedTag) {
             return;
         }
 
@@ -272,7 +408,17 @@ namespace Engine {
         // HitReactionDirection in AG_Malenia: 0 = none, 1 = left, 2 = right, 3 = back, 4 = forward.
         const Int32 Direction = std::abs(Right) > std::abs(Forward) ? (Right < 0.0f ? 1 : 2) : (Forward > 0.0f ? 4 : 3);
         mHitReactionRequested = Mesh->SetAnimGraphInt("HitReactionDirection", Direction);
-        if (mHitReactionRequested && IsCombatAbilityActive(AbilitySystem)) {
+        if (!mHitReactionRequested) {
+            return;
+        }
+
+        if (AbilitySystem.IsAbilityActive(TAG_Character_Ability_Attack)) {
+            ++mStumbleInterruptedAttacks;
+        }
+
+        mHitReactionOwnsStunnedTag = true;
+        AbilitySystem.AddLooseGameplayTag(TAG_Character_State_Stunned);
+        if (IsCombatAbilityActive(AbilitySystem)) {
             FGameplayTagContainer CombatTags;
             CombatTags.AddTag(TAG_Character_Ability_Attack);
             CombatTags.AddTag(TAG_Character_Ability_Approach);
@@ -282,18 +428,89 @@ namespace Engine {
     }
 
     void AEnemyCharacter::OnSkeletalPoseUpdated(const Engine::USkeletalMeshComponent& Mesh) {
-        if (mHitReactionRequested && &Mesh == GetMesh()) {
+        if (&Mesh == GetMesh() && GetName() == "Malenia") {
+            Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
+            const Engine::FGameplayAbilitySpec* Spec = AbilitySystem != nullptr ? AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee) : nullptr;
+            Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr;
+            if (Attack != nullptr && Attack->IsActive()) {
+                Attack->UpdateKickTrail(Mesh);
+                Attack->UpdateHiltSparks(Mesh);
+            }
+        }
+
+        if (mHitReactionOwnsStunnedTag && &Mesh == GetMesh()) {
             const Engine::UAnimInstance* Instance = Mesh.GetAnimInstance();
             const Engine::FAnimNode_StateMachine* StateMachine = Instance != nullptr ? dynamic_cast<const Engine::FAnimNode_StateMachine*>(Instance->GetRootNode()) : nullptr;
-            const Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
+            Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
 
             // AG_Malenia assigns state IDs 30 through 33 to the four stumble clips.
             const Int32 Current = StateMachine != nullptr ? StateMachine->GetCurrentState() : -1;
             const Int32 Target = StateMachine != nullptr ? StateMachine->GetTargetState() : -1;
             const bool StumbleStarted = (Current >= 30 && Current <= 33) || (Target >= 30 && Target <= 33);
-            if (StumbleStarted || mDeathStarted || StateMachine == nullptr || (AbilitySystem != nullptr && IsCombatAbilityActive(*AbilitySystem))) {
+            if (mHitReactionRequested && (StumbleStarted || mDeathStarted || StateMachine == nullptr)) {
                 GetMesh()->SetAnimGraphInt("HitReactionDirection", 0);
                 mHitReactionRequested = false;
+                if (StumbleStarted && !mDeathStarted) {
+                    static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
+                    constexpr double CounterAttackChance = 0.40;
+                    std::bernoulli_distribution TryCounterAttack{CounterAttackChance};
+                    mCounterAttackAfterStumble = TryCounterAttack(Random);
+                    constexpr Int32 InterruptsBeforeRetreat = 2;
+                    if (!mCounterAttackAfterStumble && mStumbleInterruptedAttacks >= InterruptsBeforeRetreat) {
+                        std::bernoulli_distribution PreferSideDodge{0.75};
+                        mSideDodgeAfterStumble = PreferSideDodge(Random);
+                        mBackstepAfterStumble = !mSideDodgeAfterStumble && GetMesh()->SetAnimGraphBool("Backstepping", true);
+                        mStumbleInterruptedAttacks = 0;
+                    }
+                }
+            }
+
+            // State 12 is AG_Malenia's existing Backstep.
+            const bool Backstepping = mBackstepAfterStumble && (Current == 12 || Target == 12);
+            if (!mHitReactionRequested && !StumbleStarted && !Backstepping) {
+                const bool FinishedBackstep = mBackstepAfterStumble;
+                if (mBackstepAfterStumble) {
+                    GetMesh()->SetAnimGraphBool("Backstepping", false);
+                    mBackstepAfterStumble = false;
+                }
+                mHitReactionOwnsStunnedTag = false;
+                AbilitySystem->RemoveLooseGameplayTag(TAG_Character_State_Stunned);
+                if (mSideDodgeAfterStumble && !mDeathStarted && StateMachine != nullptr) {
+                    Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Dodge);
+                    Engine::GA_Dodge* Dodge = Spec != nullptr ? CoreUObject::Cast<Engine::GA_Dodge>(Spec->Instance.get()) : nullptr;
+                    if (Dodge != nullptr && Dodge->TryActivateForCombo(true)) {
+                        if (Engine::UBehaviorTreeComponent* BehaviorTree = GetComponentByClass<Engine::UBehaviorTreeComponent>()) {
+                            BehaviorTree->StopLogic();
+                        }
+                        ConsumeMovementInputVector();
+                        GetCharacterMovement()->StopMovementImmediately();
+                        mBehaviorPausedForDodge = true;
+                        mDodgeCompleted = false;
+                    } else if (GetMesh()->SetAnimGraphBool("Backstepping", true)) {
+                        mBackstepAfterStumble = true;
+                        mHitReactionOwnsStunnedTag = true;
+                        AbilitySystem->AddLooseGameplayTag(TAG_Character_State_Stunned);
+                    }
+                }
+                mSideDodgeAfterStumble = false;
+
+                bool PlayerClosingIn = false;
+                if (FinishedBackstep && !mDeathStarted) {
+                    const Engine::ACharacter* Player = CoreUObject::Cast<Engine::ACharacter>(GetWorld()->GetInputTarget());
+                    if (Player != nullptr && Player->GetCharacterMovement() != nullptr) {
+                        const FVector Offset = GetActorLocation() - Player->GetActorLocation();
+                        const FVector Direction = FVector{Offset.x, Offset.y, 0.0f}.Normalized();
+                        PlayerClosingIn = Player->GetCharacterMovement()->GetVelocity().Dot(Direction) >= 1.0f;
+                    }
+                }
+                if ((mCounterAttackAfterStumble || PlayerClosingIn) && !mDeathStarted && StateMachine != nullptr) {
+                    Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee);
+                    Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr;
+                    if (Attack != nullptr) {
+                        Attack->TryActivateCounterAttack(PlayerClosingIn);
+                    }
+                }
+                mCounterAttackAfterStumble = false;
             }
         }
 
@@ -353,6 +570,23 @@ namespace Engine {
         const float Advance = Move.Dot(Direction);
         const float AllowedAdvance = std::max(Distance - StopDistance, 0.0f);
         Transform.mLocation -= Direction * std::max(Advance - AllowedAdvance, 0.0f);
+    }
+
+    void AEnemyCharacter::ApplyRootMotionTransform(const FTransform& Transform) {
+        Engine::UCharacterMovementComponent* Movement = GetCharacterMovement();
+        if (Movement == nullptr || Movement->GetUpdatedComponent() != GetRootComponent()) {
+            AActor::ApplyRootMotionTransform(Transform);
+            return;
+        }
+
+        // 공격의 목표 거리 보정이 끝난 실제 변위로 루트 캡슐 전체를 스윕. 후방 회피와 큰 프레임 변위에도 같은 벽 판정 적용
+        const FVector Delta = Transform.mLocation - GetActorLocation();
+        Engine::FHitResult Hit{};
+        Movement->SafeMoveUpdatedComponent(Delta, Transform.mRotation, true, Hit);
+        if (Hit.mBlockingHit) {
+            // 비스듬히 닿은 뒤 남은 이동은 벽을 따라 다시 스윕. 이음새 반대편으로 좌표를 덮어쓰는 이동 방지
+            Movement->SlideAlongSurface(Delta, Hit);
+        }
     }
 
     void AEnemyCharacter::UpdateFacingTowardsTarget(float DeltaTime, float YawRate) {

@@ -2,8 +2,11 @@
 
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/ACharacter.h"
+#include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/UWorld.h"
 #include "Engine/Component/UBlackboardComponent.h"
+#include "Engine/Component/USkeletalMeshComponent.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,33 +18,18 @@ namespace Engine {
     namespace {
 
         constexpr float CloseAttackDistance = 1.8f;
-        constexpr float SideInputChangeRate = 2.5f;
-        constexpr float MaxRetreatInput = 0.08f;
+        constexpr float StrafeDuration = 50.0f / 30.0f;
+        constexpr float ForwardStepDuration = 52.0f / 30.0f;
+        constexpr float ForwardStepDistance = 1.79f;
         constexpr float RadiansToDegrees = 180.0f / std::numbers::pi_v<float>;
 
         struct FStrafeTaskMemory {
-            float Distance = 0.0f;
-            float MovingSeconds = 0.0f;
+            float MoveEndTime = 0.0f;
             bool OrientToMovement = false;
-            float CurrentSideInput = 0.0f;
-            float DesiredSideInput = 0.0f;
-            float NextDirectionTime = 0.0f;
-            float ApproachTime = 0.0f;
+            bool StartedStrafe = false;
+            bool StartedForwardStep = false;
+            bool Approaching = false;
         };
-
-        std::mt19937& GetStrafeRandom() {
-            static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
-            return Random;
-        }
-
-        void ChooseStrafeDirection(FStrafeTaskMemory& State) {
-            std::mt19937& Random = GetStrafeRandom();
-            std::uniform_real_distribution<float> Duration{0.55f, 1.45f};
-            std::uniform_real_distribution<float> Strength{0.35f, 0.65f};
-            std::bernoulli_distribution MoveRight{0.5};
-            State.DesiredSideInput = Strength(Random) * (MoveRight(Random) ? 1.0f : -1.0f);
-            State.NextDirectionTime = State.MovingSeconds + Duration(Random);
-        }
 
         FVector GetHorizontalOffset(const Engine::ACharacter& Character, const Engine::AActor& Target) {
             const FVector Offset = Target.GetActorLocation() - Character.GetActorLocation();
@@ -71,17 +59,14 @@ namespace Engine {
         }
 
         const float Distance = GetHorizontalOffset(*Character, *Target).Length();
-        if (Distance <= CloseAttackDistance) {
+        if (Distance <= CloseAttackDistance || Distance > 9.5f || Character->GetMesh() == nullptr) {
             Context.Blackboard->SetValueAsVector(Core::FName("TargetLocation"), GetFeetLocation(*Target));
             return Asset::EBTNodeResult::Succeeded;
         }
 
         Engine::UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
-        std::uniform_real_distribution<float> ApproachDelay{0.55f, 1.5f};
         std::shared_ptr<FStrafeTaskMemory> State = std::make_shared<FStrafeTaskMemory>();
-        State->Distance = Distance;
         State->OrientToMovement = Movement->ShouldOrientRotationToMovement();
-        State->ApproachTime = ApproachDelay(GetStrafeRandom());
         Context.TaskMemory = State;
         Movement->SetOrientRotationToMovement(false);
         return Asset::EBTNodeResult::InProgress;
@@ -96,42 +81,71 @@ namespace Engine {
             return Asset::EBTNodeResult::Failed;
         }
 
+        Engine::UAbilitySystemComponent* AbilitySystem = Engine::UAbilitySystemComponent::Find(Character);
+        if (State->Approaching && AbilitySystem != nullptr && AbilitySystem->IsAbilityActive(TAG_Character_Ability_Approach)) {
+            return Asset::EBTNodeResult::InProgress;
+        }
+
+        if (AbilitySystem != nullptr && (AbilitySystem->HasMatchingGameplayTag(TAG_Character_State_Attacking)
+            || AbilitySystem->HasMatchingGameplayTag(TAG_Character_State_Stunned)
+            || AbilitySystem->IsAbilityActive(TAG_Character_Ability_Approach)
+            || AbilitySystem->IsAbilityActive(TAG_Character_Ability_Dodge))) {
+            Character->GetMesh()->SetAnimGraphInt("CombatMoveIndex", 0);
+            State->MoveEndTime = 0.0f;
+            Character->ConsumeMovementInputVector();
+            return Asset::EBTNodeResult::InProgress;
+        }
+
         const FVector Offset = GetHorizontalOffset(*Character, *Target);
         const float Distance = Offset.Length();
-        if (ElapsedSeconds >= State->ApproachTime || Distance <= CloseAttackDistance) {
-            Context.Blackboard->SetValueAsVector(Core::FName("TargetLocation"), GetFeetLocation(*Target));
-
-            Character->GetCharacterMovement()->SetOrientRotationToMovement(State->OrientToMovement);
-            return Asset::EBTNodeResult::Succeeded;
+        Engine::USkeletalMeshComponent* Mesh = Character->GetMesh();
+        if (ElapsedSeconds < State->MoveEndTime) {
+            return Asset::EBTNodeResult::InProgress;
         }
 
-        const FVector Forward = Offset / Distance;
-        FTransform Transform = Character->GetActorTransform();
-        const FRotator Facing = FRotator{Transform.mRotation};
-        const float TargetYaw = std::atan2(Forward.y, Forward.x) * RadiansToDegrees;
-        const float YawError = std::remainder(TargetYaw - Facing.yaw, 360.0f);
-        const float MaxTurn = std::max(0.0f, Character->GetCharacterMovement()->GetRotationRateYaw() * DeltaTime);
-        if (std::abs(YawError) > 0.01f) {
-            Transform.mRotation = FQuat{FRotator{0.0f, Facing.yaw + std::clamp(YawError, -MaxTurn, MaxTurn), 0.0f}};
-            Character->SetActorTransform(Transform);
-        }
-
-        const float FacingScale = std::clamp((40.0f - std::abs(YawError)) / 25.0f, 0.0f, 1.0f);
-        if (FacingScale > 0.0f) {
-            if (State->MovingSeconds >= State->NextDirectionTime) {
-                ChooseStrafeDirection(*State);
+        if (!State->Approaching && Distance > CloseAttackDistance && Distance <= 9.5f && !State->StartedForwardStep) {
+            const float TargetYaw = std::atan2(Offset.y, Offset.x) * RadiansToDegrees;
+            FTransform Transform = Character->GetActorTransform();
+            const FRotator Facing = FRotator{Transform.mRotation};
+            const float YawError = std::remainder(TargetYaw - Facing.yaw, 360.0f);
+            if (std::abs(YawError) > 15.0f) {
+                Mesh->SetAnimGraphInt("CombatMoveIndex", 0);
+                const float MaxTurn = std::max(0.0f, Character->GetCharacterMovement()->GetRotationRateYaw() * DeltaTime);
+                Transform.mRotation = FQuat{FRotator{0.0f, Facing.yaw + std::clamp(YawError, -MaxTurn, MaxTurn), 0.0f}};
+                Character->SetActorTransform(Transform);
+                return Asset::EBTNodeResult::InProgress;
             }
-
-            const FVector Right = FVector{-Forward.y, Forward.x, 0.0f};
-            const float DistanceInput = std::clamp(Distance - State->Distance, -MaxRetreatInput, 0.3f);
-            const float MaxInputChange = SideInputChangeRate * DeltaTime;
-            const float InputDelta = State->DesiredSideInput - State->CurrentSideInput;
-            State->CurrentSideInput += std::clamp(InputDelta, -MaxInputChange, MaxInputChange);
-            Character->AddMovementInput((Right * State->CurrentSideInput + Forward * DistanceInput) * FacingScale);
-            State->MovingSeconds += DeltaTime;
         }
 
-        return Asset::EBTNodeResult::InProgress;
+        if (!State->StartedStrafe && Distance > CloseAttackDistance && Distance <= 9.5f) {
+            static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
+            std::bernoulli_distribution MoveRight{0.5};
+            State->StartedStrafe = true;
+            Character->ConsumeMovementInputVector();
+            Character->GetCharacterMovement()->StopMovementImmediately();
+            if (Mesh->SetAnimGraphInt("CombatMoveIndex", MoveRight(Random) ? 2 : 1)) {
+                State->MoveEndTime = ElapsedSeconds + StrafeDuration;
+                return Asset::EBTNodeResult::InProgress;
+            }
+        }
+
+        if (!State->Approaching && !State->StartedForwardStep && Distance >= CloseAttackDistance + ForwardStepDistance && Distance <= 4.5f
+            && Mesh->SetAnimGraphInt("CombatMoveIndex", 3)) {
+            State->StartedForwardStep = true;
+            State->MoveEndTime = ElapsedSeconds + ForwardStepDuration;
+            return Asset::EBTNodeResult::InProgress;
+        }
+
+        Mesh->SetAnimGraphInt("CombatMoveIndex", 0);
+        Context.Blackboard->SetValueAsVector(Core::FName("TargetLocation"), GetFeetLocation(*Target));
+        Character->GetCharacterMovement()->SetOrientRotationToMovement(State->OrientToMovement);
+        if (!State->Approaching && !State->StartedForwardStep && Distance > CloseAttackDistance && AbilitySystem != nullptr
+            && AbilitySystem->TryActivateAbilityByTag(TAG_Character_Ability_Approach) == Engine::EAbilityActivationResult::Success
+            && AbilitySystem->IsAbilityActive(TAG_Character_Ability_Approach)) {
+            State->Approaching = true;
+            return Asset::EBTNodeResult::InProgress;
+        }
+        return Asset::EBTNodeResult::Succeeded;
     }
 
     void UBTTask_Strafe::AbortTask(const Asset::FBTTaskContext& Context) const {
@@ -139,7 +153,18 @@ namespace Engine {
         Engine::ACharacter* Character = CoreUObject::Cast<Engine::ACharacter>(Context.Owner);
         Engine::UCharacterMovementComponent* Movement = Character != nullptr ? Character->GetCharacterMovement() : nullptr;
         if (State && Movement != nullptr) {
+            if (State->Approaching) {
+                Engine::UAbilitySystemComponent* AbilitySystem = Engine::UAbilitySystemComponent::Find(Character);
+                Engine::FGameplayAbilitySpec* Spec = AbilitySystem != nullptr ? AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Approach) : nullptr;
+                if (Spec != nullptr && Spec->Instance->IsActive()) {
+                    Spec->Instance->CancelAbility();
+                }
+            }
+            if (Engine::USkeletalMeshComponent* Mesh = Character->GetMesh()) {
+                Mesh->SetAnimGraphInt("CombatMoveIndex", 0);
+            }
             Movement->SetOrientRotationToMovement(State->OrientToMovement);
+            Character->ConsumeMovementInputVector();
             Movement->StopMovementImmediately();
         }
     }

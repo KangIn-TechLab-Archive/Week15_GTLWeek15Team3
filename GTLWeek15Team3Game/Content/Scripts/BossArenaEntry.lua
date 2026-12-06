@@ -1,10 +1,42 @@
 local SnapshotKey = "Ossuary.PlayerHandoff"
 local HunterKey = "Ossuary.HunterHandoff"
 local PhaseKey = "Ossuary.BossPhase"
-local Scale, Combat, Ready, Started, PreviousX
+local Scale, Combat, Ready, Started, PreviousX, CrossedEntry
+local BossMusic = "Audio/BossTheme.mp3"
+local MusicAttempted, MusicPlaying
+
+local function StopBossMusic()
+    if MusicPlaying then
+        Audio.StopMusic()
+        MusicPlaying = false
+    end
+end
+
+local function UpdateBossMusic()
+    local Phase = World.GetProjectPhase and World.GetProjectPhase()
+    if Phase == "Defeated" then
+        -- Keep playing until the engine opens the loading screen.
+        return
+    end
+    if Phase ~= "Combat" then
+        StopBossMusic()
+        return
+    end
+    if MusicAttempted then
+        return
+    end
+
+    MusicAttempted = true
+    local Ok, Playing = pcall(Audio.PlayMusic, BossMusic, 0.8, true)
+    MusicPlaying = Ok and Playing == true
+    if not MusicPlaying then
+        print("[BossArena] Failed to play " .. BossMusic .. (Ok and "" or ": " .. tostring(Playing)))
+    end
+end
 
 function BeginPlay()
-    Ready, Started, PreviousX = false, false, nil
+    MusicAttempted, MusicPlaying = false, false
+    Ready, Started, PreviousX, CrossedEntry = false, false, nil, false
     Scale, Combat = nil, nil
     World.SetSessionValue(PhaseKey, "Entering")
     -- 목적지 시작 도중에도 로딩이 실패할 수 있어 BeginPlay에서는 세션을 읽고 해당 월드가 적용할 값만 분리
@@ -19,6 +51,7 @@ function BeginPlay()
 end
 
 function Tick()
+    UpdateBossMusic()
     if Started then
         return
     end
@@ -26,6 +59,12 @@ function Tick()
     if not Pawn then
         return
     end
+    -- 전투 상태 복원이 지연돼도 입구에서 중앙으로 넘어간 첫 이동을 기억하고, 이번 입장에서만 사용
+    local X = Pawn:GetActorLocation().x
+    if PreviousX and PreviousX < -2 and X >= -2 then
+        CrossedEntry = true
+    end
+    PreviousX = X
     if not Ready then
         if Scale then
             local Pose = Pawn:GetActorTransform()
@@ -58,10 +97,19 @@ function Tick()
         World.SetSessionValue(SnapshotKey, "")
         World.SetSessionValue("Ossuary.PortalKills", "")
     end
-    local X = Pawn:GetActorLocation().x
-    if PreviousX and PreviousX < -2 and X >= -2 then
-        -- 입구에서 중앙 방향으로 경계를 넘을 때 B에게 첫 패턴 시작 신호 전달
-        Started = World.SetSessionValue(PhaseKey, "Started")
+    if CrossedEntry then
+        if World.GetProjectPhase and World.GetProjectPhase() then
+            Started = World.NotifyBossArenaEntered()
+            return
+        end
+        -- 기존 검증 맵은 이전 GameMode에서 직접 보스 전투를 시작한다.
+        local Boss = World.FindActor("Malenia")
+        if Boss and Boss:StartCombat() then
+            Started = World.SetSessionValue(PhaseKey, "Started")
+        end
     end
-    PreviousX = X
+end
+
+function EndPlay()
+    StopBossMusic()
 end

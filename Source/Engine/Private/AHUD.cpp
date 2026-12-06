@@ -229,8 +229,38 @@ namespace Engine {
 		}
 	}
 
+	void AHUD::SetCinematicOverlay(float AspectRatio, float FadeOpacity) {
+		mCinematicAspectRatio = std::isfinite(AspectRatio) ? std::max(AspectRatio, 0.0f) : 0.0f;
+		mCinematicFadeOpacity = std::isfinite(FadeOpacity) ? std::clamp(FadeOpacity, 0.0f, 1.0f) : 0.0f;
+	}
+
+	void AHUD::SetCinematicSubtitle(const Core::FString& Text, float Opacity) {
+		mCinematicSubtitle = Text;
+		mCinematicSubtitleOpacity = std::isfinite(Opacity) ? std::clamp(Opacity, 0.0f, 1.0f) : 0.0f;
+	}
+
 	void AHUD::CollectHUDDrawCommands(Engine::FWidgetDrawList& OutDrawList, const FVector2& ViewportSize) const {
 		if (!mShowHUD || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
+			return;
+		}
+
+		if (mCinematicAspectRatio > 0.0f || mCinematicFadeOpacity > 0.0f) {
+			const float Width{ViewportSize.x};
+			const float Height{ViewportSize.y};
+			const float BarHeight{mCinematicAspectRatio > 0.0f ? std::max(0.0f, (Height - Width / mCinematicAspectRatio) * 0.5f) : 0.0f};
+			const float BarWidth{mCinematicAspectRatio > 0.0f ? std::max(0.0f, (Width - Height * mCinematicAspectRatio) * 0.5f) : 0.0f};
+			const FVector4 Black{0.0f, 0.0f, 0.0f, 1.0f};
+			OutDrawList.AddSolidRect({0.0f, 0.0f, Width, BarHeight}, Black, 0);
+			OutDrawList.AddSolidRect({0.0f, Height - BarHeight, Width, BarHeight}, Black, 0);
+			OutDrawList.AddSolidRect({0.0f, 0.0f, BarWidth, Height}, Black, 0);
+			OutDrawList.AddSolidRect({Width - BarWidth, 0.0f, BarWidth, Height}, Black, 0);
+			if (!mCinematicSubtitle.empty() && mCinematicSubtitleOpacity > 0.0f) {
+				// 아래 레터박스 안 가운데에 그리고, 바가 너무 얇으면 화면 아래 12%를 사용
+				const float Band{std::max(BarHeight, Height * 0.12f)};
+				OutDrawList.AddText({0.0f, Height - Band, Width, Band}, mCinematicSubtitle, Height * 0.031f,
+					{0.92f, 0.89f, 0.82f, mCinematicSubtitleOpacity}, Engine::EWidgetHorizontalAlignment::Center, Engine::EWidgetVerticalAlignment::Center, 1);
+			}
+			OutDrawList.AddSolidRect({0.0f, 0.0f, Width, Height}, {0.0f, 0.0f, 0.0f, mCinematicFadeOpacity}, 2);
 			return;
 		}
 

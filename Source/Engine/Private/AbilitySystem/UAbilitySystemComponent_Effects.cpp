@@ -47,13 +47,21 @@ namespace Engine {
             (!Def.DurationMagnitude.Evaluate(Spec, Duration) || Duration <= 0 || !std::isfinite(Now + Duration))) return {};
         if (Def.Period > 0 && (Now + Def.Period <= Now || !std::isfinite(Now + Def.Period))) return {};
 
+        const bool DecayStacks = Def.StackExpirationPolicy == EGameplayEffectStackingExpirationPolicy::RemoveSingleStackAndRefreshDuration;
+        if (DecayStacks) {
+            ProcessActiveEffectTime(Now);
+            if (!IsPlaying()) return {};
+        }
+
         if (Def.StackingType == EGameplayEffectStackingType::AggregateByTarget) {
             for (auto& Active : mActiveEffects) {
                 if (Active.bPendingRemove || Active.Spec.Def != &Def) continue;
                 const auto Handle = Active.Handle;
-                if (Active.StackCount < Def.StackLimitCount) ++Active.StackCount;
-                Active.StartTime = Now;
-                Active.Duration = Duration;
+                Active.StackCount += std::min(Spec.StackCount, Def.StackLimitCount - Active.StackCount);
+                if (!DecayStacks) {
+                    Active.StartTime = Now;
+                    Active.Duration = Duration;
+                }
                 if (OutApplied) *OutApplied = true;
                 RecalculateModifiedAttributes(Def);
                 return Handle;
@@ -61,7 +69,7 @@ namespace Engine {
         }
 
         const auto Handle = FActiveGameplayEffectHandle::New();
-        mActiveEffects.push_back({Handle, Spec, Now, Duration, Now + Def.Period});
+        mActiveEffects.push_back({Handle, Spec, Now, Duration, Now + Def.Period, std::min(Spec.StackCount, Def.StackLimitCount)});
         for (const auto& Ability : mAbilitySpecs) {
             if (Ability.Instance->CooldownGameplayEffectClass == Def.GetClass()) {
                 mActiveEffects.back().bAbilityCooldown = true;
@@ -144,6 +152,21 @@ namespace Engine {
             if (!IsPlaying()) break;
             RecalculateAttribute(Mod.Attribute);
         }
+    }
+
+    FActiveGameplayEffectHandle UAbilitySystemComponent::FindAggregatedEffect(const CoreUObject::UClass* Class) const {
+        for (const auto& Effect : mActiveEffects)
+            if (!Effect.bPendingRemove && Effect.Spec.Def && Effect.Spec.Def->GetClass()==Class &&
+                Effect.Spec.Def->StackingType==EGameplayEffectStackingType::AggregateByTarget)
+                return Effect.Handle;
+        return {};
+    }
+
+    Int32 UAbilitySystemComponent::GetActiveEffectStackCount(FActiveGameplayEffectHandle Handle) const {
+        for (const FActiveGameplayEffect& Effect : mActiveEffects) {
+            if (Effect.Handle == Handle && !Effect.bPendingRemove) return Effect.StackCount;
+        }
+        return 0;
     }
 
     bool UAbilitySystemComponent::RemoveActiveGameplayEffect(FActiveGameplayEffectHandle Handle, Int32 Stacks) {

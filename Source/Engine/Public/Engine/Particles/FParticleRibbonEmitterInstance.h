@@ -8,6 +8,7 @@
 
 #include "Core/Literals/QuantityTypes.h"
 
+#include "Core/Math/FQuat.h"
 #include "Core/Math/FVector.h"
 #include "Engine/Particles/FParticleEmitterInstance.h"
 
@@ -30,7 +31,7 @@ namespace Engine {
          */
         Uint32 mTrailId{};
 
-        float mPadding[2]{};
+        FVector mSideVector{};
     };
 
     /**
@@ -60,7 +61,7 @@ namespace Engine {
         void UpdateBoundingBox(float DeltaTime) override;
 
     private:
-        void SpawnRibbonParticle(const FVector& Position, float SpawnTime);
+        void SpawnRibbonParticle(const FVector& Position, const FVector& SideVector, float SpawnTime);
 
         /**
          * @brief 상한을 넘지 않도록 가장 오래된 점부터 Count개를 지웁니다.
@@ -72,7 +73,9 @@ namespace Engine {
     private:
         const Engine::UParticleModuleTypeDataRibbon* mRibbonTypeData{};
 
+        FQuat mInitialRotation{};
         FVector mLastSourcePosition{};
+        FVector mLastSourceSide{};
 
         FVector mLastSpawnPosition{};
 

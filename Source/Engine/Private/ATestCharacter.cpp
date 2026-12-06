@@ -203,13 +203,70 @@ namespace Engine {
 
 		UpdateAnimationParameters();
 		Hunter.TickPreview(DeltaTime);
-		if (auto* Ability = Stance()) Ability->Tick(DeltaTime);
+		if (mRecoveringFromGrab && GetCharacterMovement()->IsMovingOnGround()) {
+			mRecoveringFromGrab = false;
+			const UAbilitySystemComponent* AbilitySystem = UAbilitySystemComponent::Find(this);
+			if (AbilitySystem != nullptr && AbilitySystem->HasMatchingGameplayTag(TAG_State_Dead)) {
+				Hunter.BeginGroundDeath();
+			}
+		}
+		if (mGrabbed || mRecoveringFromGrab) {
+			Hunter.TickGrabbedPose(DeltaTime);
+		} else {
+			if (GA_HunterStance* Ability = Stance()) Ability->Tick(DeltaTime);
+		}
+	}
+
+	bool ATestCharacter::BeginGrabbed() {
+		if (mGrabbed || mRecoveringFromGrab) {
+			return false;
+		}
+
+		mGrabbed = true;
+		if (GA_HunterStance* Ability = Stance()) {
+			Ability->React();
+		}
+		StopJumping();
+		ConsumeMovementInputVector();
+		GetCharacterMovement()->StopMovementImmediately();
+		GetCharacterMovement()->SetMovementMode(EMovementMode::None);
+		mGrabCapsuleCollision = GetCapsuleComponent()->GetCollisionEnabled();
+		GetCapsuleComponent()->SetCollisionEnabled(PhysicsRuntime::ECollisionEnabled::NoCollision);
+		mGrabRootMotion = GetMesh()->IsRootMotionAppliedToActor();
+		GetMesh()->SetApplyRootMotionToActor(false);
+		return true;
+	}
+
+	void ATestCharacter::EndGrabbed(const FVector& ReleaseVelocity) {
+		if (!mGrabbed) {
+			return;
+		}
+		mGrabbed = false;
+		mRecoveringFromGrab = true;
+		Hunter.EndGrabbedPose();
+		GetCapsuleComponent()->SetCollisionEnabled(mGrabCapsuleCollision);
+		GetMesh()->SetApplyRootMotionToActor(mGrabRootMotion);
+		GetCharacterMovement()->SetMovementMode(EMovementMode::Falling);
+		GetCharacterMovement()->SetVelocity(ReleaseVelocity);
 	}
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
-		if (Input.WasPressed(Core::EKey::R, Core::EInputRoute::Game)) {
+		auto* Combat = Stance();
+		auto* Stats = UAbilitySystemComponent::Find(this);
+		const auto Pad = HunterInput.Sample(Input, Combat && Combat->Ready() &&
+			Stats && !Stats->HasMatchingGameplayTag(TAG_State_Dead) && !mGrabbed && !mRecoveringFromGrab);
+		if (HunterInput.FlaskPressed() || Input.WasPressed(Core::EKey::R, Core::EInputRoute::Game)) {
 			if (auto* ASC = UAbilitySystemComponent::Find(this)) HunterEffects::TryUseHealingFlask(*ASC);
+		}
+
+		if (mGrabbed || mRecoveringFromGrab) {
+			if (Engine::USpringArmComponent* Boom = GetCameraBoom()) {
+				const FVector2 MouseDelta = Input.GetMouseDelta(Core::EInputRoute::Game);
+				Boom->AddControlYawInput(MouseDelta.x * mLookSensitivity);
+				Boom->AddControlPitchInput(-MouseDelta.y * mLookSensitivity);
+			}
+			return;
 		}
 
 		if (auto* ASC = UAbilitySystemComponent::Find(this); ASC && !(Stance() && Stance()->Ready())) {
@@ -230,6 +287,10 @@ namespace Engine {
 		const FVector2 MouseDelta{Input.GetMouseDelta(Core::EInputRoute::Game)};
 
 		if (Boom != nullptr && (!Stance() || !Stance()->HammerEquipped())) {
+			if (!MouseDelta.x && !MouseDelta.y && (Pad.Look.x || Pad.Look.y)) {
+				Boom->AddControlYawInput(Pad.Look.x * 150.f * DeltaTime);
+				Boom->AddControlPitchInput(Pad.Look.y * 100.f * DeltaTime);
+			}
 			if (std::fabs(MouseDelta.x) > 0.0001f) {
 				Boom->AddControlYawInput(MouseDelta.x * mLookSensitivity);
 			}
@@ -275,7 +336,15 @@ namespace Engine {
 		}
 
 		const bool HammerInput = Stance() && Stance()->HammerEquipped();
-		if (HammerInput) ForwardInput = RightInput = 0.f;
+		if (!ForwardInput && !RightInput) {
+			ForwardInput = Pad.Move.y;
+			RightInput = Pad.Move.x;
+		}
+		// 해머는 WASD를 이동에 쓰지 않습니다(W는 모으기). 패드 좌스틱만 이동·조준 방향으로 넘깁니다.
+		if (HammerInput) {
+			ForwardInput = Pad.Move.y;
+			RightInput = Pad.Move.x;
+		}
 		const bool HasMoveInput{std::fabs(ForwardInput) > 0.0001f || std::fabs(RightInput) > 0.0001f};
 
 		if (HasMoveInput) {

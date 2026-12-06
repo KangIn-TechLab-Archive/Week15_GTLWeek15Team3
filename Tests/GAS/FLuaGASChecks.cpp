@@ -1,6 +1,5 @@
 #ifdef _DEBUG
 #include "FLuaRuntime.h"
-#include "Engine/AbilitySystem/CharacterBase/UCheckCharacterAttributeSet.h"
 #include "Engine/AbilitySystem/HunterEffects.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
@@ -10,14 +9,45 @@
 #include <cstdio>
 
 namespace Engine {
-bool FLuaRuntime::CheckGASBindings() {
+struct FLuaRuntimeAccess {
+    static bool Run();
+    static bool HunterHUD(UWorld& World, AActor& Pawn, bool CanWire, float ColorSeconds);
+};
+
+bool RunLuaGASChecks() { return FLuaRuntimeAccess::Run(); }
+bool RunLuaHunterHUDCheck(UWorld& World, AActor& Pawn, bool CanWire, float ColorSeconds) {
+    return FLuaRuntimeAccess::HunterHUD(World, Pawn, CanWire, ColorSeconds);
+}
+
+// CombatHUD reads the yado gauge timer and Y availability through the same Lua usertype.
+bool FLuaRuntimeAccess::HunterHUD(UWorld& World, AActor& Pawn, bool CanWire, float ColorSeconds) {
+    FLuaRuntime runtime(World);
+    auto lua = runtime.mLuaVM.GetState();
+    lua["Pawn"] = FLuaRuntime::FActorRef{CoreUObject::MakeObjectRef(&Pawn)};
+    lua["ExpectWire"] = CanWire;
+    lua["ExpectColor"] = ColorSeconds;
+    auto result = lua.safe_script(R"(
+        local s = Pawn:GetHunterHUDState()
+        assert(s and not s.Hammer)
+        assert(s.CanWire == ExpectWire and s.ColorDuration == 75)
+        assert(math.abs(s.ColorSeconds - ExpectColor) < 0.001)
+    )", sol::script_pass_on_error);
+    if (!result.valid()) {
+        sol::error error = result;
+        std::printf("[GAS] Lua HUD FAIL %s\n", error.what());
+    }
+    return result.valid();
+}
+
+bool FLuaRuntimeAccess::Run() {
+    using FActorRef = FLuaRuntime::FActorRef;
 #define LUA_CHECK(x) do { if (!(x)) { std::printf("[GAS] Lua FAIL line %d\n", __LINE__); return false; } } while (false)
     FWorldContext context(EWorldType::PIE);
     auto* world = context.GetWorld();
     auto spawn = [&]() -> AActor* {
         auto* actor = world->SpawnActor(AActor::StaticClass());
         if (!actor || !actor->AddComponent(CoreUObject::NewObject<UAbilitySystemComponent>())) return nullptr;
-        return UAbilitySystemComponent::Find(actor)->InitAttributeSet<UCheckCharacterAttributeSet>() ? actor : nullptr;
+        return UAbilitySystemComponent::Find(actor)->InitAttributeSet<UCharacterBaseAttributeSet>() ? actor : nullptr;
     };
     auto* owner = spawn();
     auto* target = spawn();
@@ -35,7 +65,7 @@ bool FLuaRuntime::CheckGASBindings() {
     const std::filesystem::path path = "Templates/ThirdPerson/Content/Scripts/MonsterCombat.lua";
     auto* instance = runtime.Start(*script, path);
     LUA_CHECK(instance && instance->mRunning);
-    Tick(*instance, 0.01f);
+    runtime.Tick(*instance, 0.01f);
     LUA_CHECK(instance->mRunning);
     auto run = [&](const char* code) {
         FLuaInstanceScope scope(instance);
@@ -51,7 +81,7 @@ bool FLuaRuntime::CheckGASBindings() {
         b = Target:GetAbilitySystem()
         hp = "UCharacterBaseAttributeSet.Health"
         assert(a:HasTag("Character.Monster") and a:GetBase(hp)==1000)
-        assert(a:GetCurrent("UCheckCharacterAttributeSet.Groggy")==0)
+        assert(Hunter:GetAbilitySystem():GetCurrent("UHunterAttributeSet.Stamina")==100)
         local hunter = Hunter:GetAbilitySystem()
         local level = "UHunterAttributeSet.SpiritLevel"
         local stamina = "UHunterAttributeSet.Stamina"
@@ -118,8 +148,53 @@ bool FLuaRuntime::CheckGASBindings() {
     )"));
     LUA_CHECK(instance->mRunning);
     std::puts("[GAS] Lua API PASS derived attributes, tags, abilities, effects, event payload, reentry");
+    {
+        // HUD key glyphs follow the last meaningful device. Mouse motion and an idle pad do not switch it.
+        Core::FInput input;
+        input.SetFocused(true);
+        input.SetGameInputEnabled(true);
+        auto expect = [&](const char* device, const char* pad) {
+            runtime.SetFrameInput(input);
+            lua["ExpectDevice"] = device;
+            lua["ExpectPad"] = pad;
+            return run("assert(Input.GetLastDevice()==ExpectDevice and Input.GetPadType()==ExpectPad)");
+        };
+        auto pad = [&](bool connected, unsigned buttons, FVector2 move, FVector2 look, bool playStation = false) {
+            input.BeginFrame();
+            input.Pad = {};
+            input.Pad.Connected = connected;
+            input.Pad.Buttons = buttons;
+            input.Pad.Move = move;
+            input.Pad.Look = look;
+            input.Pad.PlayStation = playStation;
+            input.CommitPad();
+        };
+        using P = Core::FInput::FPad;
+        LUA_CHECK(expect("KeyboardMouse", "None"));
+        pad(true, 0, {.3f, 0.f}, {});
+        LUA_CHECK(expect("KeyboardMouse", "Xbox"));
+        pad(true, P::South, {}, {});
+        LUA_CHECK(expect("Gamepad", "Xbox"));
+        pad(true, 0, {}, {});
+        input.SetMousePosition({10.f, 10.f}, true);
+        input.SetKey(Core::EKey::GamepadA, true);
+        LUA_CHECK(expect("Gamepad", "Xbox"));
+        input.SetKey(Core::EKey::MouseLeft, true);
+        LUA_CHECK(expect("KeyboardMouse", "Xbox"));
+        pad(true, 0, {}, {0.f, .8f}, true);
+        LUA_CHECK(expect("Gamepad", "PlayStation"));
+        pad(true, 0, {}, {});
+        input.SetKey(Core::EKey::W, true);
+        LUA_CHECK(expect("KeyboardMouse", "Xbox"));
+        pad(true, 0, {}, {});
+        input.CommitPad(true);
+        LUA_CHECK(expect("Gamepad", "Xbox"));
+        pad(false, 0, {}, {});
+        LUA_CHECK(expect("KeyboardMouse", "None"));
+        std::puts("[GAS] Lua input device PASS key, mouse button, pad button, stick .5, d-pad, idle pad, disconnect");
+    }
     runtime.Reload(path, runtime.mSources.at(path));
-    Tick(*instance, 0.01f);
+    runtime.Tick(*instance, 0.01f);
     LUA_CHECK(instance->mRunning && run(R"(
         a:AddLooseTag("Character.Player")
         assert(calls==1 and a:GetCurrent(hp)==995)

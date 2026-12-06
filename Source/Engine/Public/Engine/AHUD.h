@@ -37,6 +37,10 @@ namespace Engine {
 		bool IsHUDVisible() const;
 		bool SetHUDVisible(bool Visible);
 
+		void SetCinematicOverlay(float AspectRatio, float FadeOpacity);
+		// 시네마틱 오버레이가 켜져 있을 때 아래 레터박스 안에 그리는 자막 한 줄 (빈 문자열이면 숨김)
+		void SetCinematicSubtitle(const Core::FString& Text, float Opacity);
+
 		// 기준 해상도 높이 (0이면 픽셀 그대로). 예: 900이면 900px 기준으로 배치한 위젯을 화면 높이에 맞춰 확대/축소
 		float GetDesignHeight() const;
 		bool SetDesignHeight(float Height);
@@ -76,6 +80,11 @@ namespace Engine {
 
 		UPROPERTY(Edit, Serialize, Category = "HUD", Getter = GetDesignHeight, Setter = SetDesignHeight)
 		float mDesignHeight{};
+
+		float mCinematicAspectRatio{};
+		float mCinematicFadeOpacity{};
+		Core::FString mCinematicSubtitle{};
+		float mCinematicSubtitleOpacity{};
 
 		CoreUObject::TObjectRef<Engine::APlayerController> mPlayerOwner{};
 		Core::TArray<std::unique_ptr<Engine::UUserWidget>> mWidgets{};

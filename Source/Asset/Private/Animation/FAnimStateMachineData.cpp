@@ -335,7 +335,7 @@ namespace Asset {
     }
 
     Int32 FAnimStateMachineData::AddTransition(Int32 From, Int32 To) {
-        if (FindState(From) == nullptr || FindState(To) == nullptr || mTransitions.size() >= Asset::UAnimGraph::MaxNodes || mNextTransitionId == std::numeric_limits<Int32>::max()) {
+        if (FindState(From) == nullptr || FindState(To) == nullptr || mTransitions.size() >= MaxTransitions || mNextTransitionId == std::numeric_limits<Int32>::max()) {
             return -1;
         }
 
@@ -450,7 +450,7 @@ namespace Asset {
             return;
         }
 
-        if (Count > Asset::UAnimGraph::MaxNodes) {
+        if (Count > MaxTransitions) {
             Archive.SetError("Too many animation transitions");
         } else if (Archive.IsLoading()) {
             mTransitions.assign(Count, Asset::FAnimTransitionData{});

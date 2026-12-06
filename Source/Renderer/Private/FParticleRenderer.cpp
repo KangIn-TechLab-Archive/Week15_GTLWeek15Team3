@@ -126,7 +126,7 @@ namespace Renderer {
         return true;
     }
 
-    bool Renderer::FParticleRenderer::DrawTrail(ID3D11DeviceContext* Context, const Engine::FParticleTrailBatch& Batch, const Engine::FSceneView& View) {
+    bool Renderer::FParticleRenderer::DrawTrail(ID3D11DeviceContext* Context, const Engine::FParticleTrailBatch& Batch, const Engine::FSceneView& View, ID3D11ShaderResourceView* SceneColor, ID3D11BlendState* AlphaBlend) {
         if (mTrailVertexShader == nullptr || mTrailPixelShader == nullptr || Batch.mStripEnds.empty()) {
             return false;
         }
@@ -163,11 +163,13 @@ namespace Renderer {
             const Uint32 End{Batch.mStripEnds[Strip]};
 
             if (End > Begin + 1 && End <= Batch.mPoints.size()) {
-                AppendStrip(std::span<const Engine::FParticleTrailPoint>{Batch.mPoints.data() + Begin, End - Begin}, std::max<Uint32>(Batch.mSheets, 1), View);
+                AppendStrip(std::span<const Engine::FParticleTrailPoint>{Batch.mPoints.data() + Begin, End - Begin}, std::max<Uint32>(Batch.mSheets, 1), Batch.mPlaneNormal, View);
             }
         }
 
-        if (mTrailScratch.empty() || !BindCommon(Context, Batch.mMaterial.Get(), View, {1.0f, 1.0f, 1.0f, 1.0f}, true)) {
+        Asset::UMaterial* Material = Batch.mMaterial.Get();
+        const float NormalStrength = Batch.mSupportsNormalDistortion && SceneColor != nullptr && Material != nullptr && !Material->GetNormalMapTexturePath().empty() ? Material->GetNormalStrength() : 0.0f;
+        if (mTrailScratch.empty() || !BindCommon(Context, Material, View, {NormalStrength, Batch.mTextureAlphaScale, Batch.mEdgeFadeExponent, 0.0f}, true)) {
             return false;
         }
 
@@ -179,6 +181,15 @@ namespace Renderer {
 
         Context->VSSetShader(mTrailVertexShader.Get(), nullptr, 0);
         Context->PSSetShader(mTrailPixelShader.Get(), nullptr, 0);
+        const Asset::UTexture2D* NormalMap = NormalStrength > 0.0f ? Material->GetNormalMapTexture() : nullptr;
+        ID3D11ShaderResourceView* NormalResource = NormalMap != nullptr ? NormalMap->GetShaderResourceView() : nullptr;
+        if (NormalResource != nullptr) {
+            ID3D11ShaderResourceView* Resources[]{NormalResource, SceneColor};
+            ID3D11SamplerState* ClampSampler = mSampler.Get();
+            Context->PSSetShaderResources(2, 2, Resources);
+            Context->PSSetSamplers(1, 1, &ClampSampler);
+            Context->OMSetBlendState(AlphaBlend, nullptr, 0xFFFFFFFFu);
+        }
         mTrailVertices.Bind(Context, RenderCore::EShaderStage::Vertex, 1);
         Context->Draw(static_cast<UINT>(mTrailScratch.size()), 0);
         Renderer::RendererStats::Triangles.Add(static_cast<double>(mTrailScratch.size() / 3));
@@ -186,6 +197,10 @@ namespace Renderer {
         ID3D11ShaderResourceView* Empty{};
 
         Context->PSSetShaderResources(0, 1, &Empty);
+        if (NormalResource != nullptr) {
+            ID3D11ShaderResourceView* EmptyResources[2]{};
+            Context->PSSetShaderResources(2, 2, EmptyResources);
+        }
         RenderCore::TStructuredBuffer<FTrailVertex, RenderCore::EBufferUpdate::Dynamic>::Unbind(Context, RenderCore::EShaderStage::Vertex, 1);
 
         return true;
@@ -267,9 +282,12 @@ namespace Renderer {
         return true;
     }
 
-    void Renderer::FParticleRenderer::AppendStrip(std::span<const Engine::FParticleTrailPoint> Points, Uint32 Sheets, const Engine::FSceneView& View) {
+    void Renderer::FParticleRenderer::AppendStrip(std::span<const Engine::FParticleTrailPoint> Points, Uint32 Sheets, const FVector& PlaneNormal, const Engine::FSceneView& View) {
         const Index_t Count{Points.size()};
         const FVector CameraUp{View.mView(0, 1), View.mView(1, 1), View.mView(2, 1)};
+        const bool FixedPlane = PlaneNormal.LengthSquared() > 0.000001f;
+        const FVector Normal = FixedPlane ? PlaneNormal.Normalized() : FVector{};
+        const FVector ReferenceAxis = std::abs(Normal.z) < 0.9f ? FVector{0.0f, 0.0f, 1.0f} : FVector{1.0f, 0.0f, 0.0f};
 
         const auto MakeVertex{[](const FVector& Position, const Engine::FParticleTrailPoint& Point, float V) {
             FTrailVertex Vertex{};
@@ -295,18 +313,31 @@ namespace Renderer {
             const float Angle{std::numbers::pi_v<float> / static_cast<float>(Sheets) * static_cast<float>(Sheet)};
             const float Cosine{std::cos(Angle)};
             const float Sine{std::sin(Angle)};
+            FVector PreviousRight = FixedPlane ? ReferenceAxis.Cross(Normal).Normalized() : CameraUp;
 
             for (Index_t Index{}; Index < Count; ++Index) {
                 const Engine::FParticleTrailPoint& Point{Points[Index]};
+                if (Point.mSideVector.LengthSquared() > 0.000001f) {
+                    const FVector Offset = Point.mSideVector.Normalized() * Point.mHalfWidth;
+                    Bottom[Index] = MakeVertex(Point.mPosition - Offset, Point, 1.0f);
+                    Top[Index] = MakeVertex(Point.mPosition + Offset, Point, 0.0f);
+                    continue;
+                }
+
                 // 휘어진 경로는 점마다 진행 방향이 달라 앞뒤 점으로 접선을 구합니다.
                 FVector Tangent{Points[std::min(Index + 1, Count - 1)].mPosition - Points[Index > 0 ? Index - 1 : 0].mPosition};
 
                 Tangent = Tangent.Length() < 0.0001f ? FVector{1.0f, 0.0f, 0.0f} : Tangent.Normalized();
 
-                // 접선과 시선 둘 다에 수직이면 판이 카메라를 향합니다.
-                FVector Right{Tangent.Cross(Point.mPosition - View.mLocation)};
-
-                Right = Right.Length() < 0.0001f ? CameraUp : Right.Normalized();
+                const FVector Facing = FixedPlane ? Normal : Point.mPosition - View.mLocation;
+                FVector Right = Tangent.Cross(Facing);
+                Right = Right.Length() < 0.0001f ? PreviousRight : Right.Normalized();
+                if (FixedPlane && Index > 0 && Right.Dot(PreviousRight) < 0.0f) {
+                    Right = -Right;
+                }
+                if (FixedPlane) {
+                    PreviousRight = Right;
+                }
 
                 const FVector Up{Tangent.Cross(Right)};
                 const FVector Offset{(Right * Cosine + Up * Sine) * (Point.mHalfWidth * ComputePinch(Points, Index))};

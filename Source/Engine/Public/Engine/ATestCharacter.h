@@ -17,10 +17,37 @@ namespace Engine {
 	public:
 		UPROPERTY(Edit, Serialize, Category = "GAS")
 		bool mEnableGASPlayerLab{false};
+		UPROPERTY(Edit, Serialize, Category = "Hunter Blade")
+		FVector BladeCenter{.1855f,1.336f,0.f};
+		UPROPERTY(Edit, Serialize, Category = "Hunter Blade")
+		FVector BladeHalfExtent{.065f,1.206f,.065f};
+		UPROPERTY(Edit, Serialize, Category = "Hunter Blade")
+		FVector BladePitchYawRoll{0.f,-9.355f,0.f};
+		UPROPERTY(Edit, Serialize, Category = "Hunter Hammer")
+		FVector HammerOffset{0,0,0};
+		UPROPERTY(Edit, Serialize, Category = "Hunter Hammer")
+		FVector HammerHalfExtent{.505f,.065f,.065f};
+		UPROPERTY(Edit, Serialize, Category = "Hunter Hammer")
+		FVector HammerPitchYawRoll{0,0,0};
+		UPROPERTY(Edit, Serialize, Category = "Hunter Hammer")
+		FVector HammerTint{1,.83f,.50f};
+		UPROPERTY(Edit, Serialize, Category = "Hunter Hammer")
+		FVector HammerSpinTint{1,.63f,.23f};
+		UPROPERTY(Edit, Serialize, Category = "Hunter Hammer")
+		float HammerTrailWidthScale{1.f};
+		UPROPERTY(Edit, Serialize, Category = "Hunter Hammer")
+		float HammerImpactScale{1.f};
 		FHunterPose Hunter;
 		FHunterInput HunterInput;
 		GA_HunterStance* Stance() const;
+		bool BeginGrabbed();
+		void EndGrabbed(const FVector& ReleaseVelocity);
+		bool IsGrabbed() const { return mGrabbed; }
 	private:
+		bool mGrabbed = false;
+		bool mRecoveringFromGrab = false;
+		bool mGrabRootMotion = false;
+		PhysicsRuntime::ECollisionEnabled mGrabCapsuleCollision = PhysicsRuntime::ECollisionEnabled::QueryAndPhysics;
 		void BindHunter();
 		void UnbindHunter();
 		CoreUObject::TObjectRef<UAbilitySystemComponent> mHunterASC;

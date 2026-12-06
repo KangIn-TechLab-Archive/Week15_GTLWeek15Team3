@@ -80,8 +80,10 @@ namespace Asset {
             }
 
             if (!std::isfinite(Notify.mDuration) || Notify.mDuration < 0.0 || Notify.mDuration > Length - Notify.mTime
-                || (Notify.mDuration == 0.0 && (!Notify.mStateClass.empty() || !Notify.mSourceAbilityTag.empty()))
-                || Notify.mStateClass.find('\0') != Core::FString::npos || Notify.mSourceAbilityTag.find('\0') != Core::FString::npos) {
+                || (Notify.mDuration == 0.0 && (!Notify.mStateClass.empty() || !Notify.mSourceAbilityTag.empty() || !Notify.mHitComponentName.empty()))
+                || Notify.mStateClass.find('\0') != Core::FString::npos || Notify.mSourceAbilityTag.find('\0') != Core::FString::npos
+                || Notify.mHitComponentName.find('\0') != Core::FString::npos
+                || !std::isfinite(Notify.mDamageRatio) || Notify.mDamageRatio < 0.0f) {
                 Error = "Invalid animation notify state duration or class";
                 return false;
             }

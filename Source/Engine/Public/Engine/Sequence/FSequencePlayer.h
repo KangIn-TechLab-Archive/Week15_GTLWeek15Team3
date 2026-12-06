@@ -165,6 +165,7 @@ namespace Engine {
          * @return 틱 단위 재생 시간입니다.
          */
         double GetTick() const;
+        bool HasReachedEnd() const;
 
     private:
         /**

@@ -1,5 +1,8 @@
 """Prepare a private Hunter cache, then reload and sample it in a fresh Macaw process."""
 import argparse
+import array
+import io
+import wave
 import csv
 import json
 import math
@@ -11,10 +14,38 @@ CONTENT = Path("GTLWeek15Team3Game/Content")
 LS = "plw_LongSword_100_"
 REQUIRED = (LS + "101", "plw_Hammer_100_105", LS + "147")
 CLIPS = {LS + f"{i:03d}" for i in (*range(1, 14), *range(101, 110), 112, 147, *range(151, 156))}
-CLIPS.update((*REQUIRED, "fbc_Damage_001_001"))
+CLIPS.update((*REQUIRED, "fbc_Damage_001_001", "plc_Damage_001_134"))
 CLIPS.update(LS + str(n) for n in (128,136,138))
 CLIPS.update(f"plw_Hammer_100_{i:03}" for i in (1,4,10,11,12,13,*range(101,121),134,136,138,140))
-AUDIO = {"121212951", "701037100", "428524109", "428658826"}
+AUDIO = {"701037100", "428524109", "121212951", "12607224", "77872984", "862187805", "145204752", "1030101520", "183071894"}
+
+
+def prepare_audio(cache, audio):
+    for media, source in audio.items():
+        path = cache / (media + ".wav")
+        payload = source.read_bytes()
+        if not path.exists():
+            with path.open("xb") as f:
+                f.write(payload)
+        require(path.read_bytes() == payload, "Audio mismatch: " + media)
+    # MCI cannot raise gain above unity or pitch-shift a cue.
+    prepare_variant(audio["862187805"], cache / "YadoParry65G60.wav", .60, 4)
+    prepare_variant(audio["12607224"], cache / "YadoThrust40.wav", 4.0, 0)
+
+
+def prepare_variant(source, path, gain, semitones):
+    with wave.open(str(source), "rb") as src:
+        require(src.getsampwidth() == 2, "Expected PCM16")
+        samples = array.array("h", src.readframes(src.getnframes()))
+        result = io.BytesIO()
+        with wave.open(result, "wb") as dst:
+            dst.setparams(src.getparams())
+            dst.setframerate(round(src.getframerate() * 2**(semitones/12)))
+            dst.writeframes(array.array("h", (round(x * gain) for x in samples)).tobytes())
+    if not path.exists():
+        with path.open("xb") as f:
+            f.write(result.getvalue())
+    require(path.read_bytes() == result.getvalue(), "Unexpected audio cache: " + path.name)
 
 
 def require(ok, reason):
@@ -138,14 +169,23 @@ def main():
         for source in audio.values():
             require(source.is_file(), str(source))
         run("import")
-        for media, source in audio.items():
-            with (cache / (media + ".wav")).open("xb") as f:
-                f.write(source.read_bytes())
-    for media, source in audio.items():
-        require((cache / (media + ".wav")).read_bytes() == source.read_bytes(), "Audio mismatch: " + media)
+    prepare_audio(cache, audio)
     if any(not (cache / (name+".masset")).exists() for name in clips):
         run("extend")
     verify(run("verify"), hack, clips, events)
+    death = json.loads((hack / "handoff5/death134/setup134.json").read_text(encoding="utf-8"))
+    values = list(death["mesh_lift_m"])
+    require(len(values) == 215 and death["fps"] == 60, "Unexpected death track")
+    for name in ("LS_Swd015", "LS_Saya015", "Ham054"):
+        prop = death["props"][name]
+        require(prop["rotation_matrix"] == [[1,0,0],[0,1,0],[0,0,1]], "Unexpected prop rotation")
+        values.extend(prop["local_origin_m"])
+    path = cache / "Death134.dat"
+    payload = "\n".join(map(str, values))
+    if not path.exists():
+        with path.open("x", encoding="ascii") as f:
+            f.write(payload)
+    require(path.read_text(encoding="ascii") == payload, "Death calibration mismatch")
 
 
 if __name__ == "__main__":

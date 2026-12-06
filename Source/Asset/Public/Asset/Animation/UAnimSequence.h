@@ -22,6 +22,8 @@ namespace Asset {
         double mDuration{};
         Core::FString mStateClass{};
         Core::FString mSourceAbilityTag{};
+        Core::FString mHitComponentName{};
+        float mDamageRatio = 1.0f;
     };
 
     /**

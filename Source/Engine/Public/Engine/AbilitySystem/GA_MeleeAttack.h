@@ -9,6 +9,9 @@
 #include "GA_MeleeAttack.generated.h"
 
 namespace Engine {
+    bool ApplyWeaponDamage(UAbilitySystemComponent& Source, UAbilitySystemComponent* Target, float DamageRatio);
+
+    class ATestCharacter;
 
     UCLASS(Abstract)
     class GA_WeaponAttack : public UGameplayAbility {
@@ -20,7 +23,8 @@ namespace Engine {
     protected:
         void ListenForHitWindows(const FGameplayTag& AbilityTag);
         void ClearHitWindows();
-        bool TryHitPlayer();
+        AActor* FindOverlappingPlayer(const Core::FString& HitComponentName) const;
+        bool TryHitPlayer(const Core::FString& HitComponentName = {}, float DamageRatio = 1.0f);
         virtual bool CanProcessHitWindow() const { return true; }
 
     private:
@@ -38,10 +42,13 @@ namespace Engine {
         GA_MeleeAttack();
         void SetTrackSlashMinimumDistances(float TrackSlashDistance, float TrackSlash1Distance);
         void SetAttackChainLimits(Int32 MaxAttacks, float MaxSeconds, float RestTime);
-        float PrepareAttack(float DefaultApproachDistance, bool InRangeOnly = false, bool ExcludeLastAttack = false);
+        float PrepareAttack(float DefaultApproachDistance, bool InRangeOnly = false, bool ExcludeLastAttack = false, const std::array<Int32, 3>* ComboCandidates = nullptr, bool IgnoreCooldown = false, float MinimumDistanceOverride = -1.0f);
+        bool TryActivateCounterAttack(bool Pursue = false);
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
         void OnEndAbility(bool Cancelled) override;
         void TickAttackFacing(float DeltaTime);
+        void UpdateKickTrail(const USkeletalMeshComponent& Mesh);
+        void UpdateHiltSparks(const USkeletalMeshComponent& Mesh);
 
     private:
         float GetTargetDistance() const;
@@ -51,11 +58,18 @@ namespace Engine {
         bool TryComboDodge();
         void OnComboDodgeEnded(bool Cancelled);
         void FinishAttackChain();
+        void OnCheckCombo(const FGameplayEventData&);
         void OnAttackEnd(const FGameplayEventData&);
+        void OnBladeTrailHitWindow(const FGameplayEventData& Event);
+        void StopBladeTrail();
+        void StopKickTrail();
         void OnTurnInPlaceEnd(const FGameplayEventData&);
         void OnBackstepEnd(const FGameplayEventData&);
 
         void OnAttackHit(const FGameplayEventData& EventData);
+        void OnGrabEvent(const FGameplayEventData& Event);
+        void UpdateGrabbedTarget(float DeltaTime);
+        void ReleaseGrabbedTarget(const FVector& Velocity);
         bool CanProcessHitWindow() const override;
 
         Int32 mPreparedAttackIndex = -1;
@@ -64,10 +78,17 @@ namespace Engine {
         float mPreparedCooldown = 0.0f;
         float mAimElapsed = 0.0f;
         bool mWaitingForAim = false;
+        bool mKickTrailStarted = false;
+        Uint64 mBladeTrailHitWindowId = 0;
+        double mHiltSparkTime = -1.0;
         bool mTriedTurnInPlace = false;
         Int32 mTurnInPlaceIndex = -1;
         Int32 mLastAttackIndex = -1;
-        std::array<float, 11> mAttackReadyTimes{};
+        std::array<float, 26> mAttackReadyTimes{};
+        CoreUObject::TObjectRef<ATestCharacter> mGrabbedTarget;
+        float mGrabLiftTime = 0.0f;
+        bool mGrabLifting = false;
+        bool mGrabImpaled = false;
         Int32 mMaxChainAttacks = 3;
         Int32 mChainAttackCount = 0;
         float mMaxChainSeconds = 7.0f;
@@ -76,9 +97,21 @@ namespace Engine {
         float mRestUntil = 0.0f;
         CoreUObject::FDelegateHandle mComboDodgeEndedHandle = 0;
         bool mUsedComboDodge = false;
+        bool mComboChecked = false;
+        Int32 mDelayedAttackIndex = -1;
+        bool mIgnoreOutgoingAttackNotifies = false;
         float mTrackSlashMinimumDistance = 18.0f;
         float mTrackSlash1MinimumDistance = 9.0f;
         float mDamageMultiplier;
+    };
+
+    UCLASS()
+    class UAnimNotifyState_Grab : public UAnimNotifyState {
+        GENERATED_BODY()
+
+    public:
+        void NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double Duration) override;
+        void NotifyTick(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, float DeltaTime) override;
     };
 
     UCLASS()

@@ -351,6 +351,10 @@ function Actor:GetTickGroup() end
 ---@return boolean
 function Actor:SetTickGroup(Group) end
 
+--- 적 캐릭터의 전투 AI 시작 요청. 이미 시작했으면 현재 패턴을 이어가며, 입력 대상 준비 전에는 false 반환
+---@return boolean Started
+function Actor:StartCombat() end
+
 ---@return MacawTransform
 function Actor:GetActorTransform() end
 
@@ -424,6 +428,10 @@ function World.GetLastLevelTransitionError() end
 ---@return MacawActor?
 function World.GetPlayerPawn() end
 
+--- 패배한 Field의 Hunter를 설정된 PlayerStart에 같은 월드에서 부활시킵니다.
+---@return boolean Success
+function World.TryRespawnPlayer() end
+
 ---@param Name string
 ---@return MacawActor?
 function World.FindActor(Name) end
@@ -431,6 +439,13 @@ function World.FindActor(Name) end
 function World.SpawnStaticMesh(Name, MeshPath, Transform, CollisionEnabled) end
 
 function World.DestroyActor(Value) end
+
+--- 기본 NavMesh에서 입력점 주변의 보행면 조회. 수평 탐색 범위는 경로 탐색과 같고, 수직 범위는 월드 Z 기준 위아래 반폭(미터)
+--- 범위 안에 보행면이 없거나 수직 반폭이 유한한 양수가 아니면 nil 반환. 경로 연결 여부는 별도 검사
+---@param Point MacawVector
+---@param VerticalHalfExtent number
+---@return MacawVector?
+function World.ProjectPointToNavigation(Point, VerticalHalfExtent) end
 
 function World.FindReachableNavigationPoint(Start, Goal) end
 

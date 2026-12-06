@@ -2,11 +2,31 @@
 
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/UGameplayEffect.h"
+#include "Engine/AbilitySystem/FActiveGameplayEffect.h"
 #include "Engine/AbilitySystem/UGameplayCueNotify_Burst.h"
 #include "Engine/AbilitySystem/UGameplayEffectExecutionCalculation.h"
 #include "HunterEffects.generated.h"
 
 namespace Engine {
+    namespace HunterEffects { bool TryUseHealingFlask(UAbilitySystemComponent& ASC); }
+    UCLASS()
+    class GE_HunterDead final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterDead();
+    };
+    UCLASS()
+    class GE_HunterRevive final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterRevive();
+    };
+    UCLASS()
+    class GE_HunterHitStun final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterHitStun();
+    };
     UCLASS()
     class GE_YadoSpiritRegen final : public UGameplayEffect {
         GENERATED_BODY()
@@ -30,6 +50,12 @@ namespace Engine {
         GENERATED_BODY()
     public:
         GE_ForesightWindow();
+    };
+    UCLASS()
+    class GE_HunterHitProtection final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterHitProtection();
     };
     UCLASS()
     class GE_HunterEvadeWindow final : public UGameplayEffect {
@@ -73,10 +99,16 @@ namespace Engine {
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, MaxFlaskCharges)
         ATTRIBUTE_ACCESSORS(UHunterAttributeSet, FlaskCharges)
         void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
+        bool ApplyDeathState(UAbilitySystemComponent& ASC) override;
+        FActiveGameplayEffectHandle DeathEffect() const { return DeadHandle; }
         void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const override;
         void PreAttributeChange(const FGameplayAttribute& Attribute, float& Value) override;
         void PostAttributeChange(const FGameplayAttribute& Attribute, float Previous, float Value) override;
     private:
+        friend bool HunterEffects::TryUseHealingFlask(UAbilitySystemComponent& ASC);
+        bool UsingFlask = false;
+        bool ResolvingDamage = false;
+        FActiveGameplayEffectHandle DeadHandle;
         UPROPERTY(Transient)
         FGameplayAttributeData mMaxStamina{100.f};
         UPROPERTY(Transient)
@@ -97,6 +129,20 @@ namespace Engine {
     public:
         void Execute(const FGameplayEffectSpec&, UAbilitySystemComponent*,
                      UAbilitySystemComponent& Target, FOutput& Out) const override;
+    };
+
+    UCLASS()
+    class GE_YadoForesightSuccess final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_YadoForesightSuccess();
+    };
+
+    UCLASS()
+    class GE_HunterBladeContact final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterBladeContact();
     };
 
     UCLASS()
@@ -149,6 +195,27 @@ namespace Engine {
     };
 
     UCLASS()
+    class GC_YadoIaiDraw final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiDraw();
+    };
+
+    UCLASS()
+    class GC_YadoIaiConfirm final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiConfirm();
+    };
+
+    UCLASS()
+    class GC_YadoIaiCut final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiCut();
+    };
+
+    UCLASS()
     class GC_HunterSheathe : public UGameplayCueNotify_Burst {
         GENERATED_BODY()
     public:
@@ -172,6 +239,13 @@ namespace Engine {
     };
 
     UCLASS()
+    class GC_YadoForesightSuccess final : public GC_HunterCounter {
+        GENERATED_BODY()
+    public:
+        GC_YadoForesightSuccess();
+    };
+
+    UCLASS()
     class GC_HunterGlint : public UGameplayCueNotify_Burst {
         GENERATED_BODY()
     public:
@@ -183,6 +257,7 @@ namespace Engine {
         void AddHeadStrike(UAbilitySystemComponent& Source,UAbilitySystemComponent& Target);
         bool Init(UAbilitySystemComponent& ASC);
         bool TryUseHealingFlask(UAbilitySystemComponent& ASC);
+        bool TryRevive(UAbilitySystemComponent& ASC);
         float Spirit(const UAbilitySystemComponent& ASC);
         int Level(const UAbilitySystemComponent& ASC);
         void Change(UAbilitySystemComponent& ASC, float GaugeDelta, int LevelDelta = 0);
