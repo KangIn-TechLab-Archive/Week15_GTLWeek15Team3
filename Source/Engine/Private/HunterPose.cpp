@@ -788,6 +788,20 @@ namespace Engine {
 	UBoxComponent* FHunterPose::KickBox() const { return mKickBox.Get(); }
 	UBoxComponent* FHunterPose::BladeBox() const { return mBladeBox.Get(); }
 
+	bool FHunterPose::GetHammerHeadWorldLocation(FVector& Location) const {
+		const auto* Mesh = mHammer && mWeapon ? mWeapon->GetStaticMesh() : nullptr;
+		if (!Mesh) {
+			return false;
+		}
+
+		// Ham054의 몸체 중심은 손잡이 축(+Y) 끝에서 54cm 안쪽. 타격 박스의 보정값과 독립된 연출 원점
+		const auto& Bounds = Mesh->GetBounds();
+		FVector Center = (Bounds.mMinimum + Bounds.mMaximum) * .5f;
+		Center.y = Bounds.mMaximum.y - .54f;
+		Location = mWeapon->GetTransform().TransformPosition(Center);
+		return true;
+	}
+
 	void FHunterPose::Blade(FVector& Base, FVector& Tip) const {
 		if (!mWeapon) { Base = Tip = {}; return; }
 		const auto& T = mWeapon->GetTransform();

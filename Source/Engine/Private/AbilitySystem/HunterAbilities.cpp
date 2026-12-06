@@ -295,6 +295,8 @@ void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
     // Evades start only through ActivateAbility, never as a free repeated phase.
     if (Dodge(M) && C.Active==this) return;
     if (!Dodge(M) && !P.Hunter.BeginAbility(*this,M%Bank,C.Hammer)) { CancelAbility(); return; }
+    // E 입력 상태가 종료타에서 풀려도 같은 회전의 파티클 크기는 유지
+    bHammerWhirlFromE = M >= 1111 && M <= 1115 && (C.Whirlwind || (C.Active == this && bHammerWhirlFromE));
     CloseHitWindow();
     if (C.Active==this) C.Finish(false); // Reset the phase, keep the ASC activation and cooldown.
     if (M==Charging) { static_cast<GA_GrajiCharge*>(this)->Elapsed=0; C.ChargePose=116; }

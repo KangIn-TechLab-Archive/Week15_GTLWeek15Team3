@@ -396,8 +396,13 @@ void GA_HunterMove::OnBladeEvent(const FGameplayEventData& E) {
         BladeWindowId=E.HitWindowId;
         OpenWindow=PendingWindow;
         ++Windows.Begins;
-        // 154 has a swing key only for its second cut (29f).
         const int Move=P->Stance()->Move;
+        // 각 타격 구간이 처음 열린 프레임에만 재생. 표적 접촉·피해 확정과 별개인 휘두름 연출
+        if (P->Stance()->HammerEquipped()) {
+            HunterEffects::HammerWindowCue(*GetAbilitySystemComponent(), Move, HitBox()->GetTransform().mLocation,
+                P->Stance()->Whirlwind || bHammerWhirlFromE);
+        }
+        // 154 has a swing key only for its second cut (29f).
         if ((Move==104 || Move==154) && Windows.Begins==1) {
             const auto& Keys=P->Hunter.Sequence()->GetNotifies();
             if (std::none_of(Keys.begin(),Keys.end(),[Move](const auto& Key) {
@@ -446,6 +451,14 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
     Pose.Blade(A1,B1);
     if (C.Move==128) KickSpan(A1,B1);
     auto& S = *C.Asc.Get();
+    // W의 충격은 피해 창 시작 대신 실제 접근 프레임에서 샘플한 무기 메시 아래에 월드 고정
+    const float ShockTime = float(HammerGroundShockFrame(C.Move)) / 60.f;
+    if (From < ShockTime && To >= ShockTime) {
+        FVector HammerHead;
+        if (Pose.GetHammerHeadWorldLocation(HammerHead)) {
+            HunterEffects::HammerGroundShockCue(S, HammerHead);
+        }
+    }
     if (C.Move==138 && DelayedHits && !DelayedHits->Confirmed &&
         From<Pose.LandingTime() && To>=Pose.LandingTime() && Locked &&
         Locked.Get()->GetWorld()==C.Player->GetWorld() && Targetable(*Locked.Get())) {
@@ -495,7 +508,8 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
         const auto& Span = Info->Hits[I];
         if (!Span.End || (Blade && !BladeTick)) continue;
         if (Blade ? OpenWindow!=I : (To*60 < Span.Begin || From*60 >= Span.End)) continue;
-        if (C.Visual && C.Move!=128) {
+        // W 강타의 공중 잔상 생략. 타격 판정과 명중 이펙트는 기존 경로 사용
+        if (C.Visual && C.Move!=128 && !HammerChargeRelease(C.Move)) {
             C.Visual->Style(C.Move,HunterEffects::Level(S),C.Countered());
             float F=To*60.f, Lo=float(Span.Begin), Hi=float(Span.End);
             TrailFrames(C.Move,Lo,Hi);

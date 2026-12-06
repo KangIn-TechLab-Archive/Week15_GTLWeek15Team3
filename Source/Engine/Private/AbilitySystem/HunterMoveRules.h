@@ -67,5 +67,19 @@ namespace Engine::HunterRules {
     }
     inline bool Dodge(int Motion) { return Motion%Bank >= 10 && Motion%Bank <= 13; }
     inline bool Counter(int Motion) { return Motion == 147 || Motion == 155; }
+    // 실제 망치가 가장 낮게 내려오는 W 연출 프레임. 기존 타격 판정 구간과 독립
+    inline int HammerGroundShockFrame(int Motion) {
+        switch (Motion) {
+        case 1106: return 25;
+        case 1108: return 11;
+        case 1109: return 74;
+        case 1110: return 59;
+        default: return 0;
+        }
+    }
+
+    inline bool HammerChargeRelease(int Motion) {
+        return HammerGroundShockFrame(Motion) != 0;
+    }
 
 }

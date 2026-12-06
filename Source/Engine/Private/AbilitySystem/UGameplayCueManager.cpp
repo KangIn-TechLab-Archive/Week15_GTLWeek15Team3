@@ -89,12 +89,13 @@ namespace Engine {
         MACAW_LOG(LogGameplayCue, Verbose, "No handler for '{}'.", CueTag.GetTagName().ToString());
     }
 
-    AActor* UGameplayCueManager::SpawnParticle(const FGameplayCueEffects& Effects, AActor* AttachTo, const FVector& Location) {
+    AActor* UGameplayCueManager::SpawnParticle(const FGameplayCueEffects& Effects, AActor* AttachTo, const FVector& Location, const FQuat& Rotation) {
         auto* World = GetWorld();
         if (!CanPlay(World) || Effects.ParticleTemplatePath.empty()) return nullptr;
         auto* Particle = static_cast<AParticleSystemActor*>(World->SpawnActor(AParticleSystemActor::StaticClass()));
         if (!Particle) return nullptr;
-        Particle->SetActorLocation(Location);
+        // 로컬 공간 에미터는 첫 파티클을 만들기 전에 위치와 방향을 함께 적용
+        Particle->SetActorTransform(FTransform{Location, Rotation, FVector{1.f, 1.f, 1.f}});
         auto* Component = Particle->GetParticleSystemComponent();
         if (Component && Effects.bAttachToTarget && AttachTo && AttachTo->GetRootComponent()) {
             Component->SetAttachParent(AttachTo->GetRootComponent());
@@ -109,16 +110,20 @@ namespace Engine {
         return Particle;
     }
 
-    void UGameplayCueManager::PlayBurst(const FGameplayCueEffects& Effects, AActor& Target, const FGameplayCueParameters& Parameters) {
+    AActor* UGameplayCueManager::PlayBurst(const FGameplayCueEffects& Effects, AActor& Target, const FGameplayCueParameters& Parameters) {
         auto* World = GetWorld();
-        if (!CanPlay(World) || Target.GetWorld() != World || Target.IsPendingDestroy()) return;
+        if (!CanPlay(World) || Target.GetWorld() != World || Target.IsPendingDestroy()) {
+            return nullptr;
+        }
         const FVector Location = Parameters.bHasLocation ? Parameters.Location : Target.GetActorLocation();
-        if (auto* Particle = SpawnParticle(Effects, &Target, Location)) {
+        auto* Particle = SpawnParticle(Effects, &Target, Location, Parameters.Rotation);
+        if (Particle) {
             mBurstParticles.push_back(CoreUObject::MakeObjectRef(Particle));
         }
         if (auto* Audio = World->GetSubsystem<UAudioSubsystem>(); Audio && !Effects.SoundPath.empty()) {
             Audio->PlaySound(Effects.SoundPath, Effects.Volume, false);
         }
+        return Particle;
     }
 
     void UGameplayCueManager::Tick(float) {
