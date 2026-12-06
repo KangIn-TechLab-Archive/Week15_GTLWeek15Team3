@@ -212,10 +212,34 @@ local function FindMesh(Name)
     return Character, Character and Character:GetSkeletalMeshComponent()
 end
 
+-- 대역 Hunter는 FHunterPose 없이 클립만 샘플링해 태도와 칼집이 없음. 플레이어와 같은 소켓(태도는 왼손, 칼집은 등)에 소품을 매 프레임 배치
+local Props = {}
+local function SpawnProps(Actor, Mesh, Name)
+    if not Mesh then return end
+    -- 첫 포즈 전까지는 대역이 서 있는 무대 밖 위치에 둠
+    local Start = Transform.new()
+    Start.Location = Actor:GetActorLocation()
+    local Sword = World.SpawnStaticMesh(Name .. "_Sword", "LocalHunter/LS_Swd015.masset", Start, false)
+    local Saya = World.SpawnStaticMesh(Name .. "_Saya", "LocalHunter/LS_Saya015.masset", Start, false)
+    if Sword and Saya then table.insert(Props, { Mesh, Sword, Saya }) end
+end
+
+local function UpdateProps()
+    for _, Set in ipairs(Props) do
+        local Sword, Saya = Set[1]:GetHunterStanceProps()
+        if Sword then
+            Set[2]:SetActorTransform(Sword)
+            Set[3]:SetActorTransform(Saya)
+        end
+    end
+end
+
 function BeginPlay()
     local _
     FaceActor, FaceMesh = FindMesh("Intro_HunterCloseUp")
     StairActor, StairMesh = FindMesh("Intro_HunterStairs")
+    SpawnProps(FaceActor, FaceMesh, "Intro_HunterCloseUp")
+    SpawnProps(StairActor, StairMesh, "Intro_HunterStairs")
     local MistActor = World.FindActor("TempleLowMist")
     Fog = MistActor and MistActor:GetComponentByClass("UHeightFogComponent")
     if Fog then
@@ -259,6 +283,7 @@ function Tick(DeltaTime)
         UI.SetCinematicOverlay(0, ReturnFade)
         if ReturnFade == 0 then ReturnFade = nil end
     end
+    UpdateProps()   -- 이번 프레임 포즈를 적용한 뒤 배치해 소품이 한 프레임 늦게 따라오지 않도록
 end
 
 function EndPlay()
