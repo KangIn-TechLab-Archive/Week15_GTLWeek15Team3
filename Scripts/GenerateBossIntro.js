@@ -520,7 +520,7 @@ bind("Hunter rim", hunterRim, [prop("Intensity", [[0, 0, "Constant"], [6.999, 0,
 const hunterMesh = ["LocalHunter/Hunter.masset", "LocalHunter/Hunter_Skeleton.masset"];
 character("HunterIdle", ...hunterMesh, "LocalHunter/plw_LongSword_100_001.masset");
 character("HunterWalk", ...hunterMesh, "LocalHunter/plw_LongSword_100_004.masset");
-character("Malenia", "Characters/Malenia_Mesh/Malenia_Mesh.masset", "Characters/Malenia_Mesh/Malenia_Mesh_Skeleton.masset",
+character("Malenia", "Characters/Malenia_Mesh/Malenia_Cinematic.masset", "Characters/Malenia_Mesh/Malenia_Mesh_Skeleton.masset",
     "Characters/Malenia_Mesh/Animations/Malenia_Rig_Walk_Foward.masset");
 
 // ================================================================ cameras (2.39:1 is drawn by the Lua overlay)

@@ -97,7 +97,9 @@ namespace Engine {
     void USkeletalMeshComponent::FPostPhysicsTick::ExecuteTick(float DeltaTime) {
         if (mTarget.HasBegunPlay() && mTarget.GetPrimaryComponentTick().IsTickEnabled() && mTarget.GetPrimaryComponentTick().CanEverTick()) {
             mTarget.BlendInPhysics();
-            mTarget.TickClothing(DeltaTime);
+            if (mTarget.mAutomaticClothTickEnabled) {
+                mTarget.TickClothing(DeltaTime);
+            }
         }
     }
 
@@ -1034,22 +1036,21 @@ namespace Engine {
      * @brief 천 시뮬레이션이 있으면 이번 프레임의 입력을 채워 천을 진행합니다.
      */
     void USkeletalMeshComponent::TickClothing(float DeltaTime) {
-        if (mSkeletalMesh == nullptr || mClothingSimulation == nullptr) {
+        if (mSkeletalMesh == nullptr || mClothingSimulation == nullptr || !std::isfinite(DeltaTime) || DeltaTime <= 0.0f) {
             return;
         }
 
         UpdateClothStateAndSimulate(DeltaTime);
     }
 
+    void USkeletalMeshComponent::SetAutomaticClothTickEnabled(bool Enabled) {
+        mAutomaticClothTickEnabled = Enabled;
+    }
+
     /**
      * @brief 이번 프레임의 입력을 채워 천을 진행하고 결과를 저장합니다.
      */
     void USkeletalMeshComponent::UpdateClothStateAndSimulate(float DeltaTime) {
-        // 시간이 0이면 솔버가 속도를 구할 수 없으므로 진행하지 않습니다.
-        if (DeltaTime == 0.0f || mClothingSimulation == nullptr) {
-            return;
-        }
-
         UpdateClothSimulationContext(Core::FTime::FromBase(DeltaTime));
         mClothingSimulation->Simulate(mClothingSimulationContext);
         WritebackClothingSimulationData();
@@ -1362,7 +1363,7 @@ namespace Engine {
         }
 
         // 이번 프레임의 포즈가 정해진 뒤에 천을 진행합니다.
-        if (!mPostPhysicsTick.IsTickEnabled()) {
+        if (mAutomaticClothTickEnabled && !mPostPhysicsTick.IsTickEnabled()) {
             TickClothing(DeltaTime);
         }
     }

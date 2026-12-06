@@ -75,9 +75,19 @@ function writeBossIntroParticleTemplates(contentRoot, stems, heads, motes) {
         placedMeshEmitter("Flower stems", stemMesh, "FieldIntro/M_IntroGrass.masset", stems),
         placedMeshEmitter("Flower heads", sphereMesh, "FieldIntro/M_IntroSkyCard.masset", heads),
     ]);
-    writeTemplate(contentRoot, "PS_BossIntroMotes", [
-        placedMeshEmitter("Vault motes", sphereMesh, "FieldIntro/M_IntroDust.masset", motes),
-    ]);
+    const motesEmitter = placedMeshEmitter("Vault motes", sphereMesh, "FieldIntro/M_IntroDust.masset", motes);
+    motesEmitter.LODLevels[0].Modules.push({
+        Class: "UParticleModuleVelocity",
+        Data: {
+            Enabled: true,
+            StartVelocity: {
+                Mode: 1,
+                MinValue: {X: -0.045, Y: -0.045, Z: -0.015},
+                MaxValue: {X: 0.045, Y: 0.045, Z: 0.025},
+            },
+        },
+    });
+    writeTemplate(contentRoot, "PS_BossIntroMotes", [motesEmitter]);
 }
 
 module.exports = {writeBossIntroParticleTemplates};

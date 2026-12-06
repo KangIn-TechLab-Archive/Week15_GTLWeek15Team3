@@ -200,6 +200,11 @@ namespace Engine {
         void Evaluate();
 
         /**
+         * @brief 에디터 연속 재생에서 바인딩된 액터의 천을 갱신합니다.
+         */
+        void TickPreviewClothing(float DeltaTime) const;
+
+        /**
          * @brief 현재 시간의 카메라 컷을 월드의 활성 카메라에 적용합니다.
          */
         void EvaluateCameraCut();

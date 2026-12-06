@@ -227,6 +227,11 @@ namespace Engine {
         void TickClothing(float DeltaTime);
 
         /**
+         * @brief 컴포넌트 Tick에서 천을 자동으로 갱신할지 설정합니다. 직접 호출한 TickClothing에는 적용하지 않습니다.
+         */
+        void SetAutomaticClothTickEnabled(bool Enabled);
+
+        /**
          * @brief 천마다 시뮬레이션 결과를 새로 꺼냅니다.
          * @param[out] OutClothSimData 메시 천 에셋 번호를 키로 한 결과입니다.
          */
@@ -813,6 +818,11 @@ namespace Engine {
          */
         UPROPERTY(Edit, Serialize, Name = "ClothBlendWeight", Getter = GetClothBlendWeight, Setter = SetClothBlendWeight)
         float mClothBlendWeight{1.0f};
+
+        /**
+         * @brief 일반 또는 PostPhysics Tick에서 천을 자동으로 갱신합니다.
+         */
+        bool mAutomaticClothTickEnabled{true};
 
         /**
          * @brief 천 결과를 마지막으로 저장할 때 받은 개정이며 렌더러가 입자 버퍼를 다시 올릴지 판단합니다.

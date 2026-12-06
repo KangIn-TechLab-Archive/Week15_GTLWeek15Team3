@@ -16,12 +16,14 @@
 #include "Engine/AActor.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Component/USceneComponent.h"
+#include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/ULevel.h"
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/UWorld.h"
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace Engine {
 
@@ -162,10 +164,10 @@ namespace Engine {
      */
     void Engine::FSequencePlayer::Advance(Core::FTime DeltaTime) {
         const Asset::ULevelSequence* Sequence{GetSequence()};
+        const Engine::UWorld* World = GetWorld();
 
-        if (Sequence == nullptr || GetWorld() == nullptr) {
+        if (Sequence == nullptr || World == nullptr) {
             Stop();
-
             return;
         }
 
@@ -175,28 +177,43 @@ namespace Engine {
 
         const double Start{static_cast<double>(Sequence->GetStartTick())};
         const double End{static_cast<double>(Sequence->GetEndTick())};
-
         mTick += static_cast<double>(DeltaTime.GetBase()) * Asset::ULevelSequence::TicksPerSecond;
 
-        if (mTick < End) {
-            Evaluate();
-
-            return;
-        }
-
-        if (mLooping && End > Start) {
+        const bool Finished = mTick >= End && (!mLooping || End <= Start);
+        if (Finished) {
+            // 마지막 키를 적용한 뒤 재생을 마칩니다.
+            mTick = End;
+        } else if (mTick >= End) {
             mTick = Start + std::fmod(mTick - Start, End - Start);
-
-            Evaluate();
-
-            return;
         }
-
-        // 마지막 키의 값이 항상 적용되도록 끝 시간을 평가한 뒤 재생을 마칩니다.
-        mTick = End;
 
         Evaluate();
-        Stop();
+
+        const Engine::EWorldType WorldType = World->GetWorldType();
+        if (DeltaTime > Core::FTime{} && (WorldType == Engine::EWorldType::Editor || WorldType == Engine::EWorldType::EditorPreview)) {
+            TickPreviewClothing(DeltaTime.GetBase());
+        }
+
+        if (Finished) {
+            Stop();
+        }
+    }
+
+    void Engine::FSequencePlayer::TickPreviewClothing(float DeltaTime) const {
+        std::unordered_set<const Engine::AActor*> TickedActors;
+        for (const FResolvedBinding& Binding : mBindings) {
+            const Engine::USceneComponent* Target = ResolveComponent(Binding.mComponent);
+            const Engine::AActor* Owner = Target != nullptr ? Target->GetOwner() : nullptr;
+            if (Owner == nullptr || !TickedActors.insert(Owner).second) {
+                continue;
+            }
+
+            for (const std::unique_ptr<Engine::UActorComponent>& Component : Owner->GetComponents()) {
+                if (Engine::USkeletalMeshComponent* SkeletalMesh = CoreUObject::Cast<Engine::USkeletalMeshComponent>(Component.get())) {
+                    SkeletalMesh->TickClothing(DeltaTime);
+                }
+            }
+        }
     }
 
     /**

@@ -186,7 +186,7 @@ local function AnimateArena(Time)
 end
 
 -- Cut 3: the boss walks out of the mist and stops on her mark; travel drives the clip so the feet stay planted.
-local function AnimateBoss(Time)
+local function AnimateBoss(Time, DeltaTime)
     Show(HunterIdleMesh, false)
     Show(HunterWalkMesh, false)
     Show(BossMesh, true)
@@ -196,12 +196,13 @@ local function AnimateBoss(Time)
     -- Once she stops, the held walk frame breathes and the head settles while she speaks (component-space degrees, kept small).
     local Still = Ramp(Time, BossWalk[2] - 0.4, BossWalk[2] + 1.0)
     local Breath = math.sin((Time - BossWalk[2]) * 2 * math.pi / 3.4) * Still
-    BossMesh:SampleInPlaceAnimation(Distance / BossStride, "Malenia_Rig", {}, {
+    local PoseApplied = BossMesh:SampleInPlaceAnimation(Distance / BossStride, "Malenia_Rig", {}, {
         { Bone = "Spine1", Pitch = 0.8 * Breath },
         { Bone = "Spine2", Pitch = 1.2 * Breath },
         { Bone = "Neck", Pitch = -0.6 * Breath },
         { Bone = "Head", Pitch = 2.5 * Ramp(Time, 25.6, 26.6) * Still, Yaw = 1.5 * math.sin(Time * 0.7) * Still },
     })
+    if PoseApplied then BossMesh:TickClothing(DeltaTime) end
     if BossCamera then
         local At = BossCameraActor:GetActorLocation()
         BossCamera:SetDepthOfFieldFocalDistance(math.max(0.5, math.sqrt((X - At.x) ^ 2 + At.y ^ 2 + (1.6 - At.z) ^ 2)))
@@ -243,6 +244,7 @@ function BeginPlay()
     HunterIdle, HunterIdleMesh = FindMesh("BossIntro_HunterIdle")
     HunterWalk, HunterWalkMesh = FindMesh("BossIntro_HunterWalk")
     Boss, BossMesh = FindMesh("BossIntro_Malenia")
+    if BossMesh then BossMesh:SetAutomaticClothTickEnabled(false) end
     BossCameraActor = World.FindActor("BossIntro_03_BossReveal")
     BossCamera = BossCameraActor and BossCameraActor:GetCameraComponent()
     SpawnProps(HunterIdle, HunterIdleMesh, "BossIntro_HunterIdle")
@@ -280,7 +282,7 @@ function Tick(DeltaTime)
         if HunterIdle and HunterWalk and Boss then
             if Time < 7 then AnimateDoor(Time)
             elseif Time < 13 then AnimateArena(Time)
-            else AnimateBoss(Time) end
+            else AnimateBoss(Time, DeltaTime) end
         end
         UpdateOverlay(Time)
         UpdateProps()   -- 이번 프레임 포즈를 적용한 뒤 배치

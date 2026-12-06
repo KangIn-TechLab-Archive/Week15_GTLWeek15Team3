@@ -18,6 +18,7 @@
 
 #include "Engine/MeshPicking.h"
 #include "Engine/Component/UMeshComponent.h"
+#include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/Component/UBillboardComponent.h"
 #include "Engine/Component/UCameraComponent.h"
@@ -362,7 +363,25 @@ namespace Engine {
      * @brief 천 시뮬레이션을 만들 때 쓸 천 시스템 모듈의 비소유 주소를 설정합니다.
      */
     void Engine::UWorld::SetClothingSystem(PhysicsRuntime::FClothingSystemRuntimeModuleNv* ClothingSystem) {
+        if (mClothingSystem == ClothingSystem) {
+            return;
+        }
+
         mClothingSystem = ClothingSystem;
+        if (ClothingSystem == nullptr) {
+            return;
+        }
+
+        // 씬을 먼저 읽은 월드는 컴포넌트 등록 시점에 천 시스템이 없을 수 있습니다.
+        for (Engine::ULevel* Level : GetActiveLevels()) {
+            for (const std::unique_ptr<Engine::AActor>& Actor : Level->GetActors()) {
+                for (const std::unique_ptr<Engine::UActorComponent>& Component : Actor->GetComponents()) {
+                    if (Engine::USkeletalMeshComponent* SkeletalMesh = CoreUObject::Cast<Engine::USkeletalMeshComponent>(Component.get())) {
+                        SkeletalMesh->RecreateClothingActors();
+                    }
+                }
+            }
+        }
     }
 
     /**

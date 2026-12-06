@@ -587,6 +587,16 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         return true;
     };
     // Targets: foot IK goals (see PlaceAnimationFoot). Rotations: { {Bone=, Yaw=, Pitch=, Roll=}, ... } applied afterwards, parents first.
+    Component["SetAutomaticClothTickEnabled"] = [](const FLuaComponentRef& Ref, bool Enabled) {
+        if (Engine::USkeletalMeshComponent* Mesh = CoreUObject::Cast<Engine::USkeletalMeshComponent>(&Ref.Resolve())) {
+            Mesh->SetAutomaticClothTickEnabled(Enabled);
+        }
+    };
+    Component["TickClothing"] = [](const FLuaComponentRef& Ref, float DeltaTime) {
+        if (Engine::USkeletalMeshComponent* Mesh = CoreUObject::Cast<Engine::USkeletalMeshComponent>(&Ref.Resolve())) {
+            Mesh->TickClothing(DeltaTime);
+        }
+    };
     Component["SampleInPlaceAnimation"] = [](const FLuaComponentRef& Ref, double Seconds, const Core::FString& MotionBone, sol::optional<sol::table> Targets, sol::optional<sol::table> Rotations) {
         auto* Mesh{CoreUObject::Cast<Engine::USkeletalMeshComponent>(&Ref.Resolve())};
         auto* Player{Mesh != nullptr ? CoreUObject::Cast<Engine::UAnimSingleNodeInstance>(Mesh->GetAnimInstance()) : nullptr};
