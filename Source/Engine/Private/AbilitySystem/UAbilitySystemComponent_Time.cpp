@@ -95,6 +95,18 @@ namespace Engine {
             }
             if (!Handle.IsValid()) break;
             if (!Execute) {
+                FActiveGameplayEffect* Effect = FindActiveEffect(Handle);
+                const UGameplayEffect& Def = *Effect->Spec.Def;
+                if (Def.StackExpirationPolicy == EGameplayEffectStackingExpirationPolicy::RemoveSingleStackAndRefreshDuration) {
+                    const Int32 Remaining = Effect->StackCount - 1;
+                    const float NextStart = Effect->GetEndTime();
+                    if (NextStart > Effect->StartTime && NextStart + Effect->Duration > NextStart) {
+                        Effect->StartTime = NextStart;
+                        RemoveActiveGameplayEffect(Handle, 1);
+                        MACAW_LOG(LogActiveEffect, Log, "{} stacks: {}/{}", Def.GetClass()->GetName(), Remaining, Def.StackLimitCount);
+                        continue;
+                    }
+                }
                 RemoveActiveGameplayEffect(Handle);
                 continue;
             }

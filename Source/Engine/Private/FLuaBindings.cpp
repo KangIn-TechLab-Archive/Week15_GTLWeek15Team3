@@ -11,7 +11,10 @@
 #include "Engine/ACharacter.h"
 #include "Engine/AEnemyCharacter.h"
 #include "Engine/AGameMode.h"
+#include "Engine/AProjectGameModeBase.h"
+#include "Engine/Animation/UAnimSingleNodeInstance.h"
 #include "Engine/AHUD.h"
+#include "Engine/ALevelSequenceActor.h"
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
 #include "Engine/AStaticMeshActor.h"
@@ -28,6 +31,7 @@
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/UBillboardTextComponent.h"
 #include "Engine/Component/UCameraComponent.h"
+#include "Engine/Component/UHeightFogComponent.h"
 #include "Engine/Component/UPathFollowingComponent.h"
 #include "Engine/Component/UPrimitiveComponent.h"
 #include "Engine/Component/UProjectileMovementComponent.h"
@@ -42,7 +46,10 @@
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 #include "PhysicsRuntime/FVehicleManager.h"
 
+#include "Asset/Animation/UAnimSequence.h"
 #include "Asset/FAssetManager.h"
+#include "Asset/USkeleton.h"
+#include "Asset/Sequence/ULevelSequence.h"
 #include "Core/FilePath.h"
 
 #include <PxMaterial.h>
@@ -64,6 +71,121 @@ extern "C" __declspec(dllimport) unsigned long __stdcall mciSendStringW(const wc
 
 using namespace Engine;
 using namespace Core::Literals;
+
+// Resolve a hierarchy transform without changing the pose being sampled.
+static FTransform GetPoseTransform(const Core::TArray<FTransform>& Pose, const Core::TArray<Asset::FMeshImportBone>& Bones, Int32 Bone) {
+    FTransform Transform{};
+    for (; Bone >= 0; Bone = Bones[Bone].GetParentIndex()) {
+        Transform *= Pose[Bone];
+    }
+    return Transform;
+}
+
+static FQuat SwingBetween(const FVector& Source, const FVector& Destination) {
+    const FVector From{Source.Normalized()};
+    const FVector To{Destination.Normalized()};
+    const float Dot{std::clamp(From.Dot(To), -1.0f, 1.0f)};
+    if (Dot < -0.9999f) {
+        const FVector Axis{From.Cross(std::abs(From.z) > 0.8f ? FVector{1, 0, 0} : FVector{0, 0, 1}).Normalized()};
+        return FQuat{Axis, std::acos(-1.0f)};
+    }
+    const FVector Cross{From.Cross(To)};
+    return FQuat{Cross.x, Cross.y, Cross.z, 1.0f + Dot}.Normalized();
+}
+
+// Optional target fields: Plant (0..1) blends toward the clip's flat foot at GroundTime seconds, ToeDown (radians) pitches the planted foot.
+static void PlaceAnimationFoot(const Engine::USkeletalMeshComponent& Mesh, const sol::table& Target, const Core::TArray<FTransform>& GroundPose, Core::TArray<FTransform>& Pose) {
+    const auto FootName{Target.get<sol::optional<Core::FString>>("Foot")};
+    const auto WorldPosition{Target.get<sol::optional<FVector>>("Position")};
+    const auto* Skeleton{Mesh.GetSkeleton()};
+    if (!FootName || !WorldPosition || !WorldPosition->IsFinite() || Skeleton == nullptr) {
+        return;
+    }
+
+    const auto& Bones{Skeleton->GetBones()};
+    const Index_t FootIndex{Mesh.GetBoneIndex(*FootName)};
+    if (FootIndex >= Bones.size() || Bones.size() != Pose.size()) {
+        return;
+    }
+    const Int32 Foot{static_cast<Int32>(FootIndex)};
+    const Int32 Knee{Bones[Foot].GetParentIndex()};
+    const Int32 Hip{Knee >= 0 ? Bones[Knee].GetParentIndex() : -1};
+    if (Hip < 0) {
+        return;
+    }
+
+    const FTransform Component{Mesh.GetTransform()};
+    FTransform HipPose{GetPoseTransform(Pose, Bones, Hip)};
+    FTransform KneePose{GetPoseTransform(Pose, Bones, Knee)};
+    FTransform FootPose{GetPoseTransform(Pose, Bones, Foot)};
+    const FVector Upper{KneePose.mLocation - HipPose.mLocation};
+    const FVector Lower{FootPose.mLocation - KneePose.mLocation};
+    const FVector ToTarget{Component.InverseTransformPosition(*WorldPosition) - HipPose.mLocation};
+    const float UpperLength{Upper.Length()};
+    const float LowerLength{Lower.Length()};
+    const float TargetLength{ToTarget.Length()};
+    if (std::min({UpperLength, LowerLength, TargetLength}) < 0.001f) {
+        return;
+    }
+
+    const FVector Axis{ToTarget / TargetLength};
+    const FVector AnimatedBend{Upper - Axis * Upper.Dot(Axis)};
+    const FVector Forward{0.0f, 1.0f, 0.0f};
+    const FVector ForwardBend{Forward - Axis * Forward.Dot(Axis)};
+    const FVector Bend{(AnimatedBend.Normalized() + ForwardBend.Normalized() * 2.0f).Normalized()};
+    const float Distance{std::clamp(TargetLength, std::abs(UpperLength - LowerLength) + 0.0001f, UpperLength + LowerLength - 0.0001f)};
+    const float Along{(UpperLength * UpperLength - LowerLength * LowerLength + Distance * Distance) / (2 * Distance)};
+    const float Height{std::sqrt(std::max(0.0f, UpperLength * UpperLength - Along * Along))};
+    const FVector KneePosition{HipPose.mLocation + Axis * Along + Bend.Normalized() * Height};
+    const FVector FootPosition{HipPose.mLocation + Axis * Distance};
+
+    const float Plant{Target.get_or("Plant", 0.0f)};
+    if (std::isfinite(Plant) && Plant > 0.0f) {
+        const FQuat GroundRotation{GetPoseTransform(GroundPose, Bones, Foot).mRotation};
+        FootPose.mRotation = FootPose.mRotation.Slerp(GroundRotation, std::min(Plant, 1.0f));
+    }
+    const float ToeDown{Target.get_or("ToeDown", 0.0f)};
+    if (std::isfinite(ToeDown) && ToeDown != 0.0f) {
+        FootPose.mRotation = FQuat{FVector{1.0f, 0.0f, 0.0f}, -ToeDown} * FootPose.mRotation;
+    }
+    HipPose.mRotation = SwingBetween(Upper, KneePosition - HipPose.mLocation) * HipPose.mRotation;
+    KneePose.mRotation = SwingBetween(Lower, FootPosition - KneePosition) * KneePose.mRotation;
+    KneePose.mLocation = KneePosition;
+    FootPose.mLocation = FootPosition;
+
+    Pose[Hip] = HipPose.GetRelativeTransform(GetPoseTransform(Pose, Bones, Bones[Hip].GetParentIndex()));
+    Pose[Knee] = KneePose.GetRelativeTransform(HipPose);
+    Pose[Foot] = FootPose.GetRelativeTransform(KneePose);
+}
+
+// Turns one bone in component space (Yaw about up, Pitch about the side axis, Roll about forward; degrees) and keeps its children attached.
+static void RotateAnimationBone(const Engine::USkeletalMeshComponent& Mesh, const sol::table& Entry, Core::TArray<FTransform>& Pose) {
+    const auto BoneName{Entry.get<sol::optional<Core::FString>>("Bone")};
+    const auto* Skeleton{Mesh.GetSkeleton()};
+    if (!BoneName || Skeleton == nullptr) {
+        return;
+    }
+    const auto& Bones{Skeleton->GetBones()};
+    const Index_t Index{Mesh.GetBoneIndex(*BoneName)};
+    if (Index >= Bones.size() || Bones.size() != Pose.size()) {
+        return;
+    }
+    constexpr float Radians{3.14159265f / 180.0f};
+    const float Yaw{Entry.get_or("Yaw", 0.0f) * Radians};
+    const float Pitch{Entry.get_or("Pitch", 0.0f) * Radians};
+    const float Roll{Entry.get_or("Roll", 0.0f) * Radians};
+    if (!std::isfinite(Yaw) || !std::isfinite(Pitch) || !std::isfinite(Roll)) {
+        return;
+    }
+    const Int32 Bone{static_cast<Int32>(Index)};
+    const Int32 Parent{Bones[Bone].GetParentIndex()};
+    FTransform BonePose{GetPoseTransform(Pose, Bones, Bone)};
+    const FQuat Turn{FQuat{FVector{0.0f, 0.0f, 1.0f}, Yaw} * FQuat{FVector{1.0f, 0.0f, 0.0f}, Pitch} * FQuat{FVector{0.0f, 1.0f, 0.0f}, Roll}};
+    BonePose.mRotation = Turn * BonePose.mRotation;
+    Pose[Bone] = Parent >= 0 ? BonePose.GetRelativeTransform(GetPoseTransform(Pose, Bones, Parent)) : BonePose;
+}
+
+
 
 namespace {
 
@@ -457,6 +579,64 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         Mesh->SetCollisionEnabled(Enabled);
         return true;
     };
+    // Targets: foot IK goals (see PlaceAnimationFoot). Rotations: { {Bone=, Yaw=, Pitch=, Roll=}, ... } applied afterwards, parents first.
+    Component["SampleInPlaceAnimation"] = [](const FLuaComponentRef& Ref, double Seconds, const Core::FString& MotionBone, sol::optional<sol::table> Targets, sol::optional<sol::table> Rotations) {
+        auto* Mesh{CoreUObject::Cast<Engine::USkeletalMeshComponent>(&Ref.Resolve())};
+        auto* Player{Mesh != nullptr ? CoreUObject::Cast<Engine::UAnimSingleNodeInstance>(Mesh->GetAnimInstance()) : nullptr};
+        const auto* Sequence{Player != nullptr ? Player->GetAnimation() : nullptr};
+        const auto* Skeleton{Mesh != nullptr ? Mesh->GetSkeleton() : nullptr};
+        if (Sequence == nullptr || Skeleton == nullptr || !Sequence->IsValid() || !std::isfinite(Seconds)) {
+            return false;
+        }
+
+        Core::TArray<FTransform> Pose{Skeleton->GetReferencePose()};
+        Player->EvaluateSequence(*Sequence, std::max(0.0, Seconds), true, Pose);
+        const Index_t Bone{Mesh->GetBoneIndex(MotionBone)};
+        if (Pose.empty() || Bone >= Pose.size()) {
+            return false;
+        }
+
+        // Hunter clips may carry ground travel in Cog instead of the root bone.
+        const FVector Offset{Bone == 0 ? Pose.front().mLocation : Pose.front().TransformPosition(Pose[Bone].mLocation)};
+        Pose.front().mLocation -= FVector{Offset.x, Offset.y, 0.0f};
+
+        if (Targets) {
+            for (Index_t Index{1}; Index <= Targets->size(); ++Index) {
+                if (const auto Target{Targets->get<sol::optional<sol::table>>(Index)}) {
+                    Core::TArray<FTransform> GroundPose{Skeleton->GetReferencePose()};
+                    const double GroundTime{Target->get_or("GroundTime", 0.0)};
+                    Player->EvaluateSequence(*Sequence, std::isfinite(GroundTime) ? std::max(0.0, GroundTime) : 0.0, false, GroundPose);
+                    PlaceAnimationFoot(*Mesh, *Target, GroundPose, Pose);
+                }
+            }
+        }
+        if (Rotations) {
+            for (Index_t Index{1}; Index <= Rotations->size(); ++Index) {
+                if (const auto Entry{Rotations->get<sol::optional<sol::table>>(Index)}) {
+                    RotateAnimationBone(*Mesh, *Entry, Pose);
+                }
+            }
+        }
+
+        Core::TArray<FMatrix> Matrices{};
+        Matrices.reserve(Pose.size());
+        for (const FTransform& BoneTransform : Pose) {
+            Matrices.push_back(BoneTransform.ToMatrix());
+        }
+        return Mesh->SetAnimatedLocalPose(std::move(Matrices));
+    };
+    Component["GetFogInscatteringColor"] = [](const FLuaComponentRef& Ref) -> std::tuple<sol::optional<float>, sol::optional<float>, sol::optional<float>> {
+        const auto* Fog{CoreUObject::Cast<Engine::UHeightFogComponent>(&Ref.Resolve())};
+        if (Fog == nullptr) {
+            return {sol::nullopt, sol::nullopt, sol::nullopt};
+        }
+        const FVector4& Color{Fog->GetFogInscatteringColor()};
+        return {Color.x, Color.y, Color.z};
+    };
+    Component["SetFogInscatteringColor"] = [](const FLuaComponentRef& Ref, float Red, float Green, float Blue) {
+        auto* Fog{CoreUObject::Cast<Engine::UHeightFogComponent>(&Ref.Resolve())};
+        return Fog != nullptr && std::isfinite(Red) && std::isfinite(Green) && std::isfinite(Blue) && Fog->SetFogInscatteringColor(FVector4{Red, Green, Blue, 1.0f});
+    };
     Component["GetBoneWorldLocation"] = [](const FLuaComponentRef& Ref, const Core::FString& BoneName) -> sol::optional<FVector> {
         const auto* Mesh{CoreUObject::Cast<Engine::USkeletalMeshComponent>(&Ref.Resolve())};
         FTransform Transform{};
@@ -823,6 +1003,38 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 
 		return sol::nullopt;
 	};
+	World["NotifyFieldNewGameReady"] = [this]() {
+		auto* Mode = CoreUObject::Cast<Engine::AFieldGameMode>(mWorld.GetAuthGameMode());
+		return Mode != nullptr && Mode->NotifyNewGameReady();
+	};
+	World["CaptureBossDoorCamera"] = [this]() {
+		if (auto* Mode = CoreUObject::Cast<Engine::AFieldGameMode>(mWorld.GetAuthGameMode())) {
+			Mode->CaptureBossDoorCamera();
+		}
+	};
+	World["TryRespawnPlayer"] = [this]() {
+		auto* Mode = CoreUObject::Cast<Engine::AFieldGameMode>(mWorld.GetAuthGameMode());
+		return Mode != nullptr && Mode->TryRespawnPlayer();
+	};
+	World["NotifyBossArenaEntered"] = [this]() {
+		auto* Mode = CoreUObject::Cast<Engine::ABossArenaGameMode>(mWorld.GetAuthGameMode());
+		return Mode != nullptr && Mode->NotifyArenaEntered();
+	};
+	World["GetProjectPhase"] = [this]() -> sol::optional<Core::FString> {
+		const auto* Mode = CoreUObject::Cast<Engine::AProjectGameModeBase>(mWorld.GetAuthGameMode());
+		if (!Mode) {
+			return sol::nullopt;
+		}
+		return Core::FString{Mode->GetPhaseName()};
+	};
+
+    World["GetSequencePlaybackTime"] = [this](const Core::FString& ActorName) -> sol::optional<double> {
+        auto* Sequence = CoreUObject::Cast<Engine::ALevelSequenceActor>(mWorld.FindActor(ActorName));
+        if (Sequence == nullptr || Sequence->GetPlayer().GetState() != Engine::ESequencePlayState::Playing) {
+            return sol::nullopt;
+        }
+        return Sequence->GetPlayer().GetTick() / Asset::ULevelSequence::TicksPerSecond;
+    };
 	World["GetPlayerController"] = [this]() -> sol::optional<FActorRef> {
 		if (Engine::APlayerController* Controller{mWorld.GetFirstPlayerController()}) {
 			return FActorRef{CoreUObject::MakeObjectRef(Controller)};
@@ -879,6 +1091,16 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		return true;
 	};
 	// HUD 기준 해상도 높이 (0이면 픽셀 그대로). 900이면 1600x900 기준 레이아웃을 창 높이에 맞춰 확대/축소
+	UI["SetCinematicOverlay"] = [this](float AspectRatio, float FadeOpacity) {
+		if (Engine::AHUD* Hud{mWorld.EnsureHUD()}) {
+			Hud->SetCinematicOverlay(AspectRatio, FadeOpacity);
+		}
+	};
+	UI["SetCinematicSubtitle"] = [this](const Core::FString& Text, sol::optional<float> Opacity) {
+		if (Engine::AHUD* Hud{mWorld.EnsureHUD()}) {
+			Hud->SetCinematicSubtitle(Text, Opacity.value_or(1.0f));
+		}
+	};
 	UI["SetDesignHeight"] = [this](float Height) {
 		Engine::AHUD* Hud{mWorld.EnsureHUD()};
 

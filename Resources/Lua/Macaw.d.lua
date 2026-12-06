@@ -428,6 +428,10 @@ function World.GetLastLevelTransitionError() end
 ---@return MacawActor?
 function World.GetPlayerPawn() end
 
+--- 패배한 Field의 Hunter를 설정된 PlayerStart에 같은 월드에서 부활시킵니다.
+---@return boolean Success
+function World.TryRespawnPlayer() end
+
 ---@param Name string
 ---@return MacawActor?
 function World.FindActor(Name) end

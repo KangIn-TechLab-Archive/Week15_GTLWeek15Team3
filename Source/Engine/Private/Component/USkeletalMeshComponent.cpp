@@ -174,7 +174,20 @@ namespace Engine {
             MeshBounds.mMaximum += RootOffset;
         }
 
-        return MeshBounds.Transformed(ComponentToWorld);
+        FBox WorldBounds{MeshBounds.Transformed(ComponentToWorld)};
+
+        // Some imported meshes store bounds on a different up axis than their skeleton, so a close camera could cull
+        // a visible head or hand. Grow the box around the posed bones as well.
+        if (!GlobalTransforms.empty()) {
+            constexpr float BonePadding{0.25f};
+            for (const FMatrix& Bone : GlobalTransforms) {
+                const FVector Point{ComponentToWorld.TransformPosition(Bone.Origin())};
+                WorldBounds.mMinimum = WorldBounds.mMinimum.Min(Point - FVector{BonePadding, BonePadding, BonePadding});
+                WorldBounds.mMaximum = WorldBounds.mMaximum.Max(Point + FVector{BonePadding, BonePadding, BonePadding});
+            }
+        }
+
+        return WorldBounds;
     }
 
     /**

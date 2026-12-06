@@ -17,6 +17,7 @@
 #include "Engine/AHUD.h"
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
+#include "Engine/APlayerStart.h"
 #include "Engine/ELevelTransitionMode.h"
 #include "Engine/FProject.h"
 #include "Engine/UGameInstance.h"
@@ -223,7 +224,7 @@ namespace Editor {
 		const ImGuiTableFlags TableFlags{ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_PadOuterX};
 
 		// 게임 모드 섹션
-		if (MatchesFilter(Filter, "Game Mode Override Default Pawn Player Controller HUD GameInstance")) {
+		if (MatchesFilter(Filter, "Game Mode Override Default Pawn Player Controller HUD GameInstance Respawn Start Tag")) {
 			if (FEditorSectionWidget::DrawHeader("Game Mode", ImGuiTreeNodeFlags_DefaultOpen)) {
 				if (PlacedGameMode != nullptr) {
 					ImGui::TextColored(ImVec4{0.95f, 0.78f, 0.30f, 1.0f}, "Level actor '%s' is placed and overrides World Settings.", PlacedGameMode->GetName().c_str());
@@ -264,6 +265,33 @@ namespace Editor {
 								}
 							}
 
+							Context->EndSceneEdit(Token);
+						}
+					}
+
+					if (MatchesFilter(Filter, "Respawn Start Tag")) {
+						Core::TArray<Core::FString> Tags{};
+						if (const auto* Level = World->GetPersistentLevel()) {
+							for (const auto& Actor : Level->GetActors()) {
+								const auto* Start = CoreUObject::Cast<Engine::APlayerStart>(Actor.get());
+								if (Start && !Start->IsPendingDestroy() && !Start->GetPlayerStartTag().empty()) {
+									Tags.push_back(Start->GetPlayerStartTag());
+								}
+							}
+						}
+						std::sort(Tags.begin(), Tags.end());
+						Core::TArray<Core::FString> UniqueTags{};
+						for (auto It = Tags.begin(); It != Tags.end();) {
+							const auto End = std::upper_bound(It, Tags.end(), *It);
+							if (End - It == 1) {
+								UniqueTags.push_back(*It);
+							}
+							It = End;
+						}
+						Core::FString Selected{};
+						if (DrawClassCombo("Respawn Start Tag", "##RespawnStartTag", Settings->GetRespawnStartTag(), UniqueTags, Selected)) {
+							const Uint64 Token{Context->BeginSceneEdit()};
+							Settings->SetRespawnStartTag(Selected);
 							Context->EndSceneEdit(Token);
 						}
 					}

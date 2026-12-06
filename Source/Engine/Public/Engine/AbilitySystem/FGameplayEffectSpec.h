@@ -15,6 +15,7 @@ namespace Engine {
         std::unordered_map<Core::FName, float, Core::FNameHash> SetByCallerMagnitudes;
         FVector HitLocation{};
         bool bHasHitLocation{};
+        Int32 StackCount = 1;
 
         void SetSetByCallerMagnitude(const FGameplayTag& Tag, float Value);
         bool IsValid() const;

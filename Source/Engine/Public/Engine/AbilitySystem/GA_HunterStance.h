@@ -39,6 +39,7 @@ namespace Engine {
         struct FAfterCut {
             CoreUObject::TObjectRef<AActor> Target;
             FVector Offset, Normal, Axis;
+            std::shared_ptr<struct FDelayedBladeHits> Pattern;
             float Damage, Elapsed{};
             int Next{};
         };
@@ -64,19 +65,25 @@ namespace Engine {
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);
         void Tick(float Dt);
         bool TryDefend();
-        void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0);
+        bool TryMeleeParry(AActor& Attacker,const Core::FString& ComponentName);
+        void Contact(FVector Position,FVector Normal,FVector Direction,int Echo=0,bool ViaEffect=false);
         UHunterVfx* Effects() const;
         struct FCueSnapshot {
-            int Motion, Level, Echo;
+            int Motion, Level, Echo, Window;
             bool Hammer, Counter;
             FVector Normal, Axis;
         };
         FCueSnapshot CueSnapshot() const;
+        void EarnSpirit(float Amount);
 
         Core::FString Status() const;
         void React();
     private:
         friend class GA_HunterMove;
+        friend class GA_YadoSpirit;
+        friend class GA_YadoForesight;
+        friend class GA_YadoDraw;
+        friend class GA_YadoWire;
         friend class GA_HunterAfterCuts;
         friend class FHunterInput;
         void BeginInput();
@@ -89,8 +96,8 @@ namespace Engine {
         void Interrupt();
         void Request(int Motion);
         int Resolve(ECombatAction Button) const;
-        void Log(const char* Reason) const;
         void Upgrade();
+        bool FreeRoundslash(int Motion) const;
         void Finish(bool Cancelled);
 
         ATestCharacter* Player{};
@@ -112,6 +119,8 @@ namespace Engine {
         bool Countered() const;
         FActiveGameplayEffectHandle RegenEffect;
         void ClearRegen();
+        FVector ForesightOrigin{};
+        float ForesightRadius{}, ForesightHalfHeight{};
         void ClearDefense();
         void ClearHitEffects();
         unsigned Life{};
@@ -122,7 +131,7 @@ namespace Engine {
         float EndHold{}, Age{}, Rate{1}, BufferTime{}, ColorTime{};
         CoreUObject::TObjectRef<UHunterVfx> Visual;
         FVector ContactNormal{}, ContactAxis{};
-        int EchoContact{};
+        int EchoContact{}, EchoMotion{};
         GA_HunterAfterCuts* Echo() const;
         FGameplayAbilitySpecHandle EchoHandle;
         Core::FString LastResult;

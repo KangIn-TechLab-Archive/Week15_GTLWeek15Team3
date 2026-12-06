@@ -11,6 +11,7 @@ namespace Engine {
 
 	void UWorldSettings::ResetToDefaults() {
 		mGameModeOverride.clear();
+		mRespawnStartTag.clear();
 		mDefaultPawnClass = "ACharacter";
 		mPlayerControllerClass = "APlayerController";
 		mHUDClass = "AGameHUD";
@@ -44,6 +45,18 @@ namespace Engine {
 
 		mGameModeOverride = ClassName;
 
+		return true;
+	}
+
+	const Core::FString& UWorldSettings::GetRespawnStartTag() const {
+		return mRespawnStartTag;
+	}
+
+	bool UWorldSettings::SetRespawnStartTag(const Core::FString& Tag) {
+		if (Tag.find('\0') != Core::FString::npos) {
+			return false;
+		}
+		mRespawnStartTag = Tag;
 		return true;
 	}
 

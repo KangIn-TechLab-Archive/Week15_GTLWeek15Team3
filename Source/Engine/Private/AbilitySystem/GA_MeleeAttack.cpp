@@ -21,6 +21,7 @@
 #include <iterator>
 #include <limits>
 #include <random>
+#include <string_view>
 
 namespace Engine {
     DEFINE_LOG_CATEGORY_STATIC(LogMeleeAttack, Log, All);
@@ -35,15 +36,81 @@ namespace Engine {
         // Indexed by AttackIndex. Each row matches the direct transitions in AG_Malenia.
         constexpr std::array<Int32, 3> ComboTargets[] = {
             {2, 3, 8}, {0, 3, 9}, {0, 4, 8}, {0, 1, 2}, {2, 6, 9}, {0, 2, 7},
-            {1, 4, 9}, {0, 3, 10}, {0, 2, 3}, {0, 1, 4}, {0, 2, 3}, {0, 3, 10}, {JumpDownwardSlashExit, -1, -1}, {-1, -1, -1}, {0, 3, 10}, {-1, -1, -1}, {-1, -1, -1}
+            {1, 4, 9}, {0, 3, 10}, {0, 2, 3}, {0, 1, 4}, {0, 2, 3}, {0, 3, 10}, {JumpDownwardSlashExit, -1, -1}, {-1, -1, -1}, {0, 3, 10}, {-1, -1, -1}, {-1, -1, -1},
+            {2, 10, 19}, {19, 20, 6}, {20, 18, 9}, {21, 2, 9}, {11, 17, 22}, {19, 2, 24}, {19, 21, 25}, {5, 17, 22}, {11, 23, 18}
         };
         constexpr const char* AttackPlayerNames[] = {
             "Attack_Swing", "LeftUpwardSlash", "SideSlash", "DownwardSlash", "LeftSpinningSlash",
-            "TrackSlash", "BackStepSlash", "TrackSlash_1", "RightSpinningSlash", "UpwardSlash", "MultiSlash_Short", "Pierce",
-            "JumpDownwardSlash_Enter", "JumpDownwardSlash_Exit", "TrackKick", "Grab_Enter", "Grab_Extit"
+            "TrackSlash_2", "BackStepSlash", "TrackSlash_1", "RightSpinningSlash", "UpwardSlash", "MultiSlash_Short", "Pierce",
+            "JumpDownwardSlash_Enter", "JumpDownwardSlash_Exit", "TrackKick", "Grab_Enter", "Grab_Extit",
+            "LongTrackKick", "Slash_1", "Slash_2", "Slash_3", "SlashBackstep",
+            "MultiSlash_Long", "MultiSlash_Fast", "SlashBackstep_1", "SlashBackstep_2"
         };
         static_assert(std::size(ComboTargets) == std::size(AttackPlayerNames));
 
+        constexpr Int32 BleedPerHit = 10;
+        constexpr float BleedDamageRatio = .40f;
+
+        // A threshold contact spends the buildup even if a defense absorbs it.
+        bool ConsumeBleedThreshold(UAbilitySystemComponent& Target) {
+            const auto Handle=Target.FindAggregatedEffect(GE_CharacterBase_Bleed::StaticClass());
+            const auto Stacks=Target.GetActiveEffectStackCount(Handle);
+            if (Stacks<=0) return false;
+            const auto Def=Target.MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass()).Def;
+            return Def && Stacks+BleedPerHit>=Def->StackLimitCount && Target.RemoveActiveGameplayEffect(Handle);
+        }
+    }
+
+    bool ApplyWeaponDamage(UAbilitySystemComponent& Source, UAbilitySystemComponent* Target, float DamageRatio) {
+        if (Target == nullptr || !Target->IsPlaying()) {
+            return false;
+        }
+
+        const FGameplayAttribute HealthAttribute = UCharacterBaseAttributeSet::GetHealthAttribute();
+        const float HealthBefore = Target->GetNumericAttribute(HealthAttribute);
+        const float Damage = Source.GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute()) * DamageRatio;
+        if (HealthBefore <= 0.0f || Damage <= 0.0f) {
+            return false;
+        }
+
+        const AActor* Attacker = Source.GetAvatarActor();
+        const bool IsMalenia = Attacker != nullptr && Attacker->GetName() == "Malenia";
+        const CoreUObject::TObjectRef<UAbilitySystemComponent> SourceRef = CoreUObject::MakeObjectRef(&Source);
+        const CoreUObject::TObjectRef<UAbilitySystemComponent> TargetRef = CoreUObject::MakeObjectRef(Target);
+
+        const bool Burst=IsMalenia && ConsumeBleedThreshold(*Target);
+        if (!SourceRef || !TargetRef || !Target->IsPlaying()) return Burst;
+        const float Bonus=Burst ? Target->GetNumericAttribute(UCharacterBaseAttributeSet::GetMaxHealthAttribute())*BleedDamageRatio : 0.f;
+        FGameplayEffectSpec DamageSpec = Source.MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+        DamageSpec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage+Bonus);
+        bool Applied = false;
+        Source.ApplyGameplayEffectSpecToTarget(DamageSpec, Target, &Applied);
+
+        UAbilitySystemComponent* HealingSource = SourceRef.Get();
+        const UAbilitySystemComponent* DamagedTarget = TargetRef.Get();
+        if (Applied && IsMalenia && DamagedTarget != nullptr && HealingSource != nullptr && HealingSource->IsPlaying()
+            && !HealingSource->HasMatchingGameplayTag(TAG_State_Dead) && !HealingSource->HasMatchingGameplayTag(TAG_Character_State_Dead)
+            && HealingSource->GetNumericAttribute(HealthAttribute) > 0.0f) {
+            constexpr float LifestealRatio = 0.25f;
+            const float DamageDealt = HealthBefore - DamagedTarget->GetNumericAttribute(HealthAttribute);
+            if (DamageDealt > 0.0f) {
+                FGameplayEffectSpec HealingSpec = HealingSource->MakeOutgoingSpec(GE_CharacterBase_IncreaseHealth::StaticClass());
+                HealingSpec.SetSetByCallerMagnitude(TAG_Data_Healing, std::min(Damage,DamageDealt) * LifestealRatio);
+                HealingSource->ApplyGameplayEffectSpecToSelf(HealingSpec);
+                UAbilitySystemComponent* BleedSource = SourceRef.Get();
+                UAbilitySystemComponent* BleedTarget = TargetRef.Get();
+                if (!Burst && BleedSource != nullptr && BleedTarget != nullptr && BleedTarget->GetNumericAttribute(HealthAttribute) > 0.0f) {
+                    auto Buildup=BleedSource->MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass());
+                    Buildup.StackCount=BleedPerHit;
+                    BleedSource->ApplyGameplayEffectSpecToTarget(Buildup,BleedTarget);
+                }
+            }
+        }
+        // Never retry a spent burst later in the same hit window.
+        return Applied || Burst;
+    }
+
+    namespace {
         FAnimNode_SequencePlayer* FindAttackPlayer(AActor* Avatar, Int32 Index) {
             ACharacter* Character = CoreUObject::Cast<ACharacter>(Avatar);
             USkeletalMeshComponent* Mesh = Character != nullptr ? Character->GetMesh() : nullptr;
@@ -96,27 +163,37 @@ namespace Engine {
             float PreferredDistance;
             float Cooldown;
             ETargetMovement PreferredMovement;
-            float MinimumDistance = 0.0f;
+            float MinimumDistance;
+            float SelectionWeight;
         };
 
         const FAttackDefinition Attacks[] = {
-            {4.0f, 3.2f, 4.0f, ETargetMovement::Neutral}, // Swing
-            {2.8f, 2.1f, 5.0f, ETargetMovement::Approaching}, // LeftUpwardSlash
-            {3.5f, 2.8f, 5.0f, ETargetMovement::Strafing}, // SideSlash
-            {4.2f, 3.8f, 7.0f, ETargetMovement::Neutral}, // DownwardSlash
-            {1.9f, 1.5f, 5.0f, ETargetMovement::Strafing}, // LeftSpinningSlash
-            {27.0f, 25.0f, 15.0f, ETargetMovement::Retreating, mTrackSlashMinimumDistance},
-            {1.5f, 0.9f, 7.0f, ETargetMovement::Approaching}, // BackStepSlash
-            {12.8f, 11.5f, 11.0f, ETargetMovement::Retreating, mTrackSlash1MinimumDistance},
-            {3.9f, 3.4f, 6.0f, ETargetMovement::Strafing}, // RightSpinningSlash
-            {2.1f, 1.5f, 4.0f, ETargetMovement::Approaching}, // UpwardSlash
-            {8.2f, 7.0f, 9.0f, ETargetMovement::Retreating, 4.5f}, // MultiSlash_Short
-            {13.0f, 10.0f, 12.0f, ETargetMovement::Retreating, 3.0f}, // Pierce
-            {6.0f, 4.5f, 10.0f, ETargetMovement::Neutral}, // JumpDownwardSlash_Enter
-            {3.5f, 2.0f, 0.0f, ETargetMovement::Neutral}, // JumpDownwardSlash_Exit
-            {5.0f, 3.5f, 7.0f, ETargetMovement::Retreating}, // TrackKick
-            {8.5f, 6.0f, 15.0f, ETargetMovement::Retreating, 2.0f}, // GrabEnter
-            {0.0f, 0.0f, 0.0f, ETargetMovement::Neutral}, // GrabExit
+            {4.0f, 3.2f, 4.0f, ETargetMovement::Neutral, 0.0f, 3.0f}, // Swing
+            {2.8f, 2.1f, 5.0f, ETargetMovement::Approaching, 0.0f, 2.5f}, // LeftUpwardSlash
+            {3.5f, 2.8f, 5.0f, ETargetMovement::Strafing, 0.0f, 3.0f}, // SideSlash
+            {4.2f, 3.8f, 7.0f, ETargetMovement::Neutral, 0.0f, 0.8f}, // DownwardSlash
+            {1.9f, 1.5f, 5.0f, ETargetMovement::Strafing, 0.0f, 1.7f}, // LeftSpinningSlash
+            {27.0f, 25.0f, 15.0f, ETargetMovement::Retreating, mTrackSlashMinimumDistance, 0.35f},
+            {1.5f, 0.9f, 7.0f, ETargetMovement::Approaching, 0.0f, 1.4f}, // BackStepSlash
+            {12.8f, 11.5f, 11.0f, ETargetMovement::Retreating, mTrackSlash1MinimumDistance, 0.5f},
+            {3.9f, 3.4f, 6.0f, ETargetMovement::Strafing, 0.0f, 1.5f}, // RightSpinningSlash
+            {2.1f, 1.5f, 4.0f, ETargetMovement::Approaching, 0.0f, 3.0f}, // UpwardSlash
+            {8.2f, 7.0f, 9.0f, ETargetMovement::Retreating, 4.5f, 0.65f}, // MultiSlash_Short
+            {13.0f, 10.0f, 12.0f, ETargetMovement::Retreating, 3.0f, 0.4f}, // Pierce
+            {6.0f, 4.5f, 10.0f, ETargetMovement::Neutral, 0.0f, 0.6f}, // JumpDownwardSlash_Enter
+            {3.5f, 2.0f, 0.0f, ETargetMovement::Neutral, 0.0f, 1.0f}, // JumpDownwardSlash_Exit
+            {5.0f, 3.5f, 7.0f, ETargetMovement::Retreating, 0.0f, 1.25f}, // TrackKick
+            {8.5f, 6.0f, 15.0f, ETargetMovement::Retreating, 2.0f, 0.3f}, // GrabEnter
+            {0.0f, 0.0f, 0.0f, ETargetMovement::Neutral, 0.0f, 1.0f}, // GrabExit
+            {9.1f, 7.4f, 10.0f, ETargetMovement::Retreating, 3.0f, 0.55f}, // LongTrackKick
+            {4.3f, 3.4f, 5.0f, ETargetMovement::Neutral, 0.0f, 3.0f}, // Slash_1
+            {2.9f, 2.1f, 5.0f, ETargetMovement::Approaching, 0.0f, 3.5f}, // Slash_2
+            {4.4f, 3.5f, 8.0f, ETargetMovement::Neutral, 0.0f, 0.65f}, // Slash_3
+            {2.4f, 1.4f, 8.0f, ETargetMovement::Approaching, 0.0f, 1.8f}, // SlashBackstep
+            {14.6f, 12.1f, 13.0f, ETargetMovement::Retreating, 5.0f, 0.45f}, // MultiSlash_Long
+            {15.2f, 12.8f, 14.0f, ETargetMovement::Retreating, 5.5f, 0.55f}, // MultiSlash_Fast
+            {3.0f, 2.2f, 8.0f, ETargetMovement::Approaching, 0.0f, 1.5f}, // SlashBackstep_1
+            {3.2f, 2.5f, 9.0f, ETargetMovement::Strafing, 0.0f, 1.3f}, // SlashBackstep_2
         };
         static_assert(std::size(Attacks) == std::tuple_size_v<decltype(mAttackReadyTimes)>);
 
@@ -157,6 +234,9 @@ namespace Engine {
 
         float BestScore = -std::numeric_limits<float>::infinity();
         Int32 BestAttackIndex = -1;
+        std::array<double, std::size(Attacks)> AttackWeights{};
+        double TotalWeight = 0.0;
+        const bool UseAttackWeights = ComboCandidates == nullptr && !IgnoreCooldown;
         for (Int32 Index = 0; Index < static_cast<Int32>(std::size(Attacks)); ++Index) {
             if ((ComboCandidates == nullptr && (Index == JumpDownwardSlashExit || Index == GrabExit))
                 || (ComboCandidates != nullptr && std::ranges::find(*ComboCandidates, Index) == ComboCandidates->end())) {
@@ -179,6 +259,12 @@ namespace Engine {
                 Score -= 1.5f;
             }
 
+            if (UseAttackWeights && Distance <= Attack.ApproachDistance) {
+                const double Weight = Attack.SelectionWeight * std::exp(0.5 * Score);
+                AttackWeights[Index] = Weight;
+                TotalWeight += Weight;
+            }
+
             if (Score > BestScore) {
                 BestScore = Score;
                 BestAttackIndex = Index;
@@ -187,6 +273,12 @@ namespace Engine {
 
         if (BestAttackIndex < 0) {
             return 0.0f;
+        }
+
+        if (TotalWeight > 0.0) {
+            static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
+            std::discrete_distribution<Int32> SelectAttack(AttackWeights.begin(), AttackWeights.end());
+            BestAttackIndex = SelectAttack(Random);
         }
 
         mPreparedAttackIndex = BestAttackIndex;
@@ -312,7 +404,7 @@ namespace Engine {
             return;
         }
 
-        constexpr float AttackYawRate = 300.0f;
+        constexpr float AttackYawRate = 360.0f;
         constexpr float MaxAimSeconds = 0.75f;
         FTransform Transform = Avatar->GetActorTransform();
         const FVector Offset = Target->GetActorLocation() - Transform.mLocation;
@@ -400,7 +492,10 @@ namespace Engine {
         }
 
         if (FAnimNode_SequencePlayer* Player = FindAttackPlayer(GetAvatarActor(), AttackIndex)) {
-            Player->mPlayRate = 1.0f;
+            const std::string_view AttackName = AttackPlayerNames[AttackIndex];
+            const bool IsLightAttack = AttackName == "Attack_Swing" || AttackName == "SideSlash" || AttackName == "UpwardSlash"
+                || AttackName == "Slash_1" || AttackName == "Slash_2";
+            Player->mPlayRate = IsLightAttack ? 1.10f : 1.0f;
             Player->SetPaused(false);
         }
         mDelayedAttackIndex = -1;
@@ -471,13 +566,11 @@ namespace Engine {
         }
         if (Event.EventTag == TAG_Character_Event_Grab_Lift) {
             mGrabLifting = true;
+            Target->Hunter.PlayGrabbedPose();
         } else if (Event.EventTag == TAG_Character_Event_Grab_Impact && !mGrabImpaled) {
             mGrabImpaled = true;
             UpdateGrabbedTarget(0.0f);
-            UAbilitySystemComponent& Source = *GetAbilitySystemComponent();
-            FGameplayEffectSpec Spec = Source.MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
-            Spec.SetSetByCallerMagnitude(TAG_Data_Damage, 30.0f);
-            Source.ApplyGameplayEffectSpecToTarget(Spec, UAbilitySystemComponent::Find(Target));
+            ApplyWeaponDamage(*GetAbilitySystemComponent(), UAbilitySystemComponent::Find(Target), 3.0f);
         } else if (Event.EventTag == TAG_Character_Event_Grab_Release) {
             const FVector Forward = Avatar->GetActorTransform().mRotation.ForwardVector();
             ReleaseGrabbedTarget(Forward * 30.0f + FVector{0.0f, 0.0f, -4.0f});
@@ -561,21 +654,21 @@ namespace Engine {
         return HitPlayer ? Player : nullptr;
     }
 
-    bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName) {
-        AActor* Player = FindOverlappingPlayer(HitComponentName);
-        UAbilitySystemComponent& Source = *GetAbilitySystemComponent();
-        UAbilitySystemComponent* TargetASC = UAbilitySystemComponent::Find(Player);
-        if (TargetASC == nullptr || !TargetASC->IsPlaying()
-            || TargetASC->GetNumericAttribute(UCharacterBaseAttributeSet::GetHealthAttribute()) <= 0.0f) {
-            return false;
+    bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName, float DamageRatio) {
+        // A successful weapon parry consumes this melee window before damage.
+        auto* Attacker=GetAvatarActor();
+        auto* Hunter=CoreUObject::Cast<ATestCharacter>(Attacker->GetWorld()->GetInputTarget());
+        if (Hunter && Hunter!=Attacker && Hunter->Stance()) {
+            const bool BuildsBleed=Attacker->GetName()=="Malenia" && DamageRatio>0.f &&
+                GetAbilitySystemComponent()->GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute())>0.f;
+            const auto Defender=CoreUObject::MakeObjectRef(UAbilitySystemComponent::Find(Hunter));
+            if (Hunter->Stance()->TryMeleeParry(*Attacker,HitComponentName)) {
+                if (BuildsBleed && Defender) ConsumeBleedThreshold(*Defender.Get());
+                return true;
+            }
         }
-
-        constexpr float Damage = 10.0f;
-        FGameplayEffectSpec Spec = Source.MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
-        Spec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage);
-        bool Applied = false;
-        Source.ApplyGameplayEffectSpecToTarget(Spec, TargetASC, &Applied);
-        return Applied;
+        AActor* Player = FindOverlappingPlayer(HitComponentName);
+        return ApplyWeaponDamage(*GetAbilitySystemComponent(), UAbilitySystemComponent::Find(Player), DamageRatio);
     }
 
     void GA_WeaponAttack::ListenForHitWindows(const FGameplayTag& AbilityTag) {
@@ -616,7 +709,7 @@ namespace Engine {
 
         // Applying the effect can end this ability or synchronously dispatch another event.
         Window->second = true;
-        if (!TryHitPlayer(Event.HitComponentName)) {
+        if (!TryHitPlayer(Event.HitComponentName, Event.EventMagnitude)) {
             const auto Pending = mHitWindows.find(Event.HitWindowId);
             if (Pending != mHitWindows.end()) {
                 Pending->second = false;
@@ -635,6 +728,7 @@ namespace Engine {
         Payload.SourceAbilityTag = mResolvedAbilityTag;
         Payload.HitWindowId = mHitWindowId;
         Payload.HitComponentName = mHitComponentName;
+        Payload.EventMagnitude = mDamageRatio;
         SendGameplayEventToActor(Owner, EventTag, Payload);
     }
 
@@ -770,7 +864,7 @@ namespace Engine {
         if (PlayPreparedAttack()) {
             ClearHitWindows();
             Outgoing->SetPaused(true);
-            std::bernoulli_distribution DelayFollowUp{0.40};
+            std::bernoulli_distribution DelayFollowUp{0.25};
             mComboChecked = JumpFollowUp;
             if (!JumpFollowUp && DelayFollowUp(Random)) {
                 if (FAnimNode_SequencePlayer* Incoming = FindAttackPlayer(GetAvatarActor(), mLastAttackIndex)) {

@@ -11,6 +11,7 @@ namespace Engine {
     public:
         ATTRIBUTE_ACCESSORS(UCharacterBaseAttributeSet, Health)
         ATTRIBUTE_ACCESSORS(UCharacterBaseAttributeSet, MaxHealth)
+        ATTRIBUTE_ACCESSORS(UCharacterBaseAttributeSet, Power)
         ATTRIBUTE_ACCESSORS(UCharacterBaseAttributeSet, Damage)
 
         void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
@@ -25,6 +26,8 @@ namespace Engine {
         FGameplayAttributeData mHealth{0.f};
         UPROPERTY(Edit, Serialize)
         FGameplayAttributeData mMaxHealth{0.f};
+        UPROPERTY(Edit, Serialize)
+        FGameplayAttributeData mPower{10.f};
         UPROPERTY(Transient)
         FGameplayAttributeData mDamage{0.f};
     };

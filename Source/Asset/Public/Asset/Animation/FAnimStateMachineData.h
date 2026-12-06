@@ -405,6 +405,7 @@ namespace Asset {
          * @brief 단일 상태 머신에서 허용하는 최대 상태 수입니다.
          */
         static constexpr Uint32 MaxStates{254};
+        static constexpr Uint32 MaxTransitions{512};
 
         /**
          * @brief 상태 목록을 읽기 전용으로 제공합니다.

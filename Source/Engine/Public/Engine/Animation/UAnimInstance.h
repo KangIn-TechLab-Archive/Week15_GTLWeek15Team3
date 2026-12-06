@@ -64,6 +64,7 @@ namespace Engine {
     protected:
         Core::FString mSourceAbilityTag;
         Core::FString mHitComponentName;
+        float mDamageRatio = 1.0f;
 
     private:
         friend class UAnimInstance;

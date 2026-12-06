@@ -1,10 +1,14 @@
 -- Owns the subscriptions for the combat HUD shown by the current scene.
 local FieldHUD = "UI/CombatHUD_QuarterView.masset"
 local BossHUD = "UI/CombatHUD_BossView.masset"
+local DeathScreen = "UI/DeathScreen.masset"
+local DeathFadeSeconds = 0.45
 local AttributeSets = { "UCharacterBaseAttributeSet", "UDemoAttributeSet", "UHunterAttributeSet" }
 local View
 local IsBoss
 local PlayerBinding
+local PlayerDead = false
+local DeathFadeElapsed
 local TargetBinding
 local PendingTarget
 local BossHealthPercent
@@ -356,7 +360,7 @@ local function Subscribe(Binding, Token)
     Binding.Tokens[#Binding.Tokens + 1] = Token
 end
 
-local function BindValues(Actor, HUD, Definitions)
+local function BindValues(Actor, HUD, Definitions, OnDeathChanged)
     local OK, ASC = pcall(function()
         local AbilitySystem = Actor:GetAbilitySystem()
         -- Checks that the ASC/avatar is ready before creating any subscriptions.
@@ -368,6 +372,14 @@ local function BindValues(Actor, HUD, Definitions)
     end
 
     local Binding = { Id = Actor.UUID, Tokens = {} }
+    if OnDeathChanged then
+        local function RefreshDeathState()
+            OnDeathChanged(ASC:HasTag("State.Dead") or ASC:HasTag("Demo.State.Dead"))
+        end
+        Subscribe(Binding, ASC:OnTagChanged("State.Dead", RefreshDeathState))
+        Subscribe(Binding, ASC:OnTagChanged("Demo.State.Dead", RefreshDeathState))
+        RefreshDeathState()
+    end
     for _, Definition in ipairs(Definitions) do
         local Node = Definition.Node
         if Definition.Tag then
@@ -436,6 +448,33 @@ local function IsConnected(Binding)
     return not Token.IsConnected or Token:IsConnected()
 end
 
+local function SetPlayerDead(Dead)
+    PlayerDead = Dead
+end
+
+local function UpdateDeathScreen(DeltaTime, Defeated)
+    if not Defeated then
+        if DeathFadeElapsed then
+            UI.Remove(DeathScreen)
+            DeathFadeElapsed = nil
+        end
+        return
+    end
+
+    if not DeathFadeElapsed then
+        if not UI.Show(DeathScreen, 100) then return end
+        DeathFadeElapsed = 0
+    elseif DeathFadeElapsed >= DeathFadeSeconds then
+        return
+    end
+
+    DeathFadeElapsed = math.min(DeathFadeSeconds, DeathFadeElapsed + math.max(0, DeltaTime))
+    local Progress = DeathFadeElapsed / DeathFadeSeconds
+    local Opacity = Progress * Progress * (3 - 2 * Progress)
+    UI.SetOpacity(DeathScreen, "Shade", Opacity)
+    UI.SetOpacity(DeathScreen, "Message", Opacity)
+end
+
 local function RefreshPlayer(Pawn)
     local PawnId = Pawn and Pawn.UUID
     if PlayerId ~= PawnId then
@@ -447,7 +486,7 @@ local function RefreshPlayer(Pawn)
     end
 
     Disconnect(PlayerBinding)
-    PlayerBinding = Pawn and BindValues(Pawn, View, PlayerValues) or nil
+    PlayerBinding = Pawn and BindValues(Pawn, View, PlayerValues, SetPlayerDead) or nil
     if not PlayerBinding then
         UI.SetPercent(View, "HPBar", 0, true)
         SetVisible(StaminaNodes, false)
@@ -637,6 +676,9 @@ function Tick(DeltaTime)
         RefreshRunTime()
         local Pawn = World.GetPlayerPawn()
         RefreshPlayer(Pawn)
+        local Phase = World.GetProjectPhase and World.GetProjectPhase()
+        local Defeated = Phase == "Defeated" or (not Phase and PlayerDead)
+        UpdateDeathScreen(DeltaTime, Defeated)
         RefreshHunterHUD(Pawn)
         if PendingTarget then
             SetTarget(PendingTarget.Actor, PendingTarget.Name)
@@ -657,6 +699,8 @@ function Tick(DeltaTime)
 end
 
 function EndPlay()
+    PlayerDead = false
+    UpdateDeathScreen(0, false)
     Disconnect(PlayerBinding)
     PlayerBinding = nil
     Disconnect(TargetBinding)

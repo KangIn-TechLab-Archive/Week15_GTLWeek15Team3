@@ -307,6 +307,11 @@ namespace Engine {
     /**
      * @brief 현재 재생 시간을 반환합니다.
      */
+    bool Engine::FSequencePlayer::HasReachedEnd() const {
+        const auto* Sequence = GetSequence();
+        return Sequence && GetState() == ESequencePlayState::Stopped && mTick >= Sequence->GetEndTick();
+    }
+
     double Engine::FSequencePlayer::GetTick() const {
         return mTick;
     }

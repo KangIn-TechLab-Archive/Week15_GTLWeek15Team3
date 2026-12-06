@@ -72,6 +72,8 @@ namespace Engine {
         FActiveGameplayEffectHandle ApplyGameplayEffectSpecToTarget(const FGameplayEffectSpec& Spec,
             UAbilitySystemComponent* Target, bool* OutApplied = nullptr);
 
+        FActiveGameplayEffectHandle FindAggregatedEffect(const CoreUObject::UClass* Class) const;
+        Int32 GetActiveEffectStackCount(FActiveGameplayEffectHandle Handle) const;
         bool RemoveActiveGameplayEffect(FActiveGameplayEffectHandle Handle, Int32 Stacks = -1);
         Int32 RemoveActiveEffectsWithGrantedTags(const FGameplayTagContainer& Tags);
         float GetCooldownTimeRemaining(const FGameplayTagContainer& Tags);
