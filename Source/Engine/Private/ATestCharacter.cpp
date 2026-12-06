@@ -364,7 +364,9 @@ namespace Engine {
 			mDancing = false;
 		}
 
-		const bool Sprinting{Input.IsDown(Core::EKey::Shift, Core::EInputRoute::Game) || Input.IsDown(Core::EKey::LeftShift, Core::EInputRoute::Game) || Input.IsDown(Core::EKey::RightShift, Core::EInputRoute::Game)};
+		// 패드는 R1(Xbox RB)을 누르고 있는 동안 키보드 Shift와 같은 달리기 속도를 씁니다.
+		const bool Sprinting{Input.IsDown(Core::EKey::Shift, Core::EInputRoute::Game) || Input.IsDown(Core::EKey::LeftShift, Core::EInputRoute::Game) || Input.IsDown(Core::EKey::RightShift, Core::EInputRoute::Game) ||
+			(Pad.Buttons & Core::FInput::FPad::RB) != 0};
 
 		if (Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()}) {
 			const float TargetSpeed{mCrouching ? mCrouchSpeed : (Sprinting ? mSprintSpeed : mJogSpeed)};

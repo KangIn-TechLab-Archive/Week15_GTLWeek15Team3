@@ -122,6 +122,7 @@ namespace Platform {
                 if (Buttons & XINPUT_GAMEPAD_Y) Pad.Buttons |= P::North;
                 if (G.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) Pad.Buttons |= P::LT;
                 if (G.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) Pad.Buttons |= P::RT;
+                if (Buttons & XINPUT_GAMEPAD_RIGHT_SHOULDER) Pad.Buttons |= P::RB;
             }
             Input.CommitPad(Buttons != 0);
             using Core::EKey;
