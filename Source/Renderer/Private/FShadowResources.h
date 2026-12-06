@@ -203,7 +203,7 @@ namespace Renderer {
          * @brief 현재 그림자 아틀라스의 미리보기와 타일 정보를 반환합니다.
          * @return GPU 뷰의 비소유 주소와 타일 정보 사본입니다.
          */
-        RenderCore::FShadowAtlasView GetView();
+        RenderCore::FShadowAtlasView GetView(ID3D11Device* Device);
 
         /**
          * @brief 요청된 그림자 아틀라스 미리보기를 현재 깊이 자원에서 갱신합니다.
@@ -221,19 +221,24 @@ namespace Renderer {
     private:
 
         /**
-         * @brief 그림자 아틀라스·미리보기·셰이더·버퍼·깊이 상태를 필요할 때 생성합니다.
+         * @brief 현재 타일 배치를 담을 깊이 아틀라스와 샘플링 버퍼 확보
          * @param[in] Device GPU 자원 생성에 사용할 Direct3D 장치의 비소유 주소입니다.
+         * @param[in] AtlasSize 보호 여백을 포함한 전체 타일 배치를 담는 실제 텍스처 한 변의 픽셀 수
          * @return 모든 필수 GPU 자원을 사용할 수 있으면 true입니다.
          */
-        bool CreateResources(ID3D11Device* Device);
+        bool CreateResources(ID3D11Device* Device, Uint32 AtlasSize);
+
+        /** @brief 에디터의 첫 아틀라스 미리보기 요청에 사용할 색상 타깃·변환 셰이더 생성 */
+        bool CreatePreviewResources(ID3D11Device* Device);
 
         /**
          * @brief 광원 우선순위에 따라 그림자 타일과 캐스케이드·큐브 면 행렬을 구성합니다.
          * @param[in] Scene 광원과 그림자 생성 프리미티브를 조회할 렌더 장면입니다.
          * @param[in] Family 장면·카메라·출력 타깃·표시 플래그를 묶은 현재 뷰 요청입니다.
          * @param[in,out] Stats 그림자 패스의 드로·할당 결과를 누적할 렌더 통계입니다.
+         * @return 현재 타일 배치 및 기존 GPU 할당을 담을 실제 아틀라스 한 변의 픽셀 수
          */
-        void Build(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, RenderCore::FRenderStats& Stats);
+        Uint32 Build(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, RenderCore::FRenderStats& Stats);
 
         /**
          * @brief 광원의 그림자 맵이 현재 뷰의 화면에 영향을 줄 수 있는지 검사합니다.

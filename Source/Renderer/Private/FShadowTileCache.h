@@ -114,6 +114,9 @@ namespace Renderer {
 
         // 최대 변경 번호 하나로는 오래된 캐스터 하나의 삭제를 식별할 수 없어, 면에 포함되는 캐스터별 번호를 보존
         Core::TArray<Core::FRevision> mCasterRevisions{};
+
+        // 광원 투영·포즈와 관계없이 블록 전체가 깊이 1로 채워져 있음을 표시하는 빈 방향광 캐스케이드 스탬프
+        bool mEmptyDirectional{};
     };
 
     /**

@@ -843,7 +843,7 @@ namespace Renderer {
      * @brief 현재 그림자 아틀라스의 검사 정보를 반환합니다.
      */
     RenderCore::FShadowAtlasView Renderer::FRenderer::GetShadowAtlasView() const {
-        return mShadowResources != nullptr ? mShadowResources->GetView() : RenderCore::FShadowAtlasView{};
+        return mShadowResources != nullptr ? mShadowResources->GetView(mDevice.Get()) : RenderCore::FShadowAtlasView{};
     }
 
     /**
@@ -2025,6 +2025,11 @@ namespace Renderer {
             }
 
             ClearTarget(mShadowResources->GetClearTarget(Index), nullptr);
+            if (Stamp.mEmptyDirectional) {
+                // 캐스터가 없는 캐스케이드는 보호 여백까지 초기화한 깊이가 최종 결과. 다음 뷰부터 같은 블록 재사용
+                mShadowResources->CommitTile(Index, Stamp);
+                continue;
+            }
 
             Renderer::FMeshPassParameters ShadowParameters{};
             ShadowParameters.mTarget = mShadowResources->GetTarget(Index);
