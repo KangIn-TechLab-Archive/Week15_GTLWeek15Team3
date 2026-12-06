@@ -332,6 +332,57 @@ local function RefreshHunterHUD(Pawn)
     RenderSkillGuide(State)
 end
 
+-- 화면 가운데 아래 출혈 누적 게이지: 쌓이는 동안만 보이고, 터지면 잠깐 꽉 찬 채로 깜빡인 뒤 사라짐
+local BleedNodes = { "BleedIcon", "BleedBar" }
+local BleedFill = { 0.62, 0.07, 0.08, 1.0 }
+local BleedBurstColor = { 1.0, 0.22, 0.20, 1.0 }
+local BleedBurstTime = 0.7
+local Bleed = { Shown = false, Percent = -1, Burst = 0 }
+
+local function SetBleedShown(Shown)
+    if Bleed.Shown ~= Shown then
+        Bleed.Shown = Shown
+        SetVisible(BleedNodes, Shown)
+    end
+end
+
+local function RefreshBleed(Pawn, DeltaTime)
+    local OK, Stacks, Limit = pcall(function()
+        return Pawn:GetAbilitySystem():GetEffectStacks("GE_CharacterBase_Bleed")
+    end)
+    if not OK or not Limit or Limit <= 0 then
+        Stacks, Limit = 0, 100
+    end
+    local Percent = math.max(0, math.min(1, Stacks / Limit))
+
+    -- 높이 쌓였다가 한 번에 0이 되면 출혈 폭발로 보고 꽉 찬 게이지를 잠깐 보여줌
+    if Percent <= 0 and Bleed.Percent >= 0.5 then
+        Bleed.Burst = BleedBurstTime
+        SetColor("BleedBar", BleedBurstColor)
+        UI.SetPercent(View, "BleedBar", 1, true)
+    end
+    if Bleed.Burst > 0 then
+        Bleed.Burst = Bleed.Burst - (DeltaTime or 0)
+        local Blink = math.floor(Bleed.Burst / 0.1) % 2 == 0
+        UI.SetOpacity(View, "BleedBar", Blink and 1 or 0.45)
+        SetBleedShown(true)
+        if Bleed.Burst <= 0 then
+            UI.SetOpacity(View, "BleedBar", 1)
+            SetColor("BleedBar", BleedFill)
+            Bleed.Percent = -1
+        else
+            Bleed.Percent = Percent
+            return
+        end
+    end
+
+    SetBleedShown(Percent > 0)
+    if Percent > 0 and Bleed.Percent ~= Percent then
+        UI.SetPercent(View, "BleedBar", Percent, Bleed.Percent < 0)
+    end
+    Bleed.Percent = Percent
+end
+
 local function ResolveAttribute(ASC, Name)
     for _, Set in ipairs(AttributeSets) do
         local Path = Set .. "." .. Name
@@ -670,6 +721,7 @@ function BeginPlay()
     local Pawn = World.GetPlayerPawn()
     RefreshPlayer(Pawn)
     RefreshHunterHUD(Pawn)
+    SetVisible(BleedNodes, false)
 end
 
 function Tick(DeltaTime)
@@ -681,6 +733,7 @@ function Tick(DeltaTime)
         local Defeated = Phase == "Defeated" or (not Phase and PlayerDead)
         UpdateDeathScreen(DeltaTime, Defeated)
         RefreshHunterHUD(Pawn)
+        RefreshBleed(Pawn, DeltaTime)
         if PendingTarget then
             SetTarget(PendingTarget.Actor, PendingTarget.Name)
             PendingTarget = nil
