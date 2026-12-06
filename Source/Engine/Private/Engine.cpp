@@ -654,21 +654,7 @@ namespace Engine {
 
 		mUpdating = false;
 
-		// 단독 게임 월드만 존재할 때는 이전 맵의 에셋 캐시도 함께 정리
-		if (WorldType == Engine::EWorldType::Game && Assets != nullptr) {
-			bool HasOtherActiveWorld{};
-
-			for (const auto& OtherContext : mWorldContexts) {
-				if (OtherContext != nullptr && OtherContext.get() != &Context && OtherContext->GetWorld() != nullptr) {
-					HasOtherActiveWorld = true;
-					break;
-				}
-			}
-
-			if (!HasOtherActiveWorld) {
-				Assets->ReleaseLevelCaches();
-			}
-		}
+		// 에셋 캐시는 유지. 필드 ↔ 보스방처럼 돌아오는 맵의 메시·텍스처·애니메이션을 디스크에서 다시 읽지 않음 (PIE·새 판 전환과 같은 동작)
 
 		if (LoadingScreen != nullptr && LoadingScreen->IsLoadingScreenVisible()) {
 			LoadingScreen->SetLoadingProgress(0.40f, "Loading destination scene", true);
@@ -1077,7 +1063,7 @@ namespace Engine {
 				return false;
 			}
 
-			// 일반 이동은 선해제로 메모리 절약. 새 판은 초기화 실패 시 같은 교전으로 돌아가도록 출발 월드와 캐시 보존
+			// 일반 이동은 이전 월드를 선해제해 메모리 절약. 새 판은 초기화 실패 시 같은 교전으로 돌아가도록 출발 월드와 캐시 보존
 			if (!PendingRequest.mStartNewRun) {
 				// 피크 메모리를 막기 위해 기존 월드를 완전히 해제하고 월드가 없는 상태에서 로딩 UI를 유지
 				std::unique_ptr<Engine::UWorld> PreviousWorld{Context->DetachWorld()};
@@ -1094,25 +1080,7 @@ namespace Engine {
 				MACAW_LOG(LogEngine, Log, "[SceneTransition] Previous World Released");
 				MACAW_LOG(LogEngine, Log, "[SceneTransition] Active World = nullptr");
 
-				if (TargetWorldType == Engine::EWorldType::Game && Assets != nullptr) {
-					bool HasOtherActiveWorld{};
-
-					for (const auto& OtherContext : mWorldContexts) {
-						if (OtherContext != nullptr && OtherContext.get() != Context && OtherContext->GetWorld() != nullptr) {
-							HasOtherActiveWorld = true;
-							break;
-						}
-					}
-
-					if (!HasOtherActiveWorld) {
-						Assets->ReleaseLevelCaches();
-
-						// 캐시 정리 이후 커스텀 로딩 위젯 텍스처 참조를 즉시 복원
-						if (LoadingScreen != nullptr && LoadingScreen->IsLoadingScreenVisible() && !PendingRequest.mLoadingWidgetAssetPath.empty()) {
-							LoadingScreen->BeginLoadingWithAsset(Assets, PendingRequest.mLoadingWidgetAssetPath, PendingRequest.mLoadingTitle, PendingRequest.mLoadingSubtitle);
-						}
-					}
-				}
+				// 에셋 캐시는 유지. 돌아오는 맵의 에셋을 디스크에서 다시 읽지 않음 (PIE·새 판 전환과 같은 동작)
 
 				++mWorldGeneration;
 			}
