@@ -87,6 +87,27 @@ namespace Platform {
             return true;
         }
 
+        /**
+         * @brief 연결된 XInput 패드 하나를 읽습니다. 게임 중 연결된 패드가 0번이 아닌 슬롯을 받아도 잡도록 마지막 슬롯을 먼저 보고, 없으면 0~3번을 찾습니다.
+         */
+        bool ReadXInput(XINPUT_STATE& State) {
+            static DWORD Slot{};
+            static ULONGLONG NextScan{};
+            if (XInputGetState(Slot, &State) == ERROR_SUCCESS) return true;
+            // 빈 슬롯 조회는 느리므로 다른 슬롯은 0.5초마다만 찾습니다.
+            const ULONGLONG Now = GetTickCount64();
+            if (Now < NextScan) return false;
+            NextScan = Now + 500;
+            for (DWORD Index = 0; Index < XUSER_MAX_COUNT; ++Index) {
+                if (Index != Slot && XInputGetState(Index, &State) == ERROR_SUCCESS) {
+                    Slot = Index;
+                    return true;
+                }
+            }
+            State = {};
+            return false;
+        }
+
         template <class FPadState>
         void PollGamepad(Core::FInput& Input, bool& NeedsRelease, const FPadState& Hid) {
             ++Input.PadFrame;
@@ -99,7 +120,7 @@ namespace Platform {
             XINPUT_STATE State{};
             using P = Core::FInput::FPad;
             auto& Pad = Input.Pad;
-            Pad.Connected = XInputGetState(0, &State) == ERROR_SUCCESS;
+            Pad.Connected = ReadXInput(State);
             // XInput 패드가 우선이고, 없을 때만 최근 0.5초 안에 리포트를 보낸 DS4를 씁니다.
             if (!Pad.Connected && Hid.Device != nullptr && GetTickCount64() - Hid.Time < 500) {
                 Pad.Connected = true;
@@ -737,6 +758,10 @@ namespace Platform {
         case WM_INPUT_DEVICE_CHANGE:
             if (WParam == GIDC_REMOVAL && reinterpret_cast<HANDLE>(LParam) == mHidPad.Device) {
                 mHidPad = {};
+            } else if (WParam == GIDC_ARRIVAL) {
+                // 새로 연결된 장치가 이전 핸들 값을 다시 받아도 DS4인지 다시 확인합니다.
+                mHidPad.Checked = nullptr;
+                mHidPad.CheckedMatch = false;
             }
 
             break;
