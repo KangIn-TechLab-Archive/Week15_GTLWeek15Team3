@@ -109,6 +109,10 @@ namespace Engine {
             constexpr float LifestealRatio = 0.25f;
             const float DamageDealt = HealthBefore - DamagedTarget->GetNumericAttribute(HealthAttribute);
             if (DamageDealt > 0.0f) {
+                FGameplayCueParameters Sound;
+                Sound.Variant = 61070276;
+                HealingSource->ExecuteGameplayCue(TAG_GameplayCue_Malenia_CombatSound, Sound);
+
                 FGameplayEffectSpec HealingSpec = HealingSource->MakeOutgoingSpec(GE_CharacterBase_IncreaseHealth::StaticClass());
                 HealingSpec.SetSetByCallerMagnitude(TAG_Data_Healing, std::min(Damage,DamageDealt) * LifestealRatio);
                 HealingSource->ApplyGameplayEffectSpecToSelf(HealingSpec);
@@ -325,9 +329,6 @@ namespace Engine {
         mPreparedAttackIndex = -1;
         constexpr std::array<Int32, 3> PursuitAttacks = {7, -1, -1}; // TrackSlash_1
         constexpr std::array<Int32, 3> QuickCounterAttacks = {19, -1, -1}; // Slash_2
-        if (Quick && GetAvatarActor()->GetWorld()->GetTimeSeconds() < mAttackReadyTimes[QuickCounterAttacks.front()]) {
-            return false;
-        }
         const std::array<Int32, 3>* Candidates = Quick ? &QuickCounterAttacks : Pursue ? &PursuitAttacks : nullptr;
         if (PrepareAttack(0.0f, true, false, Candidates, true, Pursue ? 2.0f : -1.0f) <= 0.0f) {
             return false;

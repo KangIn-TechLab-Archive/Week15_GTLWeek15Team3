@@ -97,6 +97,9 @@ namespace Engine {
         const Int32 DodgeDirection = mSideDodgeRequested ? Side(Random) : DodgeChoices(Random);
         constexpr const char* DodgeNames[]{"Left", "Right", "QuickBackStep", "QuickStepLeft", "QuickStepRight", "LongBackstep", "MassiveLongBackstep"};
         ListenForGameplayEvent(TAG_Character_Event_Dodge_End, &GA_Dodge::OnDodgeEnd);
+        if (GetAvatarActor()->GetName() == "Malenia") {
+            ListenForGameplayEvent(TAG_Character_Event_Attack_CheckCombo, &GA_Dodge::OnDodgeEnd);
+        }
         ListenForHitWindows(TAG_Character_Ability_Dodge);
         if (!SetAnimationStateInt("DodgeDirection", DodgeDirection) || !SetAnimationStateBool("Dodging", true)) {
             MACAW_LOG(LogDodge, Warning, "Dodge requires the Dodging and DodgeDirection animation variables.");

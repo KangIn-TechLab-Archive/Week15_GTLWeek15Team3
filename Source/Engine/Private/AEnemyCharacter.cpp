@@ -10,6 +10,7 @@
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/GA_Dodge.h"
 #include "Engine/AbilitySystem/GA_Approach.h"
+#include "Engine/Component/UBoxComponent.h"
 #include "Engine/Component/USphereComponent.h"
 #include "Engine/AbilitySystem/GA_MeleeAttack.h"
 #include "Engine/AbilitySystem/GA_WaterfowlDance.h"
@@ -109,6 +110,23 @@ namespace Engine {
                     Trail->GetPrimaryComponentTick().AddPrerequisite(Mesh->GetPrimaryComponentTick());
                     AddComponent(std::move(Trail));
                 };
+                const FTransform Transform = GetActorTransform();
+                const auto AddAttackBox = [this, &Transform](const char* Name, const FVector& Extent, float ForwardOffset) {
+                    std::unique_ptr<Engine::UBoxComponent> AttackBox = CoreUObject::NewObject<Engine::UBoxComponent>();
+                    AttackBox->SetName(Name);
+                    AttackBox->SetBoxExtent(Extent);
+                    AttackBox->SetCollisionPreset(PhysicsRuntime::ECollisionPreset::OverlapAll);
+                    AttackBox->SetGenerateOverlapEvents(false);
+                    AttackBox->SetHiddenInGame(true);
+                    AttackBox->SetTransform(FTransform{Transform.mLocation + Transform.mRotation.ForwardVector() * ForwardOffset, Transform.mRotation, {1.0f, 1.0f, 1.0f}});
+                    AddComponent(std::move(AttackBox));
+                };
+                AddAttackBox("MeleeAttackOverlapBox", FVector{2.0f, 1.8f, 1.5f}, 2.0f);
+                AddAttackBox("ThrustAttackOverlapBox", FVector{2.7f, 0.8f, 1.25f}, 2.7f);
+                AddAttackBox("OverheadAttackOverlapBox", FVector{1.75f, 1.05f, 2.0f}, 1.75f);
+                AddAttackBox("SpinningAttackOverlapBox", FVector{2.3f, 2.3f, 1.5f}, 0.35f);
+                AddAttackBox("RetreatAttackOverlapBox", FVector{1.45f, 1.75f, 1.5f}, 1.45f);
+                AddAttackBox("FlurryAttackOverlapBox", FVector{2.1f, 2.35f, 1.65f}, 2.1f);
                 InitializeTrail("BladeTrail", "Particles/P_BladeTrail.masset");
                 InitializeTrail("WaterfowlTrail", "Particles/P_WaterfowlTrail.masset");
                 InitializeTrail("WaterfowlFinishBurst", "Particles/P_WaterfowlFinishBurst.masset");
@@ -188,15 +206,25 @@ namespace Engine {
                             static_cast<Engine::GA_Dodge*>(Spec->Instance.get())->RecordDamage(Previous - Current);
                         }
                         if (Current > 0.0f && !mPatternTestMode) {
-                            PlayHitReaction(*AbilitySystem);
                             if (GetName() == "Malenia") {
                                 const float Now = GetWorld()->GetTimeSeconds();
-                                if (mHitReactionOwnsStunnedTag && Now >= mQuickCounterReadyAt && Now - mRecentHitTimes[0] <= 1.0f) {
-                                    mQuickCounterPending = true;
-                                }
+                                const bool RapidHits = Now >= mQuickCounterReadyAt && Now - mRecentHitTimes[0] <= 1.0f;
                                 mRecentHitTimes[0] = mRecentHitTimes[1];
                                 mRecentHitTimes[1] = Now;
+                                if (RapidHits && mStumbleLockCount == 0) {
+                                    if (mHitReactionOwnsStunnedTag) {
+                                        mQuickCounterPending = true;
+                                        return;
+                                    }
+                                    Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee);
+                                    Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr;
+                                    if (Attack != nullptr && (Attack->IsActive() || Attack->TryActivateCounterAttack(false, true))) {
+                                        mQuickCounterReadyAt = Now + 4.0f;
+                                        return;
+                                    }
+                                }
                             }
+                            PlayHitReaction(*AbilitySystem);
                         }
                     });
             }
@@ -390,6 +418,11 @@ namespace Engine {
                 BehaviorTree->StopLogic();
             }
             AbilitySystem->CancelAbilities();
+            if (GetName() == "Malenia") {
+                Engine::FGameplayCueParameters Sound;
+                Sound.Variant = 212676866;
+                AbilitySystem->ExecuteGameplayCue(TAG_GameplayCue_Malenia_CombatSound, Sound);
+            }
             ConsumeMovementInputVector();
             GetCharacterMovement()->StopMovementImmediately();
             if (Engine::USkeletalMeshComponent* Mesh = GetMesh()) {
@@ -453,6 +486,11 @@ namespace Engine {
 
         const float Now = GetWorld()->GetTimeSeconds();
         if (!BehaviorTree->IsRunning() || Now < mNextDodgeCheckTime) {
+            return;
+        }
+
+        if (AbilitySystem->TryActivateAbilityByTag(TAG_Character_Ability_Attack_WaterfowlDance) == Engine::EAbilityActivationResult::Success
+            && AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_WaterfowlDance)) {
             return;
         }
 
@@ -567,7 +605,7 @@ namespace Engine {
                     std::bernoulli_distribution TryCounterAttack{CounterAttackChance};
                     constexpr Int32 InterruptsBeforeRetreat = 2;
                     mCounterAttackAfterStumble = mStumbleInterruptedAttacks < InterruptsBeforeRetreat && TryCounterAttack(Random);
-                    if (mStumbleInterruptedAttacks >= InterruptsBeforeRetreat) {
+                    if (!mQuickCounterPending && mStumbleInterruptedAttacks >= InterruptsBeforeRetreat) {
                         std::bernoulli_distribution PreferSideDodge{0.75};
                         mSideDodgeAfterStumble = PreferSideDodge(Random);
                         mBackstepAfterStumble = !mSideDodgeAfterStumble && GetMesh()->SetAnimGraphBool("Backstepping", true);
