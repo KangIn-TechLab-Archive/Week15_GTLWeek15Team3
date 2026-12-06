@@ -35,6 +35,16 @@ do
     end
 end
 local WalkEnd = Falls[#Falls][1]
+-- 내레이션 {시작 초, 음성 길이, 자막, 음성}: 컷 1 황야, 컷 2 예배당 접근, 컷 3-4 회랑, 문이 닫힌 직후(17.44 쾅) 순서
+local VoiceDir = "Audio/FieldIntro/Voice/"
+local Narration = {
+    { 0.8, 2.70, "무지하구나, 낯선 이여", "how-ignorant-stranger.mp3" },
+    { 4.4, 3.43, "붉은 향기에 매료되었구나", "entranced-by-the-scarlet-scent.mp3" },
+    { 8.5, 4.71, "자신의 몸에 꽃을 피우니", "letting-the-flower-bloom-upon-your-own-flesh.mp3" },
+    { 17.55, 1.98, "그것은 파멸이다", "it-is-ruin.mp3" },
+}
+local SubtitleHold, SubtitleFade = 0.4, 0.3
+local LastNarrationTime
 local Playing, ReturnFade = false, nil
 local FaceActor, FaceMesh, StairActor, StairMesh, Fog
 local FogBase
@@ -197,14 +207,39 @@ end
 
 local function UpdateOverlay(Time)
     local Fade = 1 - Smooth(Time / 0.6)
-    if Time >= 17.5 and Time < 18.2 then
+    -- 문이 닫힌 뒤 "그것은 파멸이다"가 끝나고 잠깐 여운을 둔 다음 계단 컷을 밝힘
+    if Time >= 17.5 and Time < 19.9 then
         Fade = 1
-    elseif Time >= 18.2 and Time < 18.5 then
-        Fade = 1 - Smooth((Time - 18.2) / 0.3)
+    elseif Time >= 19.9 and Time < 20.4 then
+        Fade = 1 - Smooth((Time - 19.9) / 0.5)
     elseif Time >= 23.55 then
         Fade = Smooth((Time - 23.55) / 0.45)
     end
     UI.SetCinematicOverlay(AspectRatio, Fade)
+end
+
+-- 대사 시작 시각을 지나는 프레임에 음성을 한 번 틀고, 음성 길이 동안 자막을 페이드 인/아웃
+local function UpdateNarration(Time)
+    local Previous = LastNarrationTime
+    if Previous and Time < Previous then Previous = nil end   -- 되감기/재시작이면 다시 재생
+    LastNarrationTime = Time
+    local Text, Opacity = "", 0
+    for _, Line in ipairs(Narration) do
+        local Start, Finish = Line[1], Line[1] + Line[2] + SubtitleHold
+        if Time >= Start and (Previous == nil or Previous < Start) and Time < Start + 0.3 then
+            Audio.PlaySound(VoiceDir .. Line[4], 1)
+        end
+        if Time >= Start and Time < Finish then
+            Text = Line[3]
+            Opacity = math.min(Clamp((Time - Start) / SubtitleFade, 0, 1), Clamp((Finish - Time) / SubtitleFade, 0, 1))
+        end
+    end
+    if UI.SetCinematicSubtitle then UI.SetCinematicSubtitle(Text, Opacity) end
+end
+
+local function ClearNarration()
+    LastNarrationTime = nil
+    if UI.SetCinematicSubtitle then UI.SetCinematicSubtitle("", 0) end
 end
 
 local function FindMesh(Name)
@@ -272,9 +307,11 @@ function Tick(DeltaTime)
         end
         UpdateFog(Time)
         UpdateOverlay(Time)
+        UpdateNarration(Time)
     elseif Playing then
         Playing = false
         Audio.StopMusic()
+        ClearNarration()
         RestoreFog()
         ReturnFade = 1
         UI.SetCinematicOverlay(0, ReturnFade)
@@ -290,6 +327,7 @@ function EndPlay()
     if Playing then
         Audio.StopMusic()
         RestoreFog()
+        ClearNarration()
     end
     if Playing or ReturnFade then UI.SetCinematicOverlay(0, 0) end
 end
