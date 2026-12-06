@@ -47,6 +47,8 @@ namespace Engine {
         DEFINE_GAMEPLAY_TAG(ForesightCue, "GameplayCue.Hunter.ForesightSuccess");
         DEFINE_GAMEPLAY_TAG(CounterTag, "GameplayCue.Hunter.Counter");
         DEFINE_GAMEPLAY_TAG(GlintTag, "GameplayCue.Hunter.Glint");
+        // Hit protection ends with the hit reaction, including under super armor.
+        constexpr float HitReactionSeconds = .45f;
     }
 
     void UHunterAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const {
@@ -150,13 +152,13 @@ namespace Engine {
         ApplicationTagRequirements.IgnoreTags.AddTag(HunterRules::WireSuperArmor);
         ApplicationTagRequirements.IgnoreTags.AddTag(HunterRules::GrajiSuperArmor);
         DurationPolicy = EGameplayEffectDurationType::HasDuration;
-        DurationMagnitude = FGameplayEffectMagnitude::Constant(.45f);
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(HitReactionSeconds);
         GrantedTags.AddTag(TAG_Character_State_Stunned);
     }
 
     GE_HunterHitProtection::GE_HunterHitProtection() {
         DurationPolicy = EGameplayEffectDurationType::HasDuration;
-        DurationMagnitude = FGameplayEffectMagnitude::Constant(1.f);
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(HitReactionSeconds);
         GrantedTags.AddTag(TAG_Hunter_HitProtected);
     }
 
