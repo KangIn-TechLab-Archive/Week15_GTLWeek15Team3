@@ -545,7 +545,8 @@ bool FAnimSequenceTimeline::DrawNotifyControls(const FEditorAssetCatalog* Catalo
             ImGui::EndCombo();
         }
 
-        const bool IsMeleeHit = Notify.mStateClass == Engine::UAnimNotifyState_MeleeHit::StaticClass()->GetName();
+        const CoreUObject::UClass* StateClass = CoreUObject::FReflectionRegistry::FindClass(Notify.mStateClass);
+        const bool IsMeleeHit = StateClass != nullptr && StateClass->IsChildOf(Engine::UAnimNotifyState_MeleeHit::StaticClass());
         if (IsMeleeHit || Notify.mStateClass == Engine::UAnimNotifyState_Grab::StaticClass()->GetName()) {
             ImGui::PushID(mSelectedNotify);
             Core::FString AbilityTag = Notify.mSourceAbilityTag;

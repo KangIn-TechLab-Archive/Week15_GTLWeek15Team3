@@ -18,8 +18,6 @@ local PendingTarget
 local BossHealthPercent
 local BossTrailDelay
 local StaminaNodes
-local MinimapRoute
-local MinimapRegion
 local GlyphNodes
 local PlayerId
 local Spirit, SpiritLevel = 0, 0
@@ -332,6 +330,126 @@ local function RefreshHunterHUD(Pawn)
     RenderSkillGuide(State)
 end
 
+-- 화면 가운데 아래 출혈 누적 게이지: 쌓이는 동안만 보이고, 터지면 잠깐 꽉 찬 채로 깜빡인 뒤 사라짐
+local BleedNodes = { "BleedIcon", "BleedBar" }
+local BleedFill = { 0.62, 0.07, 0.08, 1.0 }
+local BleedBurstColor = { 1.0, 0.22, 0.20, 1.0 }
+local BleedBurstTime = 0.7
+local Bleed = { Shown = false, Percent = -1, Burst = 0 }
+
+local function SetBleedShown(Shown)
+    if Bleed.Shown ~= Shown then
+        Bleed.Shown = Shown
+        SetVisible(BleedNodes, Shown)
+    end
+end
+
+local function RefreshBleed(Pawn, DeltaTime)
+    local OK, Stacks, Limit = pcall(function()
+        return Pawn:GetAbilitySystem():GetEffectStacks("GE_CharacterBase_Bleed")
+    end)
+    if not OK or not Limit or Limit <= 0 then
+        Stacks, Limit = 0, 100
+    end
+    local Percent = math.max(0, math.min(1, Stacks / Limit))
+
+    -- 높이 쌓였다가 한 번에 0이 되면 출혈 폭발로 보고 꽉 찬 게이지를 잠깐 보여줌
+    if Percent <= 0 and Bleed.Percent >= 0.5 then
+        Bleed.Burst = BleedBurstTime
+        SetColor("BleedBar", BleedBurstColor)
+        UI.SetPercent(View, "BleedBar", 1, true)
+    end
+    if Bleed.Burst > 0 then
+        Bleed.Burst = Bleed.Burst - (DeltaTime or 0)
+        local Blink = math.floor(Bleed.Burst / 0.1) % 2 == 0
+        UI.SetOpacity(View, "BleedBar", Blink and 1 or 0.45)
+        SetBleedShown(true)
+        if Bleed.Burst <= 0 then
+            UI.SetOpacity(View, "BleedBar", 1)
+            SetColor("BleedBar", BleedFill)
+            Bleed.Percent = -1
+        else
+            Bleed.Percent = Percent
+            return
+        end
+    end
+
+    SetBleedShown(Percent > 0)
+    if Percent > 0 and Bleed.Percent ~= Percent then
+        UI.SetPercent(View, "BleedBar", Percent, Bleed.Percent < 0)
+    end
+    Bleed.Percent = Percent
+end
+
+-- 피해 숫자(Combat Text): 맞은 액터 머리 위(액터 위치는 캡슐 중심)에서 떠올라 사라짐. 월드 위치를 매 프레임 화면으로 옮겨 카메라가 움직여도 제자리
+local DamageSlots = 12
+local DamageLife, DamageRise, DamageBoxWidth = 1.1, 52, 200
+local DamageColors = {
+    Enemy = { 1.0, 0.93, 0.78, 1.0 },
+    Player = { 0.95, 0.32, 0.26, 1.0 },
+}
+local DamagePool = {}
+local LastPlayerHealth, LastTargetHealth
+
+local function ShowCombatDamage(Actor, Amount, Kind, Height)
+    if not View or not Actor or not Amount or Amount < 0.5 then return end
+    local OK, Location = pcall(function() return Actor:GetActorLocation() end)
+    if not OK or not Location then return end
+    -- 빈 칸이 없으면 가장 오래된 숫자를 재사용
+    local Slot
+    for Index = 1, DamageSlots do
+        local Entry = DamagePool[Index]
+        if not Entry.Active then Slot = Entry break end
+        if not Slot or Entry.Time > Slot.Time then Slot = Entry end
+    end
+    Slot.Active, Slot.Time = true, 0
+    Slot.X, Slot.Y, Slot.Z = Location.x, Location.y, Location.z + (Height or 1.0)
+    Slot.Jitter = (math.random() - 0.5) * 50
+    local Text = tostring(math.floor(Amount + 0.5))
+    UI.SetText(View, Slot.Node, Text)
+    UI.SetText(View, Slot.Shadow, Text)
+    SetColor(Slot.Node, DamageColors[Kind] or DamageColors.Enemy)
+    UI.SetVisible(View, Slot.Node, false)
+    UI.SetVisible(View, Slot.Shadow, false)
+end
+
+local function UpdateCombatText(DeltaTime)
+    for Index = 1, DamageSlots do
+        local Slot = DamagePool[Index]
+        if Slot.Active then
+            Slot.Time = Slot.Time + math.max(0, DeltaTime or 0)
+            local P = Slot.Time / DamageLife
+            local X, Y
+            if P < 1 then X, Y = UI.ProjectWorld(Vector.new(Slot.X, Slot.Y, Slot.Z)) end
+            if not X then
+                if P >= 1 then Slot.Active = false end
+                UI.SetVisible(View, Slot.Node, false)
+                UI.SetVisible(View, Slot.Shadow, false)
+            else
+                local Rise = DamageRise * (1 - (1 - P) * (1 - P))
+                local Left, Top = X + Slot.Jitter - DamageBoxWidth / 2, Y - Rise - 20
+                local Opacity = P < 0.6 and 1 or 1 - (P - 0.6) / 0.4
+                UI.SetPosition(View, Slot.Shadow, Left + 2, Top + 2)
+                UI.SetPosition(View, Slot.Node, Left, Top)
+                UI.SetOpacity(View, Slot.Shadow, Opacity * 0.8)
+                UI.SetOpacity(View, Slot.Node, Opacity)
+                UI.SetVisible(View, Slot.Node, true)
+                UI.SetVisible(View, Slot.Shadow, true)
+            end
+        end
+    end
+end
+
+local function ResetCombatText()
+    for Index = 1, DamageSlots do
+        DamagePool[Index] = { Node = "Dmg" .. Index, Shadow = "DmgShadow" .. Index, Active = false, Time = 0 }
+        if View then
+            UI.SetVisible(View, "Dmg" .. Index, false)
+            UI.SetVisible(View, "DmgShadow" .. Index, false)
+        end
+    end
+end
+
 local function ResolveAttribute(ASC, Name)
     for _, Set in ipairs(AttributeSets) do
         local Path = Set .. "." .. Name
@@ -429,6 +547,13 @@ local EquipmentValue = {
 }
 local PlayerValues = {
     { Node = "HPBar", Attribute = "Health", Max = "MaxHealth", Immediate = true },
+    -- 플레이어가 받은 피해 숫자 (처음 연결할 때는 표시하지 않음)
+    { Attribute = "Health", Render = function(Current, _, Immediate)
+        if not Immediate and LastPlayerHealth and Current < LastPlayerHealth then
+            ShowCombatDamage(World.GetPlayerPawn(), LastPlayerHealth - Current, "Player", 0.9)
+        end
+        LastPlayerHealth = Current
+    end },
     { Attribute = "Spirit", Render = function(Value) Spirit = Value end },
     { Attribute = "SpiritLevel", Render = function(Value) SpiritLevel = Value end },
     { Attribute = "FlaskCharges", Max = "MaxFlaskCharges", Render = SetPotionCount },
@@ -527,6 +652,11 @@ local function SetTarget(Target, DisplayName)
     local Binding, Defeated
     Binding = BindValues(Target, View, {
         { Attribute = "Health", Max = "MaxHealth", Render = function(Current, Maximum, Immediate)
+            -- 보스가 받은 피해 숫자. 필드 망령은 OssuaryWraithCombat.lua가 World.ShowCombatDamage로 직접 알림
+            if IsBoss and not Immediate and LastTargetHealth and Current < LastTargetHealth then
+                ShowCombatDamage(Target, LastTargetHealth - Current, "Enemy", 1.2)
+            end
+            LastTargetHealth = Current
             if not IsBoss and Current <= 0 then
                 Defeated = true
                 if Binding and TargetBinding == Binding then ClearTarget() end
@@ -592,42 +722,6 @@ local function RefreshObjective(Remaining, Alive, Kills, Open)
     end
     UI.SetText(View, "QuestTitle", "납골당")
     UI.SetText(View, "ObjectiveText", Text)
-    UI.SetOpacity(View, "MinimapGoal", Open and 1 or 0.45)
-end
-
-local function InitMinimap()
-    local Start = World.FindActor("BlockoutPlayer")
-    local Encounter = World.FindActor("FirstEncounter")
-    local Portal = World.FindActor("PortalTrigger")
-    if not Start or not Encounter or not Portal then
-        UI.SetVisible(View, "MinimapPlayer", false)
-        return
-    end
-    MinimapRoute = {
-        { X = Start:GetActorLocation().x, Left = -230, Top = 118, Region = "성문 앞" },
-        { X = Encounter:GetActorLocation().x, Left = -153, Top = 84, Region = "납골당" },
-        { X = Portal:GetActorLocation().x, Left = -83, Top = 56, Region = "균열 진입로" },
-    }
-end
-
-local function RefreshMinimap(Pawn)
-    if not MinimapRoute then return end
-    UI.SetVisible(View, "MinimapPlayer", Pawn ~= nil)
-    if not Pawn then return end
-
-    -- The three room shapes are schematic. Map the player's route progress to their authored positions.
-    local X = Pawn:GetActorLocation().x
-    local Start, Encounter, Portal = MinimapRoute[1], MinimapRoute[2], MinimapRoute[3]
-    local From, To = Start, Encounter
-    if X >= Encounter.X then From, To = Encounter, Portal end
-    local Progress = ClampPercent(X - From.X, To.X - From.X)
-    UI.SetPosition(View, "MinimapPlayer", From.Left + (To.Left - From.Left) * Progress,
-        From.Top + (To.Top - From.Top) * Progress)
-    local Region = Progress < 0.5 and From.Region or To.Region
-    if Region ~= MinimapRegion then
-        MinimapRegion = Region
-        UI.SetText(View, "MinimapTitle", Region)
-    end
 end
 
 function BeginPlay()
@@ -648,6 +742,7 @@ function BeginPlay()
     RefreshRunTime()
     ClearTarget()
     World.SetCombatHUDTarget = QueueTarget
+    World.ShowCombatDamage = ShowCombatDamage
     World.RefreshCombatHUDPlayer = InvalidatePlayerBinding
     -- Inventory, ability and input owners deliver their current values here when they change.
     World.SetCombatHUDPotionCount = SetPotionCount
@@ -661,7 +756,6 @@ function BeginPlay()
         RefreshBossTarget()
     else
         World.OnOssuaryEncounterChanged = RefreshObjective
-        InitMinimap()
         local Encounter = World.OssuaryEncounter
         if Encounter and Encounter.Kills then
             RefreshObjective(Encounter.Remaining, Encounter.Alive, Encounter.Kills, Encounter.PortalOpen)
@@ -670,6 +764,8 @@ function BeginPlay()
     local Pawn = World.GetPlayerPawn()
     RefreshPlayer(Pawn)
     RefreshHunterHUD(Pawn)
+    SetVisible(BleedNodes, false)
+    ResetCombatText()
 end
 
 function Tick(DeltaTime)
@@ -681,6 +777,8 @@ function Tick(DeltaTime)
         local Defeated = Phase == "Defeated" or (not Phase and PlayerDead)
         UpdateDeathScreen(DeltaTime, Defeated)
         RefreshHunterHUD(Pawn)
+        RefreshBleed(Pawn, DeltaTime)
+        UpdateCombatText(DeltaTime)
         if PendingTarget then
             SetTarget(PendingTarget.Actor, PendingTarget.Name)
             PendingTarget = nil
@@ -694,7 +792,6 @@ function Tick(DeltaTime)
                 UI.SetPercent(View, "BossHPTrail", BossHealthPercent)
             end
         end
-        if not IsBoss then RefreshMinimap(Pawn) end
     end
 end
 
@@ -707,6 +804,7 @@ function EndPlay()
     TargetBinding = nil
     PendingTarget = nil
     if World.SetCombatHUDTarget == QueueTarget then World.SetCombatHUDTarget = nil end
+    if World.ShowCombatDamage == ShowCombatDamage then World.ShowCombatDamage = nil end
     if World.SetCombatHUDPotionCount == SetPotionCount then World.SetCombatHUDPotionCount = nil end
     if World.RefreshCombatHUDPlayer == InvalidatePlayerBinding then World.RefreshCombatHUDPlayer = nil end
     if World.SetCombatHUDSkillCooldown == SetSkillCooldown then World.SetCombatHUDSkillCooldown = nil end

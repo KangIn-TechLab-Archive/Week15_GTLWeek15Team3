@@ -43,7 +43,7 @@ namespace Engine {
         void SetTrackSlashMinimumDistances(float TrackSlashDistance, float TrackSlash1Distance);
         void SetAttackChainLimits(Int32 MaxAttacks, float MaxSeconds, float RestTime);
         float PrepareAttack(float DefaultApproachDistance, bool InRangeOnly = false, bool ExcludeLastAttack = false, const std::array<Int32, 3>* ComboCandidates = nullptr, bool IgnoreCooldown = false, float MinimumDistanceOverride = -1.0f);
-        bool TryActivateCounterAttack(bool Pursue = false);
+        bool TryActivateCounterAttack(bool Pursue = false, bool Quick = false);
         static Int32 GetTestPatternCount();
         static const char* GetTestPatternName(Int32 Index);
         bool TryActivateTestPattern(Int32 Index);
@@ -82,6 +82,7 @@ namespace Engine {
         float mAimElapsed = 0.0f;
         bool mWaitingForAim = false;
         bool mPlayingTestPattern = false;
+        bool mQuickCounter = false;
         bool mKickTrailStarted = false;
         Uint64 mBladeTrailHitWindowId = 0;
         double mHiltSparkTime = -1.0;

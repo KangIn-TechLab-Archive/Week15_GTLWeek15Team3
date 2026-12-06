@@ -1,4 +1,5 @@
 #include "FLuaRuntime.h"
+#include "Audio/FLoopingMusic.h"
 
 #include "Core/Literals/UnitLiterals.h"
 #include "Core/Math/FBox.h"
@@ -37,6 +38,7 @@
 #include "Engine/Component/UProjectileMovementComponent.h"
 #include "Engine/Component/USimpleVehicleMovementComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
+#include "Engine/HunterPose.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/Component/UVehicleMovementComponent.h"
 #include "Engine/FWorldHit.h"
@@ -189,6 +191,9 @@ static void RotateAnimationBone(const Engine::USkeletalMeshComponent& Mesh, cons
 
 namespace {
 
+    // 구간 반복 시 루프 끝에서 LoopStart 직전 소리로 넘어가는 교차 길이(초)
+    constexpr float LoopCrossfadeSeconds{0.6f};
+
     bool SendMusicCommand(const std::wstring& Command) {
         return mciSendStringW(Command.c_str(), nullptr, 0, nullptr) == 0;
     }
@@ -196,6 +201,7 @@ namespace {
     void SetMusicVolume(float Volume) {
         // MCI 음량은 0~1000입니다.
         SendMusicCommand(L"setaudio macaw_bgm volume to " + std::to_wstring(static_cast<int>(std::clamp(Volume, 0.0f, 1.0f) * 1000.0f)));
+        FLoopingMusic::SetVolume(Volume);
     }
 
     Engine::UActorComponent* FindComponent(const Engine::AActor& Actor, const CoreUObject::UClass* Class) {
@@ -219,6 +225,7 @@ namespace {
 
 void Engine::StopLuaMusic() {
     SendMusicCommand(L"close macaw_bgm");
+    FLoopingMusic::Stop();
 }
 
 AActor& FLuaRuntime::FActorRef::Resolve() const {
@@ -644,6 +651,15 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
             return Transform.mLocation;
         }
         return sol::nullopt;
+    };
+    // Hunter 대역 메시의 기본 자세 태도·칼집 변환. 컷씬 스크립트가 소품 액터를 손과 등에 붙일 때 사용
+    Component["GetHunterStanceProps"] = [](const FLuaComponentRef& Ref) -> std::tuple<sol::optional<FTransform>, sol::optional<FTransform>> {
+        const auto* Mesh{CoreUObject::Cast<Engine::USkeletalMeshComponent>(&Ref.Resolve())};
+        FTransform Sword{}, Saya{};
+        if (Mesh != nullptr && Engine::FHunterPose::StanceProps(*Mesh, Sword, Saya)) {
+            return {Sword, Saya};
+        }
+        return {sol::nullopt, sol::nullopt};
     };
     Component["GetDriveState"] = [](const FLuaComponentRef& Ref) {
         const auto* Movement{CoreUObject::Cast<Engine::UVehicleMovementComponent>(&Ref.Resolve())};
@@ -1201,6 +1217,15 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		return true;
 	};
 	// 앵커 한 점 기준 노드의 너비/높이를 바꿉니다. 위치는 유지 (키 아이콘처럼 그림 비율이 다른 경우)
+	// 월드 위치를 HUD 기준 좌표(왼쪽 위 원점)로 변환. 화면 뒤쪽이면 nil. 예: local X, Y = UI.ProjectWorld(Actor:GetActorLocation())
+	UI["ProjectWorld"] = [this](const FVector& Location) -> std::tuple<sol::optional<float>, sol::optional<float>> {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		FVector2 Position{};
+		if (Hud == nullptr || !Hud->ProjectWorldToHUD(Location, Position)) {
+			return {sol::nullopt, sol::nullopt};
+		}
+		return {Position.x, Position.y};
+	};
 	UI["SetSize"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float Width, float Height) {
 		const Engine::AHUD* Hud{mWorld.GetHUD()};
 		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
@@ -1391,7 +1416,7 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		if (auto* Session = mWorld.GetGameInstance()) Session->DiscardPlayerState();
 	};
 
-    Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Tab", Core::EKey::Tab}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight},
+    Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"M", Core::EKey::M}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Tab", Core::EKey::Tab}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight},
         {"Up", Core::EKey::Up}, {"Down", Core::EKey::Down}, {"Enter", Core::EKey::Enter}, {"Escape", Core::EKey::Escape},
         {"GamepadUp", Core::EKey::GamepadUp}, {"GamepadDown", Core::EKey::GamepadDown},
         {"GamepadA", Core::EKey::GamepadA}, {"GamepadB", Core::EKey::GamepadB}});
@@ -1407,8 +1432,7 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         auto* Sound = mWorld.GetSubsystem<UAudioSubsystem>();
         return Sound != nullptr && Sound->PlaySound(Path, Volume.value_or(1.0f)).IsValid();
     };
-    // 배경 음악 하나를 틀고 끕니다. 경로는 스크립트처럼 Content 기준입니다. 예: Audio.PlayMusic("Audio/BGM.mp3", 0.8, true, 5) — 5초 지점부터
-    Audio["PlayMusic"] = [this](const Core::FString& Path, sol::optional<float> Volume, sol::optional<bool> Loop, sol::optional<float> StartSeconds) {
+    const auto ResolveMusic = [this](const Core::FString& Path) {
         Core::FString Error{};
         const auto* Assets{mWorld.GetAssets()};
         const auto Resolved{Assets != nullptr ? Assets->ResolvePath(Core::FilePath::FromUtf8(Path), Error) : std::filesystem::path{}};
@@ -1417,8 +1441,19 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         if (Resolved.empty() || !std::filesystem::is_regular_file(Resolved, Missing)) {
             throw sol::error{"Cannot find music file: " + Path};
         }
+        return Resolved;
+    };
+    // 배경 음악 하나를 틀고 끕니다. 경로는 스크립트처럼 Content 기준입니다. 예: Audio.PlayMusic("Audio/BGM.mp3", 0.8, true, 5) — 5초 지점부터
+    // LoopStart/LoopEnd(초)를 주면 처음부터 한 번 재생한 뒤 그 구간만 끊김 없이 반복. 예: Audio.PlayMusic("Audio/Boss.mp3", 0.8, true, 0, 23.15, 97.97)
+    Audio["PlayMusic"] = [ResolveMusic](const Core::FString& Path, sol::optional<float> Volume, sol::optional<bool> Loop, sol::optional<float> StartSeconds,
+                                        sol::optional<float> LoopStart, sol::optional<float> LoopEnd) {
+        const auto Resolved{ResolveMusic(Path)};
 
         StopLuaMusic();
+
+        if (LoopStart && LoopEnd && Loop.value_or(true)) {
+            return FLoopingMusic::Play(Resolved, Volume.value_or(1.0f), StartSeconds.value_or(0.0f), *LoopStart, *LoopEnd, LoopCrossfadeSeconds);
+        }
 
         if (!SendMusicCommand(L"open \"" + Resolved.wstring() + L"\" type mpegvideo alias macaw_bgm")) {
             return false;
@@ -1431,6 +1466,10 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         const auto From{std::to_wstring(static_cast<long long>(std::max(StartSeconds.value_or(0.0f), 0.0f) * 1000.0f))};
 
         return SendMusicCommand(L"play macaw_bgm from " + From + (Loop.value_or(true) ? L" repeat" : L""));
+    };
+    // PlayMusic의 구간 반복용 디코딩을 미리 수행. 맵 시작 시 불러 두면 전투 시작 프레임이 멈추지 않음
+    Audio["PreloadMusic"] = [ResolveMusic](const Core::FString& Path, float LoopStart, float LoopEnd) {
+        return FLoopingMusic::Preload(ResolveMusic(Path), LoopStart, LoopEnd, LoopCrossfadeSeconds);
     };
     Audio["SetMusicVolume"] = [](float Volume) {
         SetMusicVolume(Volume);

@@ -29,6 +29,7 @@ namespace Engine {
         virtual void FirstHit(GA_HunterStance&);
     protected:
         bool ForesightRoundslash{};
+        float PhaseCost{};
         virtual void BeginPhase(GA_HunterStance&,int Motion);
         virtual void PlayCounterCue(GA_HunterStance&);
         virtual void OnCounter(GA_HunterStance&) {}

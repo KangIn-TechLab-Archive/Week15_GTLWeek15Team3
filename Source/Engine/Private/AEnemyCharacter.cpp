@@ -10,6 +10,8 @@
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/GA_Dodge.h"
 #include "Engine/AbilitySystem/GA_Approach.h"
+#include "Engine/Component/UBoxComponent.h"
+#include "Engine/Component/USphereComponent.h"
 #include "Engine/AbilitySystem/GA_MeleeAttack.h"
 #include "Engine/AbilitySystem/GA_WaterfowlDance.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
@@ -69,6 +71,9 @@ namespace Engine {
         mSideDodgeAfterStumble = false;
         mDeathStarted = false;
         mStumbleInterruptedAttacks = 0;
+        mRecentHitTimes[0] = mRecentHitTimes[1] = -2.0f;
+        mQuickCounterReadyAt = 0.0f;
+        mQuickCounterPending = false;
         mBackstepAfterStumble = false;
         mCounterAttackAfterStumble = false;
         mHitReactionRequested = false;
@@ -105,7 +110,39 @@ namespace Engine {
                     Trail->GetPrimaryComponentTick().AddPrerequisite(Mesh->GetPrimaryComponentTick());
                     AddComponent(std::move(Trail));
                 };
+                const FTransform Transform = GetActorTransform();
+                const auto AddAttackBox = [this, &Transform](const char* Name, const FVector& Extent, float ForwardOffset) {
+                    std::unique_ptr<Engine::UBoxComponent> AttackBox = CoreUObject::NewObject<Engine::UBoxComponent>();
+                    AttackBox->SetName(Name);
+                    AttackBox->SetBoxExtent(Extent);
+                    AttackBox->SetCollisionPreset(PhysicsRuntime::ECollisionPreset::OverlapAll);
+                    AttackBox->SetGenerateOverlapEvents(false);
+                    AttackBox->SetHiddenInGame(true);
+                    AttackBox->SetTransform(FTransform{Transform.mLocation + Transform.mRotation.ForwardVector() * ForwardOffset, Transform.mRotation, {1.0f, 1.0f, 1.0f}});
+                    AddComponent(std::move(AttackBox));
+                };
+                AddAttackBox("MeleeAttackOverlapBox", FVector{2.0f, 1.8f, 1.5f}, 2.0f);
+                AddAttackBox("ThrustAttackOverlapBox", FVector{2.7f, 0.8f, 1.25f}, 2.7f);
+                AddAttackBox("OverheadAttackOverlapBox", FVector{1.75f, 1.05f, 2.0f}, 1.75f);
+                AddAttackBox("SpinningAttackOverlapBox", FVector{2.3f, 2.3f, 1.5f}, 0.35f);
+                AddAttackBox("RetreatAttackOverlapBox", FVector{1.45f, 1.75f, 1.5f}, 1.45f);
+                AddAttackBox("FlurryAttackOverlapBox", FVector{2.1f, 2.35f, 1.65f}, 2.1f);
                 InitializeTrail("BladeTrail", "Particles/P_BladeTrail.masset");
+                InitializeTrail("WaterfowlTrail", "Particles/P_WaterfowlTrail.masset");
+                InitializeTrail("WaterfowlFinishBurst", "Particles/P_WaterfowlFinishBurst.masset");
+
+                const bool HasFinishHit = std::ranges::any_of(GetComponents(), [](const std::unique_ptr<Engine::UActorComponent>& Component) {
+                    return Component->GetName() == "WaterfowlFinishOverlap";
+                });
+                if (!HasFinishHit) {
+                    std::unique_ptr<Engine::USphereComponent> FinishHit = CoreUObject::NewObject<Engine::USphereComponent>();
+                    FinishHit->SetName("WaterfowlFinishOverlap");
+                    FinishHit->SetSphereRadius(Core::FLength::FromBase(3.8f));
+                    FinishHit->SetHiddenInGame(true);
+                    FinishHit->SetGenerateOverlapEvents(false);
+                    FinishHit->SetTransform(FTransform{GetActorLocation(), FQuat{}, {1.0f, 1.0f, 1.0f}});
+                    AddComponent(std::move(FinishHit));
+                }
                 InitializeTrail("KickTrail", "Particles/P_KickTrail.masset");
                 InitializeTrail("HiltSparks", "Particles/P_HiltSparks.masset");
 
@@ -171,6 +208,24 @@ namespace Engine {
                             static_cast<Engine::GA_Dodge*>(Spec->Instance.get())->RecordDamage(Previous - Current);
                         }
                         if (Current > 0.0f && !mPatternTestMode) {
+                            if (GetName() == "Malenia") {
+                                const float Now = GetWorld()->GetTimeSeconds();
+                                const bool RapidHits = Now >= mQuickCounterReadyAt && Now - mRecentHitTimes[0] <= 1.0f;
+                                mRecentHitTimes[0] = mRecentHitTimes[1];
+                                mRecentHitTimes[1] = Now;
+                                if (RapidHits && mStumbleLockCount == 0) {
+                                    if (mHitReactionOwnsStunnedTag) {
+                                        mQuickCounterPending = true;
+                                        return;
+                                    }
+                                    Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee);
+                                    Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr;
+                                    if (Attack != nullptr && (Attack->IsActive() || Attack->TryActivateCounterAttack(false, true))) {
+                                        mQuickCounterReadyAt = Now + 4.0f;
+                                        return;
+                                    }
+                                }
+                            }
                             PlayHitReaction(*AbilitySystem);
                         }
                     });
@@ -215,19 +270,19 @@ namespace Engine {
         auto Tree = CoreUObject::NewObject<Asset::UBehaviorTree>();
         mCombatSelector = CoreUObject::NewObject<Asset::UBTComposite_Selector>();
         Tree->SetRootNode(mCombatSelector.get());
-        if (GetName() != "Malenia") {
-            mWaterfowlDance = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
-            mWaterfowlDance->SetAbilityTag(TAG_Character_Ability_Attack_WaterfowlDance);
-            mCombatSelector->AddChild(*mWaterfowlDance);
-        }
+        mWaterfowlDance = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
+        mWaterfowlDance->SetAbilityTag(TAG_Character_Ability_Attack_WaterfowlDance);
+        mCombatSelector->AddChild(*mWaterfowlDance);
         mApproach = CoreUObject::NewObject<Engine::UBTTask_ActivateAbility>();
         mApproach->SetAbilityTag(TAG_Character_Ability_Approach);
         mCombatSelector->AddChild(*mApproach);
         mInitialSequence = CoreUObject::NewObject<Asset::UBTComposite_Sequence>();
         mCombatSelector->AddChild(*mInitialSequence);
 
-        mInitialStrafe = CoreUObject::NewObject<Engine::UBTTask_Strafe>();
-        mInitialSequence->AddChild(*mInitialStrafe);
+        if (GetName() != "Malenia") {
+            mInitialStrafe = CoreUObject::NewObject<Engine::UBTTask_Strafe>();
+            mInitialSequence->AddChild(*mInitialStrafe);
+        }
 
         mInitialMoveTo = CoreUObject::NewObject<Engine::UBTTask_MoveTo>();
         mInitialMoveTo->SetPlayerApproachDistance(mInitialApproachDistance);
@@ -240,7 +295,7 @@ namespace Engine {
             }
 
             Attack->SetTrackSlashMinimumDistances(mTrackSlashMinimumDistance, mTrackSlash1MinimumDistance);
-            Attack->SetAttackChainLimits(mMaxAttackChainCount, mMaxAttackChainTime, mAttackRestTime);
+            Attack->SetAttackChainLimits(mMaxAttackChainCount, mMaxAttackChainTime, GetName() == "Malenia" ? std::min(mAttackRestTime, 0.18f) : mAttackRestTime);
             return Attack->PrepareAttack(DefaultDistance, InRangeOnly);
         });
         mInitialSequence->AddChild(*mInitialMoveTo);
@@ -365,6 +420,11 @@ namespace Engine {
                 BehaviorTree->StopLogic();
             }
             AbilitySystem->CancelAbilities();
+            if (GetName() == "Malenia") {
+                Engine::FGameplayCueParameters Sound;
+                Sound.Variant = 212676866;
+                AbilitySystem->ExecuteGameplayCue(TAG_GameplayCue_Malenia_CombatSound, Sound);
+            }
             ConsumeMovementInputVector();
             GetCharacterMovement()->StopMovementImmediately();
             if (Engine::USkeletalMeshComponent* Mesh = GetMesh()) {
@@ -415,6 +475,7 @@ namespace Engine {
                 Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee);
                 Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr;
                 if (Attack != nullptr && Attack->TryActivateCounterAttack()) {
+                    Attack->TickAttackFacing(DeltaTime);
                     return;
                 }
             }
@@ -427,6 +488,11 @@ namespace Engine {
 
         const float Now = GetWorld()->GetTimeSeconds();
         if (!BehaviorTree->IsRunning() || Now < mNextDodgeCheckTime) {
+            return;
+        }
+
+        if (AbilitySystem->TryActivateAbilityByTag(TAG_Character_Ability_Attack_WaterfowlDance) == Engine::EAbilityActivationResult::Success
+            && AbilitySystem->IsAbilityActive(TAG_Character_Ability_Attack_WaterfowlDance)) {
             return;
         }
 
@@ -539,9 +605,9 @@ namespace Engine {
                     static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
                     constexpr double CounterAttackChance = 0.40;
                     std::bernoulli_distribution TryCounterAttack{CounterAttackChance};
-                    mCounterAttackAfterStumble = TryCounterAttack(Random);
                     constexpr Int32 InterruptsBeforeRetreat = 2;
-                    if (!mCounterAttackAfterStumble && mStumbleInterruptedAttacks >= InterruptsBeforeRetreat) {
+                    mCounterAttackAfterStumble = mStumbleInterruptedAttacks < InterruptsBeforeRetreat && TryCounterAttack(Random);
+                    if (!mQuickCounterPending && mStumbleInterruptedAttacks >= InterruptsBeforeRetreat) {
                         std::bernoulli_distribution PreferSideDodge{0.75};
                         mSideDodgeAfterStumble = PreferSideDodge(Random);
                         mBackstepAfterStumble = !mSideDodgeAfterStumble && GetMesh()->SetAnimGraphBool("Backstepping", true);
@@ -560,6 +626,17 @@ namespace Engine {
                 }
                 mHitReactionOwnsStunnedTag = false;
                 AbilitySystem->RemoveLooseGameplayTag(TAG_Character_State_Stunned);
+                if (mQuickCounterPending) {
+                    mQuickCounterPending = false;
+                    if (!mDeathStarted && StateMachine != nullptr) {
+                        mQuickCounterReadyAt = GetWorld()->GetTimeSeconds() + 4.0f;
+                        Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee);
+                        Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr;
+                        const bool CounterStarted = Attack != nullptr && Attack->TryActivateCounterAttack(false, true);
+                        mSideDodgeAfterStumble = !CounterStarted;
+                        mCounterAttackAfterStumble = false;
+                    }
+                }
                 if (mSideDodgeAfterStumble && !mDeathStarted && StateMachine != nullptr) {
                     Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Dodge);
                     Engine::GA_Dodge* Dodge = Spec != nullptr ? CoreUObject::Cast<Engine::GA_Dodge>(Spec->Instance.get()) : nullptr;
@@ -668,7 +745,8 @@ namespace Engine {
         const FVector Delta = Transform.mLocation - GetActorLocation();
         Engine::FHitResult Hit{};
         Movement->SafeMoveUpdatedComponent(Delta, Transform.mRotation, true, Hit);
-        if (Hit.mBlockingHit) {
+        const Engine::AActor* Target = GetWorld()->GetInputTarget();
+        if (Hit.mBlockingHit && (Target == nullptr || Hit.GetActor() != Target)) {
             // 비스듬히 닿은 뒤 남은 이동은 벽을 따라 다시 스윕. 이음새 반대편으로 좌표를 덮어쓰는 이동 방지
             Movement->SlideAlongSurface(Delta, Hit);
         }

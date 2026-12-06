@@ -28,6 +28,7 @@ namespace Engine {
     namespace {
         DEFINE_GAMEPLAY_TAG(RegenBlocked, "State.Hunter.StaminaRegenBlocked");
         DEFINE_GAMEPLAY_TAG(RegenInstalled, "State.Hunter.StaminaRegen");
+        DEFINE_GAMEPLAY_TAG(HitProtectionDisabled, "State.Hunter.HitProtectionDisabled");
         DEFINE_LOG_CATEGORY_STATIC(LogHunterCue, Log, All);
         DEFINE_GAMEPLAY_TAG(SpiritDelta, "Data.Hunter.Spirit");
         DEFINE_GAMEPLAY_TAG(SpiritLevelDelta, "Data.Hunter.SpiritLevel");
@@ -47,6 +48,7 @@ namespace Engine {
         DEFINE_GAMEPLAY_TAG(ForesightCue, "GameplayCue.Hunter.ForesightSuccess");
         DEFINE_GAMEPLAY_TAG(CounterTag, "GameplayCue.Hunter.Counter");
         DEFINE_GAMEPLAY_TAG(GlintTag, "GameplayCue.Hunter.Glint");
+        DEFINE_GAMEPLAY_TAG(IaiCrossTag, "GameplayCue.Hunter.IaiCross");
         // Hit protection ends with the hit reaction, including under super armor.
         constexpr float HitReactionSeconds = .45f;
     }
@@ -78,11 +80,6 @@ namespace Engine {
             DeadHandle = {};
             Data.Target.RemoveActiveGameplayEffect(Handle);
             return;
-        }
-        if (Data.EvaluatedAttribute==GetSpiritAttribute() && GetSpirit()>=100.f &&
-            GetSpiritLevel()<3 && Data.EffectSpec.Def->IsA(GE_YadoSpiritRegen::StaticClass())) {
-            auto* P=CoreUObject::Cast<ATestCharacter>(Data.Target.GetAvatarActor());
-            if (P && P->Stance() && P->Stance()->Ready()) P->Stance()->EarnSpirit(0);
         }
         if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f) {
             UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
@@ -121,6 +118,12 @@ namespace Engine {
             Data.Target.ApplyGameplayEffectSpecToSelf(
                 Data.Target.MakeOutgoingSpec(GE_HunterHitProtection::StaticClass()));
             if (Data.Target.IsPlaying() && !Data.Target.HasMatchingGameplayTag(TAG_State_Dead) && (!Pawn || (Data.Target.GetAvatarActor() == Pawn && !Pawn->IsGrabbed()))) {
+                // 무적 없이 경직 중 다시 맞으면 경직을 새로 걸어 피격 모션을 처음부터 재생
+                if (Data.Target.HasMatchingGameplayTag(TAG_Character_State_Stunned)) {
+                    FGameplayTagContainer Stunned;
+                    Stunned.AddTag(TAG_Character_State_Stunned);
+                    Data.Target.RemoveActiveEffectsWithGrantedTags(Stunned);
+                }
                 Data.Target.ApplyGameplayEffectSpecToSelf(
                     Data.Target.MakeOutgoingSpec(GE_HunterHitStun::StaticClass()));
             }
@@ -159,6 +162,14 @@ namespace Engine {
     GE_HunterHitProtection::GE_HunterHitProtection() {
         DurationPolicy = EGameplayEffectDurationType::HasDuration;
         DurationMagnitude = FGameplayEffectMagnitude::Constant(HitReactionSeconds);
+        ApplicationTagRequirements.IgnoreTags.AddTag(HitProtectionDisabled);
+        GrantedTags.AddTag(TAG_Hunter_HitProtected);
+    }
+
+    GE_YadoCounterProtection::GE_YadoCounterProtection() {
+        DurationPolicy = EGameplayEffectDurationType::HasDuration;
+        // 155 반격 후속타 지연(FDelayedBladeHits Delay 1초)과 같은 길이
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(1.f);
         GrantedTags.AddTag(TAG_Hunter_HitProtected);
     }
 
@@ -320,12 +331,20 @@ namespace Engine {
         BurstEffects.ParticleTemplatePath = FHunterPose::AssetFolder() + "P_Counter.masset";
     }
 
+    GC_YadoIaiCross::GC_YadoIaiCross() {
+        GameplayCueTag = IaiCrossTag;
+    }
+
     GC_HunterGlint::GC_HunterGlint() {
         GameplayCueTag = GlintTag;
         BurstEffects.ParticleTemplatePath = FHunterPose::AssetFolder() + "P_Glint.masset";
     }
 
     namespace HunterEffects {
+        void DisableHitProtection(UAbilitySystemComponent& ASC) {
+            if (!ASC.HasMatchingGameplayTag(HitProtectionDisabled)) ASC.AddLooseGameplayTag(HitProtectionDisabled);
+        }
+
         bool TryRevive(UAbilitySystemComponent& ASC) {
             const auto* Stats = ASC.GetAttributeSet<UHunterAttributeSet>();
             if (!Stats || !Stats->DeathEffect().IsValid() || !ASC.IsPlaying() || !ASC.HasMatchingGameplayTag(TAG_State_Dead) ||
@@ -379,6 +398,7 @@ namespace Engine {
             }
             Manager->RegisterBurst(GC_HunterCounter::StaticClass());
             Manager->RegisterBurst(GC_HunterGlint::StaticClass());
+            Manager->RegisterBurst(GC_YadoIaiCross::StaticClass());
             Manager->RegisterBurst(GC_HunterSound::StaticClass());
             if (!ASC.InitAttributeSet<UHunterAttributeSet>()) return false;
             return ASC.HasMatchingGameplayTag(RegenInstalled) ||
@@ -429,6 +449,7 @@ namespace Engine {
             else if (Event == "Hunter.HammerGroundShock") ASC.ExecuteGameplayCue(HammerGroundShockTag, Params);
             else if (Event == "Hunter.Counter") ASC.ExecuteGameplayCue(CounterTag, Params);
             else if (Event == "Hunter.Glint") ASC.ExecuteGameplayCue(GlintTag, Params);
+            else if (Event == "Hunter.IaiCross") ASC.ExecuteGameplayCue(IaiCrossTag, Params);
             else return;
             if (Manager && Audio)
                 MACAW_LOG(LogHunterCue, Log, "f={} {} burst={} voices={}->{} loops={}",
@@ -530,14 +551,10 @@ void GC_HunterContact::OnBurst(AActor& Target,const FGameplayCueParameters& Para
         const auto C=Stance->CueSnapshot();
         if (C.Motion==155 && !C.Echo) {
             Blade.SoundPath.clear(); // failed Iai: preserve contact VFX only
-        } else if (C.Echo && C.Motion!=138) {
-            Blade.Volume=0.45f; // Iai multi-hit layer only
-        } else if (C.Motion==104) {
-            Blade.SoundPath=FHunterPose::AssetFolder()+"YadoThrust40.masset";
         } else {
-            const bool Heavy=C.Motion==106 || C.Motion==107 || C.Motion==109 ||
-                C.Motion==138 || C.Motion==147 || (C.Motion==108 && C.Window>=3);
-            Blade.SoundPath=FHunterPose::AssetFolder()+(Heavy?"77872984.masset":"12607224.masset");
+            // Every blade hit shares the heavy hit sound; the light one was buried under the swing.
+            Blade.SoundPath=FHunterPose::AssetFolder()+"77872984.masset";
+            if (C.Echo && C.Motion!=138) Blade.Volume=0.45f; // Iai multi-hit layer only
         }
         PlayerBurst(0,Target,Params,Blade);
         return;
@@ -554,5 +571,9 @@ void GC_HunterCounter::OnBurst(AActor& Target,const FGameplayCueParameters& Para
 }
 void GC_HunterGlint::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
     PlayerBurst(3,Target,Params,BurstEffects);
+}
+void GC_YadoIaiCross::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
+    // Variant 0 draws the first diagonal, 1 the crossing one. No sound or legacy particle.
+    PlayerBurst(Params.Variant ? 5 : 4,Target,Params,BurstEffects);
 }
 }

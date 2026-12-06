@@ -502,8 +502,17 @@ function Audio.PlaySound(Path, Volume) end
 ---@param Volume? number 0부터 1까지, 기본 1
 ---@param Loop? boolean 기본 true
 ---@param StartSeconds? number 이 시간(초)부터 재생, 기본 0
+---@param LoopStart? number 주면 LoopEnd와 함께 이 구간(초)만 끊김 없이 반복. 처음부터 LoopStart까지는 한 번만 재생
+---@param LoopEnd? number 반복 구간 끝(초)
 ---@return boolean
-function Audio.PlayMusic(Path, Volume, Loop, StartSeconds) end
+function Audio.PlayMusic(Path, Volume, Loop, StartSeconds, LoopStart, LoopEnd) end
+
+---구간 반복 재생용 디코딩을 미리 수행. 전투 시작 프레임이 멈추지 않도록 맵 시작 시 호출
+---@param Path string Content 기준 경로
+---@param LoopStart number
+---@param LoopEnd number
+---@return boolean
+function Audio.PreloadMusic(Path, LoopStart, LoopEnd) end
 
 ---@param Volume number 0부터 1까지
 function Audio.SetMusicVolume(Volume) end

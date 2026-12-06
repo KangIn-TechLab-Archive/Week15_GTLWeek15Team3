@@ -111,6 +111,8 @@ local function Die()
 end
 
 local function OnHealthChanged(Old, New)
+    -- 막타 포함 받은 피해를 HUD 피해 숫자로 표시
+    if New < Old and World.ShowCombatDamage then World.ShowCombatDamage(Actor, Old - New, "Enemy", 0.9) end
     if New >= Old or New <= 0 or not Combat.LifeId or Combat.State == "Dead" then return end
     if World.SetCombatHUDTarget then
         World.SetCombatHUDTarget(Actor, "납골당 망령")

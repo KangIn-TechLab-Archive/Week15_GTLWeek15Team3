@@ -101,6 +101,8 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
         if (!Applied) return false;
     }
     if (!HunterEffects::Init(*S)) return false;
+    // 보스방은 피격 무적 없이 경직과 피격 모션만 유지
+    if (CoreUObject::Cast<ABossArenaGameMode>(Owner.GetWorld()->GetAuthGameMode())) HunterEffects::DisableHitProtection(*S);
     EchoHandle = S->GiveAbility(GA_HunterAfterCuts::StaticClass());
     if (!EchoHandle.IsValid()) return false;
     if (!S->GiveAbility(GA_HunterSound::StaticClass()).IsValid()) return false;
@@ -416,14 +418,8 @@ bool GA_HunterStance::FreeRoundslash(int Motion) const {
 }
 
 void GA_HunterStance::EarnSpirit(float Amount) {
-    auto& S=*Asc.Get();
-    const float Before=HunterEffects::Spirit(S);
-    const float Total=Before+Amount;
-    const int Steps=std::min(int(Total/100.f),3-int(HunterEffects::Level(S)));
-    // At red retain up to one full gauge. Apply overflow before the attribute clamp.
-    HunterEffects::Change(S,std::min(100.f,Total-100.f*Steps)-Before,Steps);
-    if (Steps>0)
-        ColorTime=S.GetAttributeSet<UHunterAttributeSet>()->Loadout.ColorTime=LevelSeconds;
+    // The gauge stops at 100; levels rise only through Upgrade (parry success or 109).
+    HunterEffects::Change(*Asc.Get(),Amount);
 }
 
 void GA_HunterStance::Upgrade() {
@@ -520,7 +516,8 @@ FHunterView GA_HunterStance::View() const {
     const int WeaponMove = Hammer ? 0 : Resolve(A::Weapon);
     if (!Hammer) {
         const int SpiritSlash = WeaponMove >= 106 && WeaponMove <= 109 ? WeaponMove : 106;
-        Snapshot.HasSpiritSlashResource = FreeRoundslash(SpiritSlash) || Snapshot.Spirit + Epsilon >= HunterRules::Cost(SpiritSlash);
+        Snapshot.HasSpiritSlashResource = FreeRoundslash(SpiritSlash) ||
+            Snapshot.Spirit + Epsilon >= HunterRules::SpiritCost(SpiritSlash, Move);
     }
     if (!Blocked()) {
         if (Hammer) {
@@ -534,7 +531,7 @@ FHunterView GA_HunterStance::View() const {
             Snapshot.CanHelmBreaker = Move == 128 && Active && Landed && HunterEffects::Level(S)>0;
             Snapshot.ForesightHasGuard = true; // No Spirit requirement for the parry window.
             // Same cost rule as GA_HunterMove::CanActivateForRequest for 128 (a legacy full gauge converts).
-            Snapshot.CanWire = (Snapshot.SpiritLevel > 0 || Snapshot.Spirit >= 100.f) && Resolve(A::Kick) == 128;
+            Snapshot.CanWire = Snapshot.SpiritLevel > 0 && Resolve(A::Kick) == 128;
         }
     }
     return Snapshot;

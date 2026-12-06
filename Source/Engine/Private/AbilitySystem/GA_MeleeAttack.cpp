@@ -109,6 +109,10 @@ namespace Engine {
             constexpr float LifestealRatio = 0.25f;
             const float DamageDealt = HealthBefore - DamagedTarget->GetNumericAttribute(HealthAttribute);
             if (DamageDealt > 0.0f) {
+                FGameplayCueParameters Sound;
+                Sound.Variant = 61070276;
+                HealingSource->ExecuteGameplayCue(TAG_GameplayCue_Malenia_CombatSound, Sound);
+
                 FGameplayEffectSpec HealingSpec = HealingSource->MakeOutgoingSpec(GE_CharacterBase_IncreaseHealth::StaticClass());
                 HealingSpec.SetSetByCallerMagnitude(TAG_Data_Healing, std::min(Damage,DamageDealt) * LifestealRatio);
                 HealingSource->ApplyGameplayEffectSpecToSelf(HealingSpec);
@@ -252,6 +256,7 @@ namespace Engine {
         std::array<double, std::size(Attacks)> AttackWeights{};
         double TotalWeight = 0.0;
         const bool UseAttackWeights = ComboCandidates == nullptr && !IgnoreCooldown;
+        const bool IsMalenia = Avatar->GetName() == "Malenia";
         for (Int32 Index = 0; Index < static_cast<Int32>(std::size(Attacks)); ++Index) {
             if ((ComboCandidates == nullptr && (Index == JumpDownwardSlashExit || Index == GrabExit))
                 || (ComboCandidates != nullptr && std::ranges::find(*ComboCandidates, Index) == ComboCandidates->end())) {
@@ -275,7 +280,9 @@ namespace Engine {
             }
 
             if (UseAttackWeights && Distance <= Attack.ApproachDistance) {
-                const double Weight = Attack.SelectionWeight * std::exp(0.5 * Score);
+                const double Weight = IsMalenia
+                    ? std::sqrt(Attack.SelectionWeight) * std::exp(0.20 * Score)
+                    : Attack.SelectionWeight * std::exp(0.50 * Score);
                 AttackWeights[Index] = Weight;
                 TotalWeight += Weight;
             }
@@ -299,7 +306,7 @@ namespace Engine {
         mPreparedAttackIndex = BestAttackIndex;
         const FAttackDefinition& Attack = Attacks[BestAttackIndex];
         mPreparedMinimumDistance = MinimumDistanceOverride >= 0.0f ? MinimumDistanceOverride : Attack.MinimumDistance;
-        mPreparedCooldown = Attack.Cooldown;
+        mPreparedCooldown = Attack.Cooldown * (IsMalenia ? 0.45f : 1.0f);
         mPreparedApproachDistance = Attack.ApproachDistance > 0.0f ? Attack.ApproachDistance : DefaultApproachDistance;
         return mPreparedApproachDistance;
     }
@@ -314,21 +321,25 @@ namespace Engine {
         BlockAbilitiesWithTag.AddTag(TAG_Character_Ability_Attack);
     }
 
-    bool GA_MeleeAttack::TryActivateCounterAttack(bool Pursue) {
+    bool GA_MeleeAttack::TryActivateCounterAttack(bool Pursue, bool Quick) {
         if (IsActive()) {
             return false;
         }
 
         mPreparedAttackIndex = -1;
         constexpr std::array<Int32, 3> PursuitAttacks = {7, -1, -1}; // TrackSlash_1
-        if (PrepareAttack(0.0f, true, false, Pursue ? &PursuitAttacks : nullptr, true, Pursue ? 2.0f : -1.0f) <= 0.0f) {
+        constexpr std::array<Int32, 3> QuickCounterAttacks = {19, -1, -1}; // Slash_2
+        const std::array<Int32, 3>* Candidates = Quick ? &QuickCounterAttacks : Pursue ? &PursuitAttacks : nullptr;
+        if (PrepareAttack(0.0f, true, false, Candidates, true, Pursue ? 2.0f : -1.0f) <= 0.0f) {
             return false;
         }
 
+        mQuickCounter = Quick;
         if (GetAbilitySystemComponent()->TryActivateAbility(GetSpecHandle()) == EAbilityActivationResult::Success && IsActive()) {
             return true;
         }
 
+        mQuickCounter = false;
         mPreparedAttackIndex = -1;
         return false;
     }
@@ -368,7 +379,7 @@ namespace Engine {
 
         if (!mPlayingTestPattern) {
             const float Distance = GetTargetDistance();
-            if ((Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance) && PrepareAttack(0.0f, true) <= 0.0f) {
+            if ((Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance) && (mQuickCounter || PrepareAttack(0.0f, true) <= 0.0f)) {
                 MACAW_LOG(LogMeleeAttack, Log, "Attack cancelled: no attack in range at distance={}", Distance);
                 mPreparedAttackIndex = -1;
                 CancelAbility();
@@ -517,7 +528,7 @@ namespace Engine {
         }
 
         if ((Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance)
-            && PrepareAttack(0.0f, true, mChainAttackCount > 0) <= 0.0f) {
+            && (mQuickCounter || PrepareAttack(0.0f, true, mChainAttackCount > 0) <= 0.0f)) {
             FinishAttackChain();
             return;
         }
@@ -570,7 +581,7 @@ namespace Engine {
             }
         }
         mDelayedAttackIndex = -1;
-        mComboChecked = AttackIndex == GrabEnter || AttackIndex == GrabExit;
+        mComboChecked = mQuickCounter || AttackIndex == GrabEnter || AttackIndex == GrabExit;
         mAttackReadyTimes[AttackIndex] = GetAvatarActor()->GetWorld()->GetTimeSeconds() + mPreparedCooldown;
         mLastAttackIndex = AttackIndex;
         ++mChainAttackCount;
@@ -610,7 +621,7 @@ namespace Engine {
             }
 
             const UAbilitySystemComponent* TargetASC = UAbilitySystemComponent::Find(Target);
-            if (TargetASC == nullptr || !TargetASC->IsPlaying()
+            if (TargetASC == nullptr || !TargetASC->IsPlaying() || TargetASC->HasMatchingGameplayTag(TAG_Hunter_HitProtected)
                 || TargetASC->GetNumericAttribute(UCharacterBaseAttributeSet::GetHealthAttribute()) <= 0.0f) {
                 return;
             }
@@ -727,18 +738,26 @@ namespace Engine {
 
     bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName, float DamageRatio) {
         // A successful weapon parry consumes this melee window before damage.
-        auto* Attacker=GetAvatarActor();
-        auto* Hunter=CoreUObject::Cast<ATestCharacter>(Attacker->GetWorld()->GetInputTarget());
+        AActor* Attacker = GetAvatarActor();
+        const bool RequiresBladeContact = Attacker->GetName() == "Malenia"
+            && (HitComponentName == "MeleeAttackOverlapBox" || HitComponentName == "ThrustAttackOverlapBox"
+                || HitComponentName == "OverheadAttackOverlapBox" || HitComponentName == "SpinningAttackOverlapBox"
+                || HitComponentName == "RetreatAttackOverlapBox" || HitComponentName == "FlurryAttackOverlapBox");
+        const Core::FString ContactComponentName = RequiresBladeContact ? "WeaponOverlapBox" : HitComponentName;
+        ATestCharacter* Hunter = CoreUObject::Cast<ATestCharacter>(Attacker->GetWorld()->GetInputTarget());
         if (Hunter && Hunter!=Attacker && Hunter->Stance()) {
             const bool BuildsBleed=Attacker->GetName()=="Malenia" && DamageRatio>0.f &&
                 GetAbilitySystemComponent()->GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute())>0.f;
             const auto Defender=CoreUObject::MakeObjectRef(UAbilitySystemComponent::Find(Hunter));
-            if (Hunter->Stance()->TryMeleeParry(*Attacker,HitComponentName)) {
+            if (Hunter->Stance()->TryMeleeParry(*Attacker, ContactComponentName)) {
                 if (BuildsBleed && Defender) ConsumeBleedThreshold(*Defender.Get());
                 return true;
             }
         }
         AActor* Player = FindOverlappingPlayer(HitComponentName);
+        if (RequiresBladeContact && Player != nullptr && FindOverlappingPlayer(ContactComponentName) == nullptr) {
+            return false;
+        }
         return ApplyWeaponDamage(*GetAbilitySystemComponent(), UAbilitySystemComponent::Find(Player), DamageRatio);
     }
 
@@ -966,7 +985,7 @@ namespace Engine {
         }
 
         const Engine::FGameplayAbilitySpecHandle DodgeHandle = Spec->Handle;
-        if (!Dodge->TryActivateForCombo()) {
+        if (!Dodge->TryActivateForCombo(GetAvatarActor()->GetName() == "Malenia")) {
             return false;
         }
 
@@ -995,6 +1014,7 @@ namespace Engine {
     }
 
     void GA_MeleeAttack::OnEndAbility(bool Cancelled) {
+        mQuickCounter = false;
         mPlayingTestPattern = false;
         StopBladeTrail();
         StopKickTrail();
@@ -1048,7 +1068,7 @@ namespace Engine {
             const FRotator Facing = FRotator{Transform.mRotation};
             const float TargetYaw = HorizontalOffset.LengthSquared() > 0.0001f ? HorizontalOffset.Rotation().yaw : Facing.yaw;
             const float YawError = std::remainder(TargetYaw - Facing.yaw, 360.0f);
-            if (std::abs(YawError) > AttackYawTolerance) {
+            if (std::abs(YawError) > 22.0f || HorizontalOffset.LengthSquared() > 4.5f * 4.5f) {
                 return;
             }
 
@@ -1057,7 +1077,7 @@ namespace Engine {
                 return;
             }
 
-            constexpr double ComboChance = 0.60;
+            const double ComboChance = mChainAttackCount == 1 ? 0.70 : 0.40;
             std::bernoulli_distribution ShouldCombo{ComboChance};
             if (!ShouldCombo(Random)) {
                 mPreparedAttackIndex = -1;
@@ -1093,7 +1113,7 @@ namespace Engine {
         }
         MACAW_LOG(LogMeleeAttack, Log, "Melee attack end notify received: serial={}", GetActivationSerial());
         const bool ReachedLimit = HasReachedChainLimit();
-        if (!mComboChecked && !ReachedLimit && PrepareAttack(0.0f, true, true) > 0.0f) {
+        if (!mComboChecked && !ReachedLimit && GetTargetDistance() <= 3.6f && PrepareAttack(0.0f, true, true) > 0.0f) {
             if (TryComboDodge() || QueuePreparedAttack()) {
                 return;
             }
@@ -1101,7 +1121,8 @@ namespace Engine {
 
         SetAnimationStateBool("Attacking", false);
         constexpr float BackstepDistance = 1.8f;
-        if (ReachedLimit && GetTargetDistance() <= BackstepDistance && SetAnimationStateBool("Backstepping", true)) {
+        if (ReachedLimit && GetAvatarActor()->GetName() != "Malenia"
+            && GetTargetDistance() <= BackstepDistance && SetAnimationStateBool("Backstepping", true)) {
             return;
         }
         FinishAttackChain();
