@@ -12,6 +12,7 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/UWorld.h"
 #include "Engine/Component/UPrimitiveComponent.h"
+#include "Engine/Component/UBoxComponent.h"
 #include "Engine/Component/UParticleSystemComponent.h"
 #include "PhysicsRuntime/FBodyInstance.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
@@ -705,7 +706,7 @@ namespace Engine {
         TryHitPlayer();
     }
 
-    AActor* GA_WeaponAttack::FindOverlappingPlayer(const Core::FString& HitComponentName) const {
+    AActor* GA_WeaponAttack::FindOverlappingPlayer(const Core::FString& HitComponentName, std::optional<FTransform>* PreviousPose) const {
         AActor& Avatar = *GetAvatarActor();
         AActor* Player = Avatar.GetWorld()->GetInputTarget();
         if (Player == nullptr || Player == &Avatar) {
@@ -727,16 +728,45 @@ namespace Engine {
         }
 
         Core::TArray<PhysicsRuntime::FBodyInstance*> Overlaps;
+        const auto OverlapsPlayer = [&Overlaps, Player]() {
+            return std::any_of(Overlaps.begin(), Overlaps.end(), [Player](const PhysicsRuntime::FBodyInstance* Body) {
+                const UPrimitiveComponent* Component = Body->GetOwnerComponent();
+                return Component != nullptr && Component->GetOwner() == Player;
+            });
+        };
         HitComponent->ComponentOverlapMulti(Overlaps);
+        if (OverlapsPlayer()) {
+            return Player;
+        }
 
-        const bool HitPlayer = std::any_of(Overlaps.begin(), Overlaps.end(), [Player](const PhysicsRuntime::FBodyInstance* Body) {
-            const UPrimitiveComponent* Component = Body->GetOwnerComponent();
-            return Component != nullptr && Component->GetOwner() == Player;
-        });
-        return HitPlayer ? Player : nullptr;
+        const UBoxComponent* Box = CoreUObject::Cast<UBoxComponent>(HitComponent);
+        if (PreviousPose == nullptr || Box == nullptr) {
+            return nullptr;
+        }
+
+        const FTransform Current = Box->GetTransform();
+        const std::optional<FTransform> Previous = *PreviousPose;
+        *PreviousPose = Current;
+        if (!Previous.has_value()) {
+            return nullptr;
+        }
+
+        const FVector Delta = Current.mLocation - Previous->mLocation;
+        const float Angle = 2.0f * std::acos(std::clamp(std::abs(Previous->mRotation.Dot(Current.mRotation)), 0.0f, 1.0f));
+        const float Travel = Delta.Length() + Angle * Box->GetScaledBoxExtent().Length();
+        const Int32 Steps = static_cast<Int32>(std::ceil(std::clamp(Travel / 0.12f, 1.0f, 24.0f)));
+        for (Int32 Step = 1; Step < Steps; ++Step) {
+            const float Alpha = static_cast<float>(Step) / static_cast<float>(Steps);
+            const FTransform Sample{Previous->mLocation + Delta * Alpha, Previous->mRotation.Slerp(Current.mRotation, Alpha), Current.mScale};
+            Box->GetBodyInstance().OverlapMulti(Overlaps, &Sample);
+            if (OverlapsPlayer()) {
+                return Player;
+            }
+        }
+        return nullptr;
     }
 
-    bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName, float DamageRatio) {
+    bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName, float DamageRatio, std::optional<FTransform>* PreviousPose) {
         // A successful weapon parry consumes this melee window before damage.
         AActor* Attacker = GetAvatarActor();
         const bool RequiresBladeContact = Attacker->GetName() == "Malenia"
@@ -754,7 +784,7 @@ namespace Engine {
                 return true;
             }
         }
-        AActor* Player = FindOverlappingPlayer(HitComponentName);
+        AActor* Player = FindOverlappingPlayer(HitComponentName, PreviousPose);
         if (RequiresBladeContact && Player != nullptr && FindOverlappingPlayer(ContactComponentName) == nullptr) {
             return false;
         }
@@ -785,30 +815,37 @@ namespace Engine {
             mHitWindows.erase(Event.HitWindowId);
             return;
         }
-        if (!CanProcessHitWindow()) {
+        if (Event.EventTag == TAG_Character_Event_Attack_HitWindow_Begin) {
+            mHitWindows.try_emplace(Event.HitWindowId);
+        }
+        const auto Window = mHitWindows.find(Event.HitWindowId);
+        if (Window == mHitWindows.end() || Window->second.Consumed) {
             return;
         }
-        if (Event.EventTag == TAG_Character_Event_Attack_HitWindow_Begin) {
-            mHitWindows.try_emplace(Event.HitWindowId, false);
-        }
-
-        const auto Window = mHitWindows.find(Event.HitWindowId);
-        if (Window == mHitWindows.end() || Window->second) {
+        if (!CanProcessHitWindow()) {
+            Window->second.PreviousPose.reset();
             return;
         }
 
         // Applying the effect can end this ability or synchronously dispatch another event.
-        Window->second = true;
-        if (!TryHitPlayer(Event.HitComponentName, Event.EventMagnitude)) {
+        Window->second.Consumed = true;
+        std::optional<FTransform> PreviousPose = Window->second.PreviousPose;
+        const bool SampleWeaponPath = ShouldSampleWeaponPath() && Event.HitComponentName == "WeaponOverlapBox";
+        if (!TryHitPlayer(Event.HitComponentName, Event.EventMagnitude, SampleWeaponPath ? &PreviousPose : nullptr)) {
             const auto Pending = mHitWindows.find(Event.HitWindowId);
             if (Pending != mHitWindows.end()) {
-                Pending->second = false;
+                Pending->second.Consumed = false;
+                Pending->second.PreviousPose = PreviousPose;
             }
         }
     }
 
     bool GA_MeleeAttack::CanProcessHitWindow() const {
         return !mWaitingForAim && mChainAttackCount > 0 && mComboDodgeEndedHandle == 0;
+    }
+
+    bool GA_MeleeAttack::ShouldSampleWeaponPath() const {
+        return mLastAttackIndex >= 0 && std::string_view{AttackPlayerNames[mLastAttackIndex]} == "SideSlash";
     }
 
     void GA_MeleeAttack::UpdateKickTrail(const USkeletalMeshComponent& Mesh) {

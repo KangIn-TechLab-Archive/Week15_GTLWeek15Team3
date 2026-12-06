@@ -4,6 +4,7 @@
 #include "Engine/Animation/UAnimInstance.h"
 
 #include <array>
+#include <optional>
 #include <unordered_map>
 
 #include "GA_MeleeAttack.generated.h"
@@ -23,15 +24,20 @@ namespace Engine {
     protected:
         void ListenForHitWindows(const FGameplayTag& AbilityTag);
         void ClearHitWindows();
-        AActor* FindOverlappingPlayer(const Core::FString& HitComponentName) const;
-        bool TryHitPlayer(const Core::FString& HitComponentName = {}, float DamageRatio = 1.0f);
+        AActor* FindOverlappingPlayer(const Core::FString& HitComponentName, std::optional<FTransform>* PreviousPose = nullptr) const;
+        bool TryHitPlayer(const Core::FString& HitComponentName = {}, float DamageRatio = 1.0f, std::optional<FTransform>* PreviousPose = nullptr);
         virtual bool CanProcessHitWindow() const { return true; }
+        virtual bool ShouldSampleWeaponPath() const { return false; }
 
     private:
         void OnHitWindowEvent(const FGameplayEventData& Event);
 
         FGameplayTag mHitWindowAbilityTag;
-        std::unordered_map<Uint64, bool> mHitWindows;
+        struct FHitWindow {
+            bool Consumed = false;
+            std::optional<FTransform> PreviousPose;
+        };
+        std::unordered_map<Uint64, FHitWindow> mHitWindows;
     };
 
     UCLASS()
@@ -74,6 +80,7 @@ namespace Engine {
         void UpdateGrabbedTarget(float DeltaTime);
         void ReleaseGrabbedTarget(const FVector& Velocity);
         bool CanProcessHitWindow() const override;
+        bool ShouldSampleWeaponPath() const override;
 
         Int32 mPreparedAttackIndex = -1;
         float mPreparedMinimumDistance = 0.0f;

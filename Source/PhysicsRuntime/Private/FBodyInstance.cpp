@@ -519,7 +519,7 @@ namespace PhysicsRuntime {
     /**
      * @brief 바디의 현재 자세에서 각 형상과 겹치는 다른 바디를 장면 쿼리로 찾습니다.
      */
-    bool PhysicsRuntime::FBodyInstance::OverlapMulti(Core::TArray<FBodyInstance*>& OutOverlaps) const {
+    bool PhysicsRuntime::FBodyInstance::OverlapMulti(Core::TArray<FBodyInstance*>& OutOverlaps, const FTransform* QueryTransform) const {
         OutOverlaps.clear();
 
         if (mActor == nullptr || mScene == nullptr || mScene->GetScene() == nullptr || !IsQueryCollisionEnabled()) {
@@ -532,9 +532,9 @@ namespace PhysicsRuntime {
         Core::TArray<physx::PxShape*> Shapes(mActor->getNbShapes());
         mActor->getShapes(Shapes.data(), static_cast<physx::PxU32>(Shapes.size()));
 
-        physx::PxTransform ActorPose = mActor->getGlobalPose();
+        physx::PxTransform ActorPose = QueryTransform != nullptr ? PhysicsRuntime::ToPxTransform(*QueryTransform) : mActor->getGlobalPose();
         const physx::PxRigidDynamic* Dynamic = GetPxRigidDynamic();
-        if (Dynamic != nullptr && Dynamic->getRigidBodyFlags().isSet(physx::PxRigidBodyFlag::eKINEMATIC)) {
+        if (QueryTransform == nullptr && Dynamic != nullptr && Dynamic->getRigidBodyFlags().isSet(physx::PxRigidBodyFlag::eKINEMATIC)) {
             physx::PxTransform TargetPose{physx::PxIdentity};
             if (Dynamic->getKinematicTarget(TargetPose)) {
                 ActorPose = TargetPose;
