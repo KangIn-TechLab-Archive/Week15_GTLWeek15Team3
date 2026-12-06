@@ -433,10 +433,19 @@ namespace Editor {
         const bool Playing{!IsSimulating() && World != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing && !mStopRequested};
 
         if (!Playing) {
+            // 레벨 전환 중 풀린 캡처는 전환이 끝나면 되잡음. 패드만 쓰면 클릭이 없어 커서가 계속 보이던 문제
+            if (mPlayWindow == nullptr && !mStopRequested && mViewport->IsPlayInputCaptured()) {
+                mRecaptureInput = true;
+            }
             if (mPlayWindow != nullptr) {
                 mPlayWindow->ReleaseInput();
             } else {
                 mViewport->ReleasePlayInput();
+            }
+        } else if (mRecaptureInput) {
+            mRecaptureInput = false;
+            if (mPlayWindow == nullptr && mOptions.mCaptureInput && !IsPaused()) {
+                mViewport->CapturePlayInput();
             }
         }
 

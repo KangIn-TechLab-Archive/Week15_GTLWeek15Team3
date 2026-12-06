@@ -283,6 +283,11 @@ namespace Editor {
          * @brief 콜백 처리가 끝난 안전한 시점에 PIE를 종료할지 나타냅니다.
          */
         bool mStopRequested{};
+
+        /**
+         * @brief 레벨 전환으로 잠시 풀린 PIE 입력 캡처를 다시 Playing이 되면 클릭 없이 되잡을지 나타냅니다.
+         */
+        bool mRecaptureInput{};
     };
 
 }
