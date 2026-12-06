@@ -46,6 +46,7 @@ namespace Engine {
             std::shared_ptr<struct FDelayedBladeHits> Pattern;
             float Damage, Elapsed{};
             int Next{};
+            int Crosses{}; // 155 X-slash cues already shown before the first follow-up
         };
         Core::TArray<FAfterCut> AfterCuts;
     };

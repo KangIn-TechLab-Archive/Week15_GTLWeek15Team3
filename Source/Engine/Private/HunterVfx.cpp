@@ -22,6 +22,8 @@ namespace {
         if (T<.48f) return 1.f-.52f*(T-.13f)/.35f;
         return .48f*(1.f-T)/.52f;
     }
+    // 155 X-slash timing: the head sweeps across in ArcSweep, the tail chases it, all gone by ArcLife.
+    constexpr float ArcSweep=.10f, ArcLife=.30f;
 }
 bool UHunterVfx::Load() {
     char Mode[16]{}; size_t Size{};
@@ -66,6 +68,8 @@ void UHunterVfx::AgeBy(float Dt) {
     GlowStage=0;
     for (auto& B:Bits) B.Age+=Dt;
     for (auto& K:Trail) K.Age+=Dt;
+    for (auto& A:Arcs) A.Age+=Dt;
+    std::erase_if(Arcs,[](auto& A){ return A.Age>=ArcLife; });
     std::erase_if(Bits,[](auto& B){ return B.Age>=B.Life; });
     std::erase_if(Trail,[](auto& K){ return K.Age>=.105f; });
 }
@@ -98,6 +102,13 @@ void UHunterVfx::Burst(int Kind,FVector P,FVector N,FVector T) {
     if (auto Cam=GetWorld()->GetActiveCamera()) Cam->GetCameraView({1280,720},View);
     const FVector Right{View.mView(0,0),View.mView(1,0),View.mView(2,0)};
     const FVector Up{View.mView(0,1),View.mView(1,1),View.mView(2,1)};
+    if (Kind>=4) {
+        // 4 and 5: the two strokes of the 155 X-slash. Publish draws each as a curved white
+        // blade ribbon sweeping across the target; the camera axes are fixed at the cut.
+        Arcs.push_back({P,Right,Up,0,Kind});
+        Bits.push_back({P,{},Unit(Right),{1,1,1},.9f,.9f,.16f,.45f,0,4,false,0});
+        return;
+    }
     if (EchoIndex) T=Unit(Right+Up*(EchoIndex==1?.65f:EchoIndex==2?-.85f:.12f));
     const float Size=Kind>=2?1.f:Scale;
     auto Center=[&](int Mask,float W,float H,float Life,float A,FVector Color) {
@@ -202,6 +213,44 @@ void UHunterVfx::Publish() {
         }
         I=J;
     }
+    for (auto& A:Arcs) {
+        // Screen-space chord: twice as wide as tall, bowed upward, centered on the target.
+        // Kind 4 cuts left-high to right-low, kind 5 back from right-high to left-low.
+        constexpr float HalfX=1.85f, HalfY=.92f, Bulge=.55f;
+        const float Ax=A.Kind==4?-HalfX:HalfX, Bx=-Ax, Ay=HalfY, By=-HalfY;
+        const float Cx=Bx-Ax, Cy=By-Ay;
+        float Nx=-Cy, Ny=Cx;
+        const float NL=std::sqrt(Nx*Nx+Ny*Ny);
+        Nx/=NL; Ny/=NL;
+        if (Ny<0) { Nx=-Nx; Ny=-Ny; }
+        // Ease the head out and let the tail catch up, so the stroke reads as one swing.
+        const float H=1-(1-std::min(1.f,A.Age/ArcSweep))*(1-std::min(1.f,A.Age/ArcSweep));
+        float Tail=std::clamp((A.Age-.03f)/.20f,0.f,1.f);
+        Tail=std::min(H,Tail*Tail*(3-2*Tail));
+        if (H-Tail<.02f) continue;
+        const float Out=A.Age<ArcSweep?1.f:1-(A.Age-ArcSweep)/(ArcLife-ArcSweep);
+        const auto Origin=A.P+Unit(View.mLocation-A.P)*.6f;
+        for (float Thick:{.20f,.07f}) {
+            constexpr int Steps=24;
+            for (int K=0;K<=Steps;++K) {
+                const float R=float(K)/Steps, S=Tail+(H-Tail)*R;
+                const float Bow=Bulge*(4*S*(1-S)-.5f);
+                const float X=Ax+Cx*S+Nx*Bow, Y=Ay+Cy*S+Ny*Bow;
+                // Bright blade edge (V=1, -Side) goes on the convex side of the curve.
+                const float Slope=Bulge*4*(1-2*S);
+                float Tx=Cx+Nx*Slope, Ty=Cy+Ny*Slope;
+                float Px=-Ty, Py=Tx;
+                if (Px*Nx+Py*Ny<0) { Px=-Px; Py=-Py; }
+                const float Taper=std::pow(std::max(0.f,std::sin(3.14159265f*S)),.5f);
+                const float Alpha=Out*Out*(.25f+.75f*R)*(Thick<.1f?1.f:.9f);
+                FParticleTrailPoint Point{Origin+A.Right*X+A.Up*Y,{1,1,1,Alpha},
+                    Thick*Taper*(.35f+.65f*R)+.005f,S*4.3f};
+                Point.mSideVector=(A.Right*Px+A.Up*Py)*-1.f;
+                Band.mPoints.push_back(Point);
+            }
+            Band.mStripEnds.push_back(static_cast<Uint32>(Band.mPoints.size()));
+        }
+    }
     if (!Band.mPoints.empty()) Frame->mTrails.push_back(std::move(Band));
     Data=std::move(Frame);
     MarkRenderStateDirty();
@@ -215,6 +264,7 @@ FBox UHunterVfx::GetWorldBounds() const {
     if (GlowStage) Include(Head);
     for (auto& B:Bits) Include(B.P);
     for (auto& K:Trail) Include(K.Outer);
+    for (auto& A:Arcs) Include(A.P);
     return {Lo-FVector{3,3,3},Hi+FVector{3,3,3}};
 }
 std::unique_ptr<FPrimitiveSceneProxy> UHunterVfx::CreateSceneProxy() const {

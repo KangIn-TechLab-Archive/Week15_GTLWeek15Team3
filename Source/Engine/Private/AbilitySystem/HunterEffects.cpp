@@ -47,6 +47,7 @@ namespace Engine {
         DEFINE_GAMEPLAY_TAG(ForesightCue, "GameplayCue.Hunter.ForesightSuccess");
         DEFINE_GAMEPLAY_TAG(CounterTag, "GameplayCue.Hunter.Counter");
         DEFINE_GAMEPLAY_TAG(GlintTag, "GameplayCue.Hunter.Glint");
+        DEFINE_GAMEPLAY_TAG(IaiCrossTag, "GameplayCue.Hunter.IaiCross");
         // Hit protection ends with the hit reaction, including under super armor.
         constexpr float HitReactionSeconds = .45f;
     }
@@ -315,6 +316,10 @@ namespace Engine {
         BurstEffects.ParticleTemplatePath = FHunterPose::AssetFolder() + "P_Counter.masset";
     }
 
+    GC_YadoIaiCross::GC_YadoIaiCross() {
+        GameplayCueTag = IaiCrossTag;
+    }
+
     GC_HunterGlint::GC_HunterGlint() {
         GameplayCueTag = GlintTag;
         BurstEffects.ParticleTemplatePath = FHunterPose::AssetFolder() + "P_Glint.masset";
@@ -374,6 +379,7 @@ namespace Engine {
             }
             Manager->RegisterBurst(GC_HunterCounter::StaticClass());
             Manager->RegisterBurst(GC_HunterGlint::StaticClass());
+            Manager->RegisterBurst(GC_YadoIaiCross::StaticClass());
             Manager->RegisterBurst(GC_HunterSound::StaticClass());
             if (!ASC.InitAttributeSet<UHunterAttributeSet>()) return false;
             return ASC.HasMatchingGameplayTag(RegenInstalled) ||
@@ -424,6 +430,7 @@ namespace Engine {
             else if (Event == "Hunter.HammerGroundShock") ASC.ExecuteGameplayCue(HammerGroundShockTag, Params);
             else if (Event == "Hunter.Counter") ASC.ExecuteGameplayCue(CounterTag, Params);
             else if (Event == "Hunter.Glint") ASC.ExecuteGameplayCue(GlintTag, Params);
+            else if (Event == "Hunter.IaiCross") ASC.ExecuteGameplayCue(IaiCrossTag, Params);
             else return;
             if (Manager && Audio)
                 MACAW_LOG(LogHunterCue, Log, "f={} {} burst={} voices={}->{} loops={}",
@@ -545,5 +552,9 @@ void GC_HunterCounter::OnBurst(AActor& Target,const FGameplayCueParameters& Para
 }
 void GC_HunterGlint::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
     PlayerBurst(3,Target,Params,BurstEffects);
+}
+void GC_YadoIaiCross::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
+    // Variant 0 draws the first diagonal, 1 the crossing one. No sound or legacy particle.
+    PlayerBurst(Params.Variant ? 5 : 4,Target,Params,BurstEffects);
 }
 }

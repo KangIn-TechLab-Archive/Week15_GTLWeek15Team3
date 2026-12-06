@@ -558,9 +558,18 @@ namespace Engine {
             Frame(P::North);
             GAS_CHECK(ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
             Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
+            // R1 (RB) sprints like Shift while held.
+            auto* Movement=Pawn->GetCharacterMovement();
+            Frame(0);
+            const float Jog=Movement->GetMaxWalkSpeed();
+            GAS_CHECK(Jog!=Pawn->GetSprintSpeed());
+            Frame(P::RB);
+            GAS_CHECK(Movement->GetMaxWalkSpeed()==Pawn->GetSprintSpeed());
+            Frame(0);
+            GAS_CHECK(Movement->GetMaxWalkSpeed()==Jog);
             Frame(0,false);
         }
-        std::puts("[GAS] Hunter pad reconnect, adjacent chord and next-frame single PASS");
+        std::puts("[GAS] Hunter pad reconnect, adjacent chord, next-frame single and R1 sprint PASS");
         {
             // 06-A: clip sound key -> Event.Hunter.Sound -> GA_HunterSound -> GameplayCue.Hunter.Sound, once per key.
             auto* Audio=World->GetSubsystem<UAudioSubsystem>();

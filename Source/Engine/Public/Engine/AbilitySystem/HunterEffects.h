@@ -279,6 +279,15 @@ namespace Engine {
         GC_YadoForesightSuccess();
     };
 
+    // 155 parry counter: two crossing slash flashes before the delayed follow-up hits. Presentation only.
+    UCLASS()
+    class GC_YadoIaiCross : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiCross();
+        void OnBurst(AActor&,const FGameplayCueParameters&) const override;
+    };
+
     UCLASS()
     class GC_HunterGlint : public UGameplayCueNotify_Burst {
         GENERATED_BODY()

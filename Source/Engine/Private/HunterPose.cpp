@@ -527,17 +527,11 @@ namespace Engine {
 		const float Back=std::clamp(1.25f-Distance,0.f,.35f);
 		mCharacter->GetCharacterMovement()->MoveUpdatedComponent(Aim*(-Back),T.mRotation,true);
 		T=mCharacter->GetActorTransform();
-		// Predict blade position near ground level without moving or firing notifies.
-		const float At=mTime;
-		const auto XY=mLastXY;
-		Sample(LandingTime(),false);
-		auto Blade=mBladeBox->GetTransform().mLocation-T.mLocation
-			+mCharacter->GetMesh()->GetTransform().TransformVector(mLastXY-XY);
-		if (Blade.x*Blade.x+Blade.y*Blade.y<.0001f) Blade=T.mRotation.ForwardVector();
-		const float Turn=(std::atan2(Aim.y,Aim.x)-std::atan2(Blade.y,Blade.x))*57.2957795f;
+		// Face the kicked target before the plunge so the body, not just the blade, points at it.
+		const auto Forward=T.mRotation.ForwardVector();
+		const float Turn=(std::atan2(Aim.y,Aim.x)-std::atan2(Forward.y,Forward.x))*57.2957795f;
 		T.mRotation=FQuat{FRotator{0,Turn,0}}*T.mRotation;
 		mCharacter->SetActorTransform(T);
-		Sample(At,false);
 	}
 
 	void FHunterPose::EndKickLift() {
