@@ -383,6 +383,75 @@ local function RefreshBleed(Pawn, DeltaTime)
     Bleed.Percent = Percent
 end
 
+-- 피해 숫자(Combat Text): 맞은 액터 머리 위(액터 위치는 캡슐 중심)에서 떠올라 사라짐. 월드 위치를 매 프레임 화면으로 옮겨 카메라가 움직여도 제자리
+local DamageSlots = 12
+local DamageLife, DamageRise, DamageBoxWidth = 1.1, 52, 200
+local DamageColors = {
+    Enemy = { 1.0, 0.93, 0.78, 1.0 },
+    Player = { 0.95, 0.32, 0.26, 1.0 },
+}
+local DamagePool = {}
+local LastPlayerHealth, LastTargetHealth
+
+local function ShowCombatDamage(Actor, Amount, Kind, Height)
+    if not View or not Actor or not Amount or Amount < 0.5 then return end
+    local OK, Location = pcall(function() return Actor:GetActorLocation() end)
+    if not OK or not Location then return end
+    -- 빈 칸이 없으면 가장 오래된 숫자를 재사용
+    local Slot
+    for Index = 1, DamageSlots do
+        local Entry = DamagePool[Index]
+        if not Entry.Active then Slot = Entry break end
+        if not Slot or Entry.Time > Slot.Time then Slot = Entry end
+    end
+    Slot.Active, Slot.Time = true, 0
+    Slot.X, Slot.Y, Slot.Z = Location.x, Location.y, Location.z + (Height or 1.0)
+    Slot.Jitter = (math.random() - 0.5) * 50
+    local Text = tostring(math.floor(Amount + 0.5))
+    UI.SetText(View, Slot.Node, Text)
+    UI.SetText(View, Slot.Shadow, Text)
+    SetColor(Slot.Node, DamageColors[Kind] or DamageColors.Enemy)
+    UI.SetVisible(View, Slot.Node, false)
+    UI.SetVisible(View, Slot.Shadow, false)
+end
+
+local function UpdateCombatText(DeltaTime)
+    for Index = 1, DamageSlots do
+        local Slot = DamagePool[Index]
+        if Slot.Active then
+            Slot.Time = Slot.Time + math.max(0, DeltaTime or 0)
+            local P = Slot.Time / DamageLife
+            local X, Y
+            if P < 1 then X, Y = UI.ProjectWorld(Vector.new(Slot.X, Slot.Y, Slot.Z)) end
+            if not X then
+                if P >= 1 then Slot.Active = false end
+                UI.SetVisible(View, Slot.Node, false)
+                UI.SetVisible(View, Slot.Shadow, false)
+            else
+                local Rise = DamageRise * (1 - (1 - P) * (1 - P))
+                local Left, Top = X + Slot.Jitter - DamageBoxWidth / 2, Y - Rise - 20
+                local Opacity = P < 0.6 and 1 or 1 - (P - 0.6) / 0.4
+                UI.SetPosition(View, Slot.Shadow, Left + 2, Top + 2)
+                UI.SetPosition(View, Slot.Node, Left, Top)
+                UI.SetOpacity(View, Slot.Shadow, Opacity * 0.8)
+                UI.SetOpacity(View, Slot.Node, Opacity)
+                UI.SetVisible(View, Slot.Node, true)
+                UI.SetVisible(View, Slot.Shadow, true)
+            end
+        end
+    end
+end
+
+local function ResetCombatText()
+    for Index = 1, DamageSlots do
+        DamagePool[Index] = { Node = "Dmg" .. Index, Shadow = "DmgShadow" .. Index, Active = false, Time = 0 }
+        if View then
+            UI.SetVisible(View, "Dmg" .. Index, false)
+            UI.SetVisible(View, "DmgShadow" .. Index, false)
+        end
+    end
+end
+
 local function ResolveAttribute(ASC, Name)
     for _, Set in ipairs(AttributeSets) do
         local Path = Set .. "." .. Name
@@ -480,6 +549,13 @@ local EquipmentValue = {
 }
 local PlayerValues = {
     { Node = "HPBar", Attribute = "Health", Max = "MaxHealth", Immediate = true },
+    -- 플레이어가 받은 피해 숫자 (처음 연결할 때는 표시하지 않음)
+    { Attribute = "Health", Render = function(Current, _, Immediate)
+        if not Immediate and LastPlayerHealth and Current < LastPlayerHealth then
+            ShowCombatDamage(World.GetPlayerPawn(), LastPlayerHealth - Current, "Player", 0.9)
+        end
+        LastPlayerHealth = Current
+    end },
     { Attribute = "Spirit", Render = function(Value) Spirit = Value end },
     { Attribute = "SpiritLevel", Render = function(Value) SpiritLevel = Value end },
     { Attribute = "FlaskCharges", Max = "MaxFlaskCharges", Render = SetPotionCount },
@@ -578,6 +654,11 @@ local function SetTarget(Target, DisplayName)
     local Binding, Defeated
     Binding = BindValues(Target, View, {
         { Attribute = "Health", Max = "MaxHealth", Render = function(Current, Maximum, Immediate)
+            -- 보스가 받은 피해 숫자. 필드 망령은 OssuaryWraithCombat.lua가 World.ShowCombatDamage로 직접 알림
+            if IsBoss and not Immediate and LastTargetHealth and Current < LastTargetHealth then
+                ShowCombatDamage(Target, LastTargetHealth - Current, "Enemy", 1.2)
+            end
+            LastTargetHealth = Current
             if not IsBoss and Current <= 0 then
                 Defeated = true
                 if Binding and TargetBinding == Binding then ClearTarget() end
@@ -699,6 +780,7 @@ function BeginPlay()
     RefreshRunTime()
     ClearTarget()
     World.SetCombatHUDTarget = QueueTarget
+    World.ShowCombatDamage = ShowCombatDamage
     World.RefreshCombatHUDPlayer = InvalidatePlayerBinding
     -- Inventory, ability and input owners deliver their current values here when they change.
     World.SetCombatHUDPotionCount = SetPotionCount
@@ -722,6 +804,7 @@ function BeginPlay()
     RefreshPlayer(Pawn)
     RefreshHunterHUD(Pawn)
     SetVisible(BleedNodes, false)
+    ResetCombatText()
 end
 
 function Tick(DeltaTime)
@@ -734,6 +817,7 @@ function Tick(DeltaTime)
         UpdateDeathScreen(DeltaTime, Defeated)
         RefreshHunterHUD(Pawn)
         RefreshBleed(Pawn, DeltaTime)
+        UpdateCombatText(DeltaTime)
         if PendingTarget then
             SetTarget(PendingTarget.Actor, PendingTarget.Name)
             PendingTarget = nil
@@ -760,6 +844,7 @@ function EndPlay()
     TargetBinding = nil
     PendingTarget = nil
     if World.SetCombatHUDTarget == QueueTarget then World.SetCombatHUDTarget = nil end
+    if World.ShowCombatDamage == ShowCombatDamage then World.ShowCombatDamage = nil end
     if World.SetCombatHUDPotionCount == SetPotionCount then World.SetCombatHUDPotionCount = nil end
     if World.RefreshCombatHUDPlayer == InvalidatePlayerBinding then World.RefreshCombatHUDPlayer = nil end
     if World.SetCombatHUDSkillCooldown == SetSkillCooldown then World.SetCombatHUDSkillCooldown = nil end
