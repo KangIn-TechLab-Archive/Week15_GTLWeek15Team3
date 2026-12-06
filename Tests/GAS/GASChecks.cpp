@@ -527,6 +527,28 @@ namespace Engine {
         Core::FInput Input;
         Input.SetFocused(true);
         Input.SetGameInputEnabled(true);
+        for (int Hz : {30,60}) {
+            using P = Core::FInput::FPad;
+            auto Frame = [&](unsigned Buttons, bool Connected=true) {
+                Input.BeginFrame();
+                ++Input.PadFrame;
+                Input.Pad.Connected = Connected;
+                Input.Pad.Buttons = Buttons;
+                Pawn->Input(Input,1.f/Hz);
+            };
+            Frame(0);
+            Frame(P::North);
+            Frame(0,false);
+            Frame(P::North|P::East);
+            GAS_CHECK(!ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive() && !ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Yado.FadeSlash")));
+            Frame(0);
+            Frame(P::North);
+            Frame(P::North|P::East);
+            GAS_CHECK(ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Yado.FadeSlash")) && !ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
+            Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
+            Frame(0,false);
+        }
+        std::puts("[GAS] Hunter pad reconnect and adjacent chord PASS");
         // Two overlapping hurt volumes and one distant target, without AI or obstruction.
         AActor* Targets[3];
         UCharacterBaseAttributeSet* Health[3];
@@ -860,6 +882,44 @@ namespace Engine {
             GAS_CHECK(Small>0 && BurstCount(1.5f)>Small);
             Pawn->HammerImpactScale=OriginalScale;
             std::puts("[GAS] Hammer PASS three charge releases and impact scale");
+            {
+                // Pad: △ basic, R2 hold/release charge, ○ spin. Each call is one polled pad frame.
+                using P=Core::FInput::FPad;
+                auto Pad=[&](unsigned Buttons, FVector2 Move={}) {
+                    Input.BeginFrame();
+                    ++Input.PadFrame;
+                    Input.Pad.Connected=true;
+                    Input.Pad.Buttons=Buttons;
+                    Input.Pad.Move=Move;
+                    Pawn->Input(Input,1.f/60);
+                    Pawn->Stance()->Tick(1.f/60);
+                };
+                auto Idle=[&] {
+                    Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
+                    for(int n=0;n<240 && Pawn->Stance()->View().Motion;++n) Pad(0);
+                    Pad(0);
+                };
+                Idle();
+                GAS_CHECK(!Pawn->Stance()->View().Motion);
+                Pad(P::North);
+                GAS_CHECK(Pawn->Stance()->View().Motion==101);
+                Idle();
+                Pad(P::RT);
+                for(int n=0;n<6;++n) Pad(P::RT);
+                GAS_CHECK(Pawn->Stance()->View().Motion==116);
+                Pad(0);
+                GAS_CHECK(Pawn->Stance()->View().Motion==106);
+                Idle();
+                Pad(P::East);
+                GAS_CHECK(Pawn->Stance()->View().Motion==111 && Pawn->Stance()->View().Whirlwind);
+                Idle();
+                Pawn->ConsumeMovementInputVector();
+                Pad(0,{0.f,1.f});
+                const auto Walk=Pawn->ConsumeMovementInputVector();
+                Pad(0);
+                GAS_CHECK(!Pawn->Stance()->View().Motion && Walk.LengthSquared()>.5f);
+                std::puts("[GAS] Hammer pad PASS triangle basic, R2 charge release, circle spin, stick walk");
+            }
             Swap();
             GAS_CHECK(!Pawn->Stance()->HammerEquipped());
             std::puts("[GAS] Hammer PASS 19 motions, notify counts, target damage, adjustable box miss");
