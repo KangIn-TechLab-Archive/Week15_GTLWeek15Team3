@@ -1407,7 +1407,7 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		if (auto* Session = mWorld.GetGameInstance()) Session->DiscardPlayerState();
 	};
 
-    Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Tab", Core::EKey::Tab}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight},
+    Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"M", Core::EKey::M}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Tab", Core::EKey::Tab}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight},
         {"Up", Core::EKey::Up}, {"Down", Core::EKey::Down}, {"Enter", Core::EKey::Enter}, {"Escape", Core::EKey::Escape},
         {"GamepadUp", Core::EKey::GamepadUp}, {"GamepadDown", Core::EKey::GamepadDown},
         {"GamepadA", Core::EKey::GamepadA}, {"GamepadB", Core::EKey::GamepadB}});
