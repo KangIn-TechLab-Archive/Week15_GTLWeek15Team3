@@ -18,8 +18,6 @@ local PendingTarget
 local BossHealthPercent
 local BossTrailDelay
 local StaminaNodes
-local MinimapRoute
-local MinimapRegion
 local GlyphNodes
 local PlayerId
 local Spirit, SpiritLevel = 0, 0
@@ -724,42 +722,6 @@ local function RefreshObjective(Remaining, Alive, Kills, Open)
     end
     UI.SetText(View, "QuestTitle", "납골당")
     UI.SetText(View, "ObjectiveText", Text)
-    UI.SetOpacity(View, "MinimapGoal", Open and 1 or 0.45)
-end
-
-local function InitMinimap()
-    local Start = World.FindActor("BlockoutPlayer")
-    local Encounter = World.FindActor("FirstEncounter")
-    local Portal = World.FindActor("PortalTrigger")
-    if not Start or not Encounter or not Portal then
-        UI.SetVisible(View, "MinimapPlayer", false)
-        return
-    end
-    MinimapRoute = {
-        { X = Start:GetActorLocation().x, Left = -230, Top = 118, Region = "성문 앞" },
-        { X = Encounter:GetActorLocation().x, Left = -153, Top = 84, Region = "납골당" },
-        { X = Portal:GetActorLocation().x, Left = -83, Top = 56, Region = "균열 진입로" },
-    }
-end
-
-local function RefreshMinimap(Pawn)
-    if not MinimapRoute then return end
-    UI.SetVisible(View, "MinimapPlayer", Pawn ~= nil)
-    if not Pawn then return end
-
-    -- The three room shapes are schematic. Map the player's route progress to their authored positions.
-    local X = Pawn:GetActorLocation().x
-    local Start, Encounter, Portal = MinimapRoute[1], MinimapRoute[2], MinimapRoute[3]
-    local From, To = Start, Encounter
-    if X >= Encounter.X then From, To = Encounter, Portal end
-    local Progress = ClampPercent(X - From.X, To.X - From.X)
-    UI.SetPosition(View, "MinimapPlayer", From.Left + (To.Left - From.Left) * Progress,
-        From.Top + (To.Top - From.Top) * Progress)
-    local Region = Progress < 0.5 and From.Region or To.Region
-    if Region ~= MinimapRegion then
-        MinimapRegion = Region
-        UI.SetText(View, "MinimapTitle", Region)
-    end
 end
 
 function BeginPlay()
@@ -794,7 +756,6 @@ function BeginPlay()
         RefreshBossTarget()
     else
         World.OnOssuaryEncounterChanged = RefreshObjective
-        InitMinimap()
         local Encounter = World.OssuaryEncounter
         if Encounter and Encounter.Kills then
             RefreshObjective(Encounter.Remaining, Encounter.Alive, Encounter.Kills, Encounter.PortalOpen)
@@ -831,7 +792,6 @@ function Tick(DeltaTime)
                 UI.SetPercent(View, "BossHPTrail", BossHealthPercent)
             end
         end
-        if not IsBoss then RefreshMinimap(Pawn) end
     end
 end
 
