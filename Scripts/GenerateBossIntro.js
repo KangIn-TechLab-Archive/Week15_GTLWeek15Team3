@@ -1,33 +1,56 @@
-// Builds the 27 s boss intro cutscene: set actors in Maps/BossArena.masset and Sequences/BossIntro.masset.
+// Builds the 34 s boss intro cutscene: set actors in Maps/BossArena.masset and Sequences/BossIntro.masset.
 // Run from the repository root with Node 18+ (Visual Studio ships one under MSBuild/Microsoft/VisualStudio/NodeJs):
 //   node Scripts/GenerateBossIntro.js
-// The map is rebuilt from HEAD's BossArena.masset each time, so committed arena edits are kept and old intro actors are replaced.
+//   node Scripts/GenerateBossIntro.js --convert-particles
+//   node Scripts/GenerateBossIntro.js --chapel-lighting
+// The map is rebuilt from the pre-intro BossArena.masset (baseRef below) plus HEAD's non-intro actors, so committed arena edits are kept and old intro actors are replaced.
+// --convert-particles updates only the decoration actors and their tracks in the existing working map.
+// --chapel-lighting updates the window, lighting and establishing shot in the existing working map.
 //
 // Cut 1 (0-7 s)   high-angle fixed camera: the Hunter pushes the great doors open and vanishes into the light.
 // Cut 2 (7-13 s)  establishing shot behind the Hunter: the vault, the roots on the far wall, falling motes.
-// Cut 3 (13-27 s) medium close-up on the boss walking through the flowers, slow tilt up and dolly-in, subtitles.
+// Cut 3 (13-34 s) medium close-up on the boss walking through the flowers, slow tilt up and dolly-in; she stops
+//                 at 21.7 s and speaks the rest of her lines (voice: Scripts/MixBossIntro.js, subtitles: BossIntro.lua).
 // Characters, subtitles, letterbox and fades are driven by Scripts/BossIntro.lua.
 "use strict";
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const childProcess = require("node:child_process");
+const {writeBossIntroParticleTemplates} = require("./BossIntroParticleTemplates");
 
 const root = "GTLWeek15Team3Game/Content";
 const mapPath = path.join(root, "Maps/BossArena.masset");
 const sequencePath = "Sequences/BossIntro.masset";
-const source = childProcess.execFileSync("git", ["show", "HEAD:GTLWeek15Team3Game/Content/Maps/BossArena.masset"], {maxBuffer: 64 << 20});
+const convertExistingParticles = process.argv.includes("--convert-particles");
+const applyExistingLighting = process.argv.includes("--chapel-lighting");
+const editExisting = convertExistingParticles || applyExistingLighting;
+// The arena as it was before the intro was first generated (c1404894 added it); every full run rebuilds on top of that.
+const baseRef = process.env.BOSSINTRO_BASE || "c1404894^";
+const source = editExisting ? fs.readFileSync(mapPath) :
+    childProcess.execFileSync("git", ["show", baseRef + ":GTLWeek15Team3Game/Content/Maps/BossArena.masset"], {maxBuffer: 64 << 20});
 const sourceStart = 60;
 const sourceEnd = sourceStart + source.readUInt32LE(56);
 const scene = JSON.parse(source.subarray(sourceStart, sourceEnd).toString("utf8"));
 const actors = scene.World.PersistentLevel.Actors;
-if (actors.some(a => a.Name.startsWith("BossIntro_"))) throw Error("HEAD BossArena already contains intro actors.");
+if (!editExisting && actors.some(a => a.Name.startsWith("BossIntro_"))) throw Error(baseRef + " BossArena already contains intro actors.");
+if (!editExisting) {
+    // Arena edits made after baseRef (Malenia's components, props) come from arenaRef; only the intro actors are rebuilt.
+    const arenaRef = process.env.BOSSINTRO_ARENA || "HEAD";
+    const arenaSource = childProcess.execFileSync("git", ["show", arenaRef + ":GTLWeek15Team3Game/Content/Maps/BossArena.masset"], {maxBuffer: 64 << 20});
+    const arenaActors = JSON.parse(arenaSource.subarray(sourceStart, sourceStart + arenaSource.readUInt32LE(56)).toString("utf8")).World.PersistentLevel.Actors;
+    const baseIntro = actors.find(a => a.Name === "BossIntro");
+    const merged = arenaActors.filter(a => !a.Name.startsWith("BossIntro_")).map(a => a.Name === "BossIntro" ? baseIntro : a);
+    if (!merged.includes(baseIntro)) merged.push(baseIntro);
+    actors.splice(0, actors.length, ...merged);
+}
+const originalActorCount = actors.length;
 const byName = name => actors.find(a => a.Name === name);
 const intro = byName("BossIntro");
 const clone = structuredClone;
 
 // ---------------------------------------------------------------- helpers
-const Length = 27;
+const Length = 34;
 const time = seconds => Math.round(seconds * 24000);
 const lastTick = time(Length);
 const generated = [], bindings = [], cuts = [], targets = [];
@@ -163,6 +186,171 @@ function character(name, mesh_, skeleton, clip) {
     });
 }
 
+function particleActor(name, template) {
+    const actorId = id(name);
+    const rootId = id(name + ".Root");
+    return {
+        Class: "AParticleSystemActor", Id: actorId, Name: name, Visible: true, IsSpatiallyLoaded: false,
+        RootComponent: rootId, Components: [{
+            Class: "UParticleSystemComponent", Id: rootId, Name: "ParticleSystemComponent",
+            EditorTickable: true, Transform: transform([0, 0, 0]), Template: template, AutoActivate: true,
+            CastShadow: false, GenerateOverlapEvents: false, BodyInstance: {CollisionEnabled: 0}, AttachParent: ""
+        }]
+    };
+}
+
+function convertParticleDecorations(sequence) {
+    const groups = {FlowerStem: [], FlowerHead: [], Mote: []};
+    const specimens = new Set();
+    for (const actor of actors) {
+        const match = /^BossIntro_(FlowerStem|FlowerHead|Mote)_\d+$/.exec(actor.Name);
+        if (!match || actor.Class !== "AStaticMeshActor") {
+            continue;
+        }
+        groups[match[1]].push(actor.Components[0]);
+        specimens.add(actor);
+    }
+    const {FlowerStem: stems, FlowerHead: heads, Mote: motes} = groups;
+    if (specimens.size === 0 && byName("BossIntro_Flowers") && byName("BossIntro_Motes")) {
+        return false;
+    }
+    if (!stems.length || stems.length !== heads.length || !motes.length) {
+        throw Error("BossIntro flower pairs and motes are required.");
+    }
+
+    const picked = new Map(motes.map(component => [component.Id, component]));
+    const oldBindings = new Map(intro.BindingTargets.filter(target => picked.has(target.Object))
+        .map(target => [target.Binding, picked.get(target.Object)]));
+    const oldTracks = sequence.Bindings.filter(binding => oldBindings.has(binding.Id)).map(binding => ({
+        transform: oldBindings.get(binding.Id).Transform,
+        channels: binding.Tracks[0].Sections[0].Channels
+    }));
+    if (oldTracks.length !== motes.length) {
+        throw Error("Every BossIntro mote must have a motion track before conversion.");
+    }
+
+    const flowers = particleActor("BossIntro_Flowers", "BossArena/Particles/PS_BossIntroFlowers.masset");
+    const dust = particleActor("BossIntro_Motes", "BossArena/Particles/PS_BossIntroMotes.masset");
+    const binding = id("Binding/BossIntro_Motes");
+    const channels = {};
+    // 기존 모트 위치의 평균 이동량을 한 트랙에 기록. 7초 전에는 카메라 밖에 두고 종료 시 원래 배치로 복귀
+    for (const axis of ["X", "Y", "Z"]) {
+        const name = "Location" + axis;
+        channels[name] = {Keys: oldTracks[0].channels[name].Keys.map(({Tick, Interpolation}, index) => ({
+            Tick, Interpolation,
+            Value: Tick < time(7) ? (axis === "Z" ? -60 : 0) :
+                round(oldTracks.reduce((sum, track) =>
+                    sum + track.channels[name].Keys[index].Value - track.transform.Location[axis], 0) / oldTracks.length)
+        }))};
+    }
+    sequence.Bindings = sequence.Bindings.filter(item => !oldBindings.has(item.Id));
+    sequence.Bindings.push({Id: binding, Name: "Falling motes", Tracks: [{
+        Type: "Transform", Sections: [{StartTick: sequence.StartTick, EndTick: sequence.EndTick, Channels: channels}]
+    }]});
+    intro.BindingTargets = intro.BindingTargets.filter(target => !oldBindings.has(target.Binding));
+    intro.BindingTargets.push({Binding: binding, Object: dust.RootComponent});
+    scene.World.PersistentLevel.Actors = actors.filter(actor => !specimens.has(actor)).concat(flowers, dust);
+    writeBossIntroParticleTemplates(root, stems.map(c => c.Transform), heads.map(c => c.Transform), motes.map(c => c.Transform));
+    return true;
+}
+
+function applyChapelLighting(sequence) {
+    const setActors = scene.World.PersistentLevel.Actors;
+    const find = name => setActors.find(a => a.Name === "BossIntro_" + name);
+    const center = [17.65, 8.05, 10.0];
+    const opening = [17.32, 7.70, 9.55];
+    const floor = [8.6, -0.8, .025];
+    const [pitch, yaw] = aim(opening, floor);
+    const length = Math.hypot(...floor.map((point, axis) => point - opening[axis]));
+    const directory = "BossArena/ChapelLight/";
+
+    // 창틀의 개구부에서 시작해 보스 뒤편 바닥으로 이어지는 세 지점을 공유하는 채광 배치
+    const placedActors = [];
+    for (const [name, asset, position, scale, rotation, receiveShadow, ignoreCameraCollision] of [
+        ["ChapelWindow", "SM_ChapelLancet.masset", center, [1, .88, 1], [0, 46, 0], true, false],
+        ["ChapelShaft", "ChapelShaftMesh.masset", opening, [length, 2.9, 4.2], [pitch, yaw, 0], false, true],
+        ["ChapelFloorLight", "ChapelFloorLightMesh.masset", floor, [8.0, 4.4, 1], [0, yaw, 0], false, true]
+    ]) {
+        const placed = mesh(name, [0, 0, 0], position, scale, "", rotation, 1, false);
+        // 빛줄기와 바닥 투영은 스프링암의 메시 광선 검사에서도 제외
+        if (ignoreCameraCollision) {
+            placed.IgnoreCameraCollision = true;
+        }
+        const component = placed.Components[0];
+        component.Mesh = directory + asset;
+        component.CastFarShadow = false;
+        component.ReceiveShadow = receiveShadow;
+        component.ReceivesDecals = false;
+        placedActors.push(placed);
+    }
+
+    // 유리가 어두운 벽에서 떠 보이지 않도록 창틀과 바로 옆 석재에만 닿는 약한 반사광
+    const revealLight = light("ChapelRevealLight", [0, 0, 0], [16.65, 7.08, 9.62], 2.2, [.88, .87, .84], 3.6);
+    revealLight.Components[0].ShadowResolution = 1024;
+    placedActors.push(revealLight);
+
+    for (const placed of placedActors) {
+        const index = setActors.findIndex(actor => actor.Name === placed.Name);
+        if (index >= 0) {
+            setActors[index] = placed;
+        } else {
+            setActors.push(placed);
+        }
+    }
+
+    // 기존 인트로 스폿을 창 방향으로 배치. 전투에서는 약한 광량으로 복귀하고 창살 무늬는 바닥 에셋으로 유지
+    const lamp = find("VaultSpot").Components[0];
+    lamp.Transform = transform(opening, [pitch, yaw, 0]);
+    lamp.Intensity = 4.5;
+    lamp.LightColor = rgba([.82, .88, 1.0]);
+    lamp.AttenuationRadius = 29;
+    lamp.InnerConeAngle = 8;
+    lamp.OuterConeAngle = 16;
+    lamp.CastShadows = false;
+    sequence.Bindings.find(item => item.Name === "Vault shaft light").Tracks = [
+        prop("Intensity", [[0, 4.5, "Constant"], [7, 8], [9, 9], [Length, 8]])
+    ];
+
+    // 전경의 헌터와 뒤쪽 상단 창이 함께 들어오는 와이드 샷. 세 번째 컷의 보스 카메라는 기존 시선 사용
+    const keys = [
+        [7, [-7.6, .3, 1.5], [7, 1.6, 4.20]],
+        [9.5, [-7.24, .27, 1.52], [7, 1.24, 3.95]],
+        [13, [-6.7, .25, 1.55], [7, .65, 3.10]]
+    ];
+    const poses = keys.map(([seconds, position, target]) => [seconds, [...position, ...aim(position, target), 0]]);
+    const camera = find("02_ArenaEstablishing").Components[0];
+    camera.Transform = transform(keys[0][1], [...aim(keys[0][1], keys[0][2]), 0]);
+    camera.DepthOfField.FocalDistance = 12;
+    camera.DepthOfField.FStop = 8;
+    camera.DepthOfField.MaxBlurRadius = 4;
+    sequence.Bindings.find(item => item.Name === "02_ArenaEstablishing").Tracks = [trs(poses, "Cubic")];
+}
+
+function writeOutputs(sequence, sequenceHeader) {
+    const payload = Buffer.from(JSON.stringify(scene, null, 4), "utf8");
+    const mapHeader = Buffer.from(source.subarray(0, sourceStart));
+    mapHeader.writeBigUInt64LE(source.readBigUInt64LE(16) + BigInt(payload.length - (sourceEnd - sourceStart)), 16);
+    mapHeader.writeUInt32LE(payload.length, 56);
+    const sequenceBytes = Buffer.from(JSON.stringify(sequence, null, 2) + "\n");
+    sequenceHeader.writeBigUInt64LE(BigInt(sequenceBytes.length), 16);
+    fs.writeFileSync(path.join(root, sequencePath), Buffer.concat([sequenceHeader, sequenceBytes]));
+    fs.writeFileSync(mapPath, Buffer.concat([mapHeader, payload, source.subarray(sourceEnd)]));
+}
+
+if (editExisting) {
+    const currentSequence = fs.readFileSync(path.join(root, sequencePath));
+    const sequence = JSON.parse(currentSequence.subarray(44).toString("utf8"));
+    const converted = convertExistingParticles && convertParticleDecorations(sequence);
+    if (applyExistingLighting) {
+        applyChapelLighting(sequence);
+    }
+    if (converted || applyExistingLighting) {
+        writeOutputs(sequence, Buffer.from(currentSequence.subarray(0, 44)));
+        console.log("Updated the existing BossIntro map and sequence.");
+    }
+    process.exit(0);
+}
+
 // ================================================================ CUT 1 : the great doors (stage far outside the arena)
 const D = [-70, 0, 0];   // origin at the threshold, the corridor runs toward -X, the doors open toward +X
 const DW = 4.6, DH = 9.5, OW = 1.62, OH = 4.6;   // corridor half width, wall height, door half width, opening height
@@ -197,9 +385,23 @@ for (const side of [-1, 1]) mesh("BeyondWall_" + side, D, [2.8, side * 2.4, 3.5]
 mesh("BeyondCeiling", D, [2.8, 0, 7.1], [5, 5, .3], MAT.stone);
 
 // Two oak leaves on hinges at the jambs; each part keeps its offset from the hinge while the leaf swings inward (+X).
-// Both leaves take the same yaw sign: the right leaf turns its far face toward the camera, which a box does not mind.
-const DoorOpen = [1.4, 4.7], DoorMax = 76;
-const doorAngle = t => DoorMax * smooth((t - DoorOpen[0]) / (DoorOpen[1] - DoorOpen[0])) ** 1.15;
+// Yaw = side * angle so each leaf turns about its own outer hinge (left -a, right +a; yaw turns +X toward +Y).
+// A heavy door: the latch gives with a small jolt, the leaves creep under the push, then swing on their own weight,
+// overshoot a touch and settle. Catmull-Rom through hand-placed keys [seconds, degrees]; the right leaf trails a beat.
+const DoorOpen = [1.4, 7.0], DoorMax = 77;
+const doorKeys = [[1.4, 0], [1.6, .6], [1.78, 3.0], [1.9, 2.5], [2.2, 3.3], [2.6, 7.5], [3.0, 15], [3.4, 26], [3.8, 39],
+    [4.3, 54], [4.8, 65.5], [5.3, 72.5], [5.8, 76.3], [6.3, 77.2], [6.8, 76.7], [7.0, 76.8]];
+const doorCurve = t => {
+    if (t <= doorKeys[0][0]) return 0;
+    if (t >= doorKeys[doorKeys.length - 1][0]) return doorKeys[doorKeys.length - 1][1];
+    let i = 0; while (doorKeys[i + 1][0] < t) i++;
+    const k = j => doorKeys[Math.max(0, Math.min(doorKeys.length - 1, j))];
+    const [t1, p1] = k(i), [t2, p2] = k(i + 1), p0 = k(i - 1)[1], p3 = k(i + 2)[1];
+    const u = (t - t1) / (t2 - t1), u2 = u * u, u3 = u2 * u;
+    return .5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 + (3 * p1 - p0 - 3 * p2 + p3) * u3);
+};
+const doorLeaf = {[-1]: {lag: 0, scale: 1}, [1]: {lag: .09, scale: .965}};
+const doorAngle = (t, side = -1) => doorCurve(t - doorLeaf[side].lag) * doorLeaf[side].scale;
 const leafParts = [   // [name, u along the leaf from the hinge, x offset (camera face is -X), z, size [thick, width, height], material, primitive]
     ["Leaf", OW / 2, 0, OH / 2, [.18, OW - .03, OH - .04], MAT.wood, 1],
     ["PanelTop", OW / 2, -.1, OH * .7, [.05, OW * .66, OH * .38], MAT.panel, 1],
@@ -213,13 +415,13 @@ for (const side of [-1, 1]) {
     for (const [part, u, dx, z, size, material, primitive] of leafParts) {
         // Leaf frame: closed, the leaf spans from the hinge toward the centre (-side * Y).
         const at = t => {
-            const a = doorAngle(t) * deg;   // swings toward +X
+            const a = doorAngle(t, side) * deg;   // swings toward +X
             const along = [Math.sin(a), -side * Math.cos(a)], normal = [Math.cos(a), side * Math.sin(a)];
-            return [hinge[0] + along[0] * u + normal[0] * dx, hinge[1] + along[1] * u + normal[1] * dx, z, 0, doorAngle(t), 0];
+            return [hinge[0] + along[0] * u + normal[0] * dx, hinge[1] + along[1] * u + normal[1] * dx, z, 0, side * doorAngle(t, side), 0];
         };
         const leaf = mesh(`Door${side < 0 ? "L" : "R"}_${part}`, D, at(0).slice(0, 3), size, material, [0, 0, 0], primitive);
         const keys = [[0, shifted(at(0).slice(0, 3), D).concat(at(0).slice(3)), "Constant"]];
-        for (let t = DoorOpen[0]; t <= DoorOpen[1] + .001; t += .1) keys.push([+t.toFixed(2), shifted(at(t).slice(0, 3), D).concat(at(t).slice(3))]);
+        for (let t = DoorOpen[0]; t <= DoorOpen[1] + .2; t += .05) keys.push([+t.toFixed(2), shifted(at(t).slice(0, 3), D).concat(at(t).slice(3))]);
         keys.push([Length, keys[keys.length - 1][1]]);
         bind(`Door ${side < 0 ? "left" : "right"} ${part}`, leaf, [trs(keys)]);
     }
@@ -236,17 +438,17 @@ doorBeams.forEach((b, i) => {
     const t = b.Components[0].Transform, p = [t.Location.X, t.Location.Y, t.Location.Z, t.Rotation.Pitch, t.Rotation.Yaw, 0];
     const s = [t.Scale.X, t.Scale.Y, t.Scale.Z];
     const at = w => [...p, s[0], Math.max(.001, s[1] * w), Math.max(.001, s[2] * (.4 + .6 * w))];
-    const keys = [[0, at(0), "Constant"], [DoorOpen[0] + .15, at(0)]];
-    for (let k = 1; k <= 8; k++) { const tt = DoorOpen[0] + .15 + k * (DoorOpen[1] - DoorOpen[0]) / 8; keys.push([tt, at(doorAngle(tt) / DoorMax)]); }
+    const keys = [[0, at(0), "Constant"], [1.7, at(0)]];
+    for (let tt = 1.8; tt <= 6.0; tt += .2) keys.push([+tt.toFixed(2), at(Math.min(1, doorAngle(tt) / 70))]);
     keys.push([7, at(1), "Constant"], [7.001, at(0), "Constant"]);
     bind("Door light shaft " + i, b, [trs(keys)]);
 });
 const doorSpot = light("DoorSpot", D, [3.6, 0, 3.6], 0, [.86, .9, 1.0], 18, {rotation: [-24, 180, 0], cone: [14, 40], shadows: true});
-bind("Door spill", doorSpot, [prop("Intensity", [[0, 0, "Constant"], [DoorOpen[0], 0], [2.4, 4.5], [3.6, 9], [DoorOpen[1], 11], [7, 11], [7.001, 0, "Constant"]])]);
+bind("Door spill", doorSpot, [prop("Intensity", [[0, 0, "Constant"], [1.7, 0], [1.8, 1.6], [2.2, 1.9], [3.0, 4.0], [3.8, 7.5], [4.8, 10.5], [5.6, 11], [7, 11], [7.001, 0, "Constant"]])]);
 const doorFill = light("DoorFill", D, [-5.5, -1.5, 7.2], 0, [.55, .62, .78], 15);
 bind("Corridor fill", doorFill, [prop("Intensity", [[0, 1.1, "Constant"], [7, 1.1, "Constant"], [7.001, 0, "Constant"]])]);
 const doorEdge = light("DoorEdgeGlow", D, [-.6, 0, 2.2], 0, [.9, .93, 1.0], 4.5);
-bind("Door edge glow", doorEdge, [prop("Intensity", [[0, 0, "Constant"], [DoorOpen[0], 0], [1.8, 1.4], [DoorOpen[1], 2.2], [7, 2.2], [7.001, 0, "Constant"]])]);
+bind("Door edge glow", doorEdge, [prop("Intensity", [[0, 0, "Constant"], [1.7, 0], [1.8, .9], [2.6, 1.3], [4.8, 2.2], [7, 2.2], [7.001, 0, "Constant"]])]);
 // Roots that have broken through the masonry and crawl over the floor (as in the storyboard).
 const doorRoots = [
     [[-1.0, -4.2, 9.0], [-.6, -3.6, 6.0], [-.4, -2.9, 3.5], [-.9, -2.4, 1.2], [-1.8, -2.5, .12], [-3.4, -2.9, .1]],
@@ -323,7 +525,7 @@ character("Malenia", "Characters/Malenia_Mesh/Malenia_Mesh.masset", "Characters/
 
 // ================================================================ cameras (2.39:1 is drawn by the Lua overlay)
 // Shared with Scripts/BossIntro.lua: the Hunter's door mark, the arena mark and the boss walk.
-const HunterDoor = [-1.05, -.3], HunterArena = [-3.0, 0];
+const HunterDoor = [-.32, 0], HunterArena = [-3.0, 0];
 const BossFrom = 11.37, BossTo = 6.0, BossWalk = [13.0, 21.67];
 const bossX = t => {   // constant pace, then a gentle stop over the last quarter (matches BossIntro.lua)
     const u = Math.max(0, Math.min(1, (t - BossWalk[0]) / (BossWalk[1] - BossWalk[0])));
@@ -351,17 +553,12 @@ intro.Components.push({Class: "ULuaScriptComponent", Id: id("PresentationScript"
     CreationMethod: 0, EditorTickable: false, TickGroup: 4, Enabled: true, ScriptPath: "Scripts/BossIntro.lua"});
 actors.push(...generated);
 const sequence = {FormatVersion: 1, DisplayRate: 30, StartTick: 0, EndTick: lastTick, Bindings: bindings, CameraCuts: cuts};
-const payload = Buffer.from(JSON.stringify(scene, null, 4), "utf8");
-const mapHeader = Buffer.from(source.subarray(0, sourceStart));
-mapHeader.writeBigUInt64LE(BigInt(source.readBigUInt64LE(16)) + BigInt(payload.length - (sourceEnd - sourceStart)), 16);
-mapHeader.writeUInt32LE(payload.length, 56);
-const sequenceBytes = Buffer.from(JSON.stringify(sequence, null, 2) + "\n");
 const seqHeader = Buffer.alloc(44);
 seqHeader.write("MACAWAST");
 seqHeader.writeUInt32LE(3, 8);
 seqHeader.writeUInt32LE(6, 12);
-seqHeader.writeBigUInt64LE(BigInt(sequenceBytes.length), 16);
 Buffer.from(id("Asset").replaceAll("-", ""), "hex").copy(seqHeader, 24);
-fs.writeFileSync(path.join(root, sequencePath), Buffer.concat([seqHeader, sequenceBytes]));
-fs.writeFileSync(mapPath, Buffer.concat([mapHeader, payload, source.subarray(sourceEnd)]));
-console.log(`Added ${generated.length} set actors, ${bindings.length} bindings and ${cuts.length} camera cuts.`);
+convertParticleDecorations(sequence);
+applyChapelLighting(sequence);
+writeOutputs(sequence, seqHeader);
+console.log(`Added ${scene.World.PersistentLevel.Actors.length - originalActorCount} set actors, ${sequence.Bindings.length} bindings and ${cuts.length} camera cuts.`);

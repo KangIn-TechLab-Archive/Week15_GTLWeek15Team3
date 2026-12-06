@@ -116,12 +116,27 @@ namespace Engine {
     }
 
     void Engine::FParticleMeshEmitterInstance::PostSpawn(Engine::FBaseParticle& Particle, float SpawnTime) {
-        Engine::FParticleEmitterInstance::PostSpawn(Particle, SpawnTime);
-
-        // 회전 속도는 PreSpawn이 0으로 지운 뒤 회전 속도 모듈이 넣었을 수 있으므로 건드리지 않습니다.
         if (mMeshTypeData != nullptr) {
-            GetMeshRotationPayload(Particle).mInitialOrientation = mMeshTypeData->GetRollPitchYaw().GetValue(mEmitterTime, mRandomStream);
+            auto& Rotation{GetMeshRotationPayload(Particle)};
+            const auto& Transforms{mMeshTypeData->GetSpawnTransforms()};
+            const Index_t SpawnIndex{mParticleCounter};
+
+            if (IsLocalSpace() && SpawnIndex < Transforms.size()) {
+                // 크기를 먼저 적용하고 회전하는 스태틱 메시와 동일한 축별 배치
+                const FTransform& Transform{Transforms[SpawnIndex]};
+                const FRotator Angles{Transform.GetRotator()};
+                Particle.mLocation = Transform.mLocation;
+                Particle.mSize = Transform.mScale;
+                Particle.mBaseSize = Transform.mScale;
+                Rotation.mRotation = {Angles.roll, Angles.pitch, Angles.yaw};
+            } else {
+                // 기존 메시 에미터와 배치 목록이 끝난 파티클에 초기 방향 분포 적용
+                Rotation.mInitialOrientation = mMeshTypeData->GetRollPitchYaw().GetValue(mEmitterTime, mRandomStream);
+            }
         }
+
+        // 배치 직후 현재 위치 저장 및 생성 순번 증가
+        Engine::FParticleEmitterInstance::PostSpawn(Particle, SpawnTime);
     }
 
     void Engine::FParticleMeshEmitterInstance::UpdateBoundingBox(float DeltaTime) {

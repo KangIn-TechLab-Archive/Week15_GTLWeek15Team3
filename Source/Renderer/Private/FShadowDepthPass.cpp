@@ -101,6 +101,16 @@ namespace Renderer {
                 continue;
             }
 
+            // 깊이 패스에서는 불투명 재질의 슬롯 경계가 실루엣을 바꾸지 않으므로 연속된 삼각형을 한 번에 제출
+            // 다른 액터·천 입자 버퍼 또는 투명 섹션으로 끊긴 인덱스 구간은 각각의 드로 유지
+            if (!Commands.empty()) {
+                auto& Previous{Commands.back()};
+                if (Previous.mPrimitive == &Primitive && Previous.mPipeline == Pipeline && Previous.mClothAssetIndex == ClothAssetIndex &&
+                    Previous.mFirstIndex + Previous.mIndexCount == SubMesh.GetFirstIndex()) {
+                    Previous.mIndexCount += SubMesh.GetIndexCount();
+                    continue;
+                }
+            }
             Commands.emplace_back(Pipeline, nullptr, &Mesh, &Primitive, SubMesh.GetFirstIndex(), SubMesh.GetIndexCount(), ClothAssetIndex);
         }
     }

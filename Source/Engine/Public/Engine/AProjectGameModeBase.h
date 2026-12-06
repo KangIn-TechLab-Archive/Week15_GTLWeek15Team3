@@ -55,6 +55,8 @@ namespace Engine {
         GENERATED_BODY()
 
     public:
+        void InitGame(const Core::FString& IncomingPlayerStartTag) override;
+        bool ShouldStartWithHammer() const { return mStartWithHammer; }
         bool NotifyNewGameReady();
         void CaptureBossDoorCamera();
         bool TryRespawnPlayer();
@@ -65,6 +67,7 @@ namespace Engine {
     private:
         void RestoreBossDoorCamera(const Core::FString& Snapshot);
 
+        bool mStartWithHammer{true};
         std::optional<float> mRespawnTime;
     };
 

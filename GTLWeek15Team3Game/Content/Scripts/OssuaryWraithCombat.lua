@@ -5,6 +5,8 @@ local MaxHealth = "UCharacterBaseAttributeSet.MaxHealth"
 local StartRange, HitRange = 2.05, 2.10
 local StartDot, HitDot = math.cos(math.rad(30)), math.cos(math.rad(55))
 local Damage, Rest = 8, 0.75
+local ArmFoldSound = "Temple/Audio/KindredArmFold.wav"
+local BladeSwingSound = "Temple/Audio/KindredBladeSwing.wav"
 local Id, ASC, Mesh, Capsule, Path, TargetId, Cooldown
 -- UUID는 같은 석관 액터의 주소, LifeId는 같은 액터가 몇 번째로 등장했는지 나타내는 번호
 -- 최초 노출 전에는 LifeId 없이 대기. 이때 외부 효과로 쓰러져도 처치 집계에서 제외
@@ -124,6 +126,9 @@ local function OnHealthChanged(Old, New)
 end
 
 function BeginPlay()
+    -- 같은 필드의 권속이 공유할 두 음원을 첫 교전 전에 준비. 풀 재등장과 공격 알림은 메모리의 PCM 재사용
+    Audio.PreloadSound(ArmFoldSound)
+    Audio.PreloadSound(BladeSwingSound)
     Id, ASC = Actor.UUID, Actor:GetAbilitySystem()
     Mesh, Capsule = Actor:GetSkeletalMeshComponent(), Actor:GetComponentByClass("UCapsuleComponent")
     Path = Actor:GetComponentByClass("UPathFollowingComponent")
@@ -155,7 +160,21 @@ function BeginPlay()
 end
 
 function OnAnimNotify(Name)
-    if Name ~= "WraithMeleeHit" or Combat.State ~= "Windup" then return end
+    -- 피격·사망·BT 중단으로 취소된 공격은 큐에 남아 있던 소리와 타격 알림을 함께 폐기
+    if Combat.State ~= "Windup" then
+        return
+    end
+    -- 팔을 접는 예고와 검을 내뻗는 소리는 모션에 귀속. 헛스윙에서도 각 시점에 한 번 재생
+    -- 팔을 접는 벌레음은 낮게, 이어지는 칼날음은 더 선명하게 들리도록 조정한 재생 볼륨
+    if Name == "KindredArmFold" then
+        Audio.PlaySound(ArmFoldSound, 0.63375)
+        return
+    elseif Name == "KindredBladeSwing" then
+        Audio.PlaySound(BladeSwingSound, 0.7625)
+        return
+    elseif Name ~= "WraithMeleeHit" then
+        return
+    end
     -- 한 휘두름에 타격권 하나. 거리 검사와 GAS 호출보다 먼저 Recover로 전환해 빗나감·중복 알림·동기 콜백 모두에서 재타격 차단
     local LockedTarget = TargetId
     Combat.State, TargetId = "Recover", nil

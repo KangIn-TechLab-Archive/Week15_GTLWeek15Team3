@@ -3,6 +3,7 @@
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Navigation/UNavigationSystem.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "Engine/AProjectGameModeBase.h"
 #include "Engine/ATestCharacter.h"
 #include "Engine/APlayerController.h"
 #include "Engine/Component/USpringArmComponent.h"
@@ -85,7 +86,14 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
     Player = &Owner;
     Asc = CoreUObject::MakeObjectRef(S);
     if (!S->GetAttributeSet<UHunterAttributeSet>()) {
-        if (!S->InitAttributeSet<UHunterAttributeSet>()) return false;
+        auto* Stats = S->InitAttributeSet<UHunterAttributeSet>();
+        if (!Stats) {
+            return false;
+        }
+        // 최초 생성한 장비에만 스폰 정책 적용. 기존 PlayerState를 쓰는 재빙의는 저장된 장비 사용
+        if (const auto* Field = CoreUObject::Cast<AFieldGameMode>(Owner.GetWorld()->GetAuthGameMode())) {
+            Stats->Loadout.Hammer = Field->ShouldStartWithHammer();
+        }
         auto Init = S->MakeOutgoingSpec(GE_CharacterBase_Init::StaticClass());
         Init.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 150.f);
         bool Applied = false;
@@ -272,6 +280,15 @@ void GA_HunterStance::Request(int M) {
     Request.Variant = M;
     Request.Direction = Aim;
     Asc->TryActivateAbility(Skill->second, &Request);
+}
+
+void GA_HunterStance::SetHammerEquipped(bool NewHammer) {
+    if (!Ready()) {
+        return;
+    }
+    Equip(NewHammer);
+    // 같은 무기를 유지하는 경우에도 인계로 덮인 저장값을 실제 장착과 동기화
+    Asc->GetAttributeSet<UHunterAttributeSet>()->Loadout.Hammer = Hammer;
 }
 
 void GA_HunterStance::Equip(bool NewHammer) {

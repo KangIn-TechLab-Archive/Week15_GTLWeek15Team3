@@ -36,6 +36,10 @@ namespace Engine {
         return AddComponent(std::move(Component));
     }
 
+    bool Engine::AStaticMeshActor::BlocksCameraCollision() const {
+        return !mIgnoreCameraCollision;
+    }
+
     /**
      * @brief 액터의 기본 메시 컴포넌트 비소유 주소를 반환합니다.
      */

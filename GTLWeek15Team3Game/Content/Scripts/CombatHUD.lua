@@ -3,6 +3,8 @@ local FieldHUD = "UI/CombatHUD_QuarterView.masset"
 local BossHUD = "UI/CombatHUD_BossView.masset"
 local DeathScreen = "UI/DeathScreen.masset"
 local DeathFadeSeconds = 0.45
+-- 사망 화면과 함께 한 번 재생. 음악 채널을 같이 쓰므로 보스 테마는 여기서 끊김
+local DeathSound = "Audio/YouDied.mp3"
 local AttributeSets = { "UCharacterBaseAttributeSet", "UDemoAttributeSet", "UHunterAttributeSet" }
 local View
 local IsBoss
@@ -464,6 +466,8 @@ local function UpdateDeathScreen(DeltaTime, Defeated)
     if not DeathFadeElapsed then
         if not UI.Show(DeathScreen, 100) then return end
         DeathFadeElapsed = 0
+        local Ok, Played = pcall(Audio.PlayMusic, DeathSound, 1, false)
+        if not Ok or not Played then print("[CombatHUD] Failed to play " .. DeathSound) end
     elseif DeathFadeElapsed >= DeathFadeSeconds then
         return
     end
@@ -546,7 +550,12 @@ local function QueueTarget(Target, DisplayName)
     PendingTarget = { Actor = Target, Name = DisplayName }
 end
 
+-- 입구를 넘어 전투(또는 인트로)가 시작되기 전까지는 보스 이름과 체력바를 숨김. GameMode가 없는 검증 맵은 바로 표시
+local BeforeEntry = { Title = true, FieldIntro = true, Field = true, AwaitingEntry = true }
+
 local function RefreshBossTarget()
+    local Phase = World.GetProjectPhase and World.GetProjectPhase()
+    if Phase and BeforeEntry[Phase] then return end
     if not TargetBinding then
         local Boss = World.FindActor("Malenia")
         if Boss then SetTarget(Boss, "말레니아") end

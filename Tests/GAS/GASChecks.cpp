@@ -569,9 +569,8 @@ namespace Engine {
             Core::TArray<Uint8> Wave;
             double Seconds=0;
             GAS_CHECK(World->GetAssets()->LoadSound(Swing->mSoundAssets.front(),Wave,Seconds,Error) && Seconds>0);
-            // XAudio2 may be unavailable in this console runner; the same key on the MCI path counts one voice.
+            // The authored masset key plays through XAudio2; HunterEffects::Init's WAV preload has already initialized COM.
             auto Key=*Swing;
-            Key.mSoundAssets={"LocalHunter/701037100.wav"};
             Key.mSoundVolume=0.f;
             const auto Before=Audio->GetActiveSoundCount();
             GAS_CHECK(HunterSound::Dispatch(*Pawn->GetMesh(),Key) && Audio->GetActiveSoundCount()==Before+1);

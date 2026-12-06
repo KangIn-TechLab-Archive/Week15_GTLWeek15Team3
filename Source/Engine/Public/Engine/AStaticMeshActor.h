@@ -41,11 +41,20 @@ namespace Engine {
         bool InitializeDefaultComponents() override;
 
         /**
+         * @brief 스프링암의 장애물 검사에 이 액터를 포함할지 반환.
+         */
+        bool BlocksCameraCollision() const override;
+
+        /**
          * @brief 액터의 기본 메시 컴포넌트 비소유 주소를 반환합니다.
          * @return 조회한 값의 비소유 주소이며, 해당 값이 없으면 nullptr입니다.
          */
         Engine::UStaticMeshComponent* GetStaticMeshComponent() const;
 
+    private:
+        // 물리 충돌과 별개인 스프링암 차폐 설정. 기존 배치의 차폐를 유지하고 장식용 메시만 개별 제외
+        UPROPERTY(Edit, Serialize, Category = "Camera Collision")
+        bool mIgnoreCameraCollision{};
     };
 
 }

@@ -90,9 +90,9 @@ namespace Renderer {
         FMatrix mViewProjection{};
 
         /**
-         * @brief 깊이를 기록할 때의 장면 캐스터 리비전입니다.
+         * @brief 이 광원 면의 캐스터에 적용된 재질 중 가장 최근의 블렌드 모드 변경 번호
          */
-        Core::FRevision mCasters{};
+        Core::FRevision mMaterialRevision{};
 
         /**
          * @brief 깊이를 기록한 깊이 전용 정점 셰이더의 리비전입니다.
@@ -111,6 +111,12 @@ namespace Renderer {
 
         // 광원과 지형 위치가 같아도 LOD 메시가 바뀌면 그림자 깊이를 다시 그립니다.
         Core::FRevision mLandscapeLodRevision{};
+
+        // 최대 변경 번호 하나로는 오래된 캐스터 하나의 삭제를 식별할 수 없어, 면에 포함되는 캐스터별 번호를 보존
+        Core::TArray<Core::FRevision> mCasterRevisions{};
+
+        // 광원 투영·포즈와 관계없이 블록 전체가 깊이 1로 채워져 있음을 표시하는 빈 방향광 캐스케이드 스탬프
+        bool mEmptyDirectional{};
     };
 
     /**
