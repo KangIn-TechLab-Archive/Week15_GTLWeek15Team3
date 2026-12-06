@@ -58,6 +58,7 @@ namespace Engine {
         void CloseHitWindow();
         int Strike{-1};
         float SampleAge{};
+        bool bHammerWhirlFromE{};
         Core::TArray<CoreUObject::TObjectRef<AActor>> Victims;
     public:
         EAbilityActivationResult CanActivateForRequest(const FGameplayEventData*) const override;

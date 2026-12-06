@@ -230,6 +230,32 @@ namespace Engine {
         void OnBurst(AActor&,const FGameplayCueParameters&) const override;
     };
 
+    // 해머 기본 연타의 한 타에 대응하는 검격형 바람
+    UCLASS()
+    class GC_HunterHammerSweep final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_HunterHammerSweep();
+    };
+
+    // 차지 해제와 회전 공격의 타격 구간에 몸을 따라가는 바람
+    UCLASS()
+    class GC_HunterHammerWhirl final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_HunterHammerWhirl();
+        void OnBurst(AActor& Target, const FGameplayCueParameters& Parameters) const override;
+    };
+
+    // 지면 충격파와 노멀 데칼을 같은 단발 액터에 배치
+    UCLASS()
+    class GC_HunterHammerGroundShock final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_HunterHammerGroundShock();
+        void OnBurst(AActor& Target, const FGameplayCueParameters& Parameters) const override;
+    };
+
     // 권속의 공격으로 헌터 체력이 감소했을 때 단발 명중음 재생
     UCLASS()
     class GC_KindredImpact final : public UGameplayCueNotify_Burst {
@@ -269,6 +295,8 @@ namespace Engine {
         float Spirit(const UAbilitySystemComponent& ASC);
         int Level(const UAbilitySystemComponent& ASC);
         void Change(UAbilitySystemComponent& ASC, float GaugeDelta, int LevelDelta = 0);
-        void Cue(UAbilitySystemComponent& ASC, const Core::FString& Event, FVector Position);
+        void Cue(UAbilitySystemComponent& ASC, const Core::FString& Event, FVector Position, const FQuat& Rotation = {}, Int32 Variant = 0);
+        void HammerWindowCue(UAbilitySystemComponent& ASC, int Motion, const FVector& HammerHead, bool WhirlFromE);
+        void HammerGroundShockCue(UAbilitySystemComponent& ASC, const FVector& HammerHead);
     }
 }

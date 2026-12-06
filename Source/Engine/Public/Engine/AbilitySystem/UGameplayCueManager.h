@@ -19,8 +19,9 @@ namespace Engine {
         void RegisterLooping(const CoreUObject::UClass* LoopingActorClass);
         void HandleGameplayCue(AActor* Target, const FGameplayTag& CueTag, EGameplayCueEvent Event,
             const FGameplayCueParameters& Parameters);
-        AActor* SpawnParticle(const FGameplayCueEffects& Effects, AActor* AttachTo, const FVector& Location);
-        void PlayBurst(const FGameplayCueEffects& Effects, AActor& Target, const FGameplayCueParameters& Parameters);
+        AActor* SpawnParticle(const FGameplayCueEffects& Effects, AActor* AttachTo, const FVector& Location, const FQuat& Rotation = {});
+        // 단발 파티클을 소유하는 액터 반환. 추가 컴포넌트도 같은 종료 시점에 정리
+        AActor* PlayBurst(const FGameplayCueEffects& Effects, AActor& Target, const FGameplayCueParameters& Parameters);
         std::size_t GetActiveLoopCount() const { return mLoops.size(); }
         std::size_t GetBurstParticleCount() const { return mBurstParticles.size(); }
 
