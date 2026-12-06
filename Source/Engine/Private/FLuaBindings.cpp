@@ -1346,7 +1346,18 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		auto* Session = mWorld.GetGameInstance();
 		auto* Controller = mWorld.GetFirstPlayerController();
 		auto* State = Controller ? Controller->GetPlayerState() : nullptr;
-		return Session && State && Session->RestorePlayerState(*State);
+		if (!Session || !State || !Session->RestorePlayerState(*State)) {
+			return false;
+		}
+		// 보스방 인계 성공 후 장착과 저장값을 야도로 맞춤. 실패로 재생성된 필드는 출발 당시 장비 복원
+		if (CoreUObject::Cast<ABossArenaGameMode>(mWorld.GetAuthGameMode())) {
+			if (auto* Player = CoreUObject::Cast<ATestCharacter>(Controller->GetPawn())) {
+				if (auto* Stance = Player->Stance()) {
+					Stance->SetHammerEquipped(false);
+				}
+			}
+		}
+		return true;
 	};
 	World["DiscardPlayerTravelState"] = [this]() {
 		if (auto* Session = mWorld.GetGameInstance()) Session->DiscardPlayerState();
