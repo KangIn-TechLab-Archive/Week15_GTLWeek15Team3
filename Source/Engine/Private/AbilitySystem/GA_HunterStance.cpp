@@ -438,8 +438,10 @@ void GA_HunterStance::ClearDefense() {
     ForesightRadius=0;
     if (Asc && DefenseWindow.IsValid()) Asc->RemoveActiveGameplayEffect(DefenseWindow);
     if (Asc && CounterBoost.IsValid()) Asc->RemoveActiveGameplayEffect(CounterBoost);
+    if (Asc && CounterGuard.IsValid()) Asc->RemoveActiveGameplayEffect(CounterGuard);
     DefenseWindow={};
     CounterBoost={};
+    CounterGuard={};
 }
 GA_HunterAfterCuts* GA_HunterStance::Echo() const {
     auto* Spec = Asc->FindAbilitySpecFromHandle(EchoHandle);

@@ -38,6 +38,9 @@ namespace Engine {
 		bool SetHUDVisible(bool Visible);
 
 		void SetCinematicOverlay(float AspectRatio, float FadeOpacity);
+		// 보스전 락온 표시. 월드 위치에 깊이 없이 HUD 맨 위 흰 링을 그림
+		void SetLockOnMarker(bool Visible, const FVector& WorldLocation);
+		bool HasLockOnMarker() const { return mLockOnMarker; }
 		// 시네마틱 오버레이가 켜져 있을 때 아래 레터박스 안에 그리는 자막 한 줄 (빈 문자열이면 숨김)
 		void SetCinematicSubtitle(const Core::FString& Text, float Opacity);
 
@@ -86,6 +89,8 @@ namespace Engine {
 
 		float mCinematicAspectRatio{};
 		float mCinematicFadeOpacity{};
+		bool mLockOnMarker{};
+		FVector mLockOnLocation{};
 		Core::FString mCinematicSubtitle{};
 		float mCinematicSubtitleOpacity{};
 		mutable FVector2 mLastViewportSize{};

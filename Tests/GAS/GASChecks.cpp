@@ -18,6 +18,7 @@
 #include "CoreUObject/Reflection/UClass.h"
 #include "Asset/FAssetManager.h"
 #include "Engine/APlayerStart.h"
+#include "Engine/AHUD.h"
 #include "Engine/FWorldHit.h"
 #include "Engine/ATestCharacter.h"
 #include "Engine/APlayerController.h"
@@ -567,9 +568,21 @@ namespace Engine {
             GAS_CHECK(Movement->GetMaxWalkSpeed()==Pawn->GetSprintSpeed());
             Frame(0);
             GAS_CHECK(Movement->GetMaxWalkSpeed()==Jog);
+            // R3 lock-on works only in the boss arena.
+            Frame(P::RS);
+            Frame(0);
+            GAS_CHECK(!Pawn->IsLockedOn());
+            if (auto* Hud=World->GetHUD()) {
+                // The HUD lock ring follows the lock state every frame.
+                GAS_CHECK(!Hud->HasLockOnMarker());
+                Hud->SetLockOnMarker(true,Pawn->GetActorLocation());
+                GAS_CHECK(Hud->HasLockOnMarker());
+                Frame(0);
+                GAS_CHECK(!Hud->HasLockOnMarker());
+            }
             Frame(0,false);
         }
-        std::puts("[GAS] Hunter pad reconnect, adjacent chord, next-frame single and R1 sprint PASS");
+        std::puts("[GAS] Hunter pad reconnect, adjacent chord, next-frame single, R1 sprint, no R3 lock outside boss arena and lock ring PASS");
         {
             // 06-A: clip sound key -> Event.Hunter.Sound -> GA_HunterSound -> GameplayCue.Hunter.Sound, once per key.
             auto* Audio=World->GetSubsystem<UAudioSubsystem>();
@@ -839,13 +852,16 @@ namespace Engine {
             };
             Swap();
             GAS_CHECK(Pawn->Stance()->HammerEquipped() && Pawn->Hunter.HammerBox());
+            GAS_CHECK(Pawn->Hunter.Play(101,true));
+            const float Cube=std::max({Pawn->HammerHalfExtent.x,Pawn->HammerHalfExtent.y,Pawn->HammerHalfExtent.z})*2.f;
+            GAS_CHECK((Pawn->Hunter.HammerBox()->GetBoxExtent()-FVector{Cube,Cube,Cube}).Length()<.0001f);
             struct HammerCase { int Motion,End,Count,Damage; const char* Tag; };
             const HammerCase Cases[]={
                 {1101,65,1,18,"Basic"},{1102,64,1,20,"Basic"},{1103,51,1,34,"Basic"},
                 {1104,46,1,16,"Side"},{1105,41,1,18,"Side"},
-                {1106,32,1,22,"ChargedSwing"},{1107,32,1,18,"ChargedSwing"},
-                {1108,38,1,32,"Uppercut"},{1109,89,2,60,"ChargedSlam"},
-                {1110,79,1,14,"Spin"},{1111,31,1,12,"Spin"},{1112,47,1,15,"Spin"},
+                {1106,32,1,44,"ChargedSwing"},{1107,32,1,18,"ChargedSwing"},
+                {1108,38,1,64,"Uppercut"},{1109,89,2,120,"ChargedSlam"},
+                {1110,79,1,28,"Spin"},{1111,31,1,24,"Spin"},{1112,47,1,30,"Spin"},
                 {1113,41,1,22,"Spin"},{1114,42,1,28,"Spin"},{1115,52,1,45,"Spin"},
                 {1134,87,1,18,"Slam"},{1136,41,1,22,"Slam"},{1138,42,1,28,"Slam"},
                 {1140,123,3,74,"Slam"},{1101,65,1,0,"Basic"}
@@ -876,6 +892,8 @@ namespace Engine {
             auto SwingWatch=SoundEvents.Add([&](const FGameplayEventData& Event) {
                 HammerSwings+=Event.SoundAsset.ends_with(".masset") && Event.SoundAsset.starts_with("LocalHunter/");
             });
+            // Doubled W charge damage (1109: 120) exceeds the default 100 HP.
+            for(auto* H:Health) H->SetMaxHealth(200);
             for(auto Test:Cases) {
                 int ExpectedSwings=0;
                 Core::FString ClipError;
@@ -885,7 +903,7 @@ namespace Engine {
                     ExpectedSwings+=K.mName=="Hunter.HammerSwing" && K.mNotifyClass=="UAnimNotify_HunterSound" && K.mTime*60<=Test.End;
                 const int SwingsBefore=HammerSwings;
                 Pawn->SetActorTransform(Start);
-                for(auto* H:Health) H->SetHealth(100);
+                for(auto* H:Health) H->SetHealth(200);
                 if(!Test.Damage) Pawn->HammerOffset.z+=200;
                 auto* Spec=ASC->FindAbilitySpecByTag(FGameplayTag::Find((std::string("Ability.Hunter.Graji.")+Test.Tag).c_str()));
                 FGameplayEventData Request;
@@ -898,11 +916,14 @@ namespace Engine {
                 std::printf("[GAS] hammer %d windows=%d/%d contacts=%d HP=%.1f\n",Test.Motion,W.Begins,W.Ends,W.Contacts,Health[0]->GetHealth());
                 GAS_CHECK(W.Begins==Test.Count && W.NotifyEnds==Test.Count && W.Ticks>0);
                 GAS_CHECK(W.Contacts==(Test.Damage?2*Test.Count:0));
-                GAS_CHECK(Health[0]->GetHealth()==100-Test.Damage && Health[1]->GetHealth()==100-Test.Damage && Health[2]->GetHealth()==100);
+                GAS_CHECK(Health[0]->GetHealth()==200-Test.Damage && Health[1]->GetHealth()==200-Test.Damage && Health[2]->GetHealth()==200);
                 GAS_CHECK(HammerSwings-SwingsBefore==ExpectedSwings);
+                // Every hammer attack uses the same cube: longest head half extent x2.
+                if(Test.Damage) GAS_CHECK((Pawn->Hunter.HammerBox()->GetBoxExtent()-FVector{Cube,Cube,Cube}).Length()<.0001f);
                 SwingTotal+=ExpectedSwings;
                 Spec->Instance->CancelAbility();
             }
+            for(auto* H:Health) { H->SetMaxHealth(100); H->SetHealth(100); }
             SoundEvents.Remove(SwingWatch);
             // Keys reached before each case's last window: 1101x2, 1102, 1103, 1106-1109, 1110x2, 1111, 1112, 1114, 1115x2.
             GAS_CHECK(SwingTotal==15);
@@ -1262,7 +1283,7 @@ namespace Engine {
         auto* Melee=static_cast<GA_MeleeAttack*>(EnemyASC->FindAbilitySpecFromHandle(EnemyHandle)->Instance.get());
         auto HitOrigin=[&]() {
             EnemyBox->SetTransform(Start);
-            return (Melee->*MeleeAccess::Hit())("",1.f);
+            return (Melee->*MeleeAccess::Hit())("",1.f,nullptr,0);
         };
         auto* Foresight=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Foresight"));
         auto Success=ASC->MakeOutgoingSpec(GE_YadoForesightSuccess::StaticClass());
@@ -1310,7 +1331,7 @@ namespace Engine {
                 Buildup.StackCount=Case==0?89:90;
                 const auto Bleed=EnemyASC->ApplyGameplayEffectSpecToTarget(Buildup,ASC);
                 GAS_CHECK(ASC->GetActiveEffectStackCount(Bleed)==Buildup.StackCount);
-                GAS_CHECK((Melee->*MeleeAccess::Hit())("",1.f));
+                GAS_CHECK((Melee->*MeleeAccess::Hit())("",1.f,nullptr,0));
                 GAS_CHECK(ASC->GetActiveEffectStackCount(Bleed)==(Case==0?89:0));
                 ASC->RemoveActiveGameplayEffect(Bleed);
                 Targets[0]->SetName(Name);
@@ -1319,7 +1340,7 @@ namespace Engine {
                 GAS_CHECK(Gauge->GetHealth()==HP && Gauge->GetSpirit()==Initial && Gauge->GetSpiritLevel()==1);
                 GAS_CHECK(!Pawn->Stance()->View().ParryOpen && Pawn->Stance()->View().CounterEmpowered);
                 auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
-                GAS_CHECK(!ASC->HasMatchingGameplayTag(Guard)); // only the 155 counter grants protection
+                GAS_CHECK(ASC->HasMatchingGameplayTag(Guard)); // the 147 counter is protected until its motion ends
                 if(Case==1) for(int j=0;j<2;++j) UAbilitySystemComponent::Find(Targets[j])->AddLooseGameplayTag(Guard);
                 Step(75.f/60);
                 GAS_CHECK(Gauge->GetSpirit()==Initial && Gauge->GetSpiritLevel()==1);
@@ -1391,7 +1412,7 @@ namespace Engine {
                 Build.StackCount=90;
                 const auto Bleed=EnemyASC->ApplyGameplayEffectSpecToTarget(Build,ASC);
                 GAS_CHECK(ASC->GetActiveEffectStackCount(Bleed)==90);
-                GAS_CHECK((Melee->*MeleeAccess::Hit())("",1.f));
+                GAS_CHECK((Melee->*MeleeAccess::Hit())("",1.f,nullptr,0));
                 GAS_CHECK(ASC->GetActiveEffectStackCount(Bleed)==0);
                 Targets[0]->SetName(Name);
                 GAS_CHECK(!Pawn->Stance()->TryMeleeParry(*Targets[0],""));
@@ -1412,10 +1433,7 @@ namespace Engine {
             GAS_CHECK(Health[2]->GetHealth()==500);
             GAS_CHECK(std::abs(Health[0]->GetHealth()-(Protected?500.f:222.8f))<.01f);
             Draw->CancelAbility();
-            // Step does not advance world time; drop this counter's protection before the next mode.
-            FGameplayTagContainer CounterGuards;
-            CounterGuards.AddTag(Guard);
-            ASC->RemoveActiveEffectsWithGrantedTags(CounterGuards);
+            GAS_CHECK(!ASC->HasMatchingGameplayTag(Guard));
             for(int j=0;j<3;++j) {
                 if(Protected) UAbilitySystemComponent::Find(Targets[j])->RemoveLooseGameplayTag(Guard);
                 Health[j]->SetMaxHealth(100);
@@ -1436,17 +1454,14 @@ namespace Engine {
         EnemyASC->ApplyGameplayEffectSpecToTarget(BodyHit,ASC);
         GAS_CHECK(Gauge->GetHealth()==BeforeBodyHit && Pawn->Stance()->View().CounterEmpowered);
         GAS_CHECK(!Pawn->Stance()->TryDefend());
-        // 155 counter protection lasts until the follow-up hits start at 1s.
+        // 155 counter protection lasts until the motion ends.
         const auto CounterGuard=FGameplayTag::Find("State.Hunter.HitProtected");
-        // Step does not advance world time: check the 1s duration, block a hit, then clear it.
-        FGameplayTagContainer CounterGuards;
-        CounterGuards.AddTag(CounterGuard);
-        GAS_CHECK(std::abs(ASC->GetCooldownTimeRemaining(CounterGuards)-1.f)<.001f);
+        GAS_CHECK(ASC->HasMatchingGameplayTag(CounterGuard));
         EnemyASC->ApplyGameplayEffectSpecToTarget(BodyHit,ASC);
         GAS_CHECK(Gauge->GetHealth()==BeforeBodyHit && ASC->HasMatchingGameplayTag(CounterGuard));
-        ASC->RemoveActiveEffectsWithGrantedTags(CounterGuards);
         Step(2.f);
-        std::puts("[GAS] Iai counter protection PASS 155 only, 1s, blocks hit");
+        GAS_CHECK(!DrawSpec->Instance->IsActive() && !ASC->HasMatchingGameplayTag(CounterGuard));
+        std::puts("[GAS] Counter protection PASS 147/155 until motion end, blocks hit");
         GAS_CHECK(Health[0]->GetHealth()==84 && Health[1]->GetHealth()==84);
         GAS_CHECK(Gauge->GetSpiritLevel()==1 && Gauge->GetSpirit()==BeforeBodySpirit);
         DrawSpec->Instance->CancelAbility();

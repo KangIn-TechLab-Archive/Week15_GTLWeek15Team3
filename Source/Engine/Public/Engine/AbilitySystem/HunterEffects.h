@@ -57,7 +57,7 @@ namespace Engine {
     public:
         GE_HunterHitProtection();
     };
-    // 발도 패링(155) 성공부터 후속 6타가 시작될 때까지의 무적. 보스방에서도 유지
+    // 간파(147)·발도 기인베기(155) 패링 성공부터 그 모션이 끝날 때까지의 무적. 보스방에서도 유지
     UCLASS()
     class GE_YadoCounterProtection final : public UGameplayEffect {
         GENERATED_BODY()

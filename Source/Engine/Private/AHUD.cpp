@@ -232,6 +232,11 @@ namespace Engine {
 		}
 	}
 
+	void AHUD::SetLockOnMarker(bool Visible, const FVector& WorldLocation) {
+		mLockOnMarker = Visible && WorldLocation.IsFinite();
+		mLockOnLocation = WorldLocation;
+	}
+
 	void AHUD::SetCinematicOverlay(float AspectRatio, float FadeOpacity) {
 		mCinematicAspectRatio = std::isfinite(AspectRatio) ? std::max(AspectRatio, 0.0f) : 0.0f;
 		mCinematicFadeOpacity = std::isfinite(FadeOpacity) ? std::clamp(FadeOpacity, 0.0f, 1.0f) : 0.0f;
@@ -294,6 +299,19 @@ namespace Engine {
 		}
 
 		const float Scale{ComputeHUDScale(mDesignHeight, ViewportSize)};
+
+		// 락온 점: 3D 장면·후처리 뒤 화면 픽셀 공간에서 다른 위젯보다 위에 1px 가로줄로 채운 작은 흰 원을 그림
+		FVector2 LockOn{};
+		if (mLockOnMarker && ProjectWorldToHUD(mLockOnLocation, LockOn)) {
+			constexpr Int32 LockOnZOrder{1 << 20};
+			const float Radius{std::max(1.5f, ViewportSize.y * 0.003f)};
+			const FVector2 Center{LockOn.x * Scale, LockOn.y * Scale};
+			for (float Y = -Radius; Y < Radius; Y += 1.0f) {
+				const float Mid{Y + 0.5f};
+				const float HalfWidth{std::sqrt(std::max(0.0f, Radius * Radius - Mid * Mid))};
+				OutDrawList.AddSolidRect({Center.x - HalfWidth, Center.y + Y, HalfWidth * 2.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 0.95f}, LockOnZOrder);
+			}
+		}
 
 		if (std::fabs(Scale - 1.0f) <= 0.0001f) {
 			const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y};
