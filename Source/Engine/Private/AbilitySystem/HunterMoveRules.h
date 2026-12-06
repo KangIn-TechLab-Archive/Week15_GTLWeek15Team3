@@ -16,13 +16,15 @@ namespace Engine::HunterRules {
     extern FNativeGameplayTag Buildup;
     extern FNativeGameplayTag StunEligible;
     extern FNativeGameplayTag WireCooldown;
+    extern FNativeGameplayTag WireSuperArmor;
+    extern FNativeGameplayTag GrajiSuperArmor;
     using A = ECombatAction;
     // Offset keeps plw_Hammer_100_NNN distinct from plw_LongSword_100_NNN.
     inline constexpr int Bank=1000, Charging=1116;
     inline constexpr float Entry[]{1.40f, 1.25f, 1.05f, .80f};
     inline constexpr float BufferSeconds = .35f, LevelSeconds = 75.f;
     inline constexpr float WireCooldownSeconds = 12.f;
-    inline constexpr float ForesightFrames = 34, IaiFrames = 17, EvadeFrames = 20;
+    inline constexpr float ForesightFrames = 34, IaiFrames = 22, EvadeFrames = 20;
     inline constexpr float Epsilon = .00001f;
 
     // Team tuning, in source frames at 60 Hz. Separate spans are separate strikes.
@@ -42,7 +44,6 @@ namespace Engine::HunterRules {
         {101,70,112,0,{{49,69,13}}}, {102,66,102,0,{{45,65,12}}},
         {103,48,86,0,{{23,44,12}}},
         {128,22,35,0,{{6,30,6}}},
-        {136,94,110,0,{{30,58,20},{59,74,20},{75,93,20}}},
         {104,33,78,0,{{14,32,8}}}, {105,32,78,0,{{12,31,10}}},
         {106,65,104,15,{{44,64,16}}}, {107,48,88,15,{{22,47,18}}},
         {108,101,145,15,{{11,26,7},{31,48,7},{77,100,13}}},
@@ -58,7 +59,7 @@ namespace Engine::HunterRules {
     inline constexpr float AttackEndHold = .03f;
     inline bool HoldsEnd(int M) {
         // Kick/plunge and continuous spin are phases of a single skill.
-        return M==138 || (Attack(M) && M!=128 && M!=136 && M!=1110 && M!=1111);
+        return M==138 || (Attack(M) && M!=128 && M!=1110 && M!=1111);
     }
     inline float Cost(int Motion) {
         auto* Info = Attack(Motion);

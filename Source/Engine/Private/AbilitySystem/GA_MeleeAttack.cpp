@@ -62,75 +62,69 @@ namespace Engine {
             return nullptr;
         }
 
-        void ApplyBleed(UAbilitySystemComponent& Source, UAbilitySystemComponent& Target) {
-            FGameplayEffectSpec BleedSpec = Source.MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass());
-            BleedSpec.StackCount = 10;
-            const FActiveGameplayEffectHandle Handle = Source.ApplyGameplayEffectSpecToTarget(BleedSpec, &Target);
-            const Int32 Stacks = Target.GetActiveEffectStackCount(Handle);
-            if (Stacks <= 0) {
-                return;
-            }
+        constexpr Int32 BleedPerHit = 10;
+        constexpr float BleedDamageRatio = .40f;
 
-            const Int32 Limit = BleedSpec.Def->StackLimitCount;
-            MACAW_LOG(LogMeleeAttack, Log, "Bleed stacks: {}/{}", Stacks, Limit);
-            if (Stacks < Limit || !Target.RemoveActiveGameplayEffect(Handle)) {
-                return;
-            }
+        // A threshold contact spends the buildup even if a defense absorbs it.
+        bool ConsumeBleedThreshold(UAbilitySystemComponent& Target) {
+            const auto Handle=Target.FindAggregatedEffect(GE_CharacterBase_Bleed::StaticClass());
+            const auto Stacks=Target.GetActiveEffectStackCount(Handle);
+            if (Stacks<=0) return false;
+            const auto Def=Target.MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass()).Def;
+            return Def && Stacks+BleedPerHit>=Def->StackLimitCount && Target.RemoveActiveGameplayEffect(Handle);
+        }
+    }
 
-            constexpr float BleedDamageRatio = 0.40f;
-            const float Damage = Target.GetNumericAttribute(UCharacterBaseAttributeSet::GetMaxHealthAttribute()) * BleedDamageRatio;
-            FGameplayEffectSpec DamageSpec = Source.MakeOutgoingSpec(GE_CharacterBase_BleedDamage::StaticClass());
-            DamageSpec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage);
-            bool Applied = false;
-            Source.ApplyGameplayEffectSpecToTarget(DamageSpec, &Target, &Applied);
-            if (Applied) {
-                MACAW_LOG(LogMeleeAttack, Log, "Bleed triggered: {} damage, stacks: 0/{}", Damage, Limit);
-            }
+    bool ApplyWeaponDamage(UAbilitySystemComponent& Source, UAbilitySystemComponent* Target, float DamageRatio) {
+        if (Target == nullptr || !Target->IsPlaying()) {
+            return false;
         }
 
-        bool ApplyWeaponDamage(UAbilitySystemComponent& Source, UAbilitySystemComponent* Target, float DamageRatio) {
-            if (Target == nullptr || !Target->IsPlaying()) {
-                return false;
-            }
+        const FGameplayAttribute HealthAttribute = UCharacterBaseAttributeSet::GetHealthAttribute();
+        const float HealthBefore = Target->GetNumericAttribute(HealthAttribute);
+        const float Damage = Source.GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute()) * DamageRatio;
+        if (HealthBefore <= 0.0f || Damage <= 0.0f) {
+            return false;
+        }
 
-            const FGameplayAttribute HealthAttribute = UCharacterBaseAttributeSet::GetHealthAttribute();
-            const float HealthBefore = Target->GetNumericAttribute(HealthAttribute);
-            const float Damage = Source.GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute()) * DamageRatio;
-            if (HealthBefore <= 0.0f || Damage <= 0.0f) {
-                return false;
-            }
+        const AActor* Attacker = Source.GetAvatarActor();
+        const bool IsMalenia = Attacker != nullptr && Attacker->GetName() == "Malenia";
+        const CoreUObject::TObjectRef<UAbilitySystemComponent> SourceRef = CoreUObject::MakeObjectRef(&Source);
+        const CoreUObject::TObjectRef<UAbilitySystemComponent> TargetRef = CoreUObject::MakeObjectRef(Target);
 
-            const AActor* Attacker = Source.GetAvatarActor();
-            const bool IsMalenia = Attacker != nullptr && Attacker->GetName() == "Malenia";
-            const CoreUObject::TObjectRef<UAbilitySystemComponent> SourceRef = CoreUObject::MakeObjectRef(&Source);
-            const CoreUObject::TObjectRef<UAbilitySystemComponent> TargetRef = CoreUObject::MakeObjectRef(Target);
+        const bool Burst=IsMalenia && ConsumeBleedThreshold(*Target);
+        if (!SourceRef || !TargetRef || !Target->IsPlaying()) return Burst;
+        const float Bonus=Burst ? Target->GetNumericAttribute(UCharacterBaseAttributeSet::GetMaxHealthAttribute())*BleedDamageRatio : 0.f;
+        FGameplayEffectSpec DamageSpec = Source.MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+        DamageSpec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage+Bonus);
+        bool Applied = false;
+        Source.ApplyGameplayEffectSpecToTarget(DamageSpec, Target, &Applied);
 
-            FGameplayEffectSpec DamageSpec = Source.MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
-            DamageSpec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage);
-            bool Applied = false;
-            Source.ApplyGameplayEffectSpecToTarget(DamageSpec, Target, &Applied);
-
-            UAbilitySystemComponent* HealingSource = SourceRef.Get();
-            const UAbilitySystemComponent* DamagedTarget = TargetRef.Get();
-            if (Applied && IsMalenia && DamagedTarget != nullptr && HealingSource != nullptr && HealingSource->IsPlaying()
-                && !HealingSource->HasMatchingGameplayTag(TAG_State_Dead) && !HealingSource->HasMatchingGameplayTag(TAG_Character_State_Dead)
-                && HealingSource->GetNumericAttribute(HealthAttribute) > 0.0f) {
-                constexpr float LifestealRatio = 0.25f;
-                const float DamageDealt = HealthBefore - DamagedTarget->GetNumericAttribute(HealthAttribute);
-                if (DamageDealt > 0.0f) {
-                    FGameplayEffectSpec HealingSpec = HealingSource->MakeOutgoingSpec(GE_CharacterBase_IncreaseHealth::StaticClass());
-                    HealingSpec.SetSetByCallerMagnitude(TAG_Data_Healing, DamageDealt * LifestealRatio);
-                    HealingSource->ApplyGameplayEffectSpecToSelf(HealingSpec);
-                    UAbilitySystemComponent* BleedSource = SourceRef.Get();
-                    UAbilitySystemComponent* BleedTarget = TargetRef.Get();
-                    if (BleedSource != nullptr && BleedTarget != nullptr && BleedTarget->GetNumericAttribute(HealthAttribute) > 0.0f) {
-                        ApplyBleed(*BleedSource, *BleedTarget);
-                    }
+        UAbilitySystemComponent* HealingSource = SourceRef.Get();
+        const UAbilitySystemComponent* DamagedTarget = TargetRef.Get();
+        if (Applied && IsMalenia && DamagedTarget != nullptr && HealingSource != nullptr && HealingSource->IsPlaying()
+            && !HealingSource->HasMatchingGameplayTag(TAG_State_Dead) && !HealingSource->HasMatchingGameplayTag(TAG_Character_State_Dead)
+            && HealingSource->GetNumericAttribute(HealthAttribute) > 0.0f) {
+            constexpr float LifestealRatio = 0.25f;
+            const float DamageDealt = HealthBefore - DamagedTarget->GetNumericAttribute(HealthAttribute);
+            if (DamageDealt > 0.0f) {
+                FGameplayEffectSpec HealingSpec = HealingSource->MakeOutgoingSpec(GE_CharacterBase_IncreaseHealth::StaticClass());
+                HealingSpec.SetSetByCallerMagnitude(TAG_Data_Healing, std::min(Damage,DamageDealt) * LifestealRatio);
+                HealingSource->ApplyGameplayEffectSpecToSelf(HealingSpec);
+                UAbilitySystemComponent* BleedSource = SourceRef.Get();
+                UAbilitySystemComponent* BleedTarget = TargetRef.Get();
+                if (!Burst && BleedSource != nullptr && BleedTarget != nullptr && BleedTarget->GetNumericAttribute(HealthAttribute) > 0.0f) {
+                    auto Buildup=BleedSource->MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass());
+                    Buildup.StackCount=BleedPerHit;
+                    BleedSource->ApplyGameplayEffectSpecToTarget(Buildup,BleedTarget);
                 }
             }
-            return Applied;
         }
+        // Never retry a spent burst later in the same hit window.
+        return Applied || Burst;
+    }
 
+    namespace {
         FAnimNode_SequencePlayer* FindAttackPlayer(AActor* Avatar, Int32 Index) {
             ACharacter* Character = CoreUObject::Cast<ACharacter>(Avatar);
             USkeletalMeshComponent* Mesh = Character != nullptr ? Character->GetMesh() : nullptr;
@@ -705,6 +699,18 @@ namespace Engine {
     }
 
     bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName, float DamageRatio) {
+        // A successful weapon parry consumes this melee window before damage.
+        auto* Attacker=GetAvatarActor();
+        auto* Hunter=CoreUObject::Cast<ATestCharacter>(Attacker->GetWorld()->GetInputTarget());
+        if (Hunter && Hunter!=Attacker && Hunter->Stance()) {
+            const bool BuildsBleed=Attacker->GetName()=="Malenia" && DamageRatio>0.f &&
+                GetAbilitySystemComponent()->GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute())>0.f;
+            const auto Defender=CoreUObject::MakeObjectRef(UAbilitySystemComponent::Find(Hunter));
+            if (Hunter->Stance()->TryMeleeParry(*Attacker,HitComponentName)) {
+                if (BuildsBleed && Defender) ConsumeBleedThreshold(*Defender.Get());
+                return true;
+            }
+        }
         AActor* Player = FindOverlappingPlayer(HitComponentName);
         return ApplyWeaponDamage(*GetAbilitySystemComponent(), UAbilitySystemComponent::Find(Player), DamageRatio);
     }

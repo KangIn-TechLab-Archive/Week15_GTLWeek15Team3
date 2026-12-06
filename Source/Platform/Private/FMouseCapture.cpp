@@ -82,6 +82,7 @@ void FMouseCapture::Release() {
     }
 
     const bool Restore{GetForegroundWindow() == mWindow && IsWindowVisible(mWindow) && !IsIconic(mWindow)};
+    const bool Absolute = GetPropW(mWindow,L"Macaw.AbsolutePointer") != nullptr;
     mCaptured = false;
 
     if (mRawInputRegistered) {
@@ -103,7 +104,7 @@ void FMouseCapture::Release() {
 
     if (Restore) {
         SetCursor(mRestoreCursor);
-        SetCursorPos(mRestorePosition.x, mRestorePosition.y);
+        if (!Absolute) SetCursorPos(mRestorePosition.x, mRestorePosition.y);
     }
 
     mWindow = nullptr;

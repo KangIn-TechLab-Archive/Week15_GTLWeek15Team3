@@ -33,6 +33,7 @@
 #include "Engine/Landscape/ULandscapeComponent.h"
 #include "CoreUObject/FObjectRegistry.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "FLuaRuntime.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1021,6 +1022,8 @@ namespace Engine {
 					World->SetPaused(true);
 				}
 
+				// Keep the outgoing world music through its last gameplay frame.
+				StopLuaMusic();
 				if (LoadingScreen != nullptr) {
 					LoadingScreen->BeginLoadingWithAsset(Assets, Request.mLoadingWidgetAssetPath, Request.mLoadingTitle, Request.mLoadingSubtitle);
 				}
