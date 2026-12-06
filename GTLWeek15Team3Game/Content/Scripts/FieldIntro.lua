@@ -4,6 +4,7 @@
 local Sequence = "FieldIntro"
 local Soundtrack = "Audio/FieldIntro/FieldIntro.wav"
 local AspectRatio = 2.39
+local SoundtrackVolume = 0.8   -- 바람 소리 배경을 살짝 낮춰 내레이션이 묻히지 않게 함
 
 -- Stair layout shared with the generator (crypt stage origin, tread run/rise, step period, first contact).
 local Crypt = { x = 0, y = -760, z = 20 }
@@ -293,10 +294,15 @@ function Tick(DeltaTime)
         if not Playing then
             Playing = true
             ReturnFade = nil
-            local Ok, Started = pcall(Audio.PlayMusic, Soundtrack, 1, false, Time)
+            local Ok, Started = pcall(Audio.PlayMusic, Soundtrack, SoundtrackVolume, false, Time)
             if not Ok or not Started then
                 print("[FieldIntro] Failed to play " .. Soundtrack)
             end
+        end
+        -- 보스 인트로처럼 Enter로 건너뛰기. 시퀀스가 멈추면 다음 Tick에서 아래 정리 분기가 음악, 자막, 안개를 되돌림
+        if World.SkipSequence and World.SkipSequence(Sequence) then
+            Audio.StopAllSounds()
+            return
         end
         if Time >= 18 and StairMesh then
             AnimateDescent(Time)
