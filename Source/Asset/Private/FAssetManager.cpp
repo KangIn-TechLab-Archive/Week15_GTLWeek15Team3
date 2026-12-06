@@ -38,6 +38,8 @@
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 
 #include <algorithm>
+#include <fstream>
+#include <cstring>
 #include <bit>
 #include <limits>
 #include <utility>
@@ -490,9 +492,13 @@ namespace Asset {
                 Version = 7;
             }
 
+            if (std::ranges::any_of(Notifies, [](const Asset::FAnimNotifyEvent& Notify) { return !Notify.mNotifyClass.empty(); })) {
+                Version = 8;
+            }
+
             Archive.Serialize("AnimSequenceVersion", Version);
 
-            if (Archive.HasError() || Version < 1 || Version > 7) {
+            if (Archive.HasError() || Version < 1 || Version > 8) {
                 Archive.SetError("Unsupported animation sequence version");
 
                 return;
@@ -586,7 +592,8 @@ namespace Asset {
             if (Version >= 3 && !Archive.HasError()) {
                 Uint32 NotifyCount{ static_cast<Uint32>(Notifies.size()) };
                 const std::size_t MinimumNotifyBytes = (sizeof(Uint64) + sizeof(Uint32)) * (Version >= 4 ? 2 : 1)
-                    + (Version >= 5 ? sizeof(Uint32) : 0) + (Version >= 6 ? sizeof(Uint32) : 0) + (Version >= 7 ? sizeof(float) : 0);
+                    + (Version >= 5 ? sizeof(Uint32) : 0) + (Version >= 6 ? sizeof(Uint32) : 0) + (Version >= 7 ? sizeof(float) : 0)
+                    + (Version >= 8 ? 2 * sizeof(Uint32) + sizeof(float) : 0);
 
                 if (Notifies.size() > std::numeric_limits<Uint32>::max() || !Archive.BeginArray("Notifies", NotifyCount) || (Archive.IsLoading() && NotifyCount > Archive.GetRemainingBytes() / MinimumNotifyBytes)) {
                     Archive.SetError("Invalid animation notify count");
@@ -632,6 +639,18 @@ namespace Asset {
                         if (!Notify.mSourceAbilityTag.empty()) {
                             Notify.mStateClass = "UAnimNotifyState_MeleeHit";
                         }
+                    }
+                    if (Version >= 8) {
+                        Archive.Serialize("NotifyClass", Notify.mNotifyClass);
+                        Archive.Serialize("SoundVolume", Notify.mSoundVolume);
+                        Uint32 SoundCount = static_cast<Uint32>(Notify.mSoundAssets.size());
+                        if (!Archive.BeginArray("SoundAssets", SoundCount) || SoundCount > 64 || (Archive.IsLoading() && SoundCount > Archive.GetRemainingBytes() / sizeof(Uint32))) {
+                            Archive.SetError("Invalid animation notify sound count");
+                            return;
+                        }
+                        if (Archive.IsLoading()) Notify.mSoundAssets.resize(SoundCount);
+                        for (Core::FString& Path : Notify.mSoundAssets) Archive.Serialize("SoundAsset", Path);
+                        Archive.EndArray();
                     }
                 }
 
@@ -1075,6 +1094,7 @@ namespace Asset {
         Core::TArray<FStringReplacement> Replacements{};
         Serialization::FMemoryArchive Archive{std::as_const(Payload)};
         Archive.SetStringReader([&](std::string_view Name, const Core::FString& Value, std::size_t Offset) {
+            if (Type == EAssetType::AnimSequence && Name != "SoundAsset") return;
             const bool IsTextureOverride{Type == Asset::EAssetType::MaterialInstance && Name == "TextureOverride"};
             if ((Type == Asset::EAssetType::MaterialInstance && Name != "Parent" && !IsTextureOverride) || (Type == Asset::EAssetType::Material && Name == "ParameterId")) {
                 return;
@@ -1083,7 +1103,7 @@ namespace Asset {
             const bool IsMaterialPath{Type == Asset::EAssetType::Material && (Name == "Shader" || Name == "BaseColorTexture" || Name == "NormalMap" || Name == "SpecularTexture" || Name == "EmissiveTexture" || Name == "ReflectionTexture")};
             const bool IsMeshPath{(Type == Asset::EAssetType::Mesh || Type == Asset::EAssetType::SkeletalMesh) && (Name == "Material" || Name == "PhysicsAsset" || Name == "PhysicsAssetPath")};
             const bool IsShaderPath{Type == Asset::EAssetType::Shader && Name == "Source"};
-            auto Replacement{Remap(Value, IsMaterialPath || IsMeshPath || IsShaderPath || IsTextureOverride)};
+            auto Replacement{Remap(Value, IsMaterialPath || IsMeshPath || IsShaderPath || IsTextureOverride || (Type == EAssetType::AnimSequence && Name == "SoundAsset"))};
             if (!Replacement.empty()) {
                 Replacements.push_back({Offset, Value.size(), std::move(Replacement)});
             }
@@ -1129,6 +1149,14 @@ namespace Asset {
             }
             auto Shader{CoreUObject::NewObject<RenderCore::UShader>()};
             Shader->Serialize(Archive);
+        } else if (Type == EAssetType::AnimSequence) {
+            Asset::FAnimDataModel Model;
+            bool RootMotion = false;
+            bool ForceRootLock = false;
+            Asset::ERootMotionRootLock RootLock = Asset::ERootMotionRootLock::RefPose;
+            Core::FString RootBone;
+            Core::TArray<Asset::FAnimNotifyEvent> Notifies;
+            SerializeAnimSequence(Archive, Model, RootMotion, RootLock, ForceRootLock, RootBone, Notifies);
         } else {
             return true;
         }
@@ -2101,10 +2129,55 @@ namespace Asset {
         return false;
     }
 
+    namespace {
+        constexpr Uint8 SoundVersion[] = {1, 0, 0, 0};
+
+        bool ReadWaveDuration(std::span<const Uint8> Wave, double& Duration) {
+            if (Wave.size() < 12 || std::memcmp(Wave.data(), "RIFF", 4) || std::memcmp(Wave.data() + 8, "WAVE", 4)) return false;
+            const auto Read32 = [&Wave](std::size_t Offset) {
+                return Uint32{Wave[Offset]} | (Uint32{Wave[Offset + 1]} << 8) | (Uint32{Wave[Offset + 2]} << 16) | (Uint32{Wave[Offset + 3]} << 24);
+            };
+            Uint32 BytesPerSecond = 0;
+            Uint32 SampleBytes = 0;
+            for (std::size_t Offset = 12; Wave.size() - Offset >= 8;) {
+                const Uint8* Header = Wave.data() + Offset;
+                const Uint32 Size = Read32(Offset + 4);
+                Offset += 8;
+                const Uint64 PaddedSize = Uint64{Size} + (Size & 1u);
+                if (PaddedSize > Wave.size() - Offset) return false;
+                if (!std::memcmp(Header, "fmt ", 4) && Size >= 16) {
+                    const Uint32 Format = Uint32{Wave[Offset]} | (Uint32{Wave[Offset + 1]} << 8);
+                    if (Format != 1 && Format != 3 && Format != 0xfffe) return false;
+                    BytesPerSecond = Read32(Offset + 8);
+                } else if (!std::memcmp(Header, "data", 4)) {
+                    SampleBytes = Size;
+                }
+                Offset += static_cast<std::size_t>(PaddedSize);
+            }
+            if (!BytesPerSecond || !SampleBytes) return false;
+            Duration = static_cast<double>(SampleBytes) / BytesPerSecond;
+            return true;
+        }
+    }
+
+    bool FAssetManager::LoadSound(const std::filesystem::path& Path, Core::TArray<Uint8>& WaveData, double& Duration, Core::FString& Error) const {
+        const std::filesystem::path Resolved = ResolvePath(Path, Error);
+        Core::TArray<Uint8> Payload;
+        if (Resolved.empty() || !FAssetFile::Load(Resolved, EAssetType::Sound, Payload, Error)) return false;
+        if (Payload.size() <= sizeof(SoundVersion) || std::memcmp(Payload.data(), SoundVersion, sizeof(SoundVersion))
+            || !ReadWaveDuration(std::span<const Uint8>{Payload}.subspan(sizeof(SoundVersion)), Duration)) {
+            Error = "Invalid sound asset payload";
+            return false;
+        }
+        Payload.erase(Payload.begin(), Payload.begin() + sizeof(SoundVersion));
+        WaveData = std::move(Payload);
+        return true;
+    }
+
     bool FAssetManager::IsImportSource(const std::filesystem::path& Path) {
         const auto Extension{Core::FilePath::ToLowerExtension(Path)};
 
-        return Extension == L".masset" || Extension == L".hlsl" || IsTextureSource(Path) || IMeshImporter::IsSupported(Path);
+        return Extension == L".masset" || Extension == L".hlsl" || Extension == L".wav" || IsTextureSource(Path) || IMeshImporter::IsSupported(Path);
     }
 
     bool FAssetManager::IsTextureSource(const std::filesystem::path& Path) {
@@ -2134,8 +2207,9 @@ namespace Asset {
 
         const bool NativeAsset{Extension == L".masset"};
         const bool Texture{IsTextureSource(Source)};
+        const bool Sound{Extension == L".wav"};
 
-        if (!NativeAsset && !Texture && !Asset::IMeshImporter::IsSupported(Source)) {
+        if (!NativeAsset && !Texture && !Sound && !Asset::IMeshImporter::IsSupported(Source)) {
             Error = "Unsupported import file type: " + Core::FilePath::ToUtf8(Source.filename());
 
             return false;
@@ -2169,6 +2243,33 @@ namespace Asset {
 
         const Core::FString Name{AssetFileName(Core::FilePath::ToUtf8(Source.stem()), "Asset")};
         const auto Base{Core::FilePath::FromUtf8(Name)};
+
+        if (Sound) {
+            const Uint64 Size = std::filesystem::file_size(Source, Code);
+            if (Code || Size < 12 || Size > FAssetFile::GetMaximumPayloadSize() - sizeof(SoundVersion)) {
+                Error = "Invalid WAV file size";
+                return false;
+            }
+            Core::TArray<Uint8> Payload(sizeof(SoundVersion) + static_cast<std::size_t>(Size));
+            std::copy(std::begin(SoundVersion), std::end(SoundVersion), Payload.begin());
+            std::ifstream Input(Source, std::ios::binary);
+            double Duration = 0.0;
+            if (!Input.read(reinterpret_cast<char*>(Payload.data() + sizeof(SoundVersion)), static_cast<std::streamsize>(Size))
+                || !ReadWaveDuration(std::span<const Uint8>{Payload}.subspan(sizeof(SoundVersion)), Duration)) {
+                Error = "Cannot import WAV: expected PCM or floating-point RIFF/WAVE audio";
+                return false;
+            }
+            std::filesystem::path Target = Parent / (Base.wstring() + L".masset");
+            for (Int32 Index = 1; std::filesystem::exists(Target, Code) && !Code; ++Index) {
+                Target = Parent / (Base.wstring() + L"_" + std::to_wstring(Index) + L".masset");
+            }
+            if (Code || !SaveAssetFile(Target, EAssetType::Sound, Payload, Error, Core::FGuid{})) {
+                if (Code) Error = Code.message();
+                return false;
+            }
+            ImportedPath = Target.lexically_relative(mContentRoot);
+            return true;
+        }
 
         if (!Texture && !Option.mImportMesh && !Option.mImportSkeleton && Option.mImportAnimations) {
             auto Target{Parent / Base};

@@ -1030,6 +1030,17 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		return Core::FString{Mode->GetPhaseName()};
 	};
 
+    World["SkipBossIntro"] = [this]() {
+        if (!mFrameInput.WasPressed(Core::EKey::Enter, Core::EInputRoute::Application)) {
+            return false;
+        }
+        Engine::ALevelSequenceActor* Sequence = CoreUObject::Cast<Engine::ALevelSequenceActor>(mWorld.FindActor("BossIntro"));
+        if (Sequence == nullptr || Sequence->GetPlayer().GetState() != Engine::ESequencePlayState::Playing) {
+            return false;
+        }
+        Sequence->GetPlayer().Stop();
+        return true;
+    };
     World["GetSequencePlaybackTime"] = [this](const Core::FString& ActorName) -> sol::optional<double> {
         auto* Sequence = CoreUObject::Cast<Engine::ALevelSequenceActor>(mWorld.FindActor(ActorName));
         if (Sequence == nullptr || Sequence->GetPlayer().GetState() != Engine::ESequencePlayState::Playing) {

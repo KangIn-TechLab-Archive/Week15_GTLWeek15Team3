@@ -347,7 +347,7 @@ void FAnimSequenceEditor::InitializeToolkit(FEditorTab& Tab) {
     Host.AddWidget("Timeline", "Timeline", [this](float) {
         if (mPreview != nullptr && mEditing != nullptr) {
             const bool CanEdit{ mToolkitCanSave && !mSourceChanged };
-            mDirty |= mTimeline.Draw(*mPreview, *mEditing, std::max(1.0f, ImGui::GetContentRegionAvail().y), CanEdit, mError);
+            mDirty |= mTimeline.Draw(*mPreview, *mEditing, mCatalog, mOpenSound, std::max(1.0f, ImGui::GetContentRegionAvail().y), CanEdit, mError);
         }
     }, EEditorDockRegion::Bottom);
 }

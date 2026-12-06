@@ -86,7 +86,7 @@ void FAssetImportController::ImportAsset(bool Folder) {
     Dialog.lStructSize = sizeof(Dialog);
     Dialog.hwndOwner = mPlatform->GetWindowHandle();
     Dialog.lpstrTitle = L"Import Asset";
-    Dialog.lpstrFilter = L"Supported Assets\0*.masset;*.obj;*.fbx;*.gltf;*.glb;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.dds;*.hdr;*.hlsl\0";
+    Dialog.lpstrFilter = L"Supported Assets\0*.masset;*.obj;*.fbx;*.gltf;*.glb;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.dds;*.hdr;*.hlsl;*.wav\0";
     Dialog.lpstrFile = Buffer.data();
     Dialog.nMaxFile = static_cast<DWORD>(Buffer.size());
     Dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;

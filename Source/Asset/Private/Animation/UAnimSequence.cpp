@@ -83,6 +83,9 @@ namespace Asset {
                 || (Notify.mDuration == 0.0 && (!Notify.mStateClass.empty() || !Notify.mSourceAbilityTag.empty() || !Notify.mHitComponentName.empty()))
                 || Notify.mStateClass.find('\0') != Core::FString::npos || Notify.mSourceAbilityTag.find('\0') != Core::FString::npos
                 || Notify.mHitComponentName.find('\0') != Core::FString::npos
+                || (Notify.mDuration > 0.0 && !Notify.mNotifyClass.empty())
+                || (Notify.mNotifyClass.empty() && !Notify.mSoundAssets.empty())
+                || Notify.mSoundAssets.size() > 64 || !std::isfinite(Notify.mSoundVolume) || Notify.mSoundVolume < 0.0f || Notify.mSoundVolume > 1.0f
                 || !std::isfinite(Notify.mDamageRatio) || Notify.mDamageRatio < 0.0f) {
                 Error = "Invalid animation notify state duration or class";
                 return false;
