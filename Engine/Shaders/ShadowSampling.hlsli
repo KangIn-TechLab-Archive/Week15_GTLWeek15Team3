@@ -36,12 +36,17 @@ struct FShadowMap {
      * @brief PCSS의 광원 크기·타일 UV 배율·근평면·원평면 또는 깊이 범위이며 근평면이 0이면 방향광입니다.
      */
     float4 mSoftness;
+
+    /** @brief 일반 아틀라스와 동일한 픽셀 배치를 사용하는 전용 스폿 텍스처 선택. */
+    uint mLargeSpot;
+    uint3 mPadding;
 };
 
 /**
  * @brief 광원별 깊이 맵을 저장하는 그림자 아틀라스입니다.
  */
 Texture2D<float> ShadowAtlas : register(t5);
+Texture2D<float> LargeSpotShadowDepth : register(t21);
 
 /**
  * @brief 그림자 면·캐스케이드의 변환과 샘플링 정보입니다.
@@ -93,13 +98,13 @@ static const float2 ShadowPoisson[16] = {
  * @param[in] MaximumUV 타일 안쪽의 최대 아틀라스 UV입니다.
  * @return 평균 가시성입니다.
  */
-float FilterPoissonShadow(float2 AtlasUV, float Reference, float Radius, float2x2 Rotation, float2 MinimumUV, float2 MaximumUV) {
+float FilterPoissonShadow(Texture2D<float> DepthTexture, float2 AtlasUV, float Reference, float Radius, float2x2 Rotation, float2 MinimumUV, float2 MaximumUV) {
     float Visibility = {0.0f};
 
     [loop]
     for (uint Tap = {0}; Tap < 16; ++Tap) {
         float2 Offset = {mul(Rotation, ShadowPoisson[Tap]) * Radius};
-        Visibility += ShadowAtlas.SampleCmpLevelZero(ShadowSampler, clamp(AtlasUV + Offset, MinimumUV, MaximumUV), Reference);
+        Visibility += DepthTexture.SampleCmpLevelZero(ShadowSampler, clamp(AtlasUV + Offset, MinimumUV, MaximumUV), Reference);
     }
 
     return Visibility / 16.0f;
@@ -116,7 +121,7 @@ float FilterPoissonShadow(float2 AtlasUV, float Reference, float Radius, float2x
  * @param[in] Perspective 점광원·스폿광의 원근 투영 여부
  * @return 평균 가시성이며 주변에 가림 물체가 없으면 1입니다.
  */
-float FilterPCSS(float2 AtlasUV, float ReceiverDepth, float2 PixelPosition, FShadowMap Map, float2 MinimumUV, float2 MaximumUV, bool Perspective) {
+float FilterPCSS(Texture2D<float> DepthTexture, float2 AtlasUV, float ReceiverDepth, float2 PixelPosition, FShadowMap Map, float2 MinimumUV, float2 MaximumUV, bool Perspective) {
     float Texel = {Map.mInverseAtlasSize};
     float MaximumRadius = {Texel * ShadowFilter.z};
     float NearPlane = {Map.mSoftness.z};
@@ -138,7 +143,7 @@ float FilterPCSS(float2 AtlasUV, float ReceiverDepth, float2 PixelPosition, FSha
     for (uint Tap = {0}; Tap < 16; ++Tap) {
         float2 Offset = {mul(Rotation, ShadowPoisson[Tap]) * SearchRadius};
         float2 TapUV = {clamp(AtlasUV + Offset, MinimumUV, MaximumUV)};
-        float Depth = {ShadowAtlas.Load(int3(TapUV * AtlasSize, 0))};
+        float Depth = {DepthTexture.Load(int3(TapUV * AtlasSize, 0))};
 
         if (Depth < ReceiverDepth) {
             // 원근 투영 깊이는 거리에 비례하지 않으므로 가까운 차폐물이 반그림자 폭을 과장하지 않도록 개별 거리로 환산 후 누적
@@ -155,7 +160,7 @@ float FilterPCSS(float2 AtlasUV, float ReceiverDepth, float2 PixelPosition, FSha
     float PenumbraTile = {Perspective ? Map.mSoftness.x * (ReceiverDistance - BlockerDistance) / max(BlockerDistance, 0.0001f) * Map.mSoftness.y / ReceiverDistance : Map.mSoftness.x * (ReceiverDistance - BlockerDistance) * Map.mSoftness.y};
     float Radius = {clamp(PenumbraTile * Map.mAtlasRectangle.z, Texel, MaximumRadius)};
 
-    return FilterPoissonShadow(AtlasUV, ReceiverDepth, Radius, Rotation, MinimumUV, MaximumUV);
+    return FilterPoissonShadow(DepthTexture, AtlasUV, ReceiverDepth, Radius, Rotation, MinimumUV, MaximumUV);
 }
 
 // 1차원 박스 PCF의 인접 두 텍셀을 합칠 때 사용할 비교 샘플의 보간 위치와 총 가중치
@@ -196,15 +201,15 @@ float FilterDirectionalPCF(FShadowMap Map, float2 AtlasUV, float ReceiverDepth, 
 
 /**
  * @brief 선택한 필터로 그림자 맵 하나를 샘플링합니다.
- * @param[in] Index 그림자 맵 구조화 버퍼의 0 기반 인덱스입니다.
+ * @param[in] DepthTexture 맵의 깊이가 기록된 텍스처입니다.
+ * @param[in] Map 광원 투영과 해당 텍스처 내 타일 위치입니다.
  * @param[in] Position 조명을 평가할 월드 공간 위치입니다.
  * @param[in] PixelPosition PCSS 탭 회전에 쓰는 화면 픽셀 위치입니다.
  * @param[in] NoL 방향광 PCF의 깊이 비교 전이 폭을 조절하는 수신면 법선과 광원 방향의 내적
  * @param[in] Directional 호출부의 광원 종류 상수. 방향광과 지역광의 서로 다른 필터를 해당 경로에만 컴파일
  * @return 0은 완전한 그림자, 1은 완전한 가시 상태인 계수이며 맵 밖은 1입니다.
  */
-float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float NoL, bool Directional) {
-    FShadowMap Map = {ShadowMaps[Index]};
+float SampleShadowDepth(Texture2D<float> DepthTexture, FShadowMap Map, float3 Position, float2 PixelPosition, float NoL, bool Directional) {
     float4 Clip = {mul(float4(Position, 1.0f), Map.mViewProjection)};
 
     if (Clip.w <= 0.0f) {
@@ -225,7 +230,7 @@ float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float N
     uint Filter = {(uint)ShadowFilter.x};
 
     if (Filter == SHADOW_FILTER_HARD) {
-        return Projected.z <= ShadowAtlas.Load(int3(clamp(AtlasUV, MinimumUV, MaximumUV) / Texel, 0)) ? 1.0f : 0.0f;
+        return Projected.z <= DepthTexture.Load(int3(clamp(AtlasUV, MinimumUV, MaximumUV) / Texel, 0)) ? 1.0f : 0.0f;
     }
 
     float Visibility = {0.0f};
@@ -234,9 +239,9 @@ float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float N
         // 크기가 0인 광원은 반그림자가 없어 회전 원반 대신 중심의 하드웨어 2×2 깊이 비교만 사용
         [branch]
         if (Map.mSoftness.x == 0.0f) {
-            Visibility = ShadowAtlas.SampleCmpLevelZero(ShadowSampler, clamp(AtlasUV, MinimumUV, MaximumUV), Projected.z);
+            Visibility = DepthTexture.SampleCmpLevelZero(ShadowSampler, clamp(AtlasUV, MinimumUV, MaximumUV), Projected.z);
         } else {
-            Visibility = FilterPCSS(AtlasUV, Projected.z, PixelPosition, Map, MinimumUV, MaximumUV, !Directional);
+            Visibility = FilterPCSS(DepthTexture, AtlasUV, Projected.z, PixelPosition, Map, MinimumUV, MaximumUV, !Directional);
         }
     } else if (Directional) {
         Visibility = FilterDirectionalPCF(Map, AtlasUV, Projected.z, NoL);
@@ -254,7 +259,7 @@ float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float N
             for (int X = {-Radius}; X <= Radius; X += 2) {
                 const float2 PairX = {GetPCFPair(X, Radius, Fraction.x)};
                 const float2 SampleUV = {(TexelCenter + float2(PairX.x, PairY.x)) * Texel};
-                Visibility += PairX.y * PairY.y * ShadowAtlas.SampleCmpLevelZero(ShadowSampler, clamp(SampleUV, MinimumUV, MaximumUV), Projected.z);
+                Visibility += PairX.y * PairY.y * DepthTexture.SampleCmpLevelZero(ShadowSampler, clamp(SampleUV, MinimumUV, MaximumUV), Projected.z);
             }
         }
 
@@ -262,6 +267,21 @@ float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float N
     }
 
     return saturate((Visibility - 0.5f) * (1.0f + Map.mSharpen) + 0.5f);
+}
+
+float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float NoL, bool Directional) {
+    const FShadowMap Map = {ShadowMaps[Index]};
+    float Visibility = {1.0f};
+
+    // 필터 탭마다 분기하지 않도록 맵 단위로 텍스처 선택. 방향광은 항상 일반 아틀라스 사용.
+    [branch]
+    if (!Directional && Map.mLargeSpot != 0) {
+        Visibility = SampleShadowDepth(LargeSpotShadowDepth, Map, Position, PixelPosition, NoL, false);
+    } else {
+        Visibility = SampleShadowDepth(ShadowAtlas, Map, Position, PixelPosition, NoL, Directional);
+    }
+
+    return Visibility;
 }
 
 float DirectionalShadowVisibility(uint Start, uint Count, float3 LightDirection, float3 Position, float3 Normal, float2 PixelPosition) {

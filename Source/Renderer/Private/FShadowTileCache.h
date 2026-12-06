@@ -117,6 +117,9 @@ namespace Renderer {
 
         // 광원 투영·포즈와 관계없이 블록 전체가 깊이 1로 채워져 있음을 표시하는 빈 방향광 캐스케이드 스탬프
         bool mEmptyDirectional{};
+
+        // 같은 픽셀 좌표라도 일반 아틀라스와 대형 스폿 텍스처는 서로 독립적인 캐시 영역
+        bool mLargeSpot{};
     };
 
     /**

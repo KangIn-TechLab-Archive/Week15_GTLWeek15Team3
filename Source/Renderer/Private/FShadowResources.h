@@ -74,6 +74,12 @@ namespace Renderer {
          *          근평면이 0보다 크면 원근 투영이며 광원 크기는 반지름, UV 배율은 단위 거리의 월드 길이당 타일 UV, 마지막 값은 원평면입니다.
          */
         FVector4 mSoftness{};
+
+        /** @brief 전용 깊이 텍스처를 사용하는 대형 스폿 그림자 표시. */
+        Uint32 mLargeSpot{};
+
+        /** @brief GPU 구조화 버퍼 요소의 16바이트 정렬을 위한 여백. */
+        Core::TStaticArray<Uint32, 3> mPadding{};
     };
 
     /**
@@ -228,6 +234,12 @@ namespace Renderer {
          */
         bool CreateResources(ID3D11Device* Device, Uint32 AtlasSize);
 
+        /** @brief 지정한 깊이 텍스처를 확보하고 해당 텍스처의 타일 캐시만 갱신. */
+        bool CreateDepthTexture(ID3D11Device* Device, Uint32 Size, bool LargeSpot);
+
+        /** @brief 현재 뷰에서 일반 아틀라스에 배정된 그림자 맵의 존재 여부. */
+        bool HasRegularAtlas() const;
+
         /** @brief 에디터의 첫 아틀라스 미리보기 요청에 사용할 색상 타깃·변환 셰이더 생성 */
         bool CreatePreviewResources(ID3D11Device* Device);
 
@@ -276,6 +288,9 @@ namespace Renderer {
          * @brief 그림자 깊이를 저장하는 아틀라스 텍스처의 소유 객체입니다.
          */
         std::unique_ptr<Asset::UTexture2D> mAtlas{};
+
+        /** @brief 한 뷰의 단일 8192급 스폿을 위한 독립 깊이 텍스처. */
+        std::unique_ptr<Asset::UTexture2D> mLargeSpotDepth{};
 
         /**
          * @brief 깊이 아틀라스를 색상으로 표시하는 미리보기 텍스처의 소유 객체입니다.
@@ -361,6 +376,9 @@ namespace Renderer {
          * @brief 현재 뷰에서 유효한 그림자 맵을 셰이더에 제공할 수 있는지 나타냅니다.
          */
         bool mEnabled{};
+
+        /** @brief 현재 뷰에서 전용 텍스처를 사용하는 스폿의 존재 여부. */
+        bool mUsesLargeSpot{};
 
         /**
          * @brief 현재 프레임의 그림자 미리보기 요청 상태입니다.

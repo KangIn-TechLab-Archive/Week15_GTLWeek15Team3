@@ -30,12 +30,14 @@ namespace Renderer {
      */
     namespace {
 
-        static_assert(sizeof(FGpuShadow) == 128);
+        static_assert(sizeof(FGpuShadow) == 144);
 
         /**
          * @brief 그림자 타일의 각 가장자리에 확보하는 보호 픽셀 수입니다.
          */
         constexpr Uint32 Guard{4};
+        constexpr Uint32 LargeSpotSize{8192};
+        constexpr UINT LargeSpotTextureSlot{21};
 
         /**
          * @brief 그림자 아틀라스 미리보기 패스의 내장 HLSL 소스입니다.
@@ -315,21 +317,34 @@ namespace Renderer {
      * @brief 이번 뷰의 타일을 담을 깊이 아틀라스와 샘플링 상수 버퍼 확보
      */
     bool Renderer::FShadowResources::CreateResources(ID3D11Device* Device, Uint32 AtlasSize) {
-        if (mAtlas != nullptr && mAtlas->GetSizeX() == AtlasSize) {
+        Core::FString Error{};
+        return (mViewBuffer.IsCreated() || mViewBuffer.Create(Device, Error)) &&
+            (AtlasSize == 0 || CreateDepthTexture(Device, AtlasSize, false)) &&
+            (!mUsesLargeSpot || CreateDepthTexture(Device, LargeSpotSize, true));
+    }
+
+    bool Renderer::FShadowResources::CreateDepthTexture(ID3D11Device* Device, Uint32 Size, bool LargeSpot) {
+        auto& Depth{LargeSpot ? mLargeSpotDepth : mAtlas};
+        if (Depth != nullptr && Depth->GetSizeX() == Size) {
             return true;
         }
 
-        auto Atlas{CoreUObject::NewObject<Asset::UTexture2D>()};
-        Core::FString Error{};
-        if (!Atlas->Configure(AtlasSize, AtlasSize, Asset::ETextureFormat::D24S8, Asset::ETextureUsage::DepthStencil | Asset::ETextureUsage::ShaderResource) || !Atlas->CreateResources(Device) || (!mViewBuffer.IsCreated() && !mViewBuffer.Create(Device, Error))) {
+        auto Texture{CoreUObject::NewObject<Asset::UTexture2D>()};
+        if (!Texture->Configure(Size, Size, Asset::ETextureFormat::D24S8, Asset::ETextureUsage::DepthStencil | Asset::ETextureUsage::ShaderResource) || !Texture->CreateResources(Device)) {
             return false;
         }
 
-        // 타일 좌표가 같아도 새 텍스처에는 이전 깊이가 없으므로 모든 면을 다음 드로 대상으로 복구
-        mAtlas = std::move(Atlas);
-        mTileCache.Clear();
+        // 교체한 텍스처의 타일만 무효화. 다른 텍스처에 남아 있는 깊이와 캐시는 유지
+        Depth = std::move(Texture);
+        mTileCache.InvalidateIf([LargeSpot](const Renderer::FShadowTileKey&, const Renderer::FShadowTileStamp& Cached) {
+            return Cached.mLargeSpot == LargeSpot;
+        });
         mPreviewDirty = true;
         return true;
+    }
+
+    bool Renderer::FShadowResources::HasRegularAtlas() const {
+        return mMaps.size() > (mUsesLargeSpot ? 1u : 0u);
     }
 
     bool Renderer::FShadowResources::CreatePreviewResources(ID3D11Device* Device) {
@@ -410,9 +425,11 @@ namespace Renderer {
             return A.mShadowResolution * A.mShadowResolutionScale > B.mShadowResolution * B.mShadowResolutionScale;
         });
 
-        // 여러 뷰가 같은 렌더러를 쓰므로 기존 아틀라스가 작아질 때의 재할당과 캐시 소실 방지
-        Uint32 RequiredExtent{mAtlas != nullptr ? mAtlas->GetSizeX() : 0u};
+        Uint32 RequiredExtent{};
         bool HasDirectional{};
+        const auto RequestedTileSize{[](const Engine::FLightSceneProxy& Light) {
+            return std::bit_ceil(static_cast<Uint32>(std::clamp(Light.mShadowResolution * Light.mShadowResolutionScale, 64.0f, static_cast<float>(LargeSpotSize))));
+        }};
 
         for (Index_t LightIndex : Order) {
             const Engine::FLightSceneProxy& Light{Scene.GetLights()[LightIndex]};
@@ -445,7 +462,11 @@ namespace Renderer {
             if (Count == 0) {
                 continue;
             }
-            const Uint32 Requested{std::bit_ceil(static_cast<Uint32>(std::clamp(Light.mShadowResolution * Light.mShadowResolutionScale, 64.0f, 8192.0f)))};
+            const Uint32 Requested{RequestedTileSize(Light)};
+            // 8192 블록이 하나뿐인 뷰에서 작은 타일이 16384 정사각 아틀라스를 유발하는 경우의 분리.
+            // 8192 요청이 여럿이면 기존 공용 할당의 해상도 우선순위 유지.
+            const bool LargeSpot{Light.mType == Engine::ELightType::Spot && Requested == LargeSpotSize && LightIndex == Order.front() &&
+                (Order.size() == 1 || RequestedTileSize(Scene.GetLights()[Order[1]]) != LargeSpotSize)};
             Uint32 Size{Requested};
             Core::TArray<Renderer::FShadowAtlasBlock> Blocks{};
             const Renderer::FShadowAtlasAllocator Saved{mAllocator};
@@ -456,7 +477,7 @@ namespace Renderer {
                 Blocks.clear();
 
                 for (Index_t Face{}; Face < Count; ++Face) {
-                    const auto Block{mAllocator.Allocate(Size)};
+                    const auto Block{LargeSpot ? Renderer::FShadowAtlasBlock{0, 0, Size} : mAllocator.Allocate(Size)};
 
                     if (!Block.has_value()) {
                         break;
@@ -481,6 +502,7 @@ namespace Renderer {
 
             Stats.mShadowReducedLights += Size < Requested;
             HasDirectional = HasDirectional || Light.mType == Engine::ELightType::Directional;
+            mUsesLargeSpot |= LargeSpot;
             mLightRanges[LightIndex] = {static_cast<Uint32>(mMaps.size()) + 1, Count};
 
             if (Directional) {
@@ -499,7 +521,10 @@ namespace Renderer {
                 const Renderer::FShadowAtlasBlock& Block{Blocks[Face]};
                 const Uint32 Resolution{Block.mSize - Guard * 2};
                 Renderer::FGpuShadow Map{};
-                RequiredExtent = std::max(RequiredExtent, std::max(Block.mX, Block.mY) + Block.mSize);
+                if (!LargeSpot) {
+                    RequiredExtent = std::max(RequiredExtent, std::max(Block.mX, Block.mY) + Block.mSize);
+                }
+                Map.mLargeSpot = LargeSpot ? 1u : 0u;
                 Map.mSharpen = Light.mShadowSharpen;
 
                 FTileDepth Tile{Block, BiasPreset, SlopeBiasPreset};
@@ -548,15 +573,21 @@ namespace Renderer {
             }
         }
 
-        // 광원별 해상도와 보호 여백은 픽셀 단위로 유지하고 최종 텍스처 크기로 샘플링 좌표만 정규화
-        const Uint32 AtlasSize{std::bit_ceil(RequiredExtent)};
-        const float Texel{1.0f / static_cast<float>(AtlasSize)};
+        // 일반 타일이 있는 뷰에서만 아틀라스를 확보하며, 기존 타일 캐시를 위해 할당 크기는 유지.
+        const Uint32 AtlasSize{RequiredExtent != 0 ? std::max(std::bit_ceil(RequiredExtent), mAtlas != nullptr ? mAtlas->GetSizeX() : 0u) : 0u};
+        const bool CombinedPreview{mUsesLargeSpot && AtlasSize != 0};
         for (Index_t Index{}; Index < mTiles.size(); ++Index) {
             const auto& Block{mTileDepths[Index].mBlock};
             auto& Tile{mTiles[Index]};
-            Tile.mRectangle = {Block.mX * Texel, Block.mY * Texel, Block.mSize * Texel, Block.mSize * Texel};
-            mMaps[Index].mInverseAtlasSize = Texel;
-            mMaps[Index].mAtlasRectangle = {(Block.mX + Guard) * Texel, (Block.mY + Guard) * Texel, Tile.mResolution * Texel, Tile.mResolution * Texel};
+            auto& Map{mMaps[Index]};
+            const bool LargeSpot{Map.mLargeSpot != 0};
+            const float Texel{1.0f / static_cast<float>(LargeSpot ? LargeSpotSize : AtlasSize)};
+            Map.mInverseAtlasSize = Texel;
+            Map.mAtlasRectangle = {(Block.mX + Guard) * Texel, (Block.mY + Guard) * Texel, Tile.mResolution * Texel, Tile.mResolution * Texel};
+            // 미리보기만 좌우에 합성. 실제 깊이 샘플링은 각 원본 텍스처의 좌표 유지.
+            const float PreviewTexel{CombinedPreview ? Texel * 0.5f : Texel};
+            const float PreviewOffset{CombinedPreview && !LargeSpot ? 0.5f : 0.0f};
+            Tile.mRectangle = {PreviewOffset + Block.mX * PreviewTexel, Block.mY * PreviewTexel, Block.mSize * PreviewTexel, Block.mSize * PreviewTexel};
         }
         Stats.mShadowMaps = static_cast<Uint32>(mMaps.size());
         return AtlasSize;
@@ -582,8 +613,11 @@ namespace Renderer {
     bool Renderer::FShadowResources::Prepare(ID3D11Device* Device, ID3D11DeviceContext* Context, const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const RenderCore::FShadowSettings& Settings, RenderCore::FRenderStats& Stats) {
         Unbind(Context);
 
+        const bool UsedLargeSpot{mUsesLargeSpot};
+        const bool UsedRegularAtlas{HasRegularAtlas()};
         mSettings = Settings;
         mEnabled = false;
+        mUsesLargeSpot = false;
         mMaps.clear();
         mTileDepths.clear();
         mTiles.clear();
@@ -630,24 +664,21 @@ namespace Renderer {
         const bool SupportsShadows{Family.mViewMode == Engine::EViewMode::Lit_Lambert || Family.mViewMode == Engine::EViewMode::Lit_Phong};
 
         const Uint32 AtlasSize{SupportsShadows && Family.mShowFlags.mShadows && Family.mShowFlags.mPrimitives ? Build(Scene, Family, Stats) : 0u};
-        const std::size_t PreviewBytes{mPreview != nullptr ? mPreview->GetResourceBytes() : 0u};
-
-        if (mMaps.empty()) {
-            Stats.mShadowAtlasBytes = (mAtlas != nullptr ? mAtlas->GetResourceBytes() : 0u) + PreviewBytes;
-
-            return true;
-        }
-
-        if (!CreateResources(Device, AtlasSize) || !Upload(Device, Context)) {
+        if (!mMaps.empty() && (!CreateResources(Device, AtlasSize) || !Upload(Device, Context))) {
             mMaps.clear();
             mTileDepths.clear();
             mTiles.clear();
             mLightRanges.assign(Scene.GetLights().size(), {});
+            mUsesLargeSpot = false;
 
             return false;
         }
 
-        Stats.mShadowAtlasBytes = mAtlas->GetResourceBytes() + PreviewBytes;
+        Stats.mShadowAtlasBytes = (mAtlas != nullptr ? mAtlas->GetResourceBytes() : 0u) +
+            (mLargeSpotDepth != nullptr ? mLargeSpotDepth->GetResourceBytes() : 0u) +
+            (mPreview != nullptr ? mPreview->GetResourceBytes() : 0u);
+        // 타일이 모두 캐시 적중이어도 현재 뷰나 표시 배치가 바뀌면 미리보기 합성 갱신.
+        mPreviewDirty |= UsedLargeSpot != mUsesLargeSpot || UsedRegularAtlas != HasRegularAtlas() || mSceneIdentity != Scene.GetIdentity();
         mSceneIdentity = Scene.GetIdentity();
 
         return true;
@@ -703,6 +734,7 @@ namespace Renderer {
         }
 
         Renderer::FShadowTileStamp Stamp{Tile.mBlock, mMaps[Index].mViewProjection, {}, DepthShaderRevision, Tile.mBiasPreset, Tile.mSlopeBiasPreset, LandscapeLodRevision};
+        Stamp.mLargeSpot = mMaps[Index].mLargeSpot != 0;
         // 부분적으로 채워진 방향광 캐스케이드는 매 프레임 렌더링. 지역광 캐시만 개별 캐스터 변경 번호 수집
         if (mSettings.mCacheWholeSceneShadows && !Tile.mDirectionalCull.has_value()) {
             Stamp.mMaterialRevision = Scene.GetShadowCasterRevisions(Stamp.mViewProjection, Stamp.mCasterRevisions);
@@ -721,9 +753,8 @@ namespace Renderer {
      * @brief 타일을 다시 그리는 데 성공했음을 기록하고, 같은 아틀라스 영역을 덮어쓰인 다른 항목을 무효화합니다.
      */
     void Renderer::FShadowResources::CommitTile(Index_t Index, const Renderer::FShadowTileStamp& Stamp) {
-        const Renderer::FShadowAtlasBlock& Block{Stamp.mBlock};
-        mTileCache.InvalidateIf([&Block](const Renderer::FShadowTileKey&, const Renderer::FShadowTileStamp& Cached) {
-            return Cached.mBlock.Overlaps(Block);
+        mTileCache.InvalidateIf([&Stamp](const Renderer::FShadowTileKey&, const Renderer::FShadowTileStamp& Cached) {
+            return Cached.mLargeSpot == Stamp.mLargeSpot && Cached.mBlock.Overlaps(Stamp.mBlock);
         });
         if (mSettings.mCacheWholeSceneShadows && (Stamp.mEmptyDirectional || !mTileDepths[Index].mDirectionalCull.has_value())) {
             mTileCache.Commit(MakeTileKey(Index), Stamp, {});
@@ -738,6 +769,11 @@ namespace Renderer {
     Renderer::FPassTarget Renderer::FShadowResources::GetClearTarget(Index_t Index) const {
         const Renderer::FShadowAtlasBlock& Block{mTileDepths[Index].mBlock};
         Renderer::FPassTarget Target{};
+        if (mMaps[Index].mLargeSpot != 0) {
+            // 이 깊이 뷰에는 스폿 한 면만 존재. 사각 영역 드로 대신 하드웨어 전체 초기화 사용.
+            Target.mDepth = mLargeSpotDepth->GetDepthStencilView();
+            return Target;
+        }
         Target.mDepth = mAtlas->GetDepthStencilView();
         Target.mViewport = {static_cast<float>(Block.mX), static_cast<float>(Block.mY), static_cast<float>(Block.mSize), static_cast<float>(Block.mSize), 0.0f, 1.0f};
         Target.mScissor = D3D11_RECT{static_cast<LONG>(Block.mX), static_cast<LONG>(Block.mY), static_cast<LONG>(Block.mX + Block.mSize), static_cast<LONG>(Block.mY + Block.mSize)};
@@ -782,7 +818,7 @@ namespace Renderer {
         const auto& Block{mTileDepths[Index].mBlock};
         const float Resolution{static_cast<float>(mTiles[Index].mResolution)};
         Renderer::FPassTarget Target{};
-        Target.mDepth = mAtlas->GetDepthStencilView();
+        Target.mDepth = (mMaps[Index].mLargeSpot != 0 ? mLargeSpotDepth : mAtlas)->GetDepthStencilView();
         Target.mViewport = {static_cast<float>(Block.mX + Guard), static_cast<float>(Block.mY + Guard), Resolution, Resolution, 0.0f, 1.0f};
         Target.mScissor = D3D11_RECT{static_cast<LONG>(Target.mViewport.TopLeftX), static_cast<LONG>(Target.mViewport.TopLeftY), static_cast<LONG>(Target.mViewport.TopLeftX + Target.mViewport.Width), static_cast<LONG>(Target.mViewport.TopLeftY + Target.mViewport.Height)};
 
@@ -794,24 +830,34 @@ namespace Renderer {
      */
     void Renderer::FShadowResources::RenderPreview(ID3D11DeviceContext* Context) {
         ID3D11RenderTargetView* Target{mPreview->GetRenderTargetView()};
+        const bool Combined{mUsesLargeSpot && HasRegularAtlas()};
+        if (Combined) {
+            constexpr float Background[4]{0.0f, 0.0f, 0.0f, 1.0f};
+            Context->ClearRenderTargetView(Target, Background);
+        }
 
         Context->OMSetRenderTargets(1, &Target, nullptr);
         Context->OMSetDepthStencilState(mPreviewDepthState.Get(), 0);
 
-        const D3D11_VIEWPORT Viewport{0.0f, 0.0f, 2048.0f, 2048.0f, 0.0f, 1.0f};
-        const D3D11_RECT Scissor{0, 0, 2048, 2048};
-
-        Context->RSSetViewports(1, &Viewport);
-        Context->RSSetScissorRects(1, &Scissor);
         Context->RSSetState(nullptr);
         Context->IASetInputLayout(nullptr);
         Context->VSSetShader(mPreviewVertexShader.Get(), nullptr, 0);
         Context->PSSetShader(mPreviewPixelShader.Get(), nullptr, 0);
 
-        ID3D11ShaderResourceView* Atlas{mAtlas->GetShaderResourceView()};
-
-        Context->PSSetShaderResources(5, 1, &Atlas);
-        Context->Draw(3, 0);
+        const float Size{Combined ? 1024.0f : 2048.0f};
+        const auto DrawDepth{[Context, Size](const Asset::UTexture2D& Depth, float X) {
+            const D3D11_VIEWPORT Viewport{X, 0.0f, Size, Size, 0.0f, 1.0f};
+            Context->RSSetViewports(1, &Viewport);
+            ID3D11ShaderResourceView* Resource{Depth.GetShaderResourceView()};
+            Context->PSSetShaderResources(5, 1, &Resource);
+            Context->Draw(3, 0);
+        }};
+        if (mUsesLargeSpot) {
+            DrawDepth(*mLargeSpotDepth, 0.0f);
+        }
+        if (HasRegularAtlas()) {
+            DrawDepth(*mAtlas, Combined ? Size : 0.0f);
+        }
 
         ID3D11ShaderResourceView* Empty{};
 
@@ -823,9 +869,11 @@ namespace Renderer {
      * @brief 그림자 아틀라스와 샘플링 정보의 셰이더 바인딩을 설정합니다.
      */
     void Renderer::FShadowResources::Bind(ID3D11DeviceContext* Context) const {
-        ID3D11ShaderResourceView* Atlas{mEnabled ? mAtlas->GetShaderResourceView() : nullptr};
+        ID3D11ShaderResourceView* Atlas{mEnabled && HasRegularAtlas() ? mAtlas->GetShaderResourceView() : nullptr};
+        ID3D11ShaderResourceView* LargeSpot{mEnabled && mUsesLargeSpot ? mLargeSpotDepth->GetShaderResourceView() : nullptr};
 
         Context->PSSetShaderResources(5, 1, &Atlas);
+        Context->PSSetShaderResources(LargeSpotTextureSlot, 1, &LargeSpot);
 
         if (mEnabled) {
             mShadowBuffer.Bind(Context, RenderCore::EShaderStage::Pixel, 6);
@@ -846,6 +894,7 @@ namespace Renderer {
         ID3D11ShaderResourceView* Empty{};
 
         Context->PSSetShaderResources(5, 1, &Empty);
+        Context->PSSetShaderResources(LargeSpotTextureSlot, 1, &Empty);
         mShadowBuffer.Unbind(Context, RenderCore::EShaderStage::Pixel, 6);
     }
 
@@ -864,14 +913,20 @@ namespace Renderer {
         const bool HasPreview{mEnabled && (mPreview != nullptr || CreatePreviewResources(Device))};
         mPreviewRequested = mPreviewRequested || HasPreview;
 
-        return {HasPreview ? mPreview->GetShaderResourceView() : nullptr, mAtlas != nullptr ? mAtlas->GetSizeX() : 0u, mTiles, mEnabled ? mAtlas->GetShaderResourceView() : nullptr};
+        const bool Regular{mEnabled && HasRegularAtlas()};
+        const bool LargeSpot{mEnabled && mUsesLargeSpot};
+        const Uint32 Size{Regular ? mAtlas->GetSizeX() : 0u};
+        // 합성 미리보기의 논리 크기이며, 두 실제 깊이 텍스처의 메모리는 렌더 통계에서 별도 집계.
+        const Uint32 PreviewSize{LargeSpot ? (Regular ? std::max(Size, LargeSpotSize) * 2u : LargeSpotSize) : Size};
+        ID3D11ShaderResourceView* Depth{Regular ? mAtlas->GetShaderResourceView() : LargeSpot ? mLargeSpotDepth->GetShaderResourceView() : nullptr};
+        return {HasPreview ? mPreview->GetShaderResourceView() : nullptr, PreviewSize, mTiles, Depth};
     }
 
     /**
      * @brief 요청된 그림자 아틀라스 미리보기를 현재 깊이 자원에서 갱신합니다.
      */
     void Renderer::FShadowResources::UpdatePreview(ID3D11DeviceContext* Context) {
-        if (mPreviewRequested && mPreviewDirty && mPreview != nullptr) {
+        if (mPreviewRequested && mPreviewDirty && mEnabled && mPreview != nullptr) {
             RenderPreview(Context);
 
             mPreviewDirty = false;
