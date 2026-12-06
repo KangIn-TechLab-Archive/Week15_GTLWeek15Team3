@@ -525,21 +525,12 @@ void GC_HunterContact::OnBurst(AActor& Target,const FGameplayCueParameters& Para
         const auto C=Stance->CueSnapshot();
         if (C.Motion==155 && !C.Echo) {
             Blade.SoundPath.clear(); // failed Iai: preserve contact VFX only
-        } else if (C.Echo && C.Motion!=138) {
-            Blade.Volume=0.45f; // Iai multi-hit layer only
-        } else if (C.Motion==104) {
-            Blade.SoundPath=FHunterPose::AssetFolder()+"YadoThrust40.masset";
         } else {
-            const bool Heavy=C.Motion==106 || C.Motion==107 || C.Motion==109 ||
-                C.Motion==138 || C.Motion==147 || (C.Motion==108 && C.Window>=3);
-            Blade.SoundPath=FHunterPose::AssetFolder()+(Heavy?"77872984.masset":"12607224.masset");
+            // Every blade hit shares the heavy hit sound; the light one was buried under the swing.
+            Blade.SoundPath=FHunterPose::AssetFolder()+"77872984.masset";
+            if (C.Echo && C.Motion!=138) Blade.Volume=0.45f; // Iai multi-hit layer only
         }
-        auto* TmpAudio=Target.GetWorld()?Target.GetWorld()->GetSubsystem<UAudioSubsystem>():nullptr;
-        const int TmpBefore=TmpAudio?TmpAudio->GetActiveSoundCount():-1;
         PlayerBurst(0,Target,Params,Blade);
-        std::printf("[TMPCONTACT] t=%.3f motion=%d echo=%d sound=%s vol=%.2f voices=%d->%d\n",
-            Target.GetWorld()?Target.GetWorld()->GetTimeSeconds():0.f,C.Motion,C.Echo,Blade.SoundPath.c_str(),Blade.Volume,
-            TmpBefore,TmpAudio?TmpAudio->GetActiveSoundCount():-1);
         return;
     }
     PlayerBurst(0,Target,Params,BurstEffects);
