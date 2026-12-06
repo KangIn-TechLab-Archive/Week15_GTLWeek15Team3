@@ -248,25 +248,22 @@ local function FindMesh(Name)
     return Character, Character and Character:GetSkeletalMeshComponent()
 end
 
--- 대역 Hunter는 FHunterPose 없이 클립만 샘플링해 태도와 칼집이 없음. 플레이어와 같은 소켓(태도는 왼손, 칼집은 등)에 소품을 매 프레임 배치
+-- 대역 Hunter는 FHunterPose 없이 클립만 샘플링해 무기가 없음. 필드에서는 망치(Ham054)를 플레이어와 같은 왼손 무기 소켓에 매 프레임 배치
+-- 망치 자세에서는 칼집을 숨기므로 칼집은 두지 않음
 local Props = {}
 local function SpawnProps(Actor, Mesh, Name)
     if not Mesh then return end
     -- 첫 포즈 전까지는 대역이 서 있는 무대 밖 위치에 둠
     local Start = Transform.new()
     Start.Location = Actor:GetActorLocation()
-    local Sword = World.SpawnStaticMesh(Name .. "_Sword", "LocalHunter/LS_Swd015.masset", Start, false)
-    local Saya = World.SpawnStaticMesh(Name .. "_Saya", "LocalHunter/LS_Saya015.masset", Start, false)
-    if Sword and Saya then table.insert(Props, { Mesh, Sword, Saya }) end
+    local Hammer = World.SpawnStaticMesh(Name .. "_Hammer", "LocalHunter/Ham054.masset", Start, false)
+    if Hammer then table.insert(Props, { Mesh, Hammer }) end
 end
 
 local function UpdateProps()
     for _, Set in ipairs(Props) do
-        local Sword, Saya = Set[1]:GetHunterStanceProps()
-        if Sword then
-            Set[2]:SetActorTransform(Sword)
-            Set[3]:SetActorTransform(Saya)
-        end
+        local Hand = Set[1]:GetHunterStanceProps()
+        if Hand then Set[2]:SetActorTransform(Hand) end
     end
 end
 
