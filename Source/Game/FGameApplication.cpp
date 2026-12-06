@@ -20,10 +20,9 @@
 #include "Engine/UI/UListBox.h"
 #include "Engine/UI/UWidgetAsset.h"
 #include "Engine/UI/WidgetAssets.h"
+#include "Engine/FSceneLoadJob.h"
 #include "Engine/FWorldContext.h"
-#include "Engine/SceneSerializer.h"
 #include "Engine/UWorld.h"
-#include "Engine/WorldPartition/FCellSerializer.h"
 
 #include <algorithm>
 
@@ -43,6 +42,8 @@ namespace Game {
         constexpr const char* StartupScreenAsset{"UI/TitleMenu.masset"};
         constexpr const char* StartupHiddenNodes[]{"MenuPanel", "MainMenu"};
         constexpr float StartupDesignHeight{900.0f};
+        // 시작 로딩은 움직이는 화면이 없으므로 레벨 전환(8 ms)보다 큰 예산으로 빨리 끝냄
+        constexpr float StartupLoadBudgetMilliseconds{25.0f};
         enum EPauseItem : Int32 { Resume, MainMenu };
 
         Engine::UListBox* FindPauseList(const Engine::UWorld& World) {
@@ -80,6 +81,12 @@ namespace Game {
         MACAW_LOG(LogGame, Log, "Opening game project '{}'.", Core::FilePath::ToGenericUtf8(ProjectFile));
 
         if (!Initialize(ProjectFile, Error)) {
+            if (mQuitDuringStartup) {
+                Shutdown();
+
+                return 0;
+            }
+
             MACAW_LOG(LogGame, Error, "Cannot initialize game project '{}'. {}", Core::FilePath::ToGenericUtf8(ProjectFile), Error);
 
             return ReportFailure(Error);
@@ -418,19 +425,45 @@ namespace Game {
         MACAW_LOG(LogGame, Log, "Loading game startup scene '{}'.", Startup);
 
         const std::filesystem::path ScenePath{mProject.GetAssets()->ResolvePath(Core::FilePath::FromUtf8(Startup), Error)};
-        std::unique_ptr<Engine::FWorldContext> Context{};
 
-		if (!ScenePath.empty()) {
-			bool HandledPartition{};
+        if (ScenePath.empty()) {
+            return false;
+        }
 
-			if (!Engine::FCellSerializer::TryLoadPartitionedScene(ScenePath, mProject.GetAssets(), Engine::EWorldType::Game, false, Context, HandledPartition, Error)) {
-				if (!HandledPartition) {
-					Context = Engine::FSceneSerializer::Load(ScenePath, Error, mProject.GetAssets(), Engine::EWorldType::Game);
-				}
-			}
-		}
+        // 레벨 전환과 같은 점진 로더로 시작 장면을 나눠 불러옴. 파싱은 워커 스레드, 액터 생성·등록은 프레임마다 시간 예산만큼 하고
+        // 그 사이 메시지를 처리하고 타이틀 화면을 다시 그려 창이 멈추거나 "응답 없음"이 되지 않게 함
+        Engine::FSceneLoadJob Job{};
 
-        if (Context == nullptr) {
+        if (!Job.Start(ScenePath, &mProject, mProject.GetAssets(), &mEngine.GetPhysicsRuntime(), &mEngine.GetClothingSystem(), Engine::EWorldType::Game)) {
+            Error = Job.GetError();
+
+            return false;
+        }
+
+        while (Job.IsActive()) {
+            if (!mPlatform.PumpMessages()) {
+                // 로딩 중 창을 닫으면 오류 없이 종료
+                Job.Cancel();
+                mQuitDuringStartup = true;
+
+                return false;
+            }
+
+            Job.Step(StartupLoadBudgetMilliseconds);
+            DrawStartupScreen();
+        }
+
+        if (!Job.IsReady()) {
+            Error = Job.GetError().empty() ? "Cannot load the startup scene" : Job.GetError();
+
+            return false;
+        }
+
+        std::unique_ptr<Engine::FWorldContext> Context{Job.TakeContext()};
+
+        if (Context == nullptr || Context->GetWorld() == nullptr) {
+            Error = "Cannot load the startup scene";
+
             return false;
         }
 

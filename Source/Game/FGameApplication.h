@@ -105,6 +105,11 @@ namespace Game {
         std::unique_ptr<Engine::UUserWidget> mStartupScreen{};
 
         /**
+         * @brief 시작 장면을 불러오는 동안 창이 닫혀 Initialize가 멈췄는지 나타냅니다. 이 경우 오류 없이 종료합니다.
+         */
+        bool mQuitDuringStartup{};
+
+        /**
          * @brief SetCursorHidden이 Windows 커서 표시 카운터를 내렸는지 나타냅니다.
          */
         bool mCursorHidden{};
