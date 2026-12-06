@@ -5,6 +5,7 @@
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
 #include "Engine/Audio/UAudioSubsystem.h"
+#include "Engine/Component/UOssuaryWraithBrainComponent.h"
 #include "Engine/HunterPose.h"
 #include "Engine/HunterVfx.h"
 #include "Engine/ATestCharacter.h"
@@ -31,6 +32,7 @@ namespace Engine {
         DEFINE_GAMEPLAY_TAG(IaiConfirmTag, "GameplayCue.Hunter.IaiConfirm");
         DEFINE_GAMEPLAY_TAG(SheatheTag, "GameplayCue.Hunter.Sheathe");
         DEFINE_GAMEPLAY_TAG(ContactTag, "GameplayCue.Hunter.Contact");
+        DEFINE_GAMEPLAY_TAG(KindredImpactCue, "GameplayCue.Kindred.Impact");
         DEFINE_GAMEPLAY_TAG(ForesightCue, "GameplayCue.Hunter.ForesightSuccess");
         DEFINE_GAMEPLAY_TAG(CounterTag, "GameplayCue.Hunter.Counter");
         DEFINE_GAMEPLAY_TAG(GlintTag, "GameplayCue.Hunter.Glint");
@@ -89,6 +91,18 @@ namespace Engine {
         InitDamage(Incoming);
         const float Before = GetHealth();
         UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
+        // 방어 판정을 통과해 실제로 잃은 체력만 사용. 치명타도 생존자용 피격 무적·경직과 별개로 명중음 실행
+        const float AppliedDamage = Before - GetHealth();
+        const auto* Instigator = Data.EffectSpec.Instigator.Get();
+        if (Data.Target.IsPlaying() && AppliedDamage > 0.f &&
+            Data.EffectSpec.Def->GetClass() == GE_CharacterBase_DecreaseHealth::StaticClass() &&
+            Instigator && Instigator->GetComponentByClass<UOssuaryWraithBrainComponent>()) {
+            FGameplayCueParameters Parameters{};
+            Parameters.RawMagnitude = AppliedDamage;
+            Parameters.Instigator = Data.EffectSpec.Instigator;
+            Parameters.EffectCauser = Data.EffectSpec.EffectCauser;
+            Data.Target.ExecuteGameplayCue(KindredImpactCue, Parameters);
+        }
         if (Data.Target.IsPlaying() && GetHealth() < Before && GetHealth() > 0.f &&
             !Data.Target.HasMatchingGameplayTag(TAG_State_Dead)) {
             Data.Target.ApplyGameplayEffectSpecToSelf(
@@ -229,11 +243,17 @@ namespace Engine {
     }
 
     constexpr char HunterContactSoundFile[] = "121212951.wav";
+    constexpr char KindredImpactSoundFile[] = "Temple/Audio/KindredImpact.wav";
 
     GC_HunterContact::GC_HunterContact() {
         GameplayCueTag = ContactTag;
         BurstEffects.SoundPath = FHunterPose::AssetFolder() + HunterContactSoundFile;
         BurstEffects.ParticleTemplatePath = FHunterPose::AssetFolder() + "P_Contact.masset";
+    }
+
+    GC_KindredImpact::GC_KindredImpact() {
+        GameplayCueTag = KindredImpactCue;
+        BurstEffects.SoundPath = KindredImpactSoundFile;
     }
 
     GC_HunterCounter::GC_HunterCounter() {
@@ -287,11 +307,13 @@ namespace Engine {
             Manager->RegisterBurst(GC_YadoIaiConfirm::StaticClass());
             Manager->RegisterBurst(GC_HunterSheathe::StaticClass());
             Manager->RegisterBurst(GC_HunterContact::StaticClass());
+            Manager->RegisterBurst(GC_KindredImpact::StaticClass());
             Manager->RegisterBurst(GC_YadoForesightSuccess::StaticClass());
-            // 첫 명중 프레임의 파일 열기를 피하도록 현재 헌터 에셋 폴더의 명중음만 월드 캐시에 준비
-            // 같은 월드에서 재빙의하면 캐시 재사용. 오디오 준비 실패와 무관하게 전투 초기화 계속 진행
+            // 해머와 권속의 명중음을 월드 캐시에 준비해 첫 명중 프레임의 파일 열기 방지
+            // 재빙의 시 캐시 재사용. 오디오 준비 실패와 무관한 전투 초기화
             if (auto* Audio = World->GetSubsystem<UAudioSubsystem>()) {
                 Audio->PreloadSound(FHunterPose::AssetFolder() + HunterContactSoundFile);
+                Audio->PreloadSound(KindredImpactSoundFile);
             }
             Manager->RegisterBurst(GC_HunterCounter::StaticClass());
             Manager->RegisterBurst(GC_HunterGlint::StaticClass());
