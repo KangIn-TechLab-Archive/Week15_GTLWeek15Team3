@@ -156,12 +156,12 @@ namespace Renderer {
         Core::FRevision GetIdentity() const;
 
         /**
-         * @brief 그림자 깊이 결과에 영향을 주는 캐스터 상태의 리비전을 반환합니다.
-         * @details 그림자를 드리우는 메시 프리미티브의 추가·제거·변환·프록시 교체를 반영합니다.
-         * 캐시에 올라간 메시 에셋은 내용이 바뀌지 않으므로, 메시가 바뀌는 경우는 프록시 교체뿐입니다.
-         * @return 캐스터 상태가 바뀔 때마다 커지는 리비전입니다.
+         * @brief 로컬 광원의 깊이 패스와 같은 경계 판정으로 한 면에 기여할 수 있는 캐스터 수집
+         * @param[in] ViewProjection 점광원 한 면 또는 스포트라이트의 뷰 투영 행렬
+         * @param[out] Casters 프록시 교체·이동마다 새로 발급되는 캐스터별 깊이 변경 번호
+         * @return 해당 면의 불투명 섹션 구성을 바꿀 수 있는 재질 중 가장 최근의 블렌드 모드 변경 번호
          */
-        Core::FRevision GetCasterRevision() const;
+        Core::FRevision GetShadowCasterRevisions(const FMatrix& ViewProjection, Core::TArray<Core::FRevision>& Casters) const;
 
     private:
 
@@ -246,11 +246,6 @@ namespace Renderer {
          * @brief 장면 생성 시 발급한 고유 번호입니다.
          */
         Core::FRevision mIdentity{Core::FRevision::Next()};
-
-        /**
-         * @brief 그림자 캐스터 프리미티브가 추가·제거·변경될 때 새로 받는 리비전입니다.
-         */
-        Core::FRevision mCasterRevision{Core::FRevision::Next()};
     };
 
 }

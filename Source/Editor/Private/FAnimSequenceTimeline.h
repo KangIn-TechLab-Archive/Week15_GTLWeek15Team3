@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Core/Types.h"
+#include <functional>
 
 namespace Asset {
     struct FAnimNotifyEvent;
@@ -18,6 +19,7 @@ namespace Viewer {
 }
 
 namespace Editor {
+    class FEditorAssetCatalog;
 
     /**
      * @brief 시퀀스의 프레임 눈금, 탐색 구간과 재생 조작 UI를 관리합니다.
@@ -50,7 +52,7 @@ namespace Editor {
          * @param Sequence 시간 범위와 프레임률을 제공하는 시퀀스입니다.
          * @param Height 출력 또는 UI 영역의 높이(픽셀)입니다.
          */
-        bool Draw(Viewer::FAnimationViewerContent& Preview, Asset::UAnimSequence& Sequence, float Height, bool CanEdit, Core::FString& Error);
+        bool Draw(Viewer::FAnimationViewerContent& Preview, Asset::UAnimSequence& Sequence, const FEditorAssetCatalog* Catalog, const std::function<void(const Core::FString&)>& OpenSound, float Height, bool CanEdit, Core::FString& Error);
 
         /**
          * @brief 재생을 정지하고 지정 방향으로 시퀀스 한 프레임을 이동합니다.
@@ -71,7 +73,7 @@ namespace Editor {
         bool DrawTimeArea(Viewer::FAnimationViewerContent& Preview, Asset::UAnimSequence& Sequence, float Height, bool CanEdit, Core::FString& Error);
 
         bool DrawNotifyTrack(Asset::UAnimSequence& Sequence, bool CanEdit, Core::FString& Error);
-        bool DrawNotifyControls(Asset::UAnimSequence& Sequence, double Position, bool CanEdit, Core::FString& Error);
+        bool DrawNotifyControls(const FEditorAssetCatalog* Catalog, const std::function<void(const Core::FString&)>& OpenSound, Asset::UAnimSequence& Sequence, double Position, bool CanEdit, Core::FString& Error);
         void SelectNotify(const Asset::UAnimSequence& Sequence, Int32 Index);
         bool CommitNotify(Asset::UAnimSequence& Sequence, Asset::FAnimNotifyEvent Notify, bool Replace, Core::FString& Error);
 

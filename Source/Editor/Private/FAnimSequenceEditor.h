@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace Asset {
     class FAssetManager;
@@ -117,6 +118,8 @@ namespace Editor {
          */
         bool IsFocused() const;
 
+        void SetOpenSoundHandler(std::function<void(const Core::FString&)> Handler) { mOpenSound = std::move(Handler); }
+
         /**
          * @brief 이 에디터 창의 ImGui 식별자를 지정하여 같은 종류의 에디터를 여러 탭으로 열 수 있게 합니다.
          * @param[in] Id 세 개의 해시 기호로 시작하는 ImGui 창 식별자입니다.
@@ -199,6 +202,7 @@ namespace Editor {
          * @brief 외부에서 소유하는 프로젝트 에셋 목록입니다.
          */
         Editor::FEditorAssetCatalog* mCatalog{};
+        std::function<void(const Core::FString&)> mOpenSound;
 
         /**
          * @brief 외부에서 소유하는 썸네일 캐시입니다.

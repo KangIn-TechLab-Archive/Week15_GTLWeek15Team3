@@ -118,7 +118,7 @@ namespace {
     }
 
     bool AssetHasReferenceFields(Asset::EAssetType Type) {
-        return Type != Asset::EAssetType::Texture && Type != Asset::EAssetType::Skeleton && Type != Asset::EAssetType::AnimSequence && Type != Asset::EAssetType::PhysicsAsset;
+        return Type != Asset::EAssetType::Texture && Type != Asset::EAssetType::Skeleton && Type != Asset::EAssetType::Sound && Type != Asset::EAssetType::PhysicsAsset;
     }
 
     bool RewriteJsonReferenceValues(rapidjson::Value& Value, std::string_view Field, bool Graph, rapidjson::Document::AllocatorType& Allocator, const std::function<Core::FString(const Core::FString&, bool)>& Remap, bool& Changed, std::size_t Depth) {
@@ -309,15 +309,15 @@ void FContentBrowserWidget::DrawContent() {
     DrawContentBreadcrumbs();
     ImGui::SetNextItemWidth(120.0f);
 
-    const char* FilterName{!mContentFilter.has_value() ? "All Assets" : *mContentFilter == Asset::EAssetType::Mesh         ? "Meshes" : *mContentFilter == Asset::EAssetType::SkeletalMesh ? "Skeletal Meshes" : *mContentFilter == Asset::EAssetType::Skeleton ? "Skeletons" : *mContentFilter == Asset::EAssetType::PhysicsAsset ? "Physics Assets" :*mContentFilter == Asset::EAssetType::Shader ? "Shaders" : *mContentFilter == Asset::EAssetType::Material ? "Materials" : *mContentFilter == Asset::EAssetType::Texture ? "Textures" : *mContentFilter == Asset::EAssetType::Sequence ? "Sequences" : *mContentFilter == Asset::EAssetType::AnimSequence ? "Animation Sequences" : *mContentFilter == Asset::EAssetType::BlendSpace ? "Blend Spaces" : *mContentFilter == Asset::EAssetType::AnimGraph ? "Anim Graphs" : *mContentFilter == Asset::EAssetType::ParticleSystem ? "Particle Systems" : *mContentFilter == Asset::EAssetType::Widget ? "Widgets" : "Scenes"};
+    const char* FilterName{!mContentFilter.has_value() ? "All Assets" : *mContentFilter == Asset::EAssetType::Mesh         ? "Meshes" : *mContentFilter == Asset::EAssetType::SkeletalMesh ? "Skeletal Meshes" : *mContentFilter == Asset::EAssetType::Skeleton ? "Skeletons" : *mContentFilter == Asset::EAssetType::PhysicsAsset ? "Physics Assets" :*mContentFilter == Asset::EAssetType::Shader ? "Shaders" : *mContentFilter == Asset::EAssetType::Material ? "Materials" : *mContentFilter == Asset::EAssetType::Texture ? "Textures" : *mContentFilter == Asset::EAssetType::Sequence ? "Sequences" : *mContentFilter == Asset::EAssetType::AnimSequence ? "Animation Sequences" : *mContentFilter == Asset::EAssetType::BlendSpace ? "Blend Spaces" : *mContentFilter == Asset::EAssetType::AnimGraph ? "Anim Graphs" : *mContentFilter == Asset::EAssetType::ParticleSystem ? "Particle Systems" : *mContentFilter == Asset::EAssetType::Widget ? "Widgets" : *mContentFilter == Asset::EAssetType::Sound ? "Sounds" : "Scenes"};
 
     if (ImGui::BeginCombo("##AssetType", FilterName)) {
         if (ImGui::Selectable("All Assets", !mContentFilter.has_value())) {
             mContentFilter.reset();
         }
 
-        for (Asset::EAssetType Type : {Asset::EAssetType::Mesh, Asset::EAssetType::SkeletalMesh, Asset::EAssetType::Skeleton, Asset::EAssetType::PhysicsAsset, Asset::EAssetType::Material, Asset::EAssetType::Shader, Asset::EAssetType::Texture, Asset::EAssetType::Scene, Asset::EAssetType::Sequence, Asset::EAssetType::AnimSequence, Asset::EAssetType::BlendSpace, Asset::EAssetType::AnimGraph, Asset::EAssetType::ParticleSystem, Asset::EAssetType::Widget}) {
-            const char* Name{Type == Asset::EAssetType::Mesh ? "Meshes" : Type == Asset::EAssetType::SkeletalMesh ? "Skeletal Meshes" : Type == Asset::EAssetType::Skeleton ? "Skeletons" : Type == Asset::EAssetType::PhysicsAsset ? "Physics Assets" : Type == Asset::EAssetType::Shader ? "Shaders" : Type == Asset::EAssetType::Material ? "Materials" : Type == Asset::EAssetType::Texture ? "Textures" : Type == Asset::EAssetType::Sequence ? "Sequences" : Type == Asset::EAssetType::AnimSequence ? "Animation Sequences" : Type == Asset::EAssetType::BlendSpace ? "Blend Spaces" : Type == Asset::EAssetType::AnimGraph ? "Anim Graphs" : Type == Asset::EAssetType::ParticleSystem ? "Particle Systems" : Type == Asset::EAssetType::Widget ? "Widgets" : "Scenes"};
+        for (Asset::EAssetType Type : {Asset::EAssetType::Mesh, Asset::EAssetType::SkeletalMesh, Asset::EAssetType::Skeleton, Asset::EAssetType::PhysicsAsset, Asset::EAssetType::Material, Asset::EAssetType::Shader, Asset::EAssetType::Texture, Asset::EAssetType::Scene, Asset::EAssetType::Sequence, Asset::EAssetType::AnimSequence, Asset::EAssetType::BlendSpace, Asset::EAssetType::AnimGraph, Asset::EAssetType::ParticleSystem, Asset::EAssetType::Widget, Asset::EAssetType::Sound}) {
+            const char* Name{Type == Asset::EAssetType::Mesh ? "Meshes" : Type == Asset::EAssetType::SkeletalMesh ? "Skeletal Meshes" : Type == Asset::EAssetType::Skeleton ? "Skeletons" : Type == Asset::EAssetType::PhysicsAsset ? "Physics Assets" : Type == Asset::EAssetType::Shader ? "Shaders" : Type == Asset::EAssetType::Material ? "Materials" : Type == Asset::EAssetType::Texture ? "Textures" : Type == Asset::EAssetType::Sequence ? "Sequences" : Type == Asset::EAssetType::AnimSequence ? "Animation Sequences" : Type == Asset::EAssetType::BlendSpace ? "Blend Spaces" : Type == Asset::EAssetType::AnimGraph ? "Anim Graphs" : Type == Asset::EAssetType::ParticleSystem ? "Particle Systems" : Type == Asset::EAssetType::Widget ? "Widgets" : Type == Asset::EAssetType::Sound ? "Sounds" : "Scenes"};
 
             if (ImGui::Selectable(Name, mContentFilter == Type)) {
                 mContentFilter = Type;
@@ -1632,11 +1632,14 @@ void FContentBrowserWidget::RefreshContent() {
     }
 
     for (const auto& Entry : mAssetCatalog->GetEntries()) {
-        if (mAssetCatalog->IsImportedTextureSource(Entry.GetPath())) {
+        const std::filesystem::path& Path = Entry.GetPath();
+        const bool NativeAsset = Entry.GetType().has_value() && Core::FilePath::ToLowerExtension(Path) == L".masset";
+        const FAssetTileWidget::EContentKind Kind = GetContentKind(Path, false);
+        if (!NativeAsset && Kind != FAssetTileWidget::EContentKind::LuaScript && Kind != FAssetTileWidget::EContentKind::ShaderSource) {
             continue;
         }
 
-        mAssetPaths.push_back(Entry.GetPath());
+        mAssetPaths.push_back(Path);
 
         if (Entry.GetType().has_value()) {
             mAssetTypes.emplace(Entry.GetPath(), *Entry.GetType());

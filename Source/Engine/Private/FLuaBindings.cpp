@@ -20,6 +20,7 @@
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/ATestCharacter.h"
 #include "Engine/AbilitySystem/GA_HunterStance.h"
+#include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UI/UButton.h"
 #include "Engine/UI/UImage.h"
@@ -791,7 +792,10 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         "HasSpiritSlashResource", &Engine::FHunterView::HasSpiritSlashResource,
         "CanChainMovingAttack", &Engine::FHunterView::CanChainMovingAttack,
         "CanChainSlam", &Engine::FHunterView::CanChainSlam,
-        "HasEvadeStamina", &Engine::FHunterView::HasEvadeStamina);
+        "HasEvadeStamina", &Engine::FHunterView::HasEvadeStamina,
+        "ColorSeconds", &Engine::FHunterView::ColorSeconds,
+        "ColorDuration", &Engine::FHunterView::ColorDuration,
+        "CanWire", &Engine::FHunterView::CanWire);
     Actor["GetHunterHUDState"] = [](const FActorRef& Ref) -> sol::optional<Engine::FHunterView> {
         const auto* Player{CoreUObject::Cast<Engine::ATestCharacter>(&Ref.Resolve())};
         const auto* Stance{Player != nullptr ? Player->Stance() : nullptr};
@@ -1027,6 +1031,17 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		return Core::FString{Mode->GetPhaseName()};
 	};
 
+    World["SkipBossIntro"] = [this]() {
+        if (!mFrameInput.WasPressed(Core::EKey::Enter, Core::EInputRoute::Application)) {
+            return false;
+        }
+        Engine::ALevelSequenceActor* Sequence = CoreUObject::Cast<Engine::ALevelSequenceActor>(mWorld.FindActor("BossIntro"));
+        if (Sequence == nullptr || Sequence->GetPlayer().GetState() != Engine::ESequencePlayState::Playing) {
+            return false;
+        }
+        Sequence->GetPlayer().Stop();
+        return true;
+    };
     World["GetSequencePlaybackTime"] = [this](const Core::FString& ActorName) -> sol::optional<double> {
         auto* Sequence = CoreUObject::Cast<Engine::ALevelSequenceActor>(mWorld.FindActor(ActorName));
         if (Sequence == nullptr || Sequence->GetPlayer().GetState() != Engine::ESequencePlayState::Playing) {
@@ -1345,7 +1360,18 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 		auto* Session = mWorld.GetGameInstance();
 		auto* Controller = mWorld.GetFirstPlayerController();
 		auto* State = Controller ? Controller->GetPlayerState() : nullptr;
-		return Session && State && Session->RestorePlayerState(*State);
+		if (!Session || !State || !Session->RestorePlayerState(*State)) {
+			return false;
+		}
+		// 보스방 인계 성공 후 장착과 저장값을 야도로 맞춤. 실패로 재생성된 필드는 출발 당시 장비 복원
+		if (CoreUObject::Cast<ABossArenaGameMode>(mWorld.GetAuthGameMode())) {
+			if (auto* Player = CoreUObject::Cast<ATestCharacter>(Controller->GetPawn())) {
+				if (auto* Stance = Player->Stance()) {
+					Stance->SetHammerEquipped(false);
+				}
+			}
+		}
+		return true;
 	};
 	World["DiscardPlayerTravelState"] = [this]() {
 		if (auto* Session = mWorld.GetGameInstance()) Session->DiscardPlayerState();
@@ -1356,8 +1382,18 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         {"GamepadUp", Core::EKey::GamepadUp}, {"GamepadDown", Core::EKey::GamepadDown},
         {"GamepadA", Core::EKey::GamepadA}, {"GamepadB", Core::EKey::GamepadB}});
 
-    // 배경 음악 하나를 틀고 끕니다. 경로는 스크립트처럼 Content 기준입니다. 예: Audio.PlayMusic("Audio/BGM.mp3", 0.8, true, 5) — 5초 지점부터
     auto Audio{Lua.create_named_table("Audio")};
+    // 전투 시작 전 월드에 PCM과 재생 채널 준비. 같은 효과음을 공유하는 액터는 저장된 준비 결과 재사용
+    Audio["PreloadSound"] = [this](const Core::FString& Path) {
+        auto* Sound = mWorld.GetSubsystem<UAudioSubsystem>();
+        return Sound != nullptr && Sound->PreloadSound(Path);
+    };
+    // Lua의 단발 효과음도 게임플레이 큐와 같은 월드 음성을 사용. 음성 수 제한과 월드 종료 시 정리는 서브시스템 담당
+    Audio["PlaySound"] = [this](const Core::FString& Path, sol::optional<float> Volume) {
+        auto* Sound = mWorld.GetSubsystem<UAudioSubsystem>();
+        return Sound != nullptr && Sound->PlaySound(Path, Volume.value_or(1.0f)).IsValid();
+    };
+    // 배경 음악 하나를 틀고 끕니다. 경로는 스크립트처럼 Content 기준입니다. 예: Audio.PlayMusic("Audio/BGM.mp3", 0.8, true, 5) — 5초 지점부터
     Audio["PlayMusic"] = [this](const Core::FString& Path, sol::optional<float> Volume, sol::optional<bool> Loop, sol::optional<float> StartSeconds) {
         Core::FString Error{};
         const auto* Assets{mWorld.GetAssets()};
@@ -1399,5 +1435,14 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     Input["GetMouseDelta"] = [this] {
         const auto Delta{mFrameInput.GetMouseDelta(Core::EInputRoute::Game)};
         return std::tuple{Delta.x, Delta.y};
+    };
+    // HUD 키 안내용. 키·마우스 버튼을 누르면 "KeyboardMouse", 패드 버튼이나 반 이상 기운 스틱이면 "Gamepad"입니다.
+    Input["GetLastDevice"] = [this] {
+        return mFrameInput.GetLastDevice() == Core::FInput::EDevice::Gamepad ? "Gamepad" : "KeyboardMouse";
+    };
+    // 연결된 패드 종류. DualShock 4는 "PlayStation", XInput 패드는 "Xbox", 없으면 "None"입니다.
+    Input["GetPadType"] = [this] {
+        const auto& Pad{mFrameInput.Pad};
+        return !Pad.Connected ? "None" : Pad.PlayStation ? "PlayStation" : "Xbox";
     };
 }

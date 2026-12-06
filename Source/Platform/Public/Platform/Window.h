@@ -268,6 +268,12 @@ namespace Platform {
         void ProcessInputMessage(HWND Window, UINT Message, WPARAM WParam, LPARAM LParam);
 
         /**
+         * @brief WM_INPUT의 HID 리포트가 DualShock 4이면 mHidPad에 반영합니다.
+         * @param[in] Handle WM_INPUT의 HRAWINPUT 값입니다.
+         */
+        void ReadHidPad(LPARAM Handle);
+
+        /**
          * @brief 창 메시지를 인스턴스에 전달하고 크기 및 종료 상태를 갱신합니다.
          * @param[in] Window 메시지를 받은 Win32 창입니다.
          * @param[in] Message Windows 메시지 번호입니다.
@@ -338,6 +344,18 @@ namespace Platform {
          */
         Core::FInput mInput{};
         bool mGamepadNeedsRelease{true};
+
+        /**
+         * @brief XInput이 아닌 DualShock 4의 Raw Input 최신 상태입니다. XInput 버튼·축 형식으로 저장합니다.
+         */
+        struct FHidPad {
+            HANDLE Device{}, Checked{};
+            bool CheckedMatch{};
+            ULONGLONG Time{};
+            WORD Buttons{};
+            BYTE LeftTrigger{}, RightTrigger{};
+            SHORT LX{}, LY{}, RX{}, RY{};
+        } mHidPad{};
 
         /**
          * @brief 창의 커서 제한·숨김·원시 입력을 관리하는 소유 객체입니다.

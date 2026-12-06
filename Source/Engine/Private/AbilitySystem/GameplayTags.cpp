@@ -25,6 +25,8 @@ namespace Engine {
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_HitWindow_Tick, "Character.Event.Attack.HitWindow.Tick");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_HitWindow_End, "Character.Event.Attack.HitWindow.End");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Attack_End, "Character.Event.Attack.End");
+    DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Malenia_CombatSound, "Character.Event.Malenia.CombatSound");
+    DEFINE_GAMEPLAY_TAG(TAG_GameplayCue_Malenia_CombatSound, "GameplayCue.Malenia.CombatSound");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Check, "Character.Event.Grab.Check");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Lift, "Character.Event.Grab.Lift");
     DEFINE_GAMEPLAY_TAG(TAG_Character_Event_Grab_Impact, "Character.Event.Grab.Impact");

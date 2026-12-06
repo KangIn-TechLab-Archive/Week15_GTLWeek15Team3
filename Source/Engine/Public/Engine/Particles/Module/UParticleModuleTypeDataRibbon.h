@@ -9,10 +9,19 @@
 #include "Core/Literals/QuantityTypes.h"
 
 #include "Core/Types.h"
+#include "Core/Math/FVector.h"
+#include "CoreUObject/Reflection/TNativeEnum.h"
 #include "Engine/Particles/Module/UParticleModuleTypeDataBase.h"
 #include "UParticleModuleTypeDataRibbon.generated.h"
 
 namespace Engine {
+
+    UENUM()
+    enum class EParticleRibbonFacingMode : Uint8 {
+        Screen,
+        FixedPlane,
+        SourceAxis
+    };
 
     /**
      * @brief 리본 에미터 설정입니다. 거리 단위는 m입니다.
@@ -43,6 +52,9 @@ namespace Engine {
          * @brief 텍스처 한 번이 덮는 길이입니다. 0이면 띠 전체에 늘입니다.
          */
         Core::FLength GetTilingDistance() const;
+        float GetUVScrollSpeed() const;
+        float GetTextureAlphaScale() const;
+        float GetEdgeFadeExponent() const;
 
         /**
          * @brief 한 프레임에 이보다 멀리 가면 순간 이동으로 보고 잇지 않습니다. 0이면 검사하지 않습니다.
@@ -50,6 +62,9 @@ namespace Engine {
         Core::FLength GetMaxSpawnDistance() const;
 
         Uint32 GetSheets() const;
+
+        EParticleRibbonFacingMode GetFacingMode() const;
+        const FVector& GetPlaneNormal() const;
 
         /**
          * @brief true면 마지막 점에서 에미터 현재 위치까지도 잇습니다.
@@ -78,11 +93,29 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "Rendering")
         Core::FLength mTilingDistance{};
 
+        // 리본 길이 방향의 초당 UV 이동량입니다.
+        UPROPERTY(Edit, Serialize, Category = "Rendering")
+        float mUVScrollSpeed = 0.0f;
+
+        UPROPERTY(Edit, Serialize, Category = "Rendering")
+        float mTextureAlphaScale = 1.0f;
+
+        // 0이면 띠 폭 방향의 알파 감쇠를 적용하지 않습니다.
+        UPROPERTY(Edit, Serialize, Category = "Rendering")
+        float mEdgeFadeExponent = 0.0f;
+
         UPROPERTY(Edit, Serialize, Category = "Trail")
         Core::FLength mMaxSpawnDistance{Core::FLength::FromBase(5.0f)};
 
         UPROPERTY(Edit, Serialize, Category = "Rendering")
         Uint32 mSheets{1};
+
+        UPROPERTY(Edit, Serialize, Category = "Rendering")
+        EParticleRibbonFacingMode mFacingMode = EParticleRibbonFacingMode::Screen;
+
+        // 리본 활성화 시 이미터 회전을 적용할 로컬 법선입니다.
+        UPROPERTY(Edit, Serialize, Category = "Rendering")
+        FVector mPlaneNormal = FVector{0.0f, 0.0f, 1.0f};
 
         UPROPERTY(Edit, Serialize, Category = "Rendering")
         bool mRenderHead{true};

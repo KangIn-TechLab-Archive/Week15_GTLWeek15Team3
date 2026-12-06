@@ -111,10 +111,13 @@ namespace Engine {
          * @brief 띠 길이 방향 텍스처 좌표입니다.
          */
         float mU{};
+
+        // 지정된 경우 이 월드 공간 축으로 띠의 폭을 펼칩니다.
+        FVector mSideVector{};
     };
 
     /**
-     * @brief 에미터 하나의 띠 묶음입니다. 띠 방향은 뷰마다 렌더러가 카메라를 향하게 만듭니다.
+     * @brief 에미터 하나의 띠 묶음입니다.
      */
     struct FParticleTrailBatch {
     public:
@@ -136,6 +139,12 @@ namespace Engine {
          * @brief 띠 하나를 축 둘레로 나눠 겹쳐 그릴 판 수입니다.
          */
         Uint32 mSheets{1};
+
+        // 영벡터면 화면을 향하고, 그 외에는 이 월드 공간 법선을 사용합니다.
+        FVector mPlaneNormal{};
+        bool mSupportsNormalDistortion{};
+        float mTextureAlphaScale = 1.0f;
+        float mEdgeFadeExponent = 0.0f;
     };
 
     /**

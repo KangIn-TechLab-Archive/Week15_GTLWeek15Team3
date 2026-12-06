@@ -132,6 +132,20 @@ namespace Engine {
     };
 
     UCLASS()
+    class GE_YadoForesightSuccess final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_YadoForesightSuccess();
+    };
+
+    UCLASS()
+    class GE_HunterBladeContact final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_HunterBladeContact();
+    };
+
+    UCLASS()
     class GE_HunterEvadeCost : public UGameplayEffect {
         GENERATED_BODY()
     public:
@@ -181,6 +195,27 @@ namespace Engine {
     };
 
     UCLASS()
+    class GC_YadoIaiDraw final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiDraw();
+    };
+
+    UCLASS()
+    class GC_YadoIaiConfirm final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiConfirm();
+    };
+
+    UCLASS()
+    class GC_YadoIaiCut final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiCut();
+    };
+
+    UCLASS()
     class GC_HunterSheathe : public UGameplayCueNotify_Burst {
         GENERATED_BODY()
     public:
@@ -195,12 +230,27 @@ namespace Engine {
         void OnBurst(AActor&,const FGameplayCueParameters&) const override;
     };
 
+    // 권속의 공격으로 헌터 체력이 감소했을 때 단발 명중음 재생
+    UCLASS()
+    class GC_KindredImpact final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_KindredImpact();
+    };
+
     UCLASS()
     class GC_HunterCounter : public UGameplayCueNotify_Burst {
         GENERATED_BODY()
     public:
         GC_HunterCounter();
         void OnBurst(AActor&,const FGameplayCueParameters&) const override;
+    };
+
+    UCLASS()
+    class GC_YadoForesightSuccess final : public GC_HunterCounter {
+        GENERATED_BODY()
+    public:
+        GC_YadoForesightSuccess();
     };
 
     UCLASS()

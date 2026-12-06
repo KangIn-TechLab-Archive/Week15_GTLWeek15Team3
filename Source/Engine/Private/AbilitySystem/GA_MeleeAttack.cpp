@@ -5,12 +5,14 @@
 #include "Engine/AbilitySystem/GA_Dodge.h"
 #include "Engine/AActor.h"
 #include "Engine/ACharacter.h"
+#include "Engine/AEnemyCharacter.h"
 #include "Engine/ATestCharacter.h"
 #include "Engine/Animation/FAnimNode_SequencePlayer.h"
 #include "Engine/Animation/UAnimGraphInstance.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/UWorld.h"
 #include "Engine/Component/UPrimitiveComponent.h"
+#include "Engine/Component/UParticleSystemComponent.h"
 #include "PhysicsRuntime/FBodyInstance.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
@@ -30,8 +32,10 @@ namespace Engine {
         constexpr float AttackYawTolerance = 8.0f;
         constexpr Int32 JumpDownwardSlashEnter = 12;
         constexpr Int32 JumpDownwardSlashExit = 13;
+        constexpr Int32 TrackKick = 14;
         constexpr Int32 GrabEnter = 15;
         constexpr Int32 GrabExit = 16;
+        constexpr Int32 LongTrackKick = 17;
 
         // Indexed by AttackIndex. Each row matches the direct transitions in AG_Malenia.
         constexpr std::array<Int32, 3> ComboTargets[] = {
@@ -47,76 +51,81 @@ namespace Engine {
             "MultiSlash_Long", "MultiSlash_Fast", "SlashBackstep_1", "SlashBackstep_2"
         };
         static_assert(std::size(ComboTargets) == std::size(AttackPlayerNames));
+        constexpr Int32 TestAttackIndices[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, JumpDownwardSlashEnter, TrackKick, GrabEnter, LongTrackKick, 18, 19, 20, 21, 22, 23, 24, 25};
 
-        void ApplyBleed(UAbilitySystemComponent& Source, UAbilitySystemComponent& Target) {
-            FGameplayEffectSpec BleedSpec = Source.MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass());
-            BleedSpec.StackCount = 10;
-            const FActiveGameplayEffectHandle Handle = Source.ApplyGameplayEffectSpecToTarget(BleedSpec, &Target);
-            const Int32 Stacks = Target.GetActiveEffectStackCount(Handle);
-            if (Stacks <= 0) {
-                return;
-            }
-
-            const Int32 Limit = BleedSpec.Def->StackLimitCount;
-            MACAW_LOG(LogMeleeAttack, Log, "Bleed stacks: {}/{}", Stacks, Limit);
-            if (Stacks < Limit || !Target.RemoveActiveGameplayEffect(Handle)) {
-                return;
-            }
-
-            constexpr float BleedDamageRatio = 0.40f;
-            const float Damage = Target.GetNumericAttribute(UCharacterBaseAttributeSet::GetMaxHealthAttribute()) * BleedDamageRatio;
-            FGameplayEffectSpec DamageSpec = Source.MakeOutgoingSpec(GE_CharacterBase_BleedDamage::StaticClass());
-            DamageSpec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage);
-            bool Applied = false;
-            Source.ApplyGameplayEffectSpecToTarget(DamageSpec, &Target, &Applied);
-            if (Applied) {
-                MACAW_LOG(LogMeleeAttack, Log, "Bleed triggered: {} damage, stacks: 0/{}", Damage, Limit);
-            }
-        }
-
-        bool ApplyWeaponDamage(UAbilitySystemComponent& Source, UAbilitySystemComponent* Target, float DamageRatio) {
-            if (Target == nullptr || !Target->IsPlaying()) {
-                return false;
-            }
-
-            const FGameplayAttribute HealthAttribute = UCharacterBaseAttributeSet::GetHealthAttribute();
-            const float HealthBefore = Target->GetNumericAttribute(HealthAttribute);
-            const float Damage = Source.GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute()) * DamageRatio;
-            if (HealthBefore <= 0.0f || Damage <= 0.0f) {
-                return false;
-            }
-
-            const AActor* Attacker = Source.GetAvatarActor();
-            const bool IsMalenia = Attacker != nullptr && Attacker->GetName() == "Malenia";
-            const CoreUObject::TObjectRef<UAbilitySystemComponent> SourceRef = CoreUObject::MakeObjectRef(&Source);
-            const CoreUObject::TObjectRef<UAbilitySystemComponent> TargetRef = CoreUObject::MakeObjectRef(Target);
-
-            FGameplayEffectSpec DamageSpec = Source.MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
-            DamageSpec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage);
-            bool Applied = false;
-            Source.ApplyGameplayEffectSpecToTarget(DamageSpec, Target, &Applied);
-
-            UAbilitySystemComponent* HealingSource = SourceRef.Get();
-            const UAbilitySystemComponent* DamagedTarget = TargetRef.Get();
-            if (Applied && IsMalenia && DamagedTarget != nullptr && HealingSource != nullptr && HealingSource->IsPlaying()
-                && !HealingSource->HasMatchingGameplayTag(TAG_State_Dead) && !HealingSource->HasMatchingGameplayTag(TAG_Character_State_Dead)
-                && HealingSource->GetNumericAttribute(HealthAttribute) > 0.0f) {
-                constexpr float LifestealRatio = 0.25f;
-                const float DamageDealt = HealthBefore - DamagedTarget->GetNumericAttribute(HealthAttribute);
-                if (DamageDealt > 0.0f) {
-                    FGameplayEffectSpec HealingSpec = HealingSource->MakeOutgoingSpec(GE_CharacterBase_IncreaseHealth::StaticClass());
-                    HealingSpec.SetSetByCallerMagnitude(TAG_Data_Healing, DamageDealt * LifestealRatio);
-                    HealingSource->ApplyGameplayEffectSpecToSelf(HealingSpec);
-                    UAbilitySystemComponent* BleedSource = SourceRef.Get();
-                    UAbilitySystemComponent* BleedTarget = TargetRef.Get();
-                    if (BleedSource != nullptr && BleedTarget != nullptr && BleedTarget->GetNumericAttribute(HealthAttribute) > 0.0f) {
-                        ApplyBleed(*BleedSource, *BleedTarget);
-                    }
+        UParticleSystemComponent* FindParticleSystemComponent(const AActor& Actor, const char* Name) {
+            for (const std::unique_ptr<UActorComponent>& Component : Actor.GetComponents()) {
+                if (Component->GetName() == Name) {
+                    return CoreUObject::Cast<UParticleSystemComponent>(Component.get());
                 }
             }
-            return Applied;
+
+            return nullptr;
         }
 
+        constexpr Int32 BleedPerHit = 10;
+        constexpr float BleedDamageRatio = .40f;
+
+        // A threshold contact spends the buildup even if a defense absorbs it.
+        bool ConsumeBleedThreshold(UAbilitySystemComponent& Target) {
+            const auto Handle=Target.FindAggregatedEffect(GE_CharacterBase_Bleed::StaticClass());
+            const auto Stacks=Target.GetActiveEffectStackCount(Handle);
+            if (Stacks<=0) return false;
+            const auto Def=Target.MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass()).Def;
+            return Def && Stacks+BleedPerHit>=Def->StackLimitCount && Target.RemoveActiveGameplayEffect(Handle);
+        }
+    }
+
+    bool ApplyWeaponDamage(UAbilitySystemComponent& Source, UAbilitySystemComponent* Target, float DamageRatio) {
+        if (Target == nullptr || !Target->IsPlaying()) {
+            return false;
+        }
+
+        const FGameplayAttribute HealthAttribute = UCharacterBaseAttributeSet::GetHealthAttribute();
+        const float HealthBefore = Target->GetNumericAttribute(HealthAttribute);
+        const float Damage = Source.GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute()) * DamageRatio;
+        if (HealthBefore <= 0.0f || Damage <= 0.0f) {
+            return false;
+        }
+
+        const AActor* Attacker = Source.GetAvatarActor();
+        const bool IsMalenia = Attacker != nullptr && Attacker->GetName() == "Malenia";
+        const CoreUObject::TObjectRef<UAbilitySystemComponent> SourceRef = CoreUObject::MakeObjectRef(&Source);
+        const CoreUObject::TObjectRef<UAbilitySystemComponent> TargetRef = CoreUObject::MakeObjectRef(Target);
+
+        const bool Burst=IsMalenia && ConsumeBleedThreshold(*Target);
+        if (!SourceRef || !TargetRef || !Target->IsPlaying()) return Burst;
+        const float Bonus=Burst ? Target->GetNumericAttribute(UCharacterBaseAttributeSet::GetMaxHealthAttribute())*BleedDamageRatio : 0.f;
+        FGameplayEffectSpec DamageSpec = Source.MakeOutgoingSpec(GE_CharacterBase_DecreaseHealth::StaticClass());
+        DamageSpec.SetSetByCallerMagnitude(TAG_Data_Damage, Damage+Bonus);
+        bool Applied = false;
+        Source.ApplyGameplayEffectSpecToTarget(DamageSpec, Target, &Applied);
+
+        UAbilitySystemComponent* HealingSource = SourceRef.Get();
+        const UAbilitySystemComponent* DamagedTarget = TargetRef.Get();
+        if (Applied && IsMalenia && DamagedTarget != nullptr && HealingSource != nullptr && HealingSource->IsPlaying()
+            && !HealingSource->HasMatchingGameplayTag(TAG_State_Dead) && !HealingSource->HasMatchingGameplayTag(TAG_Character_State_Dead)
+            && HealingSource->GetNumericAttribute(HealthAttribute) > 0.0f) {
+            constexpr float LifestealRatio = 0.25f;
+            const float DamageDealt = HealthBefore - DamagedTarget->GetNumericAttribute(HealthAttribute);
+            if (DamageDealt > 0.0f) {
+                FGameplayEffectSpec HealingSpec = HealingSource->MakeOutgoingSpec(GE_CharacterBase_IncreaseHealth::StaticClass());
+                HealingSpec.SetSetByCallerMagnitude(TAG_Data_Healing, std::min(Damage,DamageDealt) * LifestealRatio);
+                HealingSource->ApplyGameplayEffectSpecToSelf(HealingSpec);
+                UAbilitySystemComponent* BleedSource = SourceRef.Get();
+                UAbilitySystemComponent* BleedTarget = TargetRef.Get();
+                if (!Burst && BleedSource != nullptr && BleedTarget != nullptr && BleedTarget->GetNumericAttribute(HealthAttribute) > 0.0f) {
+                    auto Buildup=BleedSource->MakeOutgoingSpec(GE_CharacterBase_Bleed::StaticClass());
+                    Buildup.StackCount=BleedPerHit;
+                    BleedSource->ApplyGameplayEffectSpecToTarget(Buildup,BleedTarget);
+                }
+            }
+        }
+        // Never retry a spent burst later in the same hit window.
+        return Applied || Burst;
+    }
+
+    namespace {
         FAnimNode_SequencePlayer* FindAttackPlayer(AActor* Avatar, Int32 Index) {
             ACharacter* Character = CoreUObject::Cast<ACharacter>(Avatar);
             USkeletalMeshComponent* Mesh = Character != nullptr ? Character->GetMesh() : nullptr;
@@ -324,6 +333,31 @@ namespace Engine {
         return false;
     }
 
+    Int32 GA_MeleeAttack::GetTestPatternCount() {
+        return static_cast<Int32>(std::size(TestAttackIndices));
+    }
+
+    const char* GA_MeleeAttack::GetTestPatternName(Int32 Index) {
+        return AttackPlayerNames[TestAttackIndices[Index]];
+    }
+
+    bool GA_MeleeAttack::TryActivateTestPattern(Int32 Index) {
+        if (IsActive() || Index < 0 || Index >= GetTestPatternCount()) {
+            return false;
+        }
+
+        mPreparedAttackIndex = TestAttackIndices[Index];
+        mPreparedCooldown = 0.0f;
+        mPlayingTestPattern = true;
+        if (GetAbilitySystemComponent()->TryActivateAbility(GetSpecHandle()) == EAbilityActivationResult::Success && IsActive()) {
+            return true;
+        }
+
+        mPreparedAttackIndex = -1;
+        mPlayingTestPattern = false;
+        return false;
+    }
+
     void GA_MeleeAttack::ActivateAbility(const FGameplayEventData*) {
         if (mPreparedAttackIndex < 0) {
             if (PrepareAttack(0.0f) <= 0.0f) {
@@ -332,13 +366,14 @@ namespace Engine {
             }
         }
 
-        const float Distance = GetTargetDistance();
-        if ((Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance)
-            && PrepareAttack(0.0f, true) <= 0.0f) {
-            MACAW_LOG(LogMeleeAttack, Log, "Attack cancelled: no attack in range at distance={}", Distance);
-            mPreparedAttackIndex = -1;
-            CancelAbility();
-            return;
+        if (!mPlayingTestPattern) {
+            const float Distance = GetTargetDistance();
+            if ((Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance) && PrepareAttack(0.0f, true) <= 0.0f) {
+                MACAW_LOG(LogMeleeAttack, Log, "Attack cancelled: no attack in range at distance={}", Distance);
+                mPreparedAttackIndex = -1;
+                CancelAbility();
+                return;
+            }
         }
 
         if (!CommitAbility()) {
@@ -348,6 +383,11 @@ namespace Engine {
             return;
         }
 
+        if (GetAvatarActor()->GetName() == "Malenia") {
+            ListenForGameplayEvent(TAG_Character_Event_Attack_HitWindow_Begin, &GA_MeleeAttack::OnBladeTrailHitWindow);
+            ListenForGameplayEvent(TAG_Character_Event_Attack_HitWindow_Tick, &GA_MeleeAttack::OnBladeTrailHitWindow);
+            ListenForGameplayEvent(TAG_Character_Event_Attack_HitWindow_End, &GA_MeleeAttack::OnBladeTrailHitWindow);
+        }
         ListenForHitWindows(TAG_Character_Ability_Attack_Melee);
         ListenForGameplayEvent(TAG_Character_Event_Attack_Hit, &GA_MeleeAttack::OnAttackHit);
         ListenForGameplayEvent(TAG_Character_Event_Attack_End, &GA_MeleeAttack::OnAttackEnd);
@@ -364,7 +404,7 @@ namespace Engine {
         mComboChecked = false;
         mIgnoreOutgoingAttackNotifies = false;
         mChainStartTime = GetAvatarActor()->GetWorld()->GetTimeSeconds();
-        if (!QueuePreparedAttack()) {
+        if (!(mPlayingTestPattern ? PlayPreparedAttack() : QueuePreparedAttack())) {
             CancelAbility();
         }
     }
@@ -489,6 +529,9 @@ namespace Engine {
     }
 
     bool GA_MeleeAttack::PlayPreparedAttack() {
+        StopBladeTrail();
+        StopKickTrail();
+        mHiltSparkTime = -1.0;
         const Int32 AttackIndex = mPreparedAttackIndex;
         mPreparedAttackIndex = -1;
         const bool IndexSet = SetAnimationStateInt("AttackIndex", AttackIndex);
@@ -503,6 +546,28 @@ namespace Engine {
                 || AttackName == "Slash_1" || AttackName == "Slash_2";
             Player->mPlayRate = IsLightAttack ? 1.10f : 1.0f;
             Player->SetPaused(false);
+
+            if (GetAvatarActor()->GetName() == "Malenia") {
+                struct FHiltSparkCue {
+                    std::string_view Attack;
+                    Int32 Frame;
+                };
+                // Macaw의 30 fps 클립에서 의수와 검이 공격 자세로 바뀌는 지점입니다.
+                constexpr FHiltSparkCue HiltSparkCues[] = {
+                    {"TrackSlash_2", 54},
+                    {"MultiSlash_Short", 4},
+                    {"Pierce", 14},
+                    {"JumpDownwardSlash_Enter", 35},
+                    {"MultiSlash_Long", 8},
+                    {"MultiSlash_Fast", 8}
+                };
+                for (const FHiltSparkCue& Cue : HiltSparkCues) {
+                    if (Cue.Attack == AttackName) {
+                        mHiltSparkTime = Cue.Frame / 30.0;
+                        break;
+                    }
+                }
+            }
         }
         mDelayedAttackIndex = -1;
         mComboChecked = AttackIndex == GrabEnter || AttackIndex == GrabExit;
@@ -661,6 +726,18 @@ namespace Engine {
     }
 
     bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName, float DamageRatio) {
+        // A successful weapon parry consumes this melee window before damage.
+        auto* Attacker=GetAvatarActor();
+        auto* Hunter=CoreUObject::Cast<ATestCharacter>(Attacker->GetWorld()->GetInputTarget());
+        if (Hunter && Hunter!=Attacker && Hunter->Stance()) {
+            const bool BuildsBleed=Attacker->GetName()=="Malenia" && DamageRatio>0.f &&
+                GetAbilitySystemComponent()->GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute())>0.f;
+            const auto Defender=CoreUObject::MakeObjectRef(UAbilitySystemComponent::Find(Hunter));
+            if (Hunter->Stance()->TryMeleeParry(*Attacker,HitComponentName)) {
+                if (BuildsBleed && Defender) ConsumeBleedThreshold(*Defender.Get());
+                return true;
+            }
+        }
         AActor* Player = FindOverlappingPlayer(HitComponentName);
         return ApplyWeaponDamage(*GetAbilitySystemComponent(), UAbilitySystemComponent::Find(Player), DamageRatio);
     }
@@ -713,6 +790,132 @@ namespace Engine {
 
     bool GA_MeleeAttack::CanProcessHitWindow() const {
         return !mWaitingForAim && mChainAttackCount > 0 && mComboDodgeEndedHandle == 0;
+    }
+
+    void GA_MeleeAttack::UpdateKickTrail(const USkeletalMeshComponent& Mesh) {
+        if ((mLastAttackIndex != TrackKick && mLastAttackIndex != LongTrackKick) || !CanProcessHitWindow() || !Mesh.GetAnimInstance()->GetBoolVariable("Attacking")) {
+            return;
+        }
+
+        AActor* Avatar = GetAvatarActor();
+        const FAnimNode_SequencePlayer* Player = FindAttackPlayer(Avatar, mLastAttackIndex);
+        const bool LongKick = mLastAttackIndex == LongTrackKick;
+        const double TrailStartTime = (LongKick ? 23.0 : 21.0) / 30.0;
+        const double TrailEndTime = (LongKick ? 33.0 : 34.0) / 30.0;
+        const double AnimationTime = Player != nullptr ? Player->GetAccumulatedTime() : 0.0;
+        if (AnimationTime < TrailStartTime || AnimationTime >= TrailEndTime) {
+            StopKickTrail();
+            return;
+        }
+
+        UParticleSystemComponent* Trail = FindParticleSystemComponent(*Avatar, "KickTrail");
+        if (Trail == nullptr) {
+            return;
+        }
+        FTransform FootTransform;
+        if (!Mesh.GetBoneWorldTransform(Mesh.GetBoneIndex("R_Toe0"), FootTransform)) {
+            return;
+        }
+
+        FTransform Transform = Trail->GetTransform();
+        Transform.mLocation = FootTransform.mLocation;
+        if (!mKickTrailStarted) {
+            Transform.mRotation = Avatar->GetActorTransform().mRotation;
+        }
+        Trail->SetTransform(Transform);
+        if (!mKickTrailStarted) {
+            Trail->ActivateSystem(true);
+            mKickTrailStarted = true;
+        }
+    }
+
+    void GA_MeleeAttack::StopKickTrail() {
+        if (!mKickTrailStarted) {
+            return;
+        }
+        if (AActor* Avatar = GetAvatarActor()) {
+            if (UParticleSystemComponent* Trail = FindParticleSystemComponent(*Avatar, "KickTrail")) {
+                Trail->DeactivateSystem();
+            }
+        }
+        mKickTrailStarted = false;
+    }
+
+    void GA_MeleeAttack::UpdateHiltSparks(const USkeletalMeshComponent& Mesh) {
+        if (mHiltSparkTime < 0.0 || !CanProcessHitWindow() || !Mesh.GetAnimInstance()->GetBoolVariable("Attacking")) {
+            return;
+        }
+
+        AActor* Avatar = GetAvatarActor();
+        const FAnimNode_SequencePlayer* Player = FindAttackPlayer(Avatar, mLastAttackIndex);
+        if (Player == nullptr || Player->GetAccumulatedTime() < mHiltSparkTime) {
+            return;
+        }
+
+        mHiltSparkTime = -1.0;
+        UParticleSystemComponent* Sparks = FindParticleSystemComponent(*Avatar, "HiltSparks");
+        FTransform BladeTransform;
+        if (Sparks == nullptr || !Mesh.GetBoneWorldTransform(Mesh.GetBoneIndex("R_Blade"), BladeTransform)) {
+            return;
+        }
+
+        FTransform Transform = Sparks->GetTransform();
+        Transform.mLocation = BladeTransform.mLocation + BladeTransform.mRotation.UpVector() * 0.08f;
+        Sparks->SetTransform(Transform);
+        Sparks->ActivateSystem(true);
+        if (AEnemyCharacter* Enemy = CoreUObject::Cast<AEnemyCharacter>(Avatar)) {
+            Enemy->FlashHiltLight(Transform.mLocation);
+        }
+    }
+
+    void GA_MeleeAttack::OnBladeTrailHitWindow(const FGameplayEventData& Event) {
+        if (Event.SourceAbilityTag != TAG_Character_Ability_Attack_Melee) {
+            return;
+        }
+        if (Event.EventTag == TAG_Character_Event_Attack_HitWindow_End) {
+            if (mBladeTrailHitWindowId == Event.HitWindowId) {
+                StopBladeTrail();
+            }
+            return;
+        }
+
+        const bool Begin = Event.EventTag == TAG_Character_Event_Attack_HitWindow_Begin;
+        if (!CanProcessHitWindow() || mIgnoreOutgoingAttackNotifies || mLastAttackIndex == TrackKick
+            || mLastAttackIndex == LongTrackKick || mLastAttackIndex == GrabEnter || mLastAttackIndex == GrabExit
+            || (!Begin && mBladeTrailHitWindowId != Event.HitWindowId)) {
+            return;
+        }
+
+        AActor* Avatar = GetAvatarActor();
+        UParticleSystemComponent* Trail = FindParticleSystemComponent(*Avatar, "BladeTrail");
+        const ACharacter* Character = CoreUObject::Cast<ACharacter>(Avatar);
+        const USkeletalMeshComponent* Mesh = Character != nullptr ? Character->GetMesh() : nullptr;
+        FTransform BladeTransform;
+        if (Trail == nullptr || Mesh == nullptr || !Mesh->GetBoneWorldTransform(Mesh->GetBoneIndex("R_Blade"), BladeTransform)) {
+            return;
+        }
+
+        constexpr float BladeTrailCenterOffset = 1.36f;
+        FTransform Transform = Trail->GetTransform();
+        Transform.mLocation = BladeTransform.mLocation + BladeTransform.mRotation.UpVector() * BladeTrailCenterOffset;
+        Transform.mRotation = BladeTransform.mRotation;
+        Trail->SetTransform(Transform);
+        if (Begin && mBladeTrailHitWindowId == 0) {
+            Trail->ActivateSystem(true);
+        }
+        mBladeTrailHitWindowId = Event.HitWindowId;
+    }
+
+    void GA_MeleeAttack::StopBladeTrail() {
+        if (mBladeTrailHitWindowId == 0) {
+            return;
+        }
+        if (AActor* Avatar = GetAvatarActor()) {
+            if (UParticleSystemComponent* Trail = FindParticleSystemComponent(*Avatar, "BladeTrail")) {
+                Trail->DeactivateSystem();
+            }
+        }
+        mBladeTrailHitWindowId = 0;
     }
 
     void UAnimNotifyState_MeleeHit::SendHitWindowEvent(Engine::USkeletalMeshComponent& Mesh, const FGameplayTag& EventTag) const {
@@ -792,6 +995,10 @@ namespace Engine {
     }
 
     void GA_MeleeAttack::OnEndAbility(bool Cancelled) {
+        mPlayingTestPattern = false;
+        StopBladeTrail();
+        StopKickTrail();
+        mHiltSparkTime = -1.0;
         GA_WeaponAttack::OnEndAbility(Cancelled);
         ReleaseGrabbedTarget(FVector{});
         if (mDelayedAttackIndex >= 0) {
@@ -816,6 +1023,9 @@ namespace Engine {
         mComboChecked = true;
 
         const bool JumpFollowUp = mLastAttackIndex == JumpDownwardSlashEnter;
+        if (mPlayingTestPattern && !JumpFollowUp) {
+            return;
+        }
         FAnimNode_SequencePlayer* Outgoing = FindAttackPlayer(GetAvatarActor(), mLastAttackIndex);
         if (Outgoing == nullptr) {
             return;
@@ -874,7 +1084,13 @@ namespace Engine {
         if (mIgnoreOutgoingAttackNotifies) {
             return;
         }
+        StopBladeTrail();
+        StopKickTrail();
         ClearHitWindows();
+        if (mPlayingTestPattern) {
+            EndAbility();
+            return;
+        }
         MACAW_LOG(LogMeleeAttack, Log, "Melee attack end notify received: serial={}", GetActivationSerial());
         const bool ReachedLimit = HasReachedChainLimit();
         if (!mComboChecked && !ReachedLimit && PrepareAttack(0.0f, true, true) > 0.0f) {

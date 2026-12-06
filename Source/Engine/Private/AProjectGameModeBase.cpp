@@ -9,11 +9,10 @@
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
 #include "Engine/APlayerStart.h"
-#include "Engine/APlayerState.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
-#include "Engine/AbilitySystem/HunterEffects.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/Component/USpringArmComponent.h"
+#include "Engine/FProject.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
@@ -28,9 +27,11 @@ namespace Engine {
     namespace {
         DEFINE_LOG_CATEGORY_STATIC(LogProjectGameMode, Log, All);
         constexpr auto TagEvent = EGameplayTagEventType::NewOrRemoved;
+        constexpr auto FieldStartStateKey = "TitleMenu.StartField";
         constexpr auto BossIntroSeenKey = "Ossuary.BossIntroSeen";
         constexpr auto BossReturnKey = "Ossuary.BossReturnPending";
         constexpr auto BossDoorCameraKey = "Ossuary.BossDoorCamera";
+        constexpr auto BossDoorRespawnTag = "BossDoorRespawn";
         constexpr float DefeatDisplaySeconds = 4.0f;
 
         bool SessionFlag(const UGameInstance* Instance, const char* Key) {
@@ -210,6 +211,22 @@ namespace Engine {
         AGameMode::EndPlay();
     }
 
+    void AFieldGameMode::InitGame(const Core::FString& IncomingPlayerStartTag) {
+        // 새 헌터의 장착이 시작되기 전에 실제 스폰 지점으로 필드 입구와 보스 재도전 구분
+        const auto* Start = ChoosePlayerStart(IncomingPlayerStartTag);
+        mStartWithHammer = !Start || Start->GetPlayerStartTag() != BossDoorRespawnTag;
+        const auto* Settings = GetWorld()->GetWorldSettings();
+        if (Start && Settings && !IncomingPlayerStartTag.empty() &&
+            IncomingPlayerStartTag == Settings->GetRespawnStartTag() && Start->GetPlayerStartTag() == IncomingPlayerStartTag) {
+            // 사망 재도전은 입구 태그를 명시. 목적지의 새 세션을 시작 상태로 기록해 타이틀과 인트로 생략
+            if (auto* Instance = GetGameInstance()) {
+                Instance->SetSessionValue(FieldStartStateKey, "Playing");
+            }
+            SetPhase(EPhase::Field);
+        }
+        AProjectGameModeBase::InitGame(IncomingPlayerStartTag);
+    }
+
     bool AFieldGameMode::NotifyNewGameReady() {
         if (mPhase == EPhase::Title) {
             auto* Controller = GetWorld()->GetFirstPlayerController();
@@ -254,10 +271,16 @@ namespace Engine {
         FRotator Rotation{};
         std::istringstream Input{Snapshot};
         Input.imbue(std::locale::classic());
-        if (!(Input >> Rotation.pitch >> Rotation.yaw >> Rotation.roll) || !Boom->SetControlRotation(Rotation)) {
+        if (!(Input >> Rotation.pitch >> Rotation.yaw >> Rotation.roll)) {
             return;
         }
 
+        // 포탈을 향한 좌우 방향을 복원하고 상하 각도와 롤은 새 야도 카메라의 기본값 사용
+        Rotation.pitch = Boom->GetControlRotation().pitch;
+        Rotation.roll = Boom->GetControlRotation().roll;
+        if (!Boom->SetControlRotation(Rotation)) {
+            return;
+        }
         Controller->SetControlRotation(Rotation);
         Boom->UpdateDesiredArmLocation(0.0f);
         if (auto* Camera = Character->GetFollowCamera()) {
@@ -273,41 +296,32 @@ namespace Engine {
             return false;
         }
 
+        auto* World = GetWorld();
+        const auto* Project = World->GetProject();
         const auto* Start = FindRespawnStart();
-        auto* Controller = GetWorld()->GetFirstPlayerController();
-        auto* Pawn = Controller ? Controller->GetPawn() : nullptr;
-        auto* PlayerState = Pawn ? Pawn->GetPlayerState() : nullptr;
-        auto* ASC = PlayerState ? PlayerState->GetAbilitySystemComponent() : nullptr;
-        if (!Start || !ASC || ASC->GetAvatarActor() != Pawn) {
+        if (!Project || !Start) {
             return false;
         }
 
-        const FTransform Previous = Pawn->GetActorTransform();
-        FTransform Spawn = Start->GetActorTransform();
-        Spawn.mScale = Previous.mScale;
-        if (!Pawn->SetActorTransform(Spawn)) {
+        // 새 월드의 권속 풀·포탈·타이머를 기본값에서 시작. 로딩 실패 시 기존 패배 월드를 보존하는 새 판 전환 사용
+        FLevelTransitionRequest Request{};
+        Request.mMode = ELevelTransitionMode::LoadingScreen;
+        Request.mTargetScenePath = Project->GetNewRunScene();
+        Request.mTargetPlayerStartTag = Start->GetPlayerStartTag();
+        Request.mStartNewRun = true;
+        if (!World->RequestLevelTransitionWithConfig(Request)) {
             return false;
         }
 
-        if (!HunterEffects::TryRevive(*ASC)) {
-            Pawn->SetActorTransform(Previous);
-            return false;
-        }
-
-        Controller->SetControlRotation(FRotator{Spawn.mRotation});
         mRespawnTime.reset();
-        SetPhase(EPhase::Field);
-        SetGameplayInputLocked(false);
         return true;
     }
 
     void AFieldGameMode::ResolveUpdate(bool PlayerDead) {
         if (mPhase == EPhase::Defeated) {
-            if (mRespawnTime && GetWorld()->GetTimeSeconds() >= *mRespawnTime) {
+            if (mRespawnTime && GetWorld()->GetTimeSeconds() >= *mRespawnTime && !TryRespawnPlayer()) {
                 mRespawnTime.reset();
-                if (!TryRespawnPlayer()) {
-                    MACAW_LOG(LogProjectGameMode, Warning, "Could not respawn the Hunter at the configured Field PlayerStart");
-                }
+                MACAW_LOG(LogProjectGameMode, Warning, "Could not request a new run from the configured Field PlayerStart");
             }
             return;
         }
@@ -316,7 +330,7 @@ namespace Engine {
             // Portal rollback recreates Field with the title already dismissed.
             Core::FString Phase;
             auto* Instance = GetGameInstance();
-            if (Instance && Instance->TryGetSessionValue("TitleMenu.StartField", Phase) && Phase == "Playing") {
+            if (Instance && Instance->TryGetSessionValue(FieldStartStateKey, Phase) && Phase == "Playing") {
                 // The destination scripts have read the return flag while initializing the portal.
                 Core::FString CameraSnapshot;
                 if (SessionFlag(Instance, BossReturnKey) && Instance->TryGetSessionValue(BossDoorCameraKey, CameraSnapshot)) {
@@ -363,13 +377,13 @@ namespace Engine {
         FLevelTransitionRequest Request{};
         Request.mMode = ELevelTransitionMode::LoadingScreen;
         Request.mTargetScenePath = "Maps/Field.masset";
-        Request.mTargetPlayerStartTag = "BossDoorRespawn";
+        Request.mTargetPlayerStartTag = BossDoorRespawnTag;
         if (!GetWorld()->RequestLevelTransitionWithConfig(Request)) {
             MACAW_LOG(LogProjectGameMode, Warning, "Could not request return to the Field boss door");
             return;
         }
 
-        Instance->SetSessionValue("TitleMenu.StartField", "Playing");
+        Instance->SetSessionValue(FieldStartStateKey, "Playing");
         Instance->SetSessionValue(BossReturnKey, "1");
     }
 

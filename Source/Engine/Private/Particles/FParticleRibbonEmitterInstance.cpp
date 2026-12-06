@@ -6,6 +6,8 @@
 #include "Engine/Particles/UParticleLODLevel.h"
 #include "Engine/Particles/UParticleModule.h"
 #include "Engine/Particles/Module/UParticleModuleRequired.h"
+#include "Engine/Particles/Module/UParticleModuleSizeMultiplyLife.h"
+#include "Engine/Particles/Module/UParticleModuleSpawn.h"
 #include "Engine/Particles/Module/UParticleModuleTypeDataRibbon.h"
 #include "Engine/Component/UParticleSystemComponent.h"
 #include "Asset/UMaterial.h"
@@ -61,6 +63,7 @@ namespace Engine {
                     Point.mHalfWidth = A.mHalfWidth + (B.mHalfWidth - A.mHalfWidth) * Alpha;
                     Point.mColor = A.mColor + (B.mColor - A.mColor) * Alpha;
                     Point.mU = A.mU + (B.mU - A.mU) * Alpha;
+                    Point.mSideVector = A.mSideVector.Lerp(B.mSideVector, Alpha);
                     Out.push_back(Point);
                 }
             }
@@ -73,6 +76,7 @@ namespace Engine {
     void Engine::FParticleRibbonEmitterInstance::Init(const Engine::UParticleEmitter& Template, Engine::UParticleSystemComponent& Component) {
         Engine::FParticleEmitterInstance::Init(Template, Component);
         mRibbonTypeData = CoreUObject::Cast<Engine::UParticleModuleTypeDataRibbon>(GetCurrentTypeData());
+        mInitialRotation = Component.GetTransform().mRotation;
         mHasLastSource = false;
         mTrailHasPoints = false;
         mTrailId = 0;
@@ -94,16 +98,24 @@ namespace Engine {
         const float Scale{GetComponentScale().x};
         const Core::FLength TilingDistance{mRibbonTypeData->GetTilingDistance()};
         const bool Tiling{TilingDistance > 0_m};
+        const float UVOffset = std::fmod(mSecondsSinceCreation * mRibbonTypeData->GetUVScrollSpeed(), 1.0f);
         const Core::FLength StepSize{mRibbonTypeData->GetDistanceTessellationStepSize()};
         const Uint32 MaxSteps{mRibbonTypeData->GetMaxTessellationBetweenParticles()};
         const FVector HeadPosition{mComponent->GetWorldMatrix().TransformPosition({})};
         const bool HeadValid{mRibbonTypeData->IsRenderHead() && mHasLastSource && mTrailHasPoints};
+        const bool SourceAxis = mRibbonTypeData->GetFacingMode() == EParticleRibbonFacingMode::SourceAxis;
+        const FVector HeadSide = SourceAxis ? mComponent->GetTransform().mRotation.UpVector() : FVector{};
         Engine::FParticleTrailBatch& Batch{Out.mTrails.emplace_back()};
 
         Batch.mMaterial = mComponent->ResolveMaterial(Required.GetMaterialPath());
-        // 트레일 순서는 점 연결이 정하므로 띠 단위 정렬은 하지 않습니다.
-        Batch.mSortMode = Engine::EParticleSortMode::None;
-        Batch.mSheets = mRibbonTypeData->GetSheets();
+        Batch.mSortMode = Required.GetSortMode();
+        Batch.mSheets = SourceAxis ? 1 : mRibbonTypeData->GetSheets();
+        Batch.mSupportsNormalDistortion = true;
+        Batch.mTextureAlphaScale = mRibbonTypeData->GetTextureAlphaScale();
+        Batch.mEdgeFadeExponent = mRibbonTypeData->GetEdgeFadeExponent();
+        if (mRibbonTypeData->GetFacingMode() == EParticleRibbonFacingMode::FixedPlane) {
+            Batch.mPlaneNormal = mInitialRotation.RotateVector(mRibbonTypeData->GetPlaneNormal());
+        }
 
         struct FEntry {
             Uint32 mTrailId;
@@ -143,24 +155,28 @@ namespace Engine {
             if (HeadValid && TrailId == mTrailId) {
                 const FVector NewestPosition{SimulationToWorld(Newest.mLocation)};
 
-                if (Core::FLength::FromBase((HeadPosition - NewestPosition).Length()) > MinimumPointDistance) {
+                const FVector SideDelta = HeadSide - GetRibbonPayload(Newest).mSideVector;
+                if (Core::FLength::FromBase((HeadPosition - NewestPosition).Length()) > MinimumPointDistance || (SourceAxis && SideDelta.LengthSquared() > 0.000001f)) {
                     // 가장 새 점의 U에 거기서 머리까지 거리를 더해야 머리 구간 텍스처가 이어집니다.
                     const Core::FLength HeadDistance{Core::FLength::FromBase(HeadPosition.Distance(SimulationToWorld(mLastSpawnPosition)))};
                     const float HeadU{Tiling ? static_cast<float>((mTiledDistance + HeadDistance) / TilingDistance) : 0.0f};
 
-                    Points.push_back({HeadPosition, Newest.mColor, std::abs(Newest.mSize.x * Scale) * 0.5f, HeadU});
+                    Points.push_back({HeadPosition, Newest.mColor, std::abs(Newest.mSize.x * Scale) * 0.5f, HeadU, HeadSide});
                 }
             }
 
             for (Index_t Index{Begin}; Index < End; ++Index) {
                 const Engine::FBaseParticle& Particle{*Entries[Index].mParticle};
                 const FVector Position{SimulationToWorld(Particle.mLocation)};
+                const Engine::FRibbonPayloadData& Payload = GetRibbonPayload(Particle);
+                const FVector Side = SourceAxis ? Payload.mSideVector : FVector{};
 
-                if (!Points.empty() && Core::FLength::FromBase((Position - Points.back().mPosition).Length()) < MinimumPointDistance) {
+                if (!Points.empty() && Core::FLength::FromBase((Position - Points.back().mPosition).Length()) < MinimumPointDistance
+                    && (!SourceAxis || (Side - Points.back().mSideVector).LengthSquared() <= 0.000001f)) {
                     continue;
                 }
 
-                Points.push_back({Position, Particle.mColor, std::abs(Particle.mSize.x * Scale) * 0.5f, GetRibbonPayload(Particle).mTiledU});
+                Points.push_back({Position, Particle.mColor, std::abs(Particle.mSize.x * Scale) * 0.5f, Payload.mTiledU, Side});
             }
 
             Begin = End;
@@ -176,6 +192,10 @@ namespace Engine {
                 for (Index_t Point{}; Point < Points.size(); ++Point) {
                     Points[Point].mU = 1.0f - static_cast<float>(Point) / LastIndex;
                 }
+            }
+
+            for (Engine::FParticleTrailPoint& Point : Points) {
+                Point.mU += UVOffset;
             }
 
             if (StepSize > 0_m && MaxSteps > 0) {
@@ -208,8 +228,10 @@ namespace Engine {
         }
 
         const FVector Current{GetEmitterOrigin()};
+        const bool SourceAxis = mRibbonTypeData->GetFacingMode() == EParticleRibbonFacingMode::SourceAxis;
+        const FVector CurrentSide = SourceAxis ? mComponent->GetTransform().mRotation.UpVector() : FVector{};
 
-        if (!mSpawningEnabled || !mCurrentLODLevel->IsEnabled() || mEmitterTime < 0.0f || HasCompletedLoops()) {
+        if (!mSpawningEnabled || !mCurrentLODLevel->IsEnabled() || !mCurrentLODLevel->GetSpawnModule()->IsEnabled() || mEmitterTime < 0.0f || HasCompletedLoops()) {
             mHasLastSource = false;
 
             return;
@@ -218,13 +240,15 @@ namespace Engine {
         if (!mHasLastSource) {
             BreakTrail();
             mLastSourcePosition = Current;
+            mLastSourceSide = CurrentSide;
             mHasLastSource = true;
 
             return;
         }
 
         const FVector Delta{Current - mLastSourcePosition};
-        const Core::FLength Step{Core::FLength::FromBase(Delta.Length())};
+        const FVector EdgeDelta = SourceAxis ? (CurrentSide - mLastSourceSide) * (std::abs(mTrailBaseSize.x * GetComponentScale().x) * 0.5f) : FVector{};
+        const Core::FLength Step = Core::FLength::FromBase(std::max((Delta + EdgeDelta).Length(), (Delta - EdgeDelta).Length()));
 
         if (Step < 0.1_mm) {
             return;
@@ -235,16 +259,19 @@ namespace Engine {
         if (MaxSpawnDistance > 0_m && Step > MaxSpawnDistance) {
             BreakTrail();
             mLastSourcePosition = Current;
+            mLastSourceSide = CurrentSide;
 
             return;
         }
 
-        const Int32 MaxCount{static_cast<Int32>(mRibbonTypeData->GetMaxParticleInTrailCount())};
+        const Uint32 LODLimit = mCurrentLODLevel->GetRequiredModule()->GetMaxActiveParticles();
+        const Uint32 TrailLimit = mRibbonTypeData->GetMaxParticleInTrailCount();
+        const Int32 MaxCount = static_cast<Int32>(LODLimit > 0 ? std::min(TrailLimit, LODLimit) : TrailLimit);
         const Core::FLength SpawnDistance{mRibbonTypeData->GetSpawnDistance()};
 
         if (!mTrailHasPoints && mRibbonTypeData->IsSpawnInitialParticle()) {
             KillOldest(mActiveParticles + 1 - MaxCount);
-            SpawnRibbonParticle(mLastSourcePosition, DeltaTime);
+            SpawnRibbonParticle(mLastSourcePosition, mLastSourceSide, DeltaTime);
         }
 
         // 이번 프레임 이동 구간에서 SpawnDistance 간격으로 점이 놓일 자리를 찾습니다.
@@ -263,11 +290,12 @@ namespace Engine {
             for (Int32 Index{First}; Index <= Number; ++Index) {
                 const float T{std::clamp(static_cast<float>((static_cast<float>(Index) * SpawnDistance - OldAccumulated) / Step), 0.0f, 1.0f)};
 
-                SpawnRibbonParticle(mLastSourcePosition + Delta * T, DeltaTime * (1.0f - T));
+                SpawnRibbonParticle(mLastSourcePosition + Delta * T, mLastSourceSide.Lerp(CurrentSide, T), DeltaTime * (1.0f - T));
             }
         }
 
         mLastSourcePosition = Current;
+        mLastSourceSide = CurrentSide;
     }
 
     void Engine::FParticleRibbonEmitterInstance::SpawnParticles(Int32 Count, float StartTime, float Increment) {
@@ -283,9 +311,10 @@ namespace Engine {
         KillOldest(mActiveParticles + Count - MaxCount);
 
         const FVector Origin{GetEmitterOrigin()};
+        const FVector Side = mRibbonTypeData->GetFacingMode() == EParticleRibbonFacingMode::SourceAxis ? mComponent->GetTransform().mRotation.UpVector() : FVector{};
 
         for (Int32 Index{}; Index < Count; ++Index) {
-            SpawnRibbonParticle(Origin, StartTime - Increment * static_cast<float>(Index));
+            SpawnRibbonParticle(Origin, Side, StartTime - Increment * static_cast<float>(Index));
         }
     }
 
@@ -304,7 +333,7 @@ namespace Engine {
         mBoundingBox = FBox{mBoundingBox.mMinimum.Min(Head - Extent), mBoundingBox.mMaximum.Max(Head + Extent)};
     }
 
-    void Engine::FParticleRibbonEmitterInstance::SpawnRibbonParticle(const FVector& Position, float SpawnTime) {
+    void Engine::FParticleRibbonEmitterInstance::SpawnRibbonParticle(const FVector& Position, const FVector& SideVector, float SpawnTime) {
         if (mActiveParticles >= mMaxActiveParticles) {
             const Int32 NewMaximum{std::min(mMaxActiveParticles * 2, 65535)};
 
@@ -318,7 +347,7 @@ namespace Engine {
         PreSpawn(Particle, Position);
 
         for (const Engine::UParticleModule* Module : mCurrentLODLevel->GetSpawnModules()) {
-            if (Module->IsEnabled()) {
+            if (Module->IsEnabled() && !Module->IsA<Engine::UParticleModuleSizeMultiplyLife>()) {
                 Module->Spawn(*this, mTemplate->GetModuleOffset(Module), SpawnTime, Particle);
             }
         }
@@ -336,6 +365,12 @@ namespace Engine {
         Particle.mRelativeTime = SpawnTime * mTrailOneOverLifetime;
         Particle.mBaseSize = mTrailBaseSize;
         Particle.mSize = mTrailBaseSize;
+        for (const Engine::UParticleModule* Module : mCurrentLODLevel->GetSpawnModules()) {
+            if (Module->IsEnabled() && Module->IsA<Engine::UParticleModuleSizeMultiplyLife>()) {
+                Module->Spawn(*this, mTemplate->GetModuleOffset(Module), SpawnTime, Particle);
+            }
+        }
+
         PostSpawn(Particle, SpawnTime);
 
         Engine::FRibbonPayloadData& Payload{GetRibbonPayload(Particle)};
@@ -343,6 +378,7 @@ namespace Engine {
 
         Payload.mTiledU = TilingDistance > 0_m ? static_cast<float>(mTiledDistance / TilingDistance) : 0.0f;
         Payload.mTrailId = mTrailId;
+        Payload.mSideVector = SideVector;
         mLastSpawnPosition = Position;
         mTrailHasPoints = true;
         ++mActiveParticles;

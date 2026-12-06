@@ -20,6 +20,7 @@
 #include "Core/FilePath.h"
 #include "Editor/FEditorContext.h"
 #include "Editor/FAssetThumbnailCache.h"
+#include "Editor/FAssetPicker.h"
 #include "Editor/FMeshViewer.h"
 #include "FBlendSpaceEditor.h"
 #include "FAnimGraphEditor.h"
@@ -28,6 +29,8 @@
 #include "Engine/AActor.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/UWorld.h"
+#include "Engine/FWorldContext.h"
+#include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/Particles/ParticleAssets.h"
 #include "Engine/UI/WidgetAssets.h"
 #include "CoreUObject/Reflection/Cast.h"
@@ -51,6 +54,138 @@ using namespace Editor;
  * @brief FAssetEditorManager 구현에 한정되는 내부 형식·상수·도우미 함수입니다.
  */
 namespace {
+    class FSoundEditorToolkit final : public FAssetEditorToolkit {
+    public:
+        FSoundEditorToolkit(Asset::FAssetManager& Assets, FEditorAssetCatalog& Catalog, FAssetThumbnailCache& Thumbnails, const std::filesystem::path& Path, std::filesystem::path Absolute, double Duration, std::function<void(const std::filesystem::path&)> SelectSound)
+            : FAssetEditorToolkit(Path, Asset::EAssetType::Sound, "Sound Preview###SoundPreview"),
+              mWorld(Engine::EWorldType::EditorPreview),
+              mCatalog(Catalog),
+              mThumbnails(Thumbnails),
+              mSelectSound(std::move(SelectSound)),
+              mSoundName(Core::FilePath::ToUtf8(Path.stem())),
+              mAbsolute(std::move(Absolute)),
+              mSoundPath(Core::FilePath::ToGenericUtf8(Path)),
+              mDuration(static_cast<float>(Duration)) {
+            mWorld.GetWorld()->SetAssets(&Assets);
+            GetTab().SetClosedHandler([this] { Stop(); });
+        }
+
+        void RequestFocus() {
+            mFocusRequested = true;
+        }
+
+        void Draw(float) override {
+            if (!GetTab().IsVisible()) return;
+
+            if (mFocusRequested) {
+                ImGui::SetNextWindowFocus();
+                mFocusRequested = false;
+            }
+            bool Open = true;
+            constexpr ImGuiWindowFlags Flags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize
+                | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
+            std::filesystem::path Selected;
+            if (ImGui::Begin(GetTab().GetName().c_str(), &Open, Flags)) {
+                Selected = DrawSoundPicker();
+                DrawTransport();
+            }
+            ImGui::End();
+
+            if (!Open) GetTab().SetVisible(false);
+            else if (!Selected.empty()) mSelectSound(Selected);
+        }
+
+    private:
+        void UpdateEditor(float) override {}
+
+        void CloseRetired(const std::filesystem::path& Absolute) override {
+            if (Core::FilePath::ToLower(mAbsolute) == Core::FilePath::ToLower(Absolute)) {
+                Stop();
+                GetTab().SetVisible(false);
+            }
+        }
+
+        Engine::UAudioSubsystem& Audio() const {
+            return *mWorld.GetWorld()->GetSubsystem<Engine::UAudioSubsystem>();
+        }
+
+        void Stop() {
+            if (mPlayback.IsValid()) Audio().StopSound(mPlayback);
+            mPlayback = {};
+        }
+
+        void Play() {
+            Engine::UAudioSubsystem& Player = Audio();
+            Stop();
+            if (mPosition >= mDuration) mPosition = 0.0f;
+            mPlayback = Player.PlaySound(mSoundPath, mVolume, false, static_cast<Uint32>(mPosition * 1000.0f));
+            mPlaybackFailed = !mPlayback.IsValid();
+        }
+
+        std::filesystem::path DrawSoundPicker() {
+            Core::FString Selected = mSoundPath;
+            if (mSoundPicker.DrawCompact(mCatalog, mThumbnails, "##SoundAsset", mSoundName.c_str(), Selected, Asset::EAssetType::Sound, nullptr)
+                && Selected != mSoundPath) {
+                return Core::FilePath::FromUtf8(Selected);
+            }
+            return {};
+        }
+
+        void DrawTransport() {
+            Engine::UAudioSubsystem& Player = Audio();
+            if (mPlayback.IsValid() && !Player.IsPlaying(mPlayback)) {
+                Stop();
+                if (!mScrubbing) mPosition = mDuration;
+            }
+            if (mPlayback.IsValid() && !mScrubbing) {
+                mPosition = std::min(mDuration, Player.GetSoundPositionMilliseconds(mPlayback) / 1000.0f);
+            }
+
+            const float Unit = ImGui::GetFontSize();
+            if (ImGui::Button(mPlayback.IsValid() ? "Pause###SoundPlay" : "Play###SoundPlay", ImVec2{4.5f * Unit, 0.0f})) {
+                if (mPlayback.IsValid()) Stop();
+                else Play();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Stop")) {
+                Stop();
+                mPosition = 0.0f;
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(15.0f * Unit);
+            ImGui::SliderFloat("##SoundPosition", &mPosition, 0.0f, mDuration, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+            mScrubbing = ImGui::IsItemActive();
+            if (ImGui::IsItemDeactivatedAfterEdit() && mPlayback.IsValid()) {
+                if (mPosition >= mDuration) Stop();
+                else Play();
+            }
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("%.2f / %.2f s", mPosition, mDuration);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(6.0f * Unit);
+            if (ImGui::SliderFloat("Preview Volume", &mVolume, 0.0f, 1.0f, "%.2f") && mPlayback.IsValid()) {
+                Player.SetSoundVolume(mPlayback, mVolume);
+            }
+            if (mPlaybackFailed) ImGui::TextUnformatted("Could not play this sound asset.");
+        }
+
+        Engine::FWorldContext mWorld;
+        FEditorAssetCatalog& mCatalog;
+        FAssetThumbnailCache& mThumbnails;
+        std::function<void(const std::filesystem::path&)> mSelectSound;
+        Core::FString mSoundName;
+        FAssetPicker mSoundPicker;
+        std::filesystem::path mAbsolute;
+        Core::FString mSoundPath;
+        Engine::FSoundHandle mPlayback;
+        float mDuration;
+        float mPosition = 0.0f;
+        float mVolume = 0.35f;
+        bool mScrubbing = false;
+        bool mPlaybackFailed = false;
+        bool mFocusRequested = true;
+    };
+
     void AddShaderDiagnostic(std::string_view Line, const std::filesystem::path& SourcePath, std::vector<NativeIDE::FIDEContent::FDiagnostic>& Diagnostics) {
         const auto Suffix{Line.find("): ")};
         const auto Prefix{Suffix != std::string_view::npos ? Line.rfind('(', Suffix) : std::string_view::npos};
@@ -627,6 +762,9 @@ void FAssetEditorManager::OpenContentAsset(const std::filesystem::path& Path, As
     for (auto& Editor : mEditors) {
         if (Editor->GetAssetPath() == Path && Editor->GetAssetType() == Type) {
             Editor->GetTab().Open();
+            if (Type == Asset::EAssetType::Sound) {
+                static_cast<FSoundEditorToolkit&>(*Editor).RequestFocus();
+            }
             return;
         }
     }
@@ -643,7 +781,18 @@ void FAssetEditorManager::OpenContentAsset(const std::filesystem::path& Path, As
 
     const Core::FString Key{Core::FilePath::ToGenericUtf8(Path)};
     std::unique_ptr<FAssetEditorToolkit> Toolkit{};
-    if (Type == Asset::EAssetType::Material) {
+    if (Type == Asset::EAssetType::Sound) {
+        Core::TArray<Uint8> Samples;
+        double Duration = 0.0;
+        if (Assets->LoadSound(Path, Samples, Duration, Error)) {
+            for (const std::unique_ptr<FAssetEditorToolkit>& Editor : mEditors) {
+                if (Editor->GetAssetType() == Asset::EAssetType::Sound) Editor->GetTab().SetVisible(false);
+            }
+            Toolkit = std::make_unique<FSoundEditorToolkit>(*Assets, mCatalog, mThumbnails, Path, Assets->ResolvePath(Path, Error), Duration, [this](const std::filesystem::path& Selected) {
+                OpenContentAsset(Selected, Asset::EAssetType::Sound);
+            });
+        }
+    } else if (Type == Asset::EAssetType::Material) {
         if (auto* Material{Assets->LoadMaterial(Path, Error)}) {
             Toolkit = std::make_unique<FMaterialEditorToolkit>(mContext, Path, Material, mCatalog, mThumbnails, mMessages);
         }
@@ -732,6 +881,9 @@ void FAssetEditorManager::OpenContentAsset(const std::filesystem::path& Path, As
     } else if (Type == Asset::EAssetType::AnimSequence) {
         auto Content{std::make_unique<FAnimSequenceEditor>(mContext->GetRenderer(), Assets, &mCatalog, &mThumbnails, mMessages)};
         Content->SetWindowId("###AnimSequenceEditor:" + Key);
+        Content->SetOpenSoundHandler([this](const Core::FString& SoundPath) {
+            OpenContentAsset(Core::FilePath::FromUtf8(SoundPath), Asset::EAssetType::Sound);
+        });
         if (Content->Open(Path, Error)) {
             Core::FString PreviewMesh{};
             Core::FString PreviewSkeleton{};
@@ -755,6 +907,10 @@ void FAssetEditorManager::OpenContentAsset(const std::filesystem::path& Path, As
         FAssetEditorToolkit* Opened{Toolkit.get()};
         mTabs.RegisterTab(GetTabId(*Toolkit), Core::FilePath::ToUtf8(Path.stem()), Toolkit->GetTab(), [this, Opened](float DeltaTime) {
             Opened->Tick(DeltaTime);
+            if (Opened->GetAssetType() == Asset::EAssetType::Sound) {
+                Opened->Draw(DeltaTime);
+                return;
+            }
             mWorkspace.BeginTopLevelTab();
             Opened->Draw(DeltaTime);
             mWorkspace.EndTopLevelTab();

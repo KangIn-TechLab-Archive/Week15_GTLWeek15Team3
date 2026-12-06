@@ -11,6 +11,9 @@ namespace Engine {
         float RawMagnitude{};
         CoreUObject::TObjectRef<AActor> Instigator, EffectCauser;
         FActiveGameplayEffectHandle EffectHandle;
+        Int32 Variant = 0;
+        Core::FString SoundAsset;
+        float SoundVolume = 0.35f;
     };
 
     struct FGameplayCueEffects {

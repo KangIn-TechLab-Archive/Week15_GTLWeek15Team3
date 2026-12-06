@@ -113,14 +113,14 @@ float FilterPoissonShadow(float2 AtlasUV, float Reference, float Radius, float2x
  * @param[in] Map 광원 크기와 타일 영역을 가진 그림자 맵 정보입니다.
  * @param[in] MinimumUV 타일 안쪽의 최소 아틀라스 UV입니다.
  * @param[in] MaximumUV 타일 안쪽의 최대 아틀라스 UV입니다.
+ * @param[in] Perspective 점광원·스폿광의 원근 투영 여부
  * @return 평균 가시성이며 주변에 가림 물체가 없으면 1입니다.
  */
-float FilterPCSS(float2 AtlasUV, float ReceiverDepth, float2 PixelPosition, FShadowMap Map, float2 MinimumUV, float2 MaximumUV) {
+float FilterPCSS(float2 AtlasUV, float ReceiverDepth, float2 PixelPosition, FShadowMap Map, float2 MinimumUV, float2 MaximumUV, bool Perspective) {
     float Texel = {Map.mInverseAtlasSize};
     float MaximumRadius = {Texel * ShadowFilter.z};
     float NearPlane = {Map.mSoftness.z};
     float FarPlane = {Map.mSoftness.w};
-    bool Perspective = {NearPlane > 0.0f};
     float ReceiverDistance = {Perspective ? NearPlane * FarPlane / (FarPlane - ReceiverDepth * (FarPlane - NearPlane)) : ReceiverDepth * FarPlane};
     float SearchWorld = {Perspective ? Map.mSoftness.x * (ReceiverDistance - NearPlane) / (ReceiverDistance * NearPlane) : Map.mSoftness.x * ReceiverDistance};
     // 탐색 반경이 필터 상한보다 넓어야 반그림자 바깥 끝에서 가림 물체를 놓치지 않습니다.
@@ -131,7 +131,7 @@ float FilterPCSS(float2 AtlasUV, float ReceiverDepth, float2 PixelPosition, FSha
     sincos(Noise * 6.2831853f, Sine, Cosine);
     float2x2 Rotation = {Cosine, -Sine, Sine, Cosine};
     float AtlasSize = {1.0f / Texel};
-    float BlockerSum = {0.0f};
+    float BlockerDistanceSum = {0.0f};
     float BlockerCount = {0.0f};
 
     [loop]
@@ -141,7 +141,8 @@ float FilterPCSS(float2 AtlasUV, float ReceiverDepth, float2 PixelPosition, FSha
         float Depth = {ShadowAtlas.Load(int3(TapUV * AtlasSize, 0))};
 
         if (Depth < ReceiverDepth) {
-            BlockerSum += Depth;
+            // 원근 투영 깊이는 거리에 비례하지 않으므로 가까운 차폐물이 반그림자 폭을 과장하지 않도록 개별 거리로 환산 후 누적
+            BlockerDistanceSum += Perspective ? NearPlane * FarPlane / (FarPlane - Depth * (FarPlane - NearPlane)) : Depth * FarPlane;
             BlockerCount += 1.0f;
         }
     }
@@ -150,12 +151,19 @@ float FilterPCSS(float2 AtlasUV, float ReceiverDepth, float2 PixelPosition, FSha
         return 1.0f;
     }
 
-    float BlockerDepth = {BlockerSum / BlockerCount};
-    float BlockerDistance = {Perspective ? NearPlane * FarPlane / (FarPlane - BlockerDepth * (FarPlane - NearPlane)) : BlockerDepth * FarPlane};
+    float BlockerDistance = {BlockerDistanceSum / BlockerCount};
     float PenumbraTile = {Perspective ? Map.mSoftness.x * (ReceiverDistance - BlockerDistance) / max(BlockerDistance, 0.0001f) * Map.mSoftness.y / ReceiverDistance : Map.mSoftness.x * (ReceiverDistance - BlockerDistance) * Map.mSoftness.y};
     float Radius = {clamp(PenumbraTile * Map.mAtlasRectangle.z, Texel, MaximumRadius)};
 
     return FilterPoissonShadow(AtlasUV, ReceiverDepth, Radius, Rotation, MinimumUV, MaximumUV);
+}
+
+// 1차원 박스 PCF의 인접 두 텍셀을 합칠 때 사용할 비교 샘플의 보간 위치와 총 가중치
+float2 GetPCFPair(int Tap, int Radius, float Fraction) {
+    const float First = {Tap == -Radius ? 1.0f - Fraction : 1.0f};
+    const float Second = {Tap == Radius ? Fraction : 1.0f};
+    const float Weight = {First + Second};
+    return float2(Tap + Second / Weight, Weight);
 }
 
 float FilterDirectionalPCF(FShadowMap Map, float2 AtlasUV, float ReceiverDepth, float NoL) {
@@ -191,10 +199,11 @@ float FilterDirectionalPCF(FShadowMap Map, float2 AtlasUV, float ReceiverDepth, 
  * @param[in] Index 그림자 맵 구조화 버퍼의 0 기반 인덱스입니다.
  * @param[in] Position 조명을 평가할 월드 공간 위치입니다.
  * @param[in] PixelPosition PCSS 탭 회전에 쓰는 화면 픽셀 위치입니다.
- * @param[in] NoL PCF 탭 간격의 배율이며 캐스케이드 전환 구간에서 다음 맵의 월드 필터 폭으로 맞출 때 1보다 커집니다.
+ * @param[in] NoL 방향광 PCF의 깊이 비교 전이 폭을 조절하는 수신면 법선과 광원 방향의 내적
+ * @param[in] Directional 호출부의 광원 종류 상수. 방향광과 지역광의 서로 다른 필터를 해당 경로에만 컴파일
  * @return 0은 완전한 그림자, 1은 완전한 가시 상태인 계수이며 맵 밖은 1입니다.
  */
-float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float NoL) {
+float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float NoL, bool Directional) {
     FShadowMap Map = {ShadowMaps[Index]};
     float4 Clip = {mul(float4(Position, 1.0f), Map.mViewProjection)};
 
@@ -222,18 +231,30 @@ float SampleShadowMap(uint Index, float3 Position, float2 PixelPosition, float N
     float Visibility = {0.0f};
 
     if (Filter == SHADOW_FILTER_PCSS) {
-        Visibility = FilterPCSS(AtlasUV, Projected.z, PixelPosition, Map, MinimumUV, MaximumUV);
-    } else if (Map.mSoftness.z == 0.0f) {
+        // 크기가 0인 광원은 반그림자가 없어 회전 원반 대신 중심의 하드웨어 2×2 깊이 비교만 사용
+        [branch]
+        if (Map.mSoftness.x == 0.0f) {
+            Visibility = ShadowAtlas.SampleCmpLevelZero(ShadowSampler, clamp(AtlasUV, MinimumUV, MaximumUV), Projected.z);
+        } else {
+            Visibility = FilterPCSS(AtlasUV, Projected.z, PixelPosition, Map, MinimumUV, MaximumUV, !Directional);
+        }
+    } else if (Directional) {
         Visibility = FilterDirectionalPCF(Map, AtlasUV, Projected.z, NoL);
     } else {
-        int Radius = {(int)ShadowFilter.y};
+        const int Radius = {(int)ShadowFilter.y};
+        const float2 TexelPosition = {AtlasUV / Texel - 0.5f};
+        const float2 TexelCenter = {floor(TexelPosition) + 0.5f};
+        const float2 Fraction = {frac(TexelPosition)};
 
+        // 겹치는 비교 샘플의 원래 가중치를 2×2씩 결합해 같은 박스 필터를 유지하고 타일 바깥 탭은 가장자리 텍셀로 제한
         [loop]
-        for (int Y = {-Radius}; Y <= Radius; ++Y) {
+        for (int Y = {-Radius}; Y <= Radius; Y += 2) {
+            const float2 PairY = {GetPCFPair(Y, Radius, Fraction.y)};
             [loop]
-            for (int X = {-Radius}; X <= Radius; ++X) {
-                float2 Offset = {float2(X, Y) * Texel};
-                Visibility += ShadowAtlas.SampleCmpLevelZero(ShadowSampler, clamp(AtlasUV + Offset, MinimumUV, MaximumUV), Projected.z);
+            for (int X = {-Radius}; X <= Radius; X += 2) {
+                const float2 PairX = {GetPCFPair(X, Radius, Fraction.x)};
+                const float2 SampleUV = {(TexelCenter + float2(PairX.x, PairY.x)) * Texel};
+                Visibility += PairX.y * PairY.y * ShadowAtlas.SampleCmpLevelZero(ShadowSampler, clamp(SampleUV, MinimumUV, MaximumUV), Projected.z);
             }
         }
 
@@ -267,7 +288,7 @@ float DirectionalShadowVisibility(uint Start, uint Count, float3 LightDirection,
 
         const float Overlap = {Map.mCascade.y - Map.mCascade.z};
         const float Weight = {Overlap > 0.0f ? saturate((Map.mCascade.y - Depth) / Overlap) : 1.0f};
-        Visibility -= Remaining * Weight * (1.0f - SampleShadowMap(Start + Cascade, Position, PixelPosition, NoL));
+        Visibility -= Remaining * Weight * (1.0f - SampleShadowMap(Start + Cascade, Position, PixelPosition, NoL, true));
         Remaining *= 1.0f - Weight;
         if (Remaining <= 0.0f) {
             break;
@@ -314,5 +335,5 @@ float ShadowVisibility(FLight Light, float3 Position, float3 Normal, float2 Pixe
         }
     }
 
-    return SampleShadowMap(Start + Face, Position, PixelPosition, 1.0f);
+    return SampleShadowMap(Start + Face, Position, PixelPosition, 1.0f, false);
 }

@@ -154,6 +154,14 @@ namespace Engine {
         }
     }
 
+    FActiveGameplayEffectHandle UAbilitySystemComponent::FindAggregatedEffect(const CoreUObject::UClass* Class) const {
+        for (const auto& Effect : mActiveEffects)
+            if (!Effect.bPendingRemove && Effect.Spec.Def && Effect.Spec.Def->GetClass()==Class &&
+                Effect.Spec.Def->StackingType==EGameplayEffectStackingType::AggregateByTarget)
+                return Effect.Handle;
+        return {};
+    }
+
     Int32 UAbilitySystemComponent::GetActiveEffectStackCount(FActiveGameplayEffectHandle Handle) const {
         for (const FActiveGameplayEffect& Effect : mActiveEffects) {
             if (Effect.Handle == Handle && !Effect.bPendingRemove) return Effect.StackCount;

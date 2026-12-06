@@ -104,6 +104,8 @@ namespace Asset {
     public:
 
         bool RefreshAssetRegistry(Core::FString& Error);
+        bool LoadSound(const std::filesystem::path& Path, Core::TArray<Uint8>& WaveData, double& Duration, Core::FString& Error) const;
+
         static bool IsImportSource(const std::filesystem::path& Path);
         static bool IsTextureSource(const std::filesystem::path& Path);
         std::filesystem::path FindAssetPath(const Core::FGuid& Guid, Core::FString& Error);

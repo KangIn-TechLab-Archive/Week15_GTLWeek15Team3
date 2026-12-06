@@ -10,10 +10,12 @@
 #include "FScenePrimitive.h"
 #include "FSpriteRenderer.h"
 #include "FParticleRenderer.h"
+#include "RenderTarget.h"
 #include "Engine/Particles/FParticleRenderData.h"
 #include "FTextRenderer.h"
 #include "Renderer/Renderer.h"
 #include "Asset/UMaterial.h"
+#include "Asset/UTexture2D.h"
 #include "Asset/UStaticMesh.h"
 #include "Asset/USkeletalMesh.h"
 #include "Engine/FPrimitiveDrawInterface.h"
@@ -38,6 +40,7 @@ namespace Renderer {
         Core::TArray<FCommand> Commands{};
         Core::TArray<Renderer::FMeshDrawCommand> MeshCommands{};
         Renderer::FTranslucencyMeshPass::FRenderResult Result{};
+        bool NeedsSceneColorCopy = false;
 
         const auto Depth{[&Family](const FVector& Position, bool ScreenSpace) {
             const FVector4 Clip{FVector4{Position, 1.0f} * Family.mView.mViewProjection};
@@ -100,6 +103,8 @@ namespace Renderer {
                     for (const Engine::FParticleTrailBatch& Batch : Proxy.mParticles->mTrails) {
                         if (!Batch.mStripEnds.empty()) {
                             Commands.emplace_back(Value, FPrimitive{&Batch});
+                            const Asset::UMaterial* Material = Batch.mMaterial.Get();
+                            NeedsSceneColorCopy |= Batch.mSupportsNormalDistortion && Material != nullptr && !Material->GetNormalMapTexturePath().empty() && Material->GetNormalStrength() > 0.0f;
                         }
                     }
                 } else if (Proxy.mSprite.has_value() && Family.mShowFlags.mSprites) {
@@ -136,6 +141,17 @@ namespace Renderer {
         std::stable_sort(Commands.begin(), Commands.end(), [](const FCommand& First, const FCommand& Second) {
             return First.first > Second.first;
         });
+
+        ID3D11ShaderResourceView* SceneColor = nullptr;
+        if (NeedsSceneColorCopy && Parameters.mSceneTarget != nullptr) {
+            Asset::UTexture2D* Source = Parameters.mSceneTarget->GetSceneColor();
+            Asset::UTexture2D* Copy = Parameters.mSceneTarget->GetPostProcessColor();
+            mContext->OMSetRenderTargets(0, nullptr, nullptr);
+            mContext->CopyResource(Copy->GetTexture(), Source->GetTexture());
+            ID3D11RenderTargetView* ColorTarget = Source->GetRenderTargetView();
+            mContext->OMSetRenderTargets(1, &ColorTarget, Parameters.mSceneTarget->GetDepthView());
+            SceneColor = Copy->GetShaderResourceView();
+        }
 
         mContext->OMSetDepthStencilState(Parameters.mDepthReadOnly, 0);
         mRenderer->mViewBuffer.Update(mContext, Family.mView.mViewProjection);
@@ -178,7 +194,7 @@ namespace Renderer {
                 mContext->OMSetBlendState(mRenderer->GetTranslucencyBlendState((*Trail)->mMaterial.Get()), nullptr, 0xFFFFFFFFu);
                 mContext->RSSetState(Family.mViewMode == Engine::EViewMode::Wireframe ? Parameters.mWireframeRasterizer : Parameters.mRasterizer);
 
-                Drawn = Parameters.mParticleRenderer != nullptr && Parameters.mParticleRenderer->DrawTrail(mContext, **Trail, Family.mView);
+                Drawn = Parameters.mParticleRenderer != nullptr && Parameters.mParticleRenderer->DrawTrail(mContext, **Trail, Family.mView, SceneColor, Parameters.mBlend);
             } else {
                 mContext->OMSetBlendState(Parameters.mBlend, nullptr, 0xFFFFFFFFu);
                 mContext->RSSetState(Parameters.mRasterizer);
