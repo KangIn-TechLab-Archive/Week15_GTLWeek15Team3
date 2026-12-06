@@ -1,5 +1,5 @@
 // Pre-mixes the 24 s FieldIntro soundtrack (Content/Audio/FieldIntro/FieldIntro.wav) from synth layers and the CC0 cues in Intermediate/FieldIntroAudio.
-// Cue times follow Scripts/GenerateFieldIntro.js: door slam 17.44 s, footfalls 18.55 + 0.62k, torches 19 + 0.6i.
+// Cue times follow Scripts/GenerateFieldIntro.js / FieldIntro.lua: nave walk 7.08 + 0.52k, door slam 17.44 s, stair footfalls 18.55 + 0.62k, torches 19 + 0.6i.
 const fs=require("node:fs");
 const path=require("node:path");
 const tmp="Intermediate/FieldIntroAudio";
@@ -118,11 +118,26 @@ closeCue("dull_explosion.wav",17.44,.29,-.24,.86);
 }
 const stone=readWav("snd_footsteps1.wav");
 const peak=peakPosition(stone);
-for(const [i,at] of [18.55,19.17,19.79,20.41,21.03,21.65,22.27,22.89].entries()) {
+for(const [i,at] of [18.55,19.17,19.79,20.41,21.03,21.65,22.27,22.89,23.51].entries()) {
     const pan=i%2===0 ? -.17:.17;
     const speed=[.82,.91,.78,.87][i%4], start=Math.max(0,peak-.054);
     excerpt(stone,at-.055,start,.30,[.58,.49,.52][i%3],pan,speed,.72);
     excerpt(stone,at+.017,start,.50,.10,-pan,speed,.085);
+}
+// Cuts 3-4: the walk up the nave (FieldIntro.lua Falls: 7.08 + 0.52k for nine steps, then three slowing steps).
+// Heard from the overhead camera: a little softer and wetter than the stairs, quiet while he is still outside the door.
+{
+    const falls=[];
+    let T=7.08;
+    for(let k=0;k<9;k++) { falls.push([T,1]); T+=.52; }
+    for(const [d,g] of [[.56,.8],[.58,.62],[.62,.3]]) { const at=T-.52+d; falls.push([at,g]); T=at+.52; }
+    falls.forEach(([at,weight],i)=>{
+        const pan=i%2===0 ? .1:-.1, speed=[.86,.93,.8,.9][i%4], start=Math.max(0,peak-.054);
+        const outside=at<7.9 ? .45:1;
+        const gain=[.36,.31,.33][i%3]*weight*outside;
+        excerpt(stone,at-.055,start,.30,gain,pan,speed,.6);
+        [[.07,.22,-.4],[.15,.14,.35],[.26,.08,-.2]].forEach(([d,g,p])=>excerpt(stone,at-.055+d,start,.45,gain*g,p,speed,.1));
+    });
 }
 const hasFire=fs.existsSync(path.join(tmp,"TorchIgnition.wav")) && fs.statSync(path.join(tmp,"TorchIgnition.wav")).size>44;
 const flame=hasFire ? readWav("TorchIgnition.wav") : rustle;
