@@ -62,6 +62,11 @@ namespace Core {
         if (Down) {
             mPressed.set(Index);
 
+            // 0xC3~0xDA는 패드 메뉴 입력용 가상 키라 키보드·마우스로 세지 않습니다.
+            if (Index < 0xC3 || Index > 0xDA) {
+                mLastDevice = EDevice::KeyboardMouse;
+            }
+
             if (CanRead(EInputRoute::Game)) {
                 mGamePressed.set(Index);
             }
@@ -73,6 +78,22 @@ namespace Core {
             }
 
             mGameBlockedKeys.reset(Index);
+        }
+    }
+
+    /**
+     * @brief 이번 프레임의 Pad를 보고 마지막 입력 장치를 갱신합니다.
+     */
+    void FInput::CommitPad(bool OtherButtons) {
+        if (!Pad.Connected) {
+            mLastDevice = EDevice::KeyboardMouse;
+            return;
+        }
+
+        const auto Tilted{[](const FVector2& Axis) { return Axis.x * Axis.x + Axis.y * Axis.y >= 0.25f; }};
+
+        if (Pad.Buttons != 0 || OtherButtons || Tilted(Pad.Move) || Tilted(Pad.Look)) {
+            mLastDevice = EDevice::Gamepad;
         }
     }
 

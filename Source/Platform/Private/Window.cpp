@@ -103,6 +103,7 @@ namespace Platform {
             // XInput 패드가 우선이고, 없을 때만 최근 0.5초 안에 리포트를 보낸 DS4를 씁니다.
             if (!Pad.Connected && Hid.Device != nullptr && GetTickCount64() - Hid.Time < 500) {
                 Pad.Connected = true;
+                Pad.PlayStation = true;
                 auto& H = State.Gamepad;
                 H.wButtons = Hid.Buttons;
                 H.bLeftTrigger = Hid.LeftTrigger;
@@ -122,6 +123,7 @@ namespace Platform {
                 if (G.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) Pad.Buttons |= P::LT;
                 if (G.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) Pad.Buttons |= P::RT;
             }
+            Input.CommitPad(Buttons != 0);
             using Core::EKey;
             // 메뉴 위·아래는 십자키 또는 좌스틱. 스틱은 0.6에서 눌림, 0.35 아래로 내려와야 놓임으로 봐 경계 떨림을 막습니다.
             const bool StickUp = Pad.Move.y > (Input.IsDown(EKey::GamepadUp) ? .35f : .6f);
