@@ -1,8 +1,10 @@
 #include "Engine/AbilitySystem/GA_WaterfowlDance.h"
 
 #include "Engine/AActor.h"
+#include "Engine/AEnemyCharacter.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include "Engine/UWorld.h"
+#include "CoreUObject/Reflection/Cast.h"
 
 namespace Engine {
 
@@ -34,6 +36,11 @@ namespace Engine {
             return EAbilityActivationResult::Failed;
         }
 
+        const AEnemyCharacter* Enemy = CoreUObject::Cast<AEnemyCharacter>(Avatar);
+        if (Enemy != nullptr && Enemy->IsPatternTestMode()) {
+            return EAbilityActivationResult::Success;
+        }
+
         constexpr float MinimumDistance = 12.0f;
         constexpr float MaximumDistance = 28.0f;
         const FVector Offset = Target->GetActorLocation() - Avatar->GetActorLocation();
@@ -49,7 +56,8 @@ namespace Engine {
 
         ListenForGameplayEvent(TAG_Character_Event_WaterfowlDance_End, &GA_WaterfowlDance::OnDanceEnd);
         ListenForHitWindows(TAG_Character_Ability_Attack_WaterfowlDance);
-        constexpr float Cooldown = 25.0f;
+        const AEnemyCharacter* Enemy = CoreUObject::Cast<AEnemyCharacter>(GetAvatarActor());
+        const float Cooldown = Enemy != nullptr && Enemy->IsPatternTestMode() ? 0.0f : 25.0f;
         mReadyAt = GetAvatarActor()->GetWorld()->GetTimeSeconds() + Cooldown;
     }
 

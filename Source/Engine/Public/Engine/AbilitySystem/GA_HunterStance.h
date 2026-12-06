@@ -25,6 +25,10 @@ namespace Engine {
         bool HasSpiritSlashResource{};
         bool ChargeQueued{}, CanChainMovingAttack{}, CanChainSlam{}, HasEvadeStamina{};
         float WireDuration{};
+        // HUD: ColorSeconds runs from ColorDuration to 0 while SpiritLevel > 0.
+        // CanWire is true when pressing Y this frame starts the wire kick (128).
+        float ColorDuration{};
+        bool CanWire{};
     };
 
     // Delayed hits outlive the original motion, but never the avatar.

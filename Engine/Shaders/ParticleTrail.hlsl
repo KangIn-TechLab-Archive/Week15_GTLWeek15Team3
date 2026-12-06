@@ -12,7 +12,7 @@ cbuffer ParticleConstants : register(b0) {
     float4x4 ViewProjection;
     float4 CameraRight;
     float4 CameraUp;
-    float4 SubImageSize;
+    float4 TrailSettings;
 
     /**
      * @brief 머티리얼 기본 색이며 띠 색에 곱합니다.
@@ -34,8 +34,11 @@ struct FParticleTrailVertex {
 StructuredBuffer<FParticleTrailVertex> Vertices : register(t1);
 
 Texture2D TrailTexture : register(t0);
+Texture2D TrailNormalMap : register(t2);
+Texture2D TrailSceneColor : register(t3);
 
 SamplerState TrailSampler : register(s0);
+SamplerState TrailSceneSampler : register(s1);
 
 struct FOutput {
     float4 mPosition : SV_POSITION;
@@ -61,9 +64,23 @@ FOutput VertexMain(uint VertexIndex : SV_VertexID) {
  * @brief 띠 텍스처 색에 띠 색을 곱합니다.
  */
 float4 PixelMain(FOutput Input) : SV_TARGET {
-    const float4 Surface = TrailTexture.Sample(TrailSampler, Input.mUV) * Input.mColor;
+    const float4 Texture = TrailTexture.Sample(TrailSampler, Input.mUV);
+    const float EdgeFade = TrailSettings.z > 0.0f ? pow(saturate(1.0f - Input.mUV.y), TrailSettings.z) : 1.0f;
+    const float Alpha = saturate(Texture.a * TrailSettings.y) * EdgeFade;
+    const float4 Surface = float4(Texture.rgb, Alpha) * Input.mColor;
 
     clip(Surface.a - 0.001f);
+
+    if (TrailSettings.x > 0.0f) {
+        uint Width, Height;
+        TrailSceneColor.GetDimensions(Width, Height);
+        if (Width > 0 && Height > 0) {
+            const float2 NormalXY = TrailNormalMap.Sample(TrailSampler, Input.mUV).rg * 2.0f - 1.0f;
+            const float2 Offset = NormalXY * (8.0f * TrailSettings.x);
+            const float2 SceneUV = (Input.mPosition.xy + Offset) / float2(Width, Height);
+            return float4(TrailSceneColor.Sample(TrailSceneSampler, SceneUV).rgb, saturate(Surface.a));
+        }
+    }
 
     return Surface;
 }

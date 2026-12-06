@@ -509,6 +509,7 @@ FHunterView GA_HunterStance::View() const {
         Move==Charging && Active ? static_cast<GA_GrajiCharge*>(Active)->Elapsed : 0.f,
         S.GetAttributeSet<UHunterAttributeSet>()->GetStamina(), S.GetAttributeSet<UHunterAttributeSet>()->GetMaxStamina()};
     Snapshot.WireDuration = WireCooldownSeconds;
+    Snapshot.ColorDuration = LevelSeconds;
     if (const auto Evade = Skills.find(SkillFor(10)); Evade != Skills.end()) {
         if (const auto* Spec = S.FindAbilitySpecFromHandle(Evade->second); Spec && Spec->Instance) {
             Snapshot.HasEvadeStamina = Spec->Instance->CheckCost();
@@ -530,6 +531,8 @@ FHunterView GA_HunterStance::View() const {
             Snapshot.DrawReady = Move == 152;
             Snapshot.CanHelmBreaker = Move == 128 && Active && Landed && HunterEffects::Level(S)>0;
             Snapshot.ForesightHasGuard = true; // No Spirit requirement for the parry window.
+            // Same cost rule as GA_HunterMove::CanActivateForRequest for 128 (a legacy full gauge converts).
+            Snapshot.CanWire = (Snapshot.SpiritLevel > 0 || Snapshot.Spirit >= 100.f) && Resolve(A::Kick) == 128;
         }
     }
     return Snapshot;

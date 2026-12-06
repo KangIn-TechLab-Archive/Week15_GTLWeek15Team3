@@ -10,6 +10,8 @@
 
 #include "Viewer/FAnimationViewerContent.h"
 #include "Asset/Animation/UAnimSequence.h"
+#include "Editor/FEditorAssetCatalog.h"
+#include "Core/FilePath.h"
 #include "Engine/Animation/UAnimInstance.h"
 #include "Engine/AbilitySystem/GA_MeleeAttack.h"
 #include "CoreUObject/Reflection/FReflectionRegistry.h"
@@ -212,13 +214,13 @@ void FAnimSequenceTimeline::Reset(const Asset::UAnimSequence& Sequence) {
     mDraggingNotify = false;
 }
 
-bool FAnimSequenceTimeline::Draw(Viewer::FAnimationViewerContent& Preview, Asset::UAnimSequence& Sequence, float Height, bool CanEdit, Core::FString& Error) {
+bool FAnimSequenceTimeline::Draw(Viewer::FAnimationViewerContent& Preview, Asset::UAnimSequence& Sequence, const FEditorAssetCatalog* Catalog, const std::function<void(const Core::FString&)>& OpenSound, float Height, bool CanEdit, Core::FString& Error) {
     bool Changed{};
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(24, 24, 24, 255));
 
     if (ImGui::BeginChild("##AnimationTimeline", {0.0f, Height}, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         const float BarHeight{ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y + ImGui::GetStyle().ItemSpacing.y};
-        Changed = DrawNotifyControls(Sequence, Preview.GetPosition(), CanEdit, Error);
+        Changed = DrawNotifyControls(Catalog, OpenSound, Sequence, Preview.GetPosition(), CanEdit, Error);
         const float TimeAreaHeight{std::max(ImGui::GetContentRegionAvail().y - BarHeight - ImGui::GetStyle().ItemSpacing.y, 1.0f)};
         Changed |= DrawTimeArea(Preview, Sequence, TimeAreaHeight, CanEdit, Error);
         DrawTransportBar(Preview, Sequence);
@@ -364,7 +366,7 @@ bool FAnimSequenceTimeline::DrawNotifyTrack(Asset::UAnimSequence& Sequence, bool
     return false;
 }
 
-bool FAnimSequenceTimeline::DrawNotifyControls(Asset::UAnimSequence& Sequence, double Position, bool CanEdit, Core::FString& Error) {
+bool FAnimSequenceTimeline::DrawNotifyControls(const FEditorAssetCatalog* Catalog, const std::function<void(const Core::FString&)>& OpenSound, Asset::UAnimSequence& Sequence, double Position, bool CanEdit, Core::FString& Error) {
     const Asset::FFrameRate& Rate{ Sequence.GetDataModel().GetFrameRate() };
     bool Changed{};
     ImGui::BeginDisabled(!CanEdit);
@@ -436,6 +438,62 @@ bool FAnimSequenceTimeline::DrawNotifyControls(Asset::UAnimSequence& Sequence, d
 
             if (NameFinished) {
                 SelectNotify(Sequence, mSelectedNotify);
+            }
+        }
+    }
+
+    if (mSelectedNotify >= 0 && Sequence.GetNotifies()[mSelectedNotify].mDuration == 0.0) {
+        Asset::FAnimNotifyEvent Notify = Sequence.GetNotifies()[mSelectedNotify];
+        const char* ClassLabel = Notify.mNotifyClass.empty() ? "Gameplay event" : Notify.mNotifyClass.c_str();
+        if (ImGui::BeginCombo("Notify Class", ClassLabel)) {
+            if (ImGui::Selectable("Gameplay event", Notify.mNotifyClass.empty())) {
+                Notify.mNotifyClass.clear();
+                Notify.mSoundAssets.clear();
+                Changed |= CommitNotify(Sequence, Notify, true, Error);
+            }
+            for (const CoreUObject::UClass* Class : CoreUObject::FReflectionRegistry::GetDerivedClasses(Engine::UAnimNotify::StaticClass())) {
+                if (Class->CanCreate() && ImGui::Selectable(Class->GetName().c_str(), Notify.mNotifyClass == Class->GetName())) {
+                    Notify.mNotifyClass = Class->GetName();
+                    if (!Class->IsChildOf(Engine::UAnimNotify_PlaySound::StaticClass())) Notify.mSoundAssets.clear();
+                    Changed |= CommitNotify(Sequence, Notify, true, Error);
+                }
+            }
+            ImGui::EndCombo();
+        }
+
+        const CoreUObject::UClass* Class = CoreUObject::FReflectionRegistry::FindClass(Notify.mNotifyClass);
+        if (Class && Class->IsChildOf(Engine::UAnimNotify_PlaySound::StaticClass())) {
+            if (ImGui::SliderFloat("Volume", &Notify.mSoundVolume, 0.0f, 1.0f, "%.2f")) {
+                Changed |= CommitNotify(Sequence, Notify, true, Error);
+            }
+            for (Int32 Index = 0; Index < static_cast<Int32>(Notify.mSoundAssets.size()); ++Index) {
+                ImGui::PushID(Index);
+                ImGui::TextUnformatted(Notify.mSoundAssets[Index].c_str());
+                ImGui::SameLine();
+                if (OpenSound && ImGui::Button("Open Sound")) OpenSound(Notify.mSoundAssets[Index]);
+                ImGui::SameLine();
+                const bool Remove = ImGui::SmallButton("Remove");
+                ImGui::PopID();
+                if (Remove) {
+                    Notify.mSoundAssets.erase(Notify.mSoundAssets.begin() + Index);
+                    Changed |= CommitNotify(Sequence, Notify, true, Error);
+                    break;
+                }
+            }
+            if (Catalog && Notify.mSoundAssets.size() < 64 && ImGui::BeginCombo("Sound Asset", "Add Sound")) {
+                for (const FEditorAssetEntry& Entry : Catalog->GetEntries()) {
+                    if (Entry.GetType() != Asset::EAssetType::Sound) continue;
+                    const Core::FString Path = Core::FilePath::ToGenericUtf8(Entry.GetPath());
+                    if (std::ranges::find(Notify.mSoundAssets, Path) == Notify.mSoundAssets.end() && ImGui::Selectable(Path.c_str())) {
+                        if (Notify.mSoundAssets.empty() && Notify.mName == "Notify") {
+                            Notify.mName = Core::FilePath::ToUtf8(Entry.GetPath().stem());
+                        }
+                        Notify.mSoundAssets.push_back(Path);
+                        Changed |= CommitNotify(Sequence, Notify, true, Error);
+                        break;
+                    }
+                }
+                ImGui::EndCombo();
             }
         }
     }

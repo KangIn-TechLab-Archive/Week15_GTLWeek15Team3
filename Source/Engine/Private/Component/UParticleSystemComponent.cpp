@@ -112,6 +112,11 @@ namespace Engine {
     }
 
     void Engine::UParticleSystemComponent::ActivateSystem(bool Reset) {
+        // 에디터 저장으로 같은 경로의 캐시 객체가 교체될 수 있습니다.
+        if (Reset && !mTemplatePath.empty()) {
+            ResolveTemplate();
+        }
+
         // 인스턴스가 다른 템플릿으로 만들어졌으면 다시 만듭니다.
         if (mEmitterInstances.empty() || Reset || mInitializedTemplate.Get() != mTemplate.Get()) {
             InitializeSystem();

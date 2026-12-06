@@ -1608,6 +1608,7 @@ namespace Engine {
                 Engine::UWorld::FDispatchScope Scope{ GetWorld() };
                 Owner->OnSkeletalPoseUpdated(*this);
                 mAnimInstance->DispatchNotifyStates(DeltaTime);
+                mAnimInstance->DispatchNotifies();
 
                 for (const Core::FString& Name : Notifies) {
                     Owner->GetOnAnimNotify().Broadcast(Name);

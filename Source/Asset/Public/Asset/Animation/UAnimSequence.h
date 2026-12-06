@@ -24,6 +24,9 @@ namespace Asset {
         Core::FString mSourceAbilityTag{};
         Core::FString mHitComponentName{};
         float mDamageRatio = 1.0f;
+        Core::FString mNotifyClass;
+        Core::TArray<Core::FString> mSoundAssets;
+        float mSoundVolume = 0.35f;
     };
 
     /**

@@ -44,9 +44,14 @@ namespace Engine {
         void SetAttackChainLimits(Int32 MaxAttacks, float MaxSeconds, float RestTime);
         float PrepareAttack(float DefaultApproachDistance, bool InRangeOnly = false, bool ExcludeLastAttack = false, const std::array<Int32, 3>* ComboCandidates = nullptr, bool IgnoreCooldown = false, float MinimumDistanceOverride = -1.0f);
         bool TryActivateCounterAttack(bool Pursue = false);
+        static Int32 GetTestPatternCount();
+        static const char* GetTestPatternName(Int32 Index);
+        bool TryActivateTestPattern(Int32 Index);
         void ActivateAbility(const FGameplayEventData* TriggerEventData) override;
         void OnEndAbility(bool Cancelled) override;
         void TickAttackFacing(float DeltaTime);
+        void UpdateKickTrail(const USkeletalMeshComponent& Mesh);
+        void UpdateHiltSparks(const USkeletalMeshComponent& Mesh);
 
     private:
         float GetTargetDistance() const;
@@ -58,6 +63,9 @@ namespace Engine {
         void FinishAttackChain();
         void OnCheckCombo(const FGameplayEventData&);
         void OnAttackEnd(const FGameplayEventData&);
+        void OnBladeTrailHitWindow(const FGameplayEventData& Event);
+        void StopBladeTrail();
+        void StopKickTrail();
         void OnTurnInPlaceEnd(const FGameplayEventData&);
         void OnBackstepEnd(const FGameplayEventData&);
 
@@ -73,6 +81,10 @@ namespace Engine {
         float mPreparedCooldown = 0.0f;
         float mAimElapsed = 0.0f;
         bool mWaitingForAim = false;
+        bool mPlayingTestPattern = false;
+        bool mKickTrailStarted = false;
+        Uint64 mBladeTrailHitWindowId = 0;
+        double mHiltSparkTime = -1.0;
         bool mTriedTurnInPlace = false;
         Int32 mTurnInPlaceIndex = -1;
         Int32 mLastAttackIndex = -1;
