@@ -7,6 +7,7 @@ local DeathScreen = "UI/DeathScreen.masset"
 local DeathFadeSeconds = 0.45
 -- 사망 화면과 함께 한 번 재생. 음악 채널을 같이 쓰므로 보스 테마는 여기서 끊김
 local DeathSound = "Audio/YouDied.mp3"
+local BossName = "미켈라의 칼날 말레니아"
 local AttributeSets = { "UCharacterBaseAttributeSet", "UDemoAttributeSet", "UHunterAttributeSet" }
 local View
 local IsBoss
@@ -684,7 +685,7 @@ local function RefreshBossTarget()
     if Phase and BeforeEntry[Phase] then return end
     if not TargetBinding then
         local Boss = World.FindActor("Malenia")
-        if Boss then SetTarget(Boss, "말레니아") end
+        if Boss then SetTarget(Boss, BossName) end
     end
 end
 
