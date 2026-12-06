@@ -1,6 +1,7 @@
 local SnapshotKey = "Ossuary.PlayerHandoff"
 local HunterKey = "Ossuary.HunterHandoff"
 local PhaseKey = "Ossuary.BossPhase"
+local IntroSeenKey = "Ossuary.BossIntroSeen"   -- AProjectGameModeBase가 인트로를 끝까지 본 뒤 "1"로 기록
 local Scale, Combat, Ready, Started, PreviousX, CrossedEntry
 local BossMusic = "Audio/BossTheme.mp3"
 local MusicAttempted, MusicPlaying
@@ -97,7 +98,9 @@ function Tick()
         World.SetSessionValue(SnapshotKey, "")
         World.SetSessionValue("Ossuary.PortalKills", "")
     end
-    if CrossedEntry then
+    -- 인트로를 아직 못 봤으면 로딩이 끝나 준비된 즉시 컷씬을 시작하고, 이미 봤으면(재도전) 입구를 넘을 때 전투를 시작
+    local IntroPending = World.GetProjectPhase and World.GetProjectPhase() and World.GetSessionValue(IntroSeenKey) ~= "1"
+    if CrossedEntry or IntroPending then
         if World.GetProjectPhase and World.GetProjectPhase() then
             Started = World.NotifyBossArenaEntered()
             return
