@@ -194,10 +194,10 @@ namespace Game {
         }
 
         if (mPauseWorld == nullptr) {
-            // 타이틀·사망 화면처럼 UI 입력 모드인 곳에서는 열지 않음
+            // ESC·패드 Start로 열고, 타이틀·사망 화면처럼 UI 입력 모드인 곳에서는 열지 않음
             Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
             if (World == nullptr || World->GetPlayState() != Engine::EWorldPlayState::Playing || Controller == nullptr ||
-                Controller->GetInputMode() != Engine::EPlayerInputMode::GameOnly || !Input.WasPressed(EKey::Escape)) {
+                Controller->GetInputMode() != Engine::EPlayerInputMode::GameOnly || !AnyPressed(Input, {EKey::Escape, EKey::GamepadStart})) {
                 return;
             }
 
@@ -236,8 +236,8 @@ namespace Game {
             }
         }};
 
-        // 조작은 TitleMenuInput.lua와 같음. ESC는 바로 재개
-        if (Input.WasPressed(EKey::Escape)) {
+        // 조작은 TitleMenuInput.lua와 같음. ESC·패드 Start(Xbox ≡, DS4 OPTIONS)는 바로 재개
+        if (AnyPressed(Input, {EKey::Escape, EKey::GamepadStart})) {
             ClosePauseMenu(*World, true);
         } else if (AnyPressed(Input, {EKey::W, EKey::Up, EKey::GamepadUp})) {
             List->SelectPrevious();

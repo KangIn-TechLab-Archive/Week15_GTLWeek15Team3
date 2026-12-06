@@ -44,7 +44,7 @@ namespace Engine {
 		void EndGrabbed(const FVector& ReleaseVelocity);
 		bool IsGrabbed() const { return mGrabbed; }
 		bool IsLockedOn() const { return mLockOnTarget.IsValid(); }
-		void UpdateLockOn(unsigned PadButtons, float DeltaTime);
+		void UpdateLockOn(unsigned PadButtons, bool KeyPressed, float DeltaTime);
 	private:
 		// 보스전 패드 R3 락온 대상과 R3 눌림 판정용 직전 패드 버튼
 		CoreUObject::TObjectRef<AActor> mLockOnTarget;

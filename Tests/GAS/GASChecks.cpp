@@ -568,8 +568,16 @@ namespace Engine {
             GAS_CHECK(Movement->GetMaxWalkSpeed()==Pawn->GetSprintSpeed());
             Frame(0);
             GAS_CHECK(Movement->GetMaxWalkSpeed()==Jog);
-            // R3 lock-on works only in the boss arena.
+            // R3 lock-on (keyboard 0) works only in the boss arena.
             Frame(P::RS);
+            Frame(0);
+            GAS_CHECK(!Pawn->IsLockedOn());
+            Input.BeginFrame();
+            ++Input.PadFrame;
+            Input.SetKey(Core::EKey::Zero,true);
+            GAS_CHECK(Input.WasPressed(Core::EKey::Zero,Core::EInputRoute::Game));
+            Pawn->Input(Input,1.f/Hz);
+            Input.SetKey(Core::EKey::Zero,false);
             Frame(0);
             GAS_CHECK(!Pawn->IsLockedOn());
             if (auto* Hud=World->GetHUD()) {
@@ -582,7 +590,7 @@ namespace Engine {
             }
             Frame(0,false);
         }
-        std::puts("[GAS] Hunter pad reconnect, adjacent chord, next-frame single, R1 sprint, no R3 lock outside boss arena and lock ring PASS");
+        std::puts("[GAS] Hunter pad reconnect, adjacent chord, next-frame single, R1 sprint, no R3/0 lock outside boss arena and lock ring PASS");
         {
             // 06-A: clip sound key -> Event.Hunter.Sound -> GA_HunterSound -> GameplayCue.Hunter.Sound, once per key.
             auto* Audio=World->GetSubsystem<UAudioSubsystem>();

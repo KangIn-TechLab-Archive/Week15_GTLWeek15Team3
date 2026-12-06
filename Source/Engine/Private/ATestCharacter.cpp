@@ -202,12 +202,12 @@ namespace Engine {
 		}
 	}
 
-	void ATestCharacter::UpdateLockOn(unsigned PadButtons, float DeltaTime) {
+	void ATestCharacter::UpdateLockOn(unsigned PadButtons, bool KeyPressed, float DeltaTime) {
 		using P = Core::FInput::FPad;
-		const bool Pressed{(PadButtons & P::RS) != 0 && (mPreviousPadButtons & P::RS) == 0};
+		const bool Pressed{KeyPressed || ((PadButtons & P::RS) != 0 && (mPreviousPadButtons & P::RS) == 0)};
 		mPreviousPadButtons = PadButtons;
 		auto* World{GetWorld()};
-		// 보스방에서만 R3로 가장 가까운 생존 보스를 락온하고, 다시 누르면 해제
+		// 보스방에서만 R3(키보드 0)로 가장 가까운 생존 보스를 락온하고, 다시 누르면 해제
 		if (Pressed && mLockOnTarget.IsValid()) {
 			mLockOnTarget = {};
 		} else if (Pressed && World && CoreUObject::Cast<Engine::ABossArenaGameMode>(World->GetAuthGameMode())) {
@@ -374,7 +374,7 @@ namespace Engine {
 			}
 		}
 
-		UpdateLockOn(Pad.Buttons, DeltaTime);
+		UpdateLockOn(Pad.Buttons, Input.WasPressed(Core::EKey::Zero, Core::EInputRoute::Game), DeltaTime);
 
 		if (Input.WasPressed(Core::EKey::C, Core::EInputRoute::Game)) {
 			mCrouching = !mCrouching;

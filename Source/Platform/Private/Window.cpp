@@ -159,6 +159,7 @@ namespace Platform {
             Input.SetKey(EKey::GamepadB, (Buttons & XINPUT_GAMEPAD_B) != 0);
             Input.SetKey(EKey::GamepadUp, (Buttons & XINPUT_GAMEPAD_DPAD_UP) != 0 || StickUp);
             Input.SetKey(EKey::GamepadDown, (Buttons & XINPUT_GAMEPAD_DPAD_DOWN) != 0 || StickDown);
+            Input.SetKey(EKey::GamepadStart, (Buttons & XINPUT_GAMEPAD_START) != 0);
         }
 
         /**

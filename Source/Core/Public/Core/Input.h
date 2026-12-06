@@ -138,6 +138,11 @@ namespace Core {
         Delete = 0x2E,
 
         /**
+         * @brief 숫자 0 키(키보드 위쪽 줄)입니다.
+         */
+        Zero = '0',
+
+        /**
          * @brief 영문 A 키입니다.
          */
         A = 'A',
@@ -313,7 +318,9 @@ namespace Core {
         GamepadA = 0xC3,
         GamepadB = 0xC4,
         GamepadUp = 0xCB,
-        GamepadDown = 0xCC
+        GamepadDown = 0xCC,
+        // XInput Start(Xbox 메뉴 ≡ 버튼, DS4 OPTIONS)
+        GamepadStart = 0xCD
     };
 
     /**
