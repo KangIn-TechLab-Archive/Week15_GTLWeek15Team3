@@ -546,7 +546,12 @@ local function QueueTarget(Target, DisplayName)
     PendingTarget = { Actor = Target, Name = DisplayName }
 end
 
+-- 입구를 넘어 전투(또는 인트로)가 시작되기 전까지는 보스 이름과 체력바를 숨김. GameMode가 없는 검증 맵은 바로 표시
+local BeforeEntry = { Title = true, FieldIntro = true, Field = true, AwaitingEntry = true }
+
 local function RefreshBossTarget()
+    local Phase = World.GetProjectPhase and World.GetProjectPhase()
+    if Phase and BeforeEntry[Phase] then return end
     if not TargetBinding then
         local Boss = World.FindActor("Malenia")
         if Boss then SetTarget(Boss, "말레니아") end
