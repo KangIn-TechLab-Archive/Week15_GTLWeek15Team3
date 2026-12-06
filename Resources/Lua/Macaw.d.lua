@@ -482,6 +482,17 @@ Key = {}
 
 Audio = {}
 
+---현재 월드에서 사용할 16비트 PCM WAV(모노·스테레오)를 메모리에 준비. 같은 경로는 월드당 한 번 로드
+---@param Path string 프로젝트 Content 기준 WAV 파일 경로
+---@return boolean 효과음 재생 준비 성공 여부
+function Audio.PreloadSound(Path) end
+
+---현재 월드에서 효과음 한 번 재생. 배경 음악과 독립적으로 게임플레이 큐의 효과음과 동시 재생 가능
+---@param Path string 프로젝트 Content 기준 효과음 파일 경로
+---@param Volume? number 0부터 1까지, 기본 1
+---@return boolean 재생 시작 성공 여부
+function Audio.PlaySound(Path, Volume) end
+
 ---배경 음악 하나를 튼다. 경로는 Content 기준(mp3, wav). 이미 틀어 둔 음악은 끄고 바꾼다.
 ---@param Path string 예: "Audio/BGM.mp3"
 ---@param Volume? number 0부터 1까지, 기본 1
