@@ -254,7 +254,7 @@ namespace Engine {
 		Engine::APawn::Input(Input, DeltaTime);
 		auto* Combat = Stance();
 		auto* Stats = UAbilitySystemComponent::Find(this);
-		const auto Pad = HunterInput.Sample(Input, Combat && Combat->Ready() && !Combat->HammerEquipped() &&
+		const auto Pad = HunterInput.Sample(Input, Combat && Combat->Ready() &&
 			Stats && !Stats->HasMatchingGameplayTag(TAG_State_Dead) && !mGrabbed && !mRecoveringFromGrab);
 		if (HunterInput.FlaskPressed() || Input.WasPressed(Core::EKey::R, Core::EInputRoute::Game)) {
 			if (auto* ASC = UAbilitySystemComponent::Find(this)) HunterEffects::TryUseHealingFlask(*ASC);
@@ -340,7 +340,11 @@ namespace Engine {
 			ForwardInput = Pad.Move.y;
 			RightInput = Pad.Move.x;
 		}
-		if (HammerInput) ForwardInput = RightInput = 0.f;
+		// 해머는 WASD를 이동에 쓰지 않습니다(W는 모으기). 패드 좌스틱만 이동·조준 방향으로 넘깁니다.
+		if (HammerInput) {
+			ForwardInput = Pad.Move.y;
+			RightInput = Pad.Move.x;
+		}
 		const bool HasMoveInput{std::fabs(ForwardInput) > 0.0001f || std::fabs(RightInput) > 0.0001f};
 
 		if (HasMoveInput) {

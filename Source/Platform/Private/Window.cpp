@@ -122,15 +122,18 @@ namespace Platform {
                 if (G.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) Pad.Buttons |= P::LT;
                 if (G.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) Pad.Buttons |= P::RT;
             }
+            using Core::EKey;
+            // 메뉴 위·아래는 십자키 또는 좌스틱. 스틱은 0.6에서 눌림, 0.35 아래로 내려와야 놓임으로 봐 경계 떨림을 막습니다.
+            const bool StickUp = Pad.Move.y > (Input.IsDown(EKey::GamepadUp) ? .35f : .6f);
+            const bool StickDown = Pad.Move.y < -(Input.IsDown(EKey::GamepadDown) ? .35f : .6f);
             constexpr WORD MenuMask{XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN};
-            if (NeedsRelease && (Buttons & MenuMask) != 0) return;
+            if (NeedsRelease && ((Buttons & MenuMask) != 0 || StickUp || StickDown)) return;
             NeedsRelease = false;
 
-            using Core::EKey;
             Input.SetKey(EKey::GamepadA, (Buttons & XINPUT_GAMEPAD_A) != 0);
             Input.SetKey(EKey::GamepadB, (Buttons & XINPUT_GAMEPAD_B) != 0);
-            Input.SetKey(EKey::GamepadUp, (Buttons & XINPUT_GAMEPAD_DPAD_UP) != 0);
-            Input.SetKey(EKey::GamepadDown, (Buttons & XINPUT_GAMEPAD_DPAD_DOWN) != 0);
+            Input.SetKey(EKey::GamepadUp, (Buttons & XINPUT_GAMEPAD_DPAD_UP) != 0 || StickUp);
+            Input.SetKey(EKey::GamepadDown, (Buttons & XINPUT_GAMEPAD_DPAD_DOWN) != 0 || StickDown);
         }
 
         /**

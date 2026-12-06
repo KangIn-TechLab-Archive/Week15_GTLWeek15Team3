@@ -34,8 +34,9 @@ namespace Engine {
         void ClearClick() { PendingClick = {}; }
     private:
         unsigned Frame{}, Held{}, Pressed{}, Released{};
-        bool Armed{}, UsingPad{};
-        void Pointer(GA_HunterStance&, const Core::FInput&);
+        bool Armed{}, UsingPad{}, PadAim{}, HavePixel{};
+        FVector2 LastPixel{};
+        void Pointer(GA_HunterStance&, const Core::FInput&, FVector Stick);
         FCombatBinding PendingClick{};
         float ClickAt{};
         FVector ClickDirection{};
