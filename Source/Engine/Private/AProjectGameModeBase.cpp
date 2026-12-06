@@ -307,6 +307,7 @@ namespace Engine {
         FLevelTransitionRequest Request{};
         Request.mMode = ELevelTransitionMode::LoadingScreen;
         Request.mTargetScenePath = Project->GetNewRunScene();
+        Request.mLoadingWidgetAssetPath = "UI/LoadingScreen.masset";
         Request.mTargetPlayerStartTag = Start->GetPlayerStartTag();
         Request.mStartNewRun = true;
         if (!World->RequestLevelTransitionWithConfig(Request)) {
@@ -377,6 +378,7 @@ namespace Engine {
         FLevelTransitionRequest Request{};
         Request.mMode = ELevelTransitionMode::LoadingScreen;
         Request.mTargetScenePath = "Maps/Field.masset";
+        Request.mLoadingWidgetAssetPath = "UI/LoadingScreen.masset";
         Request.mTargetPlayerStartTag = BossDoorRespawnTag;
         if (!GetWorld()->RequestLevelTransitionWithConfig(Request)) {
             MACAW_LOG(LogProjectGameMode, Warning, "Could not request return to the Field boss door");
