@@ -813,7 +813,7 @@ namespace Engine {
             return;
         }
         FTransform FootTransform;
-        if (!Mesh.GetBoneWorldTransform(Mesh.GetBoneIndex("R_Toe0"), FootTransform)) {
+        if (!Mesh.GetBoneWorldTransform(Mesh.GetBoneIndex(LongKick ? "L_Toe0" : "R_Toe0"), FootTransform)) {
             return;
         }
 
