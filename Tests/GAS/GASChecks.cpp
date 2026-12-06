@@ -24,6 +24,8 @@
 #include "Engine/APlayerState.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/HunterSound.h"
+#include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/AbilitySystem/GA_HunterStance.h"
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
@@ -552,6 +554,31 @@ namespace Engine {
             Frame(0,false);
         }
         std::puts("[GAS] Hunter pad reconnect and adjacent chord PASS");
+        {
+            // 06-A: clip sound key -> Event.Hunter.Sound -> GA_HunterSound -> GameplayCue.Hunter.Sound, once per key.
+            auto* Audio=World->GetSubsystem<UAudioSubsystem>();
+            GAS_CHECK(Audio);
+            Core::FString Error;
+            auto* Clip=World->GetAssets()->LoadAnimSequence("LocalHunter/plw_LongSword_100_101.masset",Error);
+            GAS_CHECK(Clip);
+            const Asset::FAnimNotifyEvent* Swing=nullptr;
+            int Keys=0;
+            for (const auto& K : Clip->GetNotifies()) if (K.mNotifyClass=="UAnimNotify_HunterSound") { Swing=&K; ++Keys; }
+            GAS_CHECK(Keys==1 && Swing->mName=="Hunter.Swing" && std::abs(Swing->mTime*60-48)<.001 &&
+                      Swing->mSoundAssets.size()==1 && Swing->mSoundAssets.front()=="LocalHunter/701037100.masset");
+            Core::TArray<Uint8> Wave;
+            double Seconds=0;
+            GAS_CHECK(World->GetAssets()->LoadSound(Swing->mSoundAssets.front(),Wave,Seconds,Error) && Seconds>0);
+            // The authored masset key plays through XAudio2; HunterEffects::Init's WAV preload has already initialized COM.
+            auto Key=*Swing;
+            Key.mSoundVolume=0.f;
+            const auto Before=Audio->GetActiveSoundCount();
+            GAS_CHECK(HunterSound::Dispatch(*Pawn->GetMesh(),Key) && Audio->GetActiveSoundCount()==Before+1);
+            Key.mNotifyClass.clear();
+            GAS_CHECK(!HunterSound::Dispatch(*Pawn->GetMesh(),Key) && Audio->GetActiveSoundCount()==Before+1);
+            Audio->StopAllSounds();
+            std::puts("[GAS] Hunter sound notify PASS 101 key 48f masset loads, Notify -> Event -> GA -> Cue -> 1 voice, plain key ignored");
+        }
         // Two overlapping hurt volumes and one distant target, without AI or obstruction.
         AActor* Targets[3];
         UCharacterBaseAttributeSet* Health[3];

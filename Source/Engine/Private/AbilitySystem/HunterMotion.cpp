@@ -18,6 +18,7 @@
 #include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/HunterSound.h"
 #include "Engine/AEnemyCharacter.h"
 #include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
@@ -485,7 +486,9 @@ void GA_HunterMove::Sweep(GA_HunterStance& C, float From, float To) {
             Closing=To>=End;
             continue;
         }
-        if (Key.mTime>From && Key.mTime<=To) HunterEffects::Cue(S,Key.mName,A1);
+        // Authored sound keys go Notify -> Event.Hunter.Sound -> GA_HunterSound -> Cue; plain names stay on the named Cue path.
+        if (Key.mTime>From && Key.mTime<=To && !HunterSound::Dispatch(*C.Player->GetMesh(),Key))
+            HunterEffects::Cue(S,Key.mName,A1);
         if (C.Active!=this || C.LifeSerial()!=Life) return;
     }
     const auto* Info = Attack(C.Move);

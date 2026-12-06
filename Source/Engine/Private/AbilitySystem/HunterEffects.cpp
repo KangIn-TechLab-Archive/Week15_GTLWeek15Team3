@@ -1,4 +1,5 @@
 #include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/HunterSound.h"
 #include "HunterMoveRules.h"
 #include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
 
@@ -214,32 +215,32 @@ namespace Engine {
 
     GC_HunterSwing::GC_HunterSwing() {
         GameplayCueTag = SwingTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "701037100.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "701037100.masset";
     }
 
     GC_HunterSpiritSwing::GC_HunterSpiritSwing() {
         GameplayCueTag = SpiritSwingTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "428524109.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "428524109.masset";
     }
 
     GC_YadoIaiDraw::GC_YadoIaiDraw() {
         GameplayCueTag = IaiDrawTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "1030101520.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "1030101520.masset";
     }
 
     GC_YadoIaiConfirm::GC_YadoIaiConfirm() {
         GameplayCueTag = IaiConfirmTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder()+"YadoParry65G60.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder()+"YadoParry65G60.masset";
     }
 
     GC_YadoIaiCut::GC_YadoIaiCut() {
         GameplayCueTag = IaiCutTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "183071894.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "183071894.masset";
     }
 
     GC_HunterSheathe::GC_HunterSheathe() {
         GameplayCueTag = SheatheTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "145204752.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "145204752.masset";
     }
 
     constexpr char HunterContactSoundFile[] = "121212951.wav";
@@ -317,6 +318,7 @@ namespace Engine {
             }
             Manager->RegisterBurst(GC_HunterCounter::StaticClass());
             Manager->RegisterBurst(GC_HunterGlint::StaticClass());
+            Manager->RegisterBurst(GC_HunterSound::StaticClass());
             if (!ASC.InitAttributeSet<UHunterAttributeSet>()) return false;
             return ASC.HasMatchingGameplayTag(RegenInstalled) ||
                 ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_HunterStaminaRegen::StaticClass())).IsValid();
@@ -417,11 +419,11 @@ void GC_HunterContact::OnBurst(AActor& Target,const FGameplayCueParameters& Para
         } else if (C.Echo && C.Motion!=138) {
             Blade.Volume=0.45f; // Iai multi-hit layer only
         } else if (C.Motion==104) {
-            Blade.SoundPath=FHunterPose::AssetFolder()+"YadoThrust40.wav";
+            Blade.SoundPath=FHunterPose::AssetFolder()+"YadoThrust40.masset";
         } else {
             const bool Heavy=C.Motion==106 || C.Motion==107 || C.Motion==109 ||
                 C.Motion==138 || C.Motion==147 || (C.Motion==108 && C.Window>=3);
-            Blade.SoundPath=FHunterPose::AssetFolder()+(Heavy?"77872984.wav":"12607224.wav");
+            Blade.SoundPath=FHunterPose::AssetFolder()+(Heavy?"77872984.masset":"12607224.masset");
         }
         PlayerBurst(0,Target,Params,Blade);
         return;
@@ -433,7 +435,7 @@ void GC_HunterCounter::OnBurst(AActor& Target,const FGameplayCueParameters& Para
     auto* Player=CoreUObject::Cast<ATestCharacter>(&Target);
     auto* Stance=Player ? Player->Stance() : nullptr;
     if (Stance && Stance->Ready() && Stance->CueSnapshot().Motion==147)
-        Effects.SoundPath=FHunterPose::AssetFolder()+"YadoParry65G60.wav";
+        Effects.SoundPath=FHunterPose::AssetFolder()+"YadoParry65G60.masset";
     PlayerBurst(2,Target,Params,Effects);
 }
 void GC_HunterGlint::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {
