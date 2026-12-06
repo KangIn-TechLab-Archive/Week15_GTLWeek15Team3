@@ -1,4 +1,5 @@
 #include "FLuaRuntime.h"
+#include "Audio/FLoopingMusic.h"
 
 #include "Core/Literals/UnitLiterals.h"
 #include "Core/Math/FBox.h"
@@ -189,6 +190,9 @@ static void RotateAnimationBone(const Engine::USkeletalMeshComponent& Mesh, cons
 
 namespace {
 
+    // 구간 반복 시 루프 끝에서 LoopStart 직전 소리로 넘어가는 교차 길이(초)
+    constexpr float LoopCrossfadeSeconds{0.6f};
+
     bool SendMusicCommand(const std::wstring& Command) {
         return mciSendStringW(Command.c_str(), nullptr, 0, nullptr) == 0;
     }
@@ -196,6 +200,7 @@ namespace {
     void SetMusicVolume(float Volume) {
         // MCI 음량은 0~1000입니다.
         SendMusicCommand(L"setaudio macaw_bgm volume to " + std::to_wstring(static_cast<int>(std::clamp(Volume, 0.0f, 1.0f) * 1000.0f)));
+        FLoopingMusic::SetVolume(Volume);
     }
 
     Engine::UActorComponent* FindComponent(const Engine::AActor& Actor, const CoreUObject::UClass* Class) {
@@ -219,6 +224,7 @@ namespace {
 
 void Engine::StopLuaMusic() {
     SendMusicCommand(L"close macaw_bgm");
+    FLoopingMusic::Stop();
 }
 
 AActor& FLuaRuntime::FActorRef::Resolve() const {
@@ -1393,8 +1399,7 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         auto* Sound = mWorld.GetSubsystem<UAudioSubsystem>();
         return Sound != nullptr && Sound->PlaySound(Path, Volume.value_or(1.0f)).IsValid();
     };
-    // 배경 음악 하나를 틀고 끕니다. 경로는 스크립트처럼 Content 기준입니다. 예: Audio.PlayMusic("Audio/BGM.mp3", 0.8, true, 5) — 5초 지점부터
-    Audio["PlayMusic"] = [this](const Core::FString& Path, sol::optional<float> Volume, sol::optional<bool> Loop, sol::optional<float> StartSeconds) {
+    const auto ResolveMusic = [this](const Core::FString& Path) {
         Core::FString Error{};
         const auto* Assets{mWorld.GetAssets()};
         const auto Resolved{Assets != nullptr ? Assets->ResolvePath(Core::FilePath::FromUtf8(Path), Error) : std::filesystem::path{}};
@@ -1403,8 +1408,19 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         if (Resolved.empty() || !std::filesystem::is_regular_file(Resolved, Missing)) {
             throw sol::error{"Cannot find music file: " + Path};
         }
+        return Resolved;
+    };
+    // 배경 음악 하나를 틀고 끕니다. 경로는 스크립트처럼 Content 기준입니다. 예: Audio.PlayMusic("Audio/BGM.mp3", 0.8, true, 5) — 5초 지점부터
+    // LoopStart/LoopEnd(초)를 주면 처음부터 한 번 재생한 뒤 그 구간만 끊김 없이 반복. 예: Audio.PlayMusic("Audio/Boss.mp3", 0.8, true, 0, 23.15, 97.97)
+    Audio["PlayMusic"] = [ResolveMusic](const Core::FString& Path, sol::optional<float> Volume, sol::optional<bool> Loop, sol::optional<float> StartSeconds,
+                                        sol::optional<float> LoopStart, sol::optional<float> LoopEnd) {
+        const auto Resolved{ResolveMusic(Path)};
 
         StopLuaMusic();
+
+        if (LoopStart && LoopEnd && Loop.value_or(true)) {
+            return FLoopingMusic::Play(Resolved, Volume.value_or(1.0f), StartSeconds.value_or(0.0f), *LoopStart, *LoopEnd, LoopCrossfadeSeconds);
+        }
 
         if (!SendMusicCommand(L"open \"" + Resolved.wstring() + L"\" type mpegvideo alias macaw_bgm")) {
             return false;
@@ -1417,6 +1433,10 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         const auto From{std::to_wstring(static_cast<long long>(std::max(StartSeconds.value_or(0.0f), 0.0f) * 1000.0f))};
 
         return SendMusicCommand(L"play macaw_bgm from " + From + (Loop.value_or(true) ? L" repeat" : L""));
+    };
+    // PlayMusic의 구간 반복용 디코딩을 미리 수행. 맵 시작 시 불러 두면 전투 시작 프레임이 멈추지 않음
+    Audio["PreloadMusic"] = [ResolveMusic](const Core::FString& Path, float LoopStart, float LoopEnd) {
+        return FLoopingMusic::Preload(ResolveMusic(Path), LoopStart, LoopEnd, LoopCrossfadeSeconds);
     };
     Audio["SetMusicVolume"] = [](float Volume) {
         SetMusicVolume(Volume);

@@ -4,6 +4,8 @@ local PhaseKey = "Ossuary.BossPhase"
 local IntroSeenKey = "Ossuary.BossIntroSeen"   -- AProjectGameModeBase가 인트로를 끝까지 본 뒤 "1"로 기록
 local Scale, Combat, Ready, Started, PreviousX, CrossedEntry
 local BossMusic = "Audio/BossTheme.mp3"
+-- 도입부(0~23초)는 한 번만, 본 멜로디가 시작되는 23.15초부터 1페이즈가 한 호흡 잦아드는 97.97초까지 반복
+local BossMusicLoopStart, BossMusicLoopEnd = 23.15, 97.97
 local MusicAttempted, MusicPlaying
 
 local function StopBossMusic()
@@ -28,7 +30,7 @@ local function UpdateBossMusic()
     end
 
     MusicAttempted = true
-    local Ok, Playing = pcall(Audio.PlayMusic, BossMusic, 0.8, true)
+    local Ok, Playing = pcall(Audio.PlayMusic, BossMusic, 0.8, true, 0, BossMusicLoopStart, BossMusicLoopEnd)
     MusicPlaying = Ok and Playing == true
     if not MusicPlaying then
         print("[BossArena] Failed to play " .. BossMusic .. (Ok and "" or ": " .. tostring(Playing)))
@@ -37,6 +39,7 @@ end
 
 function BeginPlay()
     MusicAttempted, MusicPlaying = false, false
+    if Audio.PreloadMusic then pcall(Audio.PreloadMusic, BossMusic, BossMusicLoopStart, BossMusicLoopEnd) end
     Ready, Started, PreviousX, CrossedEntry = false, false, nil, false
     Scale, Combat = nil, nil
     World.SetSessionValue(PhaseKey, "Entering")
