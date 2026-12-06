@@ -18,10 +18,11 @@
 #include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UI/UListBox.h"
+#include "Engine/UI/UWidgetAsset.h"
+#include "Engine/UI/WidgetAssets.h"
+#include "Engine/FSceneLoadJob.h"
 #include "Engine/FWorldContext.h"
-#include "Engine/SceneSerializer.h"
 #include "Engine/UWorld.h"
-#include "Engine/WorldPartition/FCellSerializer.h"
 
 #include <algorithm>
 
@@ -37,6 +38,12 @@ namespace Game {
         constexpr const char* MenuMoveSound{"Audio/UI/MenuMove.wav"};
         // 전투 HUD와 보스 락온 표시보다 위에 그림
         constexpr Int32 PauseMenuZOrder{1 << 21};
+        // 시작 로딩 화면은 메인 메뉴 화면에서 메뉴 노드만 숨겨 씀. 기준 높이는 TitleMenuInput.lua의 UI.SetDesignHeight와 같음
+        constexpr const char* StartupScreenAsset{"UI/TitleMenu.masset"};
+        constexpr const char* StartupHiddenNodes[]{"MenuPanel", "MainMenu"};
+        constexpr float StartupDesignHeight{900.0f};
+        // 시작 로딩은 움직이는 화면이 없으므로 레벨 전환(8 ms)보다 큰 예산으로 빨리 끝냄
+        constexpr float StartupLoadBudgetMilliseconds{25.0f};
         enum EPauseItem : Int32 { Resume, MainMenu };
 
         Engine::UListBox* FindPauseList(const Engine::UWorld& World) {
@@ -74,6 +81,12 @@ namespace Game {
         MACAW_LOG(LogGame, Log, "Opening game project '{}'.", Core::FilePath::ToGenericUtf8(ProjectFile));
 
         if (!Initialize(ProjectFile, Error)) {
+            if (mQuitDuringStartup) {
+                Shutdown();
+
+                return 0;
+            }
+
             MACAW_LOG(LogGame, Error, "Cannot initialize game project '{}'. {}", Core::FilePath::ToGenericUtf8(ProjectFile), Error);
 
             return ReportFailure(Error);
@@ -194,10 +207,10 @@ namespace Game {
         }
 
         if (mPauseWorld == nullptr) {
-            // 타이틀·사망 화면처럼 UI 입력 모드인 곳에서는 열지 않음
+            // ESC·패드 Start로 열고, 타이틀·사망 화면처럼 UI 입력 모드인 곳에서는 열지 않음
             Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
             if (World == nullptr || World->GetPlayState() != Engine::EWorldPlayState::Playing || Controller == nullptr ||
-                Controller->GetInputMode() != Engine::EPlayerInputMode::GameOnly || !Input.WasPressed(EKey::Escape)) {
+                Controller->GetInputMode() != Engine::EPlayerInputMode::GameOnly || !AnyPressed(Input, {EKey::Escape, EKey::GamepadStart})) {
                 return;
             }
 
@@ -236,8 +249,8 @@ namespace Game {
             }
         }};
 
-        // 조작은 TitleMenuInput.lua와 같음. ESC는 바로 재개
-        if (Input.WasPressed(EKey::Escape)) {
+        // 조작은 TitleMenuInput.lua와 같음. ESC·패드 Start(Xbox ≡, DS4 OPTIONS)는 바로 재개
+        if (AnyPressed(Input, {EKey::Escape, EKey::GamepadStart})) {
             ClosePauseMenu(*World, true);
         } else if (AnyPressed(Input, {EKey::W, EKey::Up, EKey::GamepadUp})) {
             List->SelectPrevious();
@@ -289,6 +302,73 @@ namespace Game {
         World.SetPaused(false);
     }
 
+    void Game::FGameApplication::DrawStartupScreen() {
+        const Uint32 Width{mPlatform.GetWidth()};
+        const Uint32 Height{mPlatform.GetHeight()};
+
+        if (mViewport == nullptr || Width == 0 || Height == 0) {
+            return;
+        }
+
+        if (mStartupScreen == nullptr) {
+            Core::FString Error{};
+            Asset::FAssetManager* Assets{mProject.GetAssets()};
+            const Engine::UWidgetAsset* Asset{Assets != nullptr ? Engine::LoadWidgetAsset(*Assets, Core::FilePath::FromUtf8(StartupScreenAsset), Error) : nullptr};
+            mStartupScreen = Asset != nullptr ? Asset->CreateUserWidget(Assets) : nullptr;
+
+            if (mStartupScreen == nullptr) {
+                MACAW_LOG(LogGame, Warning, "Cannot load the startup screen '{}'. {}", StartupScreenAsset, Error);
+            } else {
+                for (const char* Name : StartupHiddenNodes) {
+                    if (Engine::UWidget* Node{mStartupScreen->FindWidgetByName(Name)}) {
+                        Node->SetVisibility(Engine::ESlateVisibility::Collapsed);
+                    }
+                }
+            }
+        }
+
+        mRenderer.BeginFrame(Width, Height);
+
+        if (!mViewport->Resize(Width, Height)) {
+            return;
+        }
+
+        Engine::FRenderTarget* Target{mViewport->GetRenderTarget()};
+        const FVector2 Size{static_cast<float>(Width), static_cast<float>(Height)};
+        mRenderer.ClearViewportRenderTarget(Target);
+
+        if (mStartupScreen != nullptr) {
+            // AHUD와 같이 기준 해상도 공간에서 배치한 뒤 화면 픽셀로 확대
+            const float Scale{Size.y / StartupDesignHeight};
+            Engine::FWidgetDrawList DesignList{};
+            Engine::FWidgetDrawList DrawList{};
+            mStartupScreen->CollectDrawCommands({0.0f, 0.0f, Size.x / Scale, Size.y / Scale}, 1.0f, 0, DesignList);
+
+            for (const Engine::FWidgetDrawCommand& Command : DesignList.GetCommands()) {
+                const Engine::FWidgetRect Rect{Command.mRect.mX * Scale, Command.mRect.mY * Scale, Command.mRect.mWidth * Scale, Command.mRect.mHeight * Scale};
+
+                if (Command.mType == Engine::EWidgetDrawCommandType::Text) {
+                    DrawList.AddText(Rect, Command.mText, Command.mFontSize * Scale, Command.mColor, Command.mHorizontalAlignment, Command.mVerticalAlignment, Command.mZOrder, Command.mFontName);
+                } else if (Command.mEffect.x > 0.0f) {
+                    DrawList.AddEffectRect(Rect, Command.mTexture, Command.mColor, Command.mEffect, Command.mZOrder);
+                } else if (Command.mType == Engine::EWidgetDrawCommandType::TexturedRect) {
+                    DrawList.AddTexturedRect(Rect, Command.mTexture, Command.mUVRect, Command.mColor, Command.mZOrder);
+                } else {
+                    DrawList.AddSolidRect(Rect, Command.mColor, Command.mZOrder);
+                }
+            }
+
+            if (!DrawList.IsEmpty()) {
+                DrawList.SortByZOrder();
+                mRenderer.RenderViewportUI(Target, DrawList, Size);
+            }
+        }
+
+        if (mRenderer.CopyToBackBuffer(Target)) {
+            mRenderer.Present();
+        }
+    }
+
     void Game::FGameApplication::SetCursorHidden(bool Hidden) {
         if (Hidden == mCursorHidden) {
             return;
@@ -315,7 +395,8 @@ namespace Game {
 
         const std::wstring Title{Core::FilePath::FromUtf8(mProject.GetName()).wstring()};
 
-        if (!mPlatform.Create(Title.c_str(), 1280, 720)) {
+        // 첫 프레임을 그리기 전 빈 창이 보이지 않도록 숨긴 채 만들고, 타이틀 화면을 그린 뒤 표시
+        if (!mPlatform.Create(Title.c_str(), 1280, 720, false)) {
             Error = "Cannot create the game window";
 
             return false;
@@ -334,24 +415,55 @@ namespace Game {
             return false;
         }
 
+        mViewport = std::make_unique<Engine::FSceneViewport>(&mRenderer, &mGameClient);
+        DrawStartupScreen();
+        mPlatform.Show();
+        DrawStartupScreen();
+
         const Core::FString& Startup{mProject.GetStartupScene()};
 
         MACAW_LOG(LogGame, Log, "Loading game startup scene '{}'.", Startup);
 
         const std::filesystem::path ScenePath{mProject.GetAssets()->ResolvePath(Core::FilePath::FromUtf8(Startup), Error)};
-        std::unique_ptr<Engine::FWorldContext> Context{};
 
-		if (!ScenePath.empty()) {
-			bool HandledPartition{};
+        if (ScenePath.empty()) {
+            return false;
+        }
 
-			if (!Engine::FCellSerializer::TryLoadPartitionedScene(ScenePath, mProject.GetAssets(), Engine::EWorldType::Game, false, Context, HandledPartition, Error)) {
-				if (!HandledPartition) {
-					Context = Engine::FSceneSerializer::Load(ScenePath, Error, mProject.GetAssets(), Engine::EWorldType::Game);
-				}
-			}
-		}
+        // 레벨 전환과 같은 점진 로더로 시작 장면을 나눠 불러옴. 파싱은 워커 스레드, 액터 생성·등록은 프레임마다 시간 예산만큼 하고
+        // 그 사이 메시지를 처리하고 타이틀 화면을 다시 그려 창이 멈추거나 "응답 없음"이 되지 않게 함
+        Engine::FSceneLoadJob Job{};
 
-        if (Context == nullptr) {
+        if (!Job.Start(ScenePath, &mProject, mProject.GetAssets(), &mEngine.GetPhysicsRuntime(), &mEngine.GetClothingSystem(), Engine::EWorldType::Game)) {
+            Error = Job.GetError();
+
+            return false;
+        }
+
+        while (Job.IsActive()) {
+            if (!mPlatform.PumpMessages()) {
+                // 로딩 중 창을 닫으면 오류 없이 종료
+                Job.Cancel();
+                mQuitDuringStartup = true;
+
+                return false;
+            }
+
+            Job.Step(StartupLoadBudgetMilliseconds);
+            DrawStartupScreen();
+        }
+
+        if (!Job.IsReady()) {
+            Error = Job.GetError().empty() ? "Cannot load the startup scene" : Job.GetError();
+
+            return false;
+        }
+
+        std::unique_ptr<Engine::FWorldContext> Context{Job.TakeContext()};
+
+        if (Context == nullptr || Context->GetWorld() == nullptr) {
+            Error = "Cannot load the startup scene";
+
             return false;
         }
 
@@ -372,7 +484,7 @@ namespace Game {
 			ActiveContext->GetTransitionState().mCurrentScenePath = Startup;
 		}
 
-        mViewport = std::make_unique<Engine::FSceneViewport>(&mRenderer, &mGameClient);
+        mStartupScreen.reset();
 
         MACAW_LOG(LogGame, Log, "Game world started from '{}'.", Startup);
 
@@ -398,6 +510,7 @@ namespace Game {
         mPlatform.ReleaseMouseCapture();
         SetCursorHidden(false);
         mPlatform.GetInput().SetGameInputEnabled(false);
+        mStartupScreen.reset();
         mViewport.reset();
         mGameClient.SetWorld({});
         mEngine.Shutdown();
