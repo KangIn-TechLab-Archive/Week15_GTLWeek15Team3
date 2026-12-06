@@ -24,8 +24,8 @@ namespace Engine {
     protected:
         void ListenForHitWindows(const FGameplayTag& AbilityTag);
         void ClearHitWindows();
-        AActor* FindOverlappingPlayer(const Core::FString& HitComponentName, std::optional<FTransform>* PreviousPose = nullptr) const;
-        bool TryHitPlayer(const Core::FString& HitComponentName = {}, float DamageRatio = 1.0f, std::optional<FTransform>* PreviousPose = nullptr);
+        AActor* FindOverlappingPlayer(const Core::FString& HitComponentName, std::optional<FTransform>* PreviousPose = nullptr, Uint64 HitWindowId = 0) const;
+        bool TryHitPlayer(const Core::FString& HitComponentName = {}, float DamageRatio = 1.0f, std::optional<FTransform>* PreviousPose = nullptr, Uint64 HitWindowId = 0);
         virtual bool CanProcessHitWindow() const { return true; }
         virtual bool ShouldSampleWeaponPath() const { return false; }
 
