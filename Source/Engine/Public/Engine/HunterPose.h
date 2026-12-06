@@ -45,6 +45,8 @@ namespace Engine {
 		void TickPreview(float DeltaTime);
 		bool IsPreview() const { return mPreview; }
 		static Core::FString AssetFolder();
+		// 기본 자세(태도는 왼손, 칼집은 등)에서 Hunter 스켈레탈 메시의 태도·칼집 월드 변환. 컷씬 대역처럼 FHunterPose 없이 움직이는 메시용
+		static bool StanceProps(const class USkeletalMeshComponent& Mesh, FTransform& Sword, FTransform& Saya);
 
 	private:
 		bool BeginClip(int Motion, bool Hammer, bool SampleStart, bool Locomotion = false);

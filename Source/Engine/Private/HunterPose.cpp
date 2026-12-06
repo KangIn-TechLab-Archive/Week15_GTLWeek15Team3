@@ -87,6 +87,19 @@ namespace Engine {
 		}
 	}
 
+	bool FHunterPose::StanceProps(const USkeletalMeshComponent& Mesh, FTransform& Sword, FTransform& Saya) {
+		FTransform Back;
+		if (!Mesh.GetBoneWorldTransform(Mesh.GetBoneIndex("L_Weapon_00"), Sword) ||
+			!Mesh.GetBoneWorldTransform(Mesh.GetBoneIndex("Spine_01"), Back)) return false;
+		// Attach의 Right = HandSaya = 0 경로와 같은 소켓과 바닥 보정
+		Sword.mScale = Back.mScale = Mesh.GetTransform().mScale;
+		Saya = Back;
+		Saya.mLocation = Back.TransformPosition({-.46978f, -.33025f, .51016f});
+		Saya.mRotation *= FQuat{-.664765f, -.272493f, -.221795f, .659273f}.Normalized();
+		LiftProp(Saya, Strap, SayaTip, Mesh.GetTransform().mLocation.z + .13f * Saya.mScale.z);
+		return true;
+	}
+
 	Core::FString FHunterPose::AssetFolder() {
 		return Setting("MACAW_HUNTER_CACHE") == "LocalHunterV2" ? "LocalHunterV2/" : "LocalHunter/";
 	}

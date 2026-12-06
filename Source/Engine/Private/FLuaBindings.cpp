@@ -38,6 +38,7 @@
 #include "Engine/Component/UProjectileMovementComponent.h"
 #include "Engine/Component/USimpleVehicleMovementComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
+#include "Engine/HunterPose.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/Component/UVehicleMovementComponent.h"
 #include "Engine/FWorldHit.h"
@@ -650,6 +651,15 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
             return Transform.mLocation;
         }
         return sol::nullopt;
+    };
+    // Hunter 대역 메시의 기본 자세 태도·칼집 변환. 컷씬 스크립트가 소품 액터를 손과 등에 붙일 때 사용
+    Component["GetHunterStanceProps"] = [](const FLuaComponentRef& Ref) -> std::tuple<sol::optional<FTransform>, sol::optional<FTransform>> {
+        const auto* Mesh{CoreUObject::Cast<Engine::USkeletalMeshComponent>(&Ref.Resolve())};
+        FTransform Sword{}, Saya{};
+        if (Mesh != nullptr && Engine::FHunterPose::StanceProps(*Mesh, Sword, Saya)) {
+            return {Sword, Saya};
+        }
+        return {sol::nullopt, sol::nullopt};
     };
     Component["GetDriveState"] = [](const FLuaComponentRef& Ref) {
         const auto* Movement{CoreUObject::Cast<Engine::UVehicleMovementComponent>(&Ref.Resolve())};
