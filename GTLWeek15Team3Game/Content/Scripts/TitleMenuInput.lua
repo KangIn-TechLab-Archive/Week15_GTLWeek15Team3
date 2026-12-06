@@ -6,6 +6,8 @@ local InitialItem = 1
 local InputCaptured = false
 local MenuShown = false
 local FinishStart = false
+-- 메뉴 항목을 옮길 때 짧은 "띡" 소리
+local MoveSound = "Audio/UI/MenuMove.wav"
 
 local PhysicalKeys = {
     { Action = "Up", Key = Key.W },
@@ -25,8 +27,10 @@ local PhysicalKeys = {
 local function HandleAction(Action)
     if Action == "Up" then
         UI.ListPrevious(View, List)
+        Audio.PlaySound(MoveSound, 0.6)
     elseif Action == "Down" then
         UI.ListNext(View, List)
+        Audio.PlaySound(MoveSound, 0.6)
     elseif Action == "Cancel" then
         UI.ListSelect(View, List, InitialItem)
     elseif Action == "Confirm" then

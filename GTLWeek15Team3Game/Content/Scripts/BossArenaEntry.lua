@@ -8,6 +8,107 @@ local BossMusic = "Audio/BossTheme.mp3"
 local BossMusicLoopStart, BossMusicLoopEnd = 23.15, 97.97
 local MusicAttempted, MusicPlaying
 
+-- 보스 처치 연출: ENEMY FELLED 띠 + 효과음 → 곡이 끝나면 암전 → 크레딧이 끝까지 올라감 → 검은 화면 뒤 타이틀로
+local FelledView = "UI/EnemyFelled.masset"
+local CreditsView = "UI/EndingCredits.masset"
+local FelledSound = "Audio/EnemyFelled.mp3"
+local FelledNodes = { "BandCore", "Message" }
+for Index = 1, 12 do
+    FelledNodes[#FelledNodes + 1] = "BandTop" .. Index
+    FelledNodes[#FelledNodes + 1] = "BandBottom" .. Index
+end
+for Index = 1, 6 do FelledNodes[#FelledNodes + 1] = "Glow" .. Index end
+-- 노드 이름, 블록이 화면 가운데 멈췄을 때 왼쪽/위 (CreateEndingWidgets.ps1과 같은 값)
+local CreditNodes = {
+    { "Emblem", -230, -400 }, { "Studio", -600, -80 }, { "Team", -600, -5 },
+    { "Member1", -600, 70 }, { "Member2", -600, 140 }, { "Member3", -600, 210 }, { "Member4", -600, 280 },
+}
+local SongSeconds = 7.13                               -- EnemyFelled.mp3 길이. 곡이 끝나면 암전
+local FelledIn, FelledOut = 0.6, 1.0                   -- 띠는 0.6초 나타나고 곡 끝에 맞춰 1초 동안 사라짐
+local BlackoutSeconds = 1.5
+-- 화면 아래(+1000)에서 출발해 마지막 이름이 화면 위로 완전히 빠질 때(-860)까지 일정한 속도로 올라감
+local ScrollFrom, ScrollTo, ScrollSpeed = 1000, -860, 65
+local TitleDelay = 3.5                                 -- 크레딧이 다 지나간 뒤 검은 화면 유지 시간
+local TitleScene = "Maps/Field.masset"
+local Ending
+
+local function Smooth(Value)
+    Value = math.max(0, math.min(1, Value))
+    return Value * Value * (3 - 2 * Value)
+end
+
+local function SetFelledOpacity(Opacity)
+    for _, Node in ipairs(FelledNodes) do UI.SetOpacity(FelledView, Node, Opacity) end
+end
+
+local function PlaceCredits(Offset)
+    for _, Node in ipairs(CreditNodes) do UI.SetPosition(CreditsView, Node[1], Node[2], Node[3] + Offset) end
+end
+
+local function UpdateEnding(DeltaTime, Phase)
+    if not Ending then
+        if Phase ~= "VictoryCinematic" and Phase ~= "Cleared" then return end
+        Ending = { Time = 0 }
+        if UI.Show(FelledView, 110) then SetFelledOpacity(0) end
+    end
+    local E = Ending
+    E.Time = E.Time + math.max(0, DeltaTime or 0)
+
+    -- 보스 테마를 끊는 StopMusic과 겹치지 않도록 한 프레임 뒤 재생
+    if not E.Sound and E.Time > 0.05 then
+        E.Sound = true
+        local Ok, Played = pcall(Audio.PlayMusic, FelledSound, 1, false)
+        if not Ok or not Played then print("[BossArena] Failed to play " .. FelledSound) end
+    end
+
+    if not E.FelledDone then
+        local T = E.Time
+        local OutStart = SongSeconds - FelledOut
+        local Opacity = T < FelledIn and Smooth(T / FelledIn)
+            or (T < OutStart and 1 or 1 - Smooth((T - OutStart) / FelledOut))
+        SetFelledOpacity(Opacity)
+        if T >= SongSeconds then
+            E.FelledDone = true
+            UI.Remove(FelledView)
+        end
+    end
+
+    -- 곡이 끝나면 암전 후 크레딧
+    if not E.Blackout then
+        if E.Time < SongSeconds + 0.05 then return end
+        if not UI.Show(CreditsView, 120) then return end
+        E.Blackout = 0
+        UI.SetOpacity(CreditsView, "Shade", 0)
+        PlaceCredits(ScrollFrom)
+        return
+    end
+
+    local Delta = math.max(0, DeltaTime or 0)
+    if E.Blackout < BlackoutSeconds then
+        E.Blackout = E.Blackout + Delta
+        UI.SetOpacity(CreditsView, "Shade", Smooth(E.Blackout / BlackoutSeconds))
+        return
+    end
+
+    if not E.ScrollDone then
+        E.Offset = math.max(ScrollTo, (E.Offset or ScrollFrom) - ScrollSpeed * Delta)
+        PlaceCredits(E.Offset)
+        E.ScrollDone = E.Offset <= ScrollTo
+        E.Black = 0
+        return
+    end
+
+    -- 검은 화면으로 잠시 머문 뒤 타이틀(필드의 타이틀 단계)로 이동. 세션 시작 기록을 지워 타이틀 메뉴가 다시 뜨게 함
+    E.Black = E.Black + Delta
+    if not E.TitleRequested and E.Black >= TitleDelay then
+        World.SetSessionValue("TitleMenu.StartField", "")
+        World.SetSessionValue("Ossuary.BossReturnPending", "")
+        World.SetSessionValue("Ossuary.BossDoorCamera", "")
+        World.SetSessionValue(PhaseKey, "")
+        E.TitleRequested = World.RequestLevelTransitionWithLoadingScreen(TitleScene)
+    end
+end
+
 local function StopBossMusic()
     if MusicPlaying then
         Audio.StopMusic()
@@ -38,6 +139,7 @@ local function UpdateBossMusic()
 end
 
 function BeginPlay()
+    Ending = nil
     MusicAttempted, MusicPlaying = false, false
     if Audio.PreloadMusic then pcall(Audio.PreloadMusic, BossMusic, BossMusicLoopStart, BossMusicLoopEnd) end
     Ready, Started, PreviousX, CrossedEntry = false, false, nil, false
@@ -54,8 +156,9 @@ function BeginPlay()
     end
 end
 
-function Tick()
+function Tick(DeltaTime)
     UpdateBossMusic()
+    UpdateEnding(DeltaTime, World.GetProjectPhase and World.GetProjectPhase())
     if Started then
         return
     end
@@ -118,4 +221,9 @@ end
 
 function EndPlay()
     StopBossMusic()
+    if Ending then
+        UI.Remove(FelledView)
+        UI.Remove(CreditsView)
+        Ending = nil
+    end
 end
