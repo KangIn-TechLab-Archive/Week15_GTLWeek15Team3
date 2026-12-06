@@ -9,6 +9,7 @@
 #include "Engine/Animation/FAnimNode_TwoWayBlend.h"
 #include "Engine/Animation/FAnimNode_SequencePlayer.h"
 #include "Engine/AbilitySystem/GA_Yado.h"
+#include "AbilitySystem/HunterMoveRules.h"
 #include "Asset/USkeleton.h"
 #include "Asset/UStaticMesh.h"
 #include "Core/Log/Log.h"
@@ -462,7 +463,7 @@ namespace Engine {
 				T.mLocation=T.TransformPosition(Center+Pawn->HammerOffset);
 				const auto R=Pawn->HammerPitchYawRoll;
 				T.mRotation*=FQuat{FRotator{R.x,R.y,R.z}};
-				mHammerBox->SetBoxExtent(Pawn->HammerHalfExtent);
+				mHammerBox->SetBoxExtent(HunterRules::HammerBoxExtent(Pawn->HammerHalfExtent));
 				mHammerBox->SetTransform(T);
 			}
 		}

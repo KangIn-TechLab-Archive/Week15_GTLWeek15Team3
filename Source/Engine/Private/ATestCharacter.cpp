@@ -1,5 +1,9 @@
 #include "Engine/ATestCharacter.h"
 #include "Engine/AEnemyCharacter.h"
+#include "Engine/AProjectGameModeBase.h"
+#include "Engine/AbilitySystem/CharacterBase/UCharacterBaseAttributeSet.h"
+#include "Engine/ULevel.h"
+#include "Engine/AHUD.h"
 #include "Asset/FAssetManager.h"
 #include "Core/Input.h"
 #include "Core/Log/Log.h"
@@ -186,6 +190,63 @@ namespace Engine {
 		if (!Hunter.BeginPreview(*this)) BindHunter();
 	}
 
+	namespace {
+		bool LockOnCandidate(Engine::AActor& Actor) {
+			if (!Actor.IsVisible() || Actor.IsPendingDestroy()) return false;
+			const auto* ASC = Engine::UAbilitySystemComponent::Find(&Actor);
+			// 보스 태그를 붙이는 곳이 없어 적 캐릭터와 보스·몬스터 태그를 모두 후보로 사용
+			if (!ASC || ASC->HasMatchingGameplayTag(Engine::TAG_Character_State_Dead) || ASC->HasMatchingGameplayTag(Engine::TAG_State_Dead)) return false;
+			if (ASC->GetNumericAttribute(Engine::UCharacterBaseAttributeSet::GetHealthAttribute()) <= 0.f) return false;
+			return CoreUObject::Cast<Engine::AEnemyCharacter>(&Actor) || ASC->HasMatchingGameplayTag(Engine::TAG_Character_Boss) ||
+				ASC->HasMatchingGameplayTag(Engine::TAG_Character_Monster);
+		}
+	}
+
+	void ATestCharacter::UpdateLockOn(unsigned PadButtons, float DeltaTime) {
+		using P = Core::FInput::FPad;
+		const bool Pressed{(PadButtons & P::RS) != 0 && (mPreviousPadButtons & P::RS) == 0};
+		mPreviousPadButtons = PadButtons;
+		auto* World{GetWorld()};
+		// 보스방에서만 R3로 가장 가까운 생존 보스를 락온하고, 다시 누르면 해제
+		if (Pressed && mLockOnTarget.IsValid()) {
+			mLockOnTarget = {};
+		} else if (Pressed && World && CoreUObject::Cast<Engine::ABossArenaGameMode>(World->GetAuthGameMode())) {
+			Engine::AActor* Best{};
+			float BestDistance{};
+			for (auto* Level : World->GetActiveLevels()) {
+				if (!Level) continue;
+				for (const auto& Actor : Level->GetActors()) {
+					if (!Actor || Actor.get() == this || !LockOnCandidate(*Actor)) continue;
+					// 보스(Malenia)를 먼저 고르고, 없으면 가장 가까운 적
+					const float Distance{(Actor->GetActorLocation() - GetActorLocation()).LengthSquared() - (Actor->GetName() == "Malenia" ? 1.e6f : 0.f)};
+					if (!Best || Distance < BestDistance) { Best = Actor.get(); BestDistance = Distance; }
+				}
+			}
+			if (Best) mLockOnTarget = CoreUObject::MakeObjectRef(Best);
+		}
+		auto* Target{mLockOnTarget.Get()};
+		if (Target && !LockOnCandidate(*Target)) { mLockOnTarget = {}; Target = nullptr; }
+		const bool Hammer{Stance() && Stance()->HammerEquipped()};
+		if (auto* Hud = GetWorld() ? GetWorld()->GetHUD() : nullptr) {
+			// 캡슐 중심에서 반 높이의 35%만큼 올린 가슴 위치에 HUD 맨 위 흰 원 표시
+			FVector Chest{Target ? Target->GetActorLocation() : FVector{}};
+			if (auto* Body = Target ? CoreUObject::Cast<Engine::ACharacter>(Target) : nullptr) {
+				const auto* Capsule = Body->GetCapsuleComponent();
+				Chest = Capsule->GetTransform().mLocation + FVector{0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight().GetBase() * .35f};
+			}
+			Hud->SetLockOnMarker(Target && !Hammer, Chest);
+		}
+		auto* Boom{GetCameraBoom()};
+		if (!Target || !Boom || Hammer) return;
+		// 락온 중 좌우 시점 입력은 막고 카메라 yaw가 계속 보스를 향하게 함. 이동은 기존처럼 카메라 기준
+		const FVector ToTarget{Target->GetActorLocation() - GetActorLocation()};
+		if (ToTarget.x * ToTarget.x + ToTarget.y * ToTarget.y < 1.e-4f) return;
+		FRotator Rotation{Boom->GetControlRotation()};
+		const float Desired{std::atan2(ToTarget.y, ToTarget.x) * 57.2957795f};
+		Rotation.yaw += std::remainder(Desired - Rotation.yaw, 360.f) * std::min(1.f, 15.f * DeltaTime);
+		Boom->SetControlRotation(Rotation);
+	}
+
 	void ATestCharacter::OnPlayerStateDetached() {
 		UnbindHunter();
 	}
@@ -301,17 +362,19 @@ namespace Engine {
 
 		if (Boom != nullptr && (!Stance() || !Stance()->HammerEquipped())) {
 			if (!MouseDelta.x && !MouseDelta.y && (Pad.Look.x || Pad.Look.y)) {
-				Boom->AddControlYawInput(Pad.Look.x * 150.f * DeltaTime);
+				if (!IsLockedOn()) Boom->AddControlYawInput(Pad.Look.x * 150.f * DeltaTime);
 				Boom->AddControlPitchInput(Pad.Look.y * 100.f * DeltaTime);
 			}
 			if (std::fabs(MouseDelta.x) > 0.0001f) {
-				Boom->AddControlYawInput(MouseDelta.x * mLookSensitivity);
+				if (!IsLockedOn()) Boom->AddControlYawInput(MouseDelta.x * mLookSensitivity);
 			}
 
 			if (std::fabs(MouseDelta.y) > 0.0001f) {
 				Boom->AddControlPitchInput(-MouseDelta.y * mLookSensitivity);
 			}
 		}
+
+		UpdateLockOn(Pad.Buttons, DeltaTime);
 
 		if (Input.WasPressed(Core::EKey::C, Core::EInputRoute::Game)) {
 			mCrouching = !mCrouching;

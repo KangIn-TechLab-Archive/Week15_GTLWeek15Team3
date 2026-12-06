@@ -1,6 +1,8 @@
 #pragma once
 #include "Engine/AbilitySystem/GA_HunterStance.h"
 #include "Engine/AbilitySystem/GA_Yado.h"
+#include <algorithm>
+#include <cmath>
 
 namespace Engine::HunterRules {
     bool CanTarget(AActor& Actor);
@@ -30,14 +32,15 @@ namespace Engine::HunterRules {
     // Team tuning, in source frames at 60 Hz. Separate spans are separate strikes.
     struct FSpan { int Begin{}, End{}; float Damage{}; };
     struct FMove { int Id, Link, Recover; float Cost; FSpan Hits[3]; };
+    // 해머 W 차징 방출(1106·1108·1109·1110과 이어지는 회전 1111·1112)은 기본값의 2배
     inline constexpr FMove Moves[]{
         {1101,68,95,0,{{34,65,18}}}, {1102,67,99,0,{{35,64,20}}},
         {1103,55,89,0,{{17,51,34}}}, {1104,50,78,0,{{16,46,16}}},
-        {1105,43,70,0,{{12,41,18}}}, {1106,35,65,0,{{8,32,22}}},
-        {1107,35,63,0,{{6,32,18}}}, {1108,42,79,0,{{11,38,32}}},
-        {1109,91,130,0,{{11,32,12},{58,89,48}}},
-        {1110,69,96,0,{{43,79,14}}}, {1111,5,32,0,{{2,31,12}}},
-        {1112,62,100,0,{{10,47,15}}}, {1113,45,75,0,{{4,41,22}}},
+        {1105,43,70,0,{{12,41,18}}}, {1106,35,65,0,{{8,32,44}}},
+        {1107,35,63,0,{{6,32,18}}}, {1108,42,79,0,{{11,38,64}}},
+        {1109,91,130,0,{{11,32,24},{58,89,96}}},
+        {1110,69,96,0,{{43,79,28}}}, {1111,5,32,0,{{2,31,24}}},
+        {1112,62,100,0,{{10,47,30}}}, {1113,45,75,0,{{4,41,22}}},
         {1114,45,79,0,{{11,42,28}}}, {1115,55,85,0,{{15,52,45}}},
         {1134,89,116,0,{{59,87,18}}}, {1136,43,77,0,{{17,41,22}}},
         {1138,44,78,0,{{13,42,28}}}, {1140,129,160,0,{{15,34,12},{38,57,12},{89,123,50}}},
@@ -70,6 +73,12 @@ namespace Engine::HunterRules {
         return Motion==106 || (Motion==107 && From!=106) ? 0.f : Cost(Motion);
     }
     inline bool Dodge(int Motion) { return Motion%Bank >= 10 && Motion%Bank <= 13; }
+    // 해머 판정 박스: 머리 박스의 가장 긴 반지름으로 감싼 정육면체를 2배로 키워 모든 해머 공격에 같게 적용
+    inline constexpr float HammerBoxScale = 2.f;
+    inline FVector HammerBoxExtent(const FVector& Head) {
+        const float Half = std::max({std::abs(Head.x), std::abs(Head.y), std::abs(Head.z)}) * HammerBoxScale;
+        return {Half, Half, Half};
+    }
     inline bool Counter(int Motion) { return Motion == 147 || Motion == 155; }
     // 실제 망치가 가장 낮게 내려오는 W 연출 프레임. 기존 타격 판정 구간과 독립
     inline int HammerGroundShockFrame(int Motion) {
