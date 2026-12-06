@@ -91,6 +91,27 @@ void FHunterInput::ReleasePointer(const GA_HunterStance* C) {
     Owner=nullptr;
 }
 
+FHunterInput::Pad FHunterInput::Sample(const Core::FInput& Input, bool Enabled) {
+    const Pad& P = Input.Pad;
+    Enabled = Enabled && P.Connected && Input.IsFocused() &&
+        !Input.LostFocusThisFrame() && Input.IsGameInputEnabled();
+    if (!Enabled || Frame+1 != Input.PadFrame) {
+        Armed = false;
+        if (UsingPad) ClearClick();
+        UsingPad = false;
+    }
+    Frame = Input.PadFrame;
+    if (!Armed) {
+        Held = Pressed = Released = 0;
+        Armed = Enabled && !P.Buttons && !P.Move.x && !P.Move.y && !P.Look.x && !P.Look.y;
+        return {};
+    }
+    Pressed = P.Buttons & ~Held;
+    Released = Held & ~P.Buttons;
+    Held = P.Buttons;
+    return P;
+}
+
 void FHunterInput::Keyboard(GA_HunterStance& C, const Core::FInput& Input, FVector Direction) {
     if (!C.Ready()) return;
     if (Input.LostFocusThisFrame() || !Input.IsFocused() || !Input.IsGameInputEnabled()) {
@@ -101,13 +122,33 @@ void FHunterInput::Keyboard(GA_HunterStance& C, const Core::FInput& Input, FVect
     }
     C.BeginInput();
     constexpr auto Route = Core::EInputRoute::Game;
-    if (C.Hammer) { Pointer(C,Input); return; }
+    if (C.Hammer) { Pointer(C,Input,Direction); return; }
     using Key = Core::EKey;
-    auto Press = [&](Key K) { return Input.WasPressed(K,Route); };
-    auto Down = [&](Key K) { return Input.IsDown(K,Route) || Press(K); };
+    bool KeyboardPress = false;
+    for (const auto& Bind : CombatBindings) KeyboardPress |= Input.WasPressed(Bind.Key,Route);
+    const bool PadPress = (Pressed & (Pad::North|Pad::South|Pad::East|Pad::RT)) ||
+        ((Pressed & Pad::LT) && (Held & Pad::North));
+    const bool NextPad = !KeyboardPress && (PadPress || UsingPad);
+    if (NextPad != UsingPad) ClearClick();
+    UsingPad = NextPad;
+    auto Bit = [](Key K) -> unsigned {
+        switch (K) {
+        case Key::MouseLeft: return Pad::North;
+        case Key::MouseRight: return Pad::East;
+        case Key::MouseX1: return Pad::RT;
+        case Key::Space: return Pad::South;
+        default: return 0;
+        }
+    };
+    auto Press = [&](Key K) { return UsingPad ? bool(Pressed & Bit(K)) : Input.WasPressed(K,Route); };
+    auto HeldKey = [&](Key K) { return UsingPad ? bool(Held & Bit(K)) : Input.IsDown(K,Route); };
+    auto Up = [&](Key K) { return UsingPad ? bool(Released & Bit(K)) : Input.WasReleased(K,Route); };
+    auto Down = [&](Key K) { return HeldKey(K) || Press(K); };
     auto Pair = [&](Key X, Key Y) { return Down(X) && Down(Y) && (Press(X) || Press(Y)); };
     A Chord = A::None;
-    if (Attack(C.Move) && Pair(Key::MouseX1,Key::Space)) Chord = A::Special;
+    if (UsingPad && (Held & Pad::LT) && (Held & Pad::North) &&
+        ((Pressed & Pad::North) || ((Pressed & Pad::LT) && PendingClick.Action == A::Primary))) Chord = A::Kick;
+    else if (Attack(C.Move) && Pair(Key::MouseX1,Key::Space)) Chord = A::Special;
     else if (Attack(C.Move) && Pair(Key::MouseX1,Key::MouseRight)) Chord = A::Counter;
     else if ((!C.Active || Attack(C.Move)) && Pair(Key::MouseLeft,Key::MouseRight)) Chord = A::Fade;
     if (Chord != A::None && !Press(Key::B) && !Press(Key::I)) {
@@ -126,22 +167,22 @@ void FHunterInput::Keyboard(GA_HunterStance& C, const Core::FInput& Input, FVect
     }
     bool Consumed = false;
     for (auto Bind : CombatBindings) {
-        if (Input.WasPressed(Bind.Key, Route)) {
+        if (Press(Bind.Key)) {
             if (!Consumed) {
                 bool Wait = ((Bind.Key==Key::MouseLeft || Bind.Key==Key::MouseRight) && (!C.Active || Attack(C.Move))) ||
                     ((Bind.Key==Key::MouseX1 || Bind.Key==Key::Space) && Attack(C.Move));
-                if (Wait && Input.IsDown(Bind.Key,Route) && !C.Blocked()) {
+                if (Wait && HeldKey(Bind.Key) && !C.Blocked()) {
                     PendingClick = Bind;
                     ClickAt = Now;
                     ClickDirection = Direction;
                 } else C.Action(Bind.Action,ECombatEdge::Press,Direction);
             }
             if (Bind.Action != A::QuickSheath && Bind.Action != A::Face) Consumed = true;
-        } else if (Input.IsDown(Bind.Key, Route)) C.Action(Bind.Action,ECombatEdge::Hold,Direction);
-        if (Input.WasReleased(Bind.Key, Route)) C.Action(Bind.Action,ECombatEdge::Release,Direction);
+        } else if (HeldKey(Bind.Key)) C.Action(Bind.Action,ECombatEdge::Hold,Direction);
+        if (Up(Bind.Key)) C.Action(Bind.Action,ECombatEdge::Release,Direction);
     }
 }
-void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input) {
+void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input, FVector Stick) {
     using K=Core::EKey;
     constexpr auto Route=Core::EInputRoute::Game;
     auto Press=[&](K Key){ return Input.WasPressed(Key,Route); };
@@ -151,10 +192,20 @@ void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input) {
     const bool Sample=SamplePointer(C,C.Player->GetWorld()->GetWorldType()!=EWorldType::Game,Pixel,Size);
     if (!Sample && GetFocus()!=PointerWindow) ReleasePointer(&C);
     if (C.Blocked()) return;
+
+    // Pad: left stick walks and aims. The mouse takes over again when the cursor moves or a hammer key is used.
+    const bool StickMove=Stick.LengthSquared()>.0004f;
+    const bool PadPress=(Pressed & (Pad::North|Pad::South|Pad::East|Pad::RT)) || StickMove;
+    const bool MousePress=Press(K::MouseRight) || Press(K::Q) || Press(K::W) || Press(K::E) || Press(K::Space);
+    const bool MouseMoved=Sample && HavePixel && (Pixel.x!=LastPixel.x || Pixel.y!=LastPixel.y);
+    if (Sample) { LastPixel=Pixel; HavePixel=true; }
+    if (MousePress || MouseMoved) PadAim=false;
+    else if (PadPress) PadAim=true;
+
     bool Valid=false;
     FSceneView View;
     FRay Ray;
-    if (Sample && Camera && Camera->GetCameraView(Size,View) &&
+    if (!PadAim && Sample && Camera && Camera->GetCameraView(Size,View) &&
         View.Deproject(Pixel,Ray) && Ray.mDirection.z<-.04f) {
         auto Origin=C.Player->GetActorLocation();
         float Z=Origin.z-C.Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight().GetBase();
@@ -163,14 +214,32 @@ void FHunterInput::Pointer(GA_HunterStance& C, const Core::FInput& Input) {
         Valid=Distance>0 && std::isfinite(Pos.x) && std::isfinite(Pos.y);
         if (Valid) C.Point(Pos,false);
     }
-    if (Press(K::Space)) {
+    if (PadAim) {
+        // Stick direction, or the current facing when the stick is neutral.
+        FVector Aim=StickMove ? Stick : C.Player->GetActorTransform().mRotation.ForwardVector();
+        Aim.z=0;
+        if (Aim.LengthSquared()>1e-6f) C.Cursor=Aim.Normalized()*1.8f;
+    }
+
+    if (StickMove) C.Following=false;
+    if (Press(K::Space) || (Pressed & Pad::South)) {
         C.Action(A::Evade,ECombatEdge::Press,C.Cursor);
         // If stamina blocked the dash, still process a simultaneous W release.
         if (!C.Active || !C.ChargeLevel()) return;
     }
-    C.HandlePointer({Valid && Press(K::MouseRight), Input.IsDown(K::Q,Route),
-        Press(K::E), !Input.IsDown(K::E,Route) || Input.WasReleased(K::E,Route),
-        Press(K::W),Input.IsDown(K::W,Route),Input.WasReleased(K::W,Route),
-        Press(K::Q)});
+    const bool PadSpin=Held & Pad::East, PadCharge=Held & Pad::RT;
+    const bool KeySpin=Input.IsDown(K::E,Route) && !Input.WasReleased(K::E,Route);
+    const bool KeyCharge=Input.IsDown(K::W,Route);
+    C.HandlePointer({Valid && Press(K::MouseRight), Input.IsDown(K::Q,Route) || (Held & Pad::North),
+        Press(K::E) || (Pressed & Pad::East), !KeySpin && !PadSpin,
+        Press(K::W) || (Pressed & Pad::RT), KeyCharge || PadCharge,
+        (Input.WasReleased(K::W,Route) && !PadCharge) || ((Released & Pad::RT) && !KeyCharge),
+        Press(K::Q) || (Pressed & Pad::North)});
+
+    // Walk with the stick when idle or charging. Attacks keep running and only take the new aim.
+    if (StickMove && !C.Locked() && !C.Blocked() && !C.Whirlwind && (!C.Active || C.Move==Charging)) {
+        const float Scale=std::min(1.f,Stick.Length());
+        C.Player->AddMovementInput(Stick.Normalized(),Scale);
+    }
 }
 }

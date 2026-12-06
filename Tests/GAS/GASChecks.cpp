@@ -33,7 +33,10 @@
 #include "Engine/Particles/ParticleAssets.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UWorld.h"
-namespace Engine { bool RunLuaGASChecks(); }
+namespace Engine {
+    bool RunLuaGASChecks();
+    bool RunLuaHunterHUDCheck(UWorld& World, AActor& Pawn, bool CanWire, float ColorSeconds);
+}
 #include <cmath>
 #include <cstdio>
 
@@ -527,6 +530,28 @@ namespace Engine {
         Core::FInput Input;
         Input.SetFocused(true);
         Input.SetGameInputEnabled(true);
+        for (int Hz : {30,60}) {
+            using P = Core::FInput::FPad;
+            auto Frame = [&](unsigned Buttons, bool Connected=true) {
+                Input.BeginFrame();
+                ++Input.PadFrame;
+                Input.Pad.Connected = Connected;
+                Input.Pad.Buttons = Buttons;
+                Pawn->Input(Input,1.f/Hz);
+            };
+            Frame(0);
+            Frame(P::North);
+            Frame(0,false);
+            Frame(P::North|P::East);
+            GAS_CHECK(!ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive() && !ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Yado.FadeSlash")));
+            Frame(0);
+            Frame(P::North);
+            Frame(P::North|P::East);
+            GAS_CHECK(ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Yado.FadeSlash")) && !ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
+            Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
+            Frame(0,false);
+        }
+        std::puts("[GAS] Hunter pad reconnect and adjacent chord PASS");
         // Two overlapping hurt volumes and one distant target, without AI or obstruction.
         AActor* Targets[3];
         UCharacterBaseAttributeSet* Health[3];
@@ -860,6 +885,44 @@ namespace Engine {
             GAS_CHECK(Small>0 && BurstCount(1.5f)>Small);
             Pawn->HammerImpactScale=OriginalScale;
             std::puts("[GAS] Hammer PASS three charge releases and impact scale");
+            {
+                // Pad: △ basic, R2 hold/release charge, ○ spin. Each call is one polled pad frame.
+                using P=Core::FInput::FPad;
+                auto Pad=[&](unsigned Buttons, FVector2 Move={}) {
+                    Input.BeginFrame();
+                    ++Input.PadFrame;
+                    Input.Pad.Connected=true;
+                    Input.Pad.Buttons=Buttons;
+                    Input.Pad.Move=Move;
+                    Pawn->Input(Input,1.f/60);
+                    Pawn->Stance()->Tick(1.f/60);
+                };
+                auto Idle=[&] {
+                    Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
+                    for(int n=0;n<240 && Pawn->Stance()->View().Motion;++n) Pad(0);
+                    Pad(0);
+                };
+                Idle();
+                GAS_CHECK(!Pawn->Stance()->View().Motion);
+                Pad(P::North);
+                GAS_CHECK(Pawn->Stance()->View().Motion==101);
+                Idle();
+                Pad(P::RT);
+                for(int n=0;n<6;++n) Pad(P::RT);
+                GAS_CHECK(Pawn->Stance()->View().Motion==116);
+                Pad(0);
+                GAS_CHECK(Pawn->Stance()->View().Motion==106);
+                Idle();
+                Pad(P::East);
+                GAS_CHECK(Pawn->Stance()->View().Motion==111 && Pawn->Stance()->View().Whirlwind);
+                Idle();
+                Pawn->ConsumeMovementInputVector();
+                Pad(0,{0.f,1.f});
+                const auto Walk=Pawn->ConsumeMovementInputVector();
+                Pad(0);
+                GAS_CHECK(!Pawn->Stance()->View().Motion && Walk.LengthSquared()>.5f);
+                std::puts("[GAS] Hammer pad PASS triangle basic, R2 charge release, circle spin, stick walk");
+            }
             Swap();
             GAS_CHECK(!Pawn->Stance()->HammerEquipped());
             std::puts("[GAS] Hammer PASS 19 motions, notify counts, target damage, adjustable box miss");
@@ -889,6 +952,15 @@ namespace Engine {
             }
             const auto Armor=FGameplayTag::Find("State.Hunter.Yado.Wire.SuperArmor");
             GAS_CHECK(Armor.IsValid() && !ASC->HasMatchingGameplayTag(Armor));
+            {
+                // HUD: Y is usable with a color level (or a legacy full gauge) and the 75 s color timer reaches Lua.
+                Step(1.f/60);
+                const auto View=Pawn->Stance()->View();
+                GAS_CHECK(View.CanWire==(Mode!=2) && View.ColorDuration==75.f);
+                GAS_CHECK(View.ColorSeconds>59.9f && View.ColorSeconds<=60.f);
+                GAS_CHECK(RunLuaHunterHUDCheck(*World,*Pawn,View.CanWire,View.ColorSeconds));
+                if(Case==4) std::puts("[GAS] Hunter HUD state PASS CanWire level/legacy/empty, 75 s ColorSeconds, Lua HunterHUDState");
+            }
             if(Mode==0) { Health[0]->SetMaxHealth(500); Health[0]->SetHealth(500); }
             if(Mode==2) {
                 auto* Spec=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Wire"));
@@ -913,6 +985,7 @@ namespace Engine {
             GAS_CHECK(ASC->HasMatchingGameplayTag(Armor));
             auto* Wire=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Wire"));
             GAS_CHECK(Wire && Wire->Instance->IsActive());
+            GAS_CHECK(!Pawn->Stance()->View().CanWire); // the kick owns its follow-up; Y is not shown as ready
             auto* Clip=Pawn->Hunter.Sequence();
             for(int n=0;n<180 && Pawn->Hunter.Sequence()==Clip;++n) Step(1.f/60);
             Core::FString Err;

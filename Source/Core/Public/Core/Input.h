@@ -347,6 +347,34 @@ namespace Core {
          */
         void BeginFrame();
 
+        struct FPad {
+            enum : unsigned { South=1, East=2, West=4, North=8, LT=16, RT=32 };
+            unsigned Buttons{};
+            FVector2 Move{}, Look{};
+            bool Connected{};
+            /** @brief XInput이 아니라 Raw Input으로 읽은 DualShock 4이면 true입니다. */
+            bool PlayStation{};
+        };
+        FPad Pad{};
+        unsigned PadFrame{};
+
+        /**
+         * @brief HUD가 키 안내 아이콘을 고를 때 쓰는 마지막 입력 장치입니다.
+         */
+        enum class EDevice : unsigned char { KeyboardMouse, Gamepad };
+
+        /**
+         * @brief 이번 프레임의 Pad를 채운 뒤 호출해 마지막 입력 장치를 갱신합니다.
+         * @details 패드 버튼이나 반 이상 기운 스틱이 있으면 패드로 바꾸고, 연결이 끊기면 키보드·마우스로 되돌립니다.
+         * @param[in] OtherButtons Pad.Buttons에 담지 않는 십자키·L1·R1 등이 눌렸는지 나타냅니다.
+         */
+        void CommitPad(bool OtherButtons = false);
+
+        /**
+         * @brief 마지막으로 의미 있는 입력을 보낸 장치를 반환합니다. 마우스 이동만으로는 바뀌지 않습니다.
+         */
+        EDevice GetLastDevice() const { return mLastDevice; }
+
         /**
          * @brief 창의 포커스를 갱신하고 포커스를 잃으면 눌린 키와 게임 입력을 해제합니다.
          * @param[in] Focused 창의 입력 포커스 여부입니다.
@@ -540,6 +568,11 @@ namespace Core {
          * @brief 입력 경로 전환 프레임의 게임 입력 차단 여부입니다.
          */
         bool mGameFrameBlocked{};
+
+        /**
+         * @brief 키·마우스 버튼 누름 또는 CommitPad가 갱신하는 마지막 입력 장치입니다.
+         */
+        EDevice mLastDevice{EDevice::KeyboardMouse};
     };
 
 }

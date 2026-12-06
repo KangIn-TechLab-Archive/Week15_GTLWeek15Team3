@@ -791,7 +791,10 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         "HasSpiritSlashResource", &Engine::FHunterView::HasSpiritSlashResource,
         "CanChainMovingAttack", &Engine::FHunterView::CanChainMovingAttack,
         "CanChainSlam", &Engine::FHunterView::CanChainSlam,
-        "HasEvadeStamina", &Engine::FHunterView::HasEvadeStamina);
+        "HasEvadeStamina", &Engine::FHunterView::HasEvadeStamina,
+        "ColorSeconds", &Engine::FHunterView::ColorSeconds,
+        "ColorDuration", &Engine::FHunterView::ColorDuration,
+        "CanWire", &Engine::FHunterView::CanWire);
     Actor["GetHunterHUDState"] = [](const FActorRef& Ref) -> sol::optional<Engine::FHunterView> {
         const auto* Player{CoreUObject::Cast<Engine::ATestCharacter>(&Ref.Resolve())};
         const auto* Stance{Player != nullptr ? Player->Stance() : nullptr};
@@ -1410,5 +1413,14 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     Input["GetMouseDelta"] = [this] {
         const auto Delta{mFrameInput.GetMouseDelta(Core::EInputRoute::Game)};
         return std::tuple{Delta.x, Delta.y};
+    };
+    // HUD 키 안내용. 키·마우스 버튼을 누르면 "KeyboardMouse", 패드 버튼이나 반 이상 기운 스틱이면 "Gamepad"입니다.
+    Input["GetLastDevice"] = [this] {
+        return mFrameInput.GetLastDevice() == Core::FInput::EDevice::Gamepad ? "Gamepad" : "KeyboardMouse";
+    };
+    // 연결된 패드 종류. DualShock 4는 "PlayStation", XInput 패드는 "Xbox", 없으면 "None"입니다.
+    Input["GetPadType"] = [this] {
+        const auto& Pad{mFrameInput.Pad};
+        return !Pad.Connected ? "None" : Pad.PlayStation ? "PlayStation" : "Xbox";
     };
 }
