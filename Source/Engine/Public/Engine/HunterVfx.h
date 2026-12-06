@@ -21,7 +21,7 @@ namespace Engine {
         void Publish();
         FBox GetWorldBounds() const override;
         std::unique_ptr<FPrimitiveSceneProxy> CreateSceneProxy() const override;
-        size_t Count() const { return Bits.size()+Trail.size()+(GlowStage?2:0); }
+        size_t Count() const { return Bits.size()+Trail.size()+Arcs.size()+(GlowStage?2:0); }
         unsigned Impacts{};
     private:
         struct Bit {
@@ -32,6 +32,9 @@ namespace Engine {
             int Echo{};
         };
         struct Knot { FVector Outer,Inner; float Alpha,Age,U; unsigned Strip; FVector Tint; };
+        // 155 X-slash: a curved blade ribbon that sweeps across the target in screen space.
+        struct Arc { FVector P,Right,Up; float Age{}; int Kind{}; };
+        Core::TArray<Arc> Arcs;
         Core::TArray<Bit> Bits;
         Core::TArray<Knot> Trail;
         unsigned Strip{};

@@ -622,6 +622,15 @@ void GA_HunterAfterCuts::Tick(GA_HunterStance& C, float Dt) {
         Cut.Elapsed+=Dt;
         auto& Pattern=*Cut.Pattern;
         const int Count=Pattern.Count;
+        // 155 parry counter: two crossing slash flashes lead into the follow-up hits. Presentation only.
+        constexpr float CrossTimes[]{.70f,.82f};
+        while (Pattern.Motion==155 && !Cut.Next && Cut.Crosses<2 && Cut.Elapsed+Epsilon>=CrossTimes[Cut.Crosses]) {
+            auto* Target=Cut.Target.Get();
+            if (!Target || Target->GetWorld()!=C.Player->GetWorld() || !Targetable(*Target)) break;
+            HunterEffects::Cue(*C.Asc.Get(),"Hunter.IaiCross",Target->GetActorLocation()+Cut.Offset,{},Cut.Crosses);
+            if (!IsActive() || C.LifeSerial()!=Life) return;
+            ++Cut.Crosses;
+        }
         while (Cut.Next<Count && Cut.Elapsed+Epsilon>=Pattern.Delay+Pattern.Interval*Cut.Next) {
             auto* Target=Cut.Target.Get();
             if (!Target || Target->GetWorld()!=C.Player->GetWorld() || !Targetable(*Target)) {
