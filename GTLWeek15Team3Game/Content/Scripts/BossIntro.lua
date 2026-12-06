@@ -5,12 +5,13 @@ local AspectRatio = 2.39
 
 -- Shared with the generator: door stage origin, the Hunter's marks and the boss walk.
 local DoorStage = { x = -70, y = 0 }
-local HunterDoor, HunterArena = { -1.05, -0.3 }, { -3.0, 0.0 }
+local HunterDoor, HunterArena = { -0.32, 0.0 }, { -3.0, 0.0 }
 local BossFrom, BossTo, BossWalk = 11.37, 6.0, { 13.0, 21.67 }
 local BossZ = 0.005880236625671387
 local BossStride = 1.79 / 1.7333    -- Malenia_Rig_Walk_Foward: metres of travel per clip second
 local HunterStride = 4.31           -- plw_LongSword_100_004 at rate 1 (GA_HunterStance)
-local WalkStart, WalkSpeed = 4.55, 1.8
+local WalkStart, WalkSpeed = 4.3, 1.8
+local PushSlide = 0.18              -- the Hunter's half step into the door while the leaves give
 
 local Subtitles = {
     { 14.1, 16.1, "…긴 꿈을 꾸었다." },
@@ -97,21 +98,36 @@ local function SnapPawn()
     Snapped = Pawn:SetActorTransform(Pose)
 end
 
--- Cut 1: hands on the doors while they swing, then a slow jog through the gap into the light.
+-- Cut 1, timed against the generator's doorKeys: palms on the leaves, brace, the latch gives with a lurch at 1.78 s,
+-- a long drive that straightens the arms and takes a half step while the leaves creep to ~18 degrees, then the doors
+-- run on their own weight, the arms drop, the head lifts toward the light and he jogs through.
+local function Bump(Time, From, Peak, To)
+    if Time <= From or Time >= To then return 0 end
+    if Time < Peak then return Smooth((Time - From) / (Peak - From)) end
+    return 1 - Smooth((Time - Peak) / (To - Peak))
+end
+
 local function AnimateDoor(Time)
     if Time < WalkStart then
         Show(HunterWalkMesh, false)
         Show(HunterIdleMesh, true)
-        Place(HunterIdle, DoorStage.x + HunterDoor[1], DoorStage.y + HunterDoor[2], 0, -90)
-        local Push = Ramp(Time, 0.5, 1.4) * (1 - Ramp(Time, 4.1, 4.5))
-        local Strain = Push * (0.6 + 0.4 * Ramp(Time, 1.4, 2.6))
-        HunterIdleMesh:SampleInPlaceAnimation(Time * 0.7, "Cog", nil, {
-            { Bone = "Spine_00", Pitch = -9 * Strain },
-            { Bone = "Spine_01", Pitch = -6 * Strain },
-            { Bone = "R_Arm_01", Pitch = 62 * Push, Yaw = -8 * Push },
-            { Bone = "R_Arm_02", Pitch = 18 * Push },
-            { Bone = "L_Arm_01", Pitch = 48 * Push, Yaw = 10 * Push },
-            { Bone = "Head_00", Pitch = 6 * Strain },
+        local Reach = Ramp(Time, 0.2, 1.0)
+        local Brace = Ramp(Time, 0.9, 1.7)
+        local Drive = Ramp(Time, 2.15, 3.1)
+        local Release = Ramp(Time, 3.15, 3.9)
+        local Lurch = Bump(Time, 1.7, 1.82, 2.15)
+        local Hold = Reach * (1 - Release)
+        local Strain = (Brace * (1 - Release)) * (0.7 + 0.3 * Drive) + 0.6 * Lurch
+        local Slide = PushSlide * Drive + 0.05 * Lurch
+        Place(HunterIdle, DoorStage.x + HunterDoor[1] + Slide, DoorStage.y + HunterDoor[2], 0, -90)
+        HunterIdleMesh:SampleInPlaceAnimation(Time * 0.7, "Cog", {}, {   -- {} not nil: a nil Targets drops the Rotations argument in the binding
+            { Bone = "Spine_00", Pitch = -8 * Strain - 6 * Drive * (1 - Release) },
+            { Bone = "Spine_01", Pitch = -5 * Strain - 4 * Drive * (1 - Release) },
+            { Bone = "R_Arm_01", Pitch = (62 + 18 * Drive) * Hold, Yaw = (-8 + 6 * Drive) * Hold },
+            { Bone = "R_Arm_02", Pitch = (20 - 14 * Drive) * Hold },
+            { Bone = "L_Arm_01", Pitch = (50 + 18 * Drive) * Hold, Yaw = (10 - 6 * Drive) * Hold },
+            { Bone = "L_Arm_02", Pitch = (14 - 10 * Drive) * Hold },
+            { Bone = "Head_00", Pitch = -6 * Strain * (1 - Release) + 8 * Ramp(Time, 3.4, 4.2) },   -- +Pitch looks up
         })
         return
     end
@@ -120,7 +136,7 @@ local function AnimateDoor(Time)
     local Elapsed = Time - WalkStart
     -- Ease into the pace over the first 0.5 s.
     local Distance = Elapsed < 0.5 and WalkSpeed * Elapsed * Elapsed or WalkSpeed * (Elapsed - 0.25)
-    Place(HunterWalk, DoorStage.x + HunterDoor[1] + Distance, DoorStage.y + HunterDoor[2] * (1 - Ramp(Elapsed, 0, 1.2)), 0, -90)
+    Place(HunterWalk, DoorStage.x + HunterDoor[1] + PushSlide + Distance, DoorStage.y + HunterDoor[2], 0, -90)
     HunterWalkMesh:SampleInPlaceAnimation(0.25 + Distance / HunterStride, "Cog")
 end
 
@@ -130,7 +146,7 @@ local function AnimateArena(Time)
     Show(HunterIdleMesh, true)
     Place(HunterIdle, HunterArena[1], HunterArena[2], 0, -90)
     local Look = Ramp(Time, 8.0, 10.5)
-    HunterIdleMesh:SampleInPlaceAnimation(Time - 7, "Cog", nil, {
+    HunterIdleMesh:SampleInPlaceAnimation(Time - 7, "Cog", {}, {   -- {} not nil: a nil Targets drops the Rotations argument in the binding
         { Bone = "Neck_00", Pitch = 5 * Look },
         { Bone = "Head_00", Pitch = 9 * Look, Yaw = 4 * Look },
     })

@@ -16,12 +16,14 @@ const childProcess = require("node:child_process");
 const root = "GTLWeek15Team3Game/Content";
 const mapPath = path.join(root, "Maps/BossArena.masset");
 const sequencePath = "Sequences/BossIntro.masset";
-const source = childProcess.execFileSync("git", ["show", "HEAD:GTLWeek15Team3Game/Content/Maps/BossArena.masset"], {maxBuffer: 64 << 20});
+// The arena as it was before the intro was first generated (c1404894 added it); every run rebuilds on top of that.
+const baseRef = process.env.BOSSINTRO_BASE || "c1404894^";
+const source = childProcess.execFileSync("git", ["show", baseRef + ":GTLWeek15Team3Game/Content/Maps/BossArena.masset"], {maxBuffer: 64 << 20});
 const sourceStart = 60;
 const sourceEnd = sourceStart + source.readUInt32LE(56);
 const scene = JSON.parse(source.subarray(sourceStart, sourceEnd).toString("utf8"));
 const actors = scene.World.PersistentLevel.Actors;
-if (actors.some(a => a.Name.startsWith("BossIntro_"))) throw Error("HEAD BossArena already contains intro actors.");
+if (actors.some(a => a.Name.startsWith("BossIntro_"))) throw Error(baseRef + " BossArena already contains intro actors.");
 const byName = name => actors.find(a => a.Name === name);
 const intro = byName("BossIntro");
 const clone = structuredClone;
@@ -197,9 +199,23 @@ for (const side of [-1, 1]) mesh("BeyondWall_" + side, D, [2.8, side * 2.4, 3.5]
 mesh("BeyondCeiling", D, [2.8, 0, 7.1], [5, 5, .3], MAT.stone);
 
 // Two oak leaves on hinges at the jambs; each part keeps its offset from the hinge while the leaf swings inward (+X).
-// Both leaves take the same yaw sign: the right leaf turns its far face toward the camera, which a box does not mind.
-const DoorOpen = [1.4, 4.7], DoorMax = 76;
-const doorAngle = t => DoorMax * smooth((t - DoorOpen[0]) / (DoorOpen[1] - DoorOpen[0])) ** 1.15;
+// Yaw = side * angle so each leaf turns about its own outer hinge (left -a, right +a; yaw turns +X toward +Y).
+// A heavy door: the latch gives with a small jolt, the leaves creep under the push, then swing on their own weight,
+// overshoot a touch and settle. Catmull-Rom through hand-placed keys [seconds, degrees]; the right leaf trails a beat.
+const DoorOpen = [1.4, 7.0], DoorMax = 77;
+const doorKeys = [[1.4, 0], [1.6, .6], [1.78, 3.0], [1.9, 2.5], [2.2, 3.3], [2.6, 7.5], [3.0, 15], [3.4, 26], [3.8, 39],
+    [4.3, 54], [4.8, 65.5], [5.3, 72.5], [5.8, 76.3], [6.3, 77.2], [6.8, 76.7], [7.0, 76.8]];
+const doorCurve = t => {
+    if (t <= doorKeys[0][0]) return 0;
+    if (t >= doorKeys[doorKeys.length - 1][0]) return doorKeys[doorKeys.length - 1][1];
+    let i = 0; while (doorKeys[i + 1][0] < t) i++;
+    const k = j => doorKeys[Math.max(0, Math.min(doorKeys.length - 1, j))];
+    const [t1, p1] = k(i), [t2, p2] = k(i + 1), p0 = k(i - 1)[1], p3 = k(i + 2)[1];
+    const u = (t - t1) / (t2 - t1), u2 = u * u, u3 = u2 * u;
+    return .5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 + (3 * p1 - p0 - 3 * p2 + p3) * u3);
+};
+const doorLeaf = {[-1]: {lag: 0, scale: 1}, [1]: {lag: .09, scale: .965}};
+const doorAngle = (t, side = -1) => doorCurve(t - doorLeaf[side].lag) * doorLeaf[side].scale;
 const leafParts = [   // [name, u along the leaf from the hinge, x offset (camera face is -X), z, size [thick, width, height], material, primitive]
     ["Leaf", OW / 2, 0, OH / 2, [.18, OW - .03, OH - .04], MAT.wood, 1],
     ["PanelTop", OW / 2, -.1, OH * .7, [.05, OW * .66, OH * .38], MAT.panel, 1],
@@ -213,13 +229,13 @@ for (const side of [-1, 1]) {
     for (const [part, u, dx, z, size, material, primitive] of leafParts) {
         // Leaf frame: closed, the leaf spans from the hinge toward the centre (-side * Y).
         const at = t => {
-            const a = doorAngle(t) * deg;   // swings toward +X
+            const a = doorAngle(t, side) * deg;   // swings toward +X
             const along = [Math.sin(a), -side * Math.cos(a)], normal = [Math.cos(a), side * Math.sin(a)];
-            return [hinge[0] + along[0] * u + normal[0] * dx, hinge[1] + along[1] * u + normal[1] * dx, z, 0, doorAngle(t), 0];
+            return [hinge[0] + along[0] * u + normal[0] * dx, hinge[1] + along[1] * u + normal[1] * dx, z, 0, side * doorAngle(t, side), 0];
         };
         const leaf = mesh(`Door${side < 0 ? "L" : "R"}_${part}`, D, at(0).slice(0, 3), size, material, [0, 0, 0], primitive);
         const keys = [[0, shifted(at(0).slice(0, 3), D).concat(at(0).slice(3)), "Constant"]];
-        for (let t = DoorOpen[0]; t <= DoorOpen[1] + .001; t += .1) keys.push([+t.toFixed(2), shifted(at(t).slice(0, 3), D).concat(at(t).slice(3))]);
+        for (let t = DoorOpen[0]; t <= DoorOpen[1] + .2; t += .05) keys.push([+t.toFixed(2), shifted(at(t).slice(0, 3), D).concat(at(t).slice(3))]);
         keys.push([Length, keys[keys.length - 1][1]]);
         bind(`Door ${side < 0 ? "left" : "right"} ${part}`, leaf, [trs(keys)]);
     }
@@ -236,17 +252,17 @@ doorBeams.forEach((b, i) => {
     const t = b.Components[0].Transform, p = [t.Location.X, t.Location.Y, t.Location.Z, t.Rotation.Pitch, t.Rotation.Yaw, 0];
     const s = [t.Scale.X, t.Scale.Y, t.Scale.Z];
     const at = w => [...p, s[0], Math.max(.001, s[1] * w), Math.max(.001, s[2] * (.4 + .6 * w))];
-    const keys = [[0, at(0), "Constant"], [DoorOpen[0] + .15, at(0)]];
-    for (let k = 1; k <= 8; k++) { const tt = DoorOpen[0] + .15 + k * (DoorOpen[1] - DoorOpen[0]) / 8; keys.push([tt, at(doorAngle(tt) / DoorMax)]); }
+    const keys = [[0, at(0), "Constant"], [1.7, at(0)]];
+    for (let tt = 1.8; tt <= 6.0; tt += .2) keys.push([+tt.toFixed(2), at(Math.min(1, doorAngle(tt) / 70))]);
     keys.push([7, at(1), "Constant"], [7.001, at(0), "Constant"]);
     bind("Door light shaft " + i, b, [trs(keys)]);
 });
 const doorSpot = light("DoorSpot", D, [3.6, 0, 3.6], 0, [.86, .9, 1.0], 18, {rotation: [-24, 180, 0], cone: [14, 40], shadows: true});
-bind("Door spill", doorSpot, [prop("Intensity", [[0, 0, "Constant"], [DoorOpen[0], 0], [2.4, 4.5], [3.6, 9], [DoorOpen[1], 11], [7, 11], [7.001, 0, "Constant"]])]);
+bind("Door spill", doorSpot, [prop("Intensity", [[0, 0, "Constant"], [1.7, 0], [1.8, 1.6], [2.2, 1.9], [3.0, 4.0], [3.8, 7.5], [4.8, 10.5], [5.6, 11], [7, 11], [7.001, 0, "Constant"]])]);
 const doorFill = light("DoorFill", D, [-5.5, -1.5, 7.2], 0, [.55, .62, .78], 15);
 bind("Corridor fill", doorFill, [prop("Intensity", [[0, 1.1, "Constant"], [7, 1.1, "Constant"], [7.001, 0, "Constant"]])]);
 const doorEdge = light("DoorEdgeGlow", D, [-.6, 0, 2.2], 0, [.9, .93, 1.0], 4.5);
-bind("Door edge glow", doorEdge, [prop("Intensity", [[0, 0, "Constant"], [DoorOpen[0], 0], [1.8, 1.4], [DoorOpen[1], 2.2], [7, 2.2], [7.001, 0, "Constant"]])]);
+bind("Door edge glow", doorEdge, [prop("Intensity", [[0, 0, "Constant"], [1.7, 0], [1.8, .9], [2.6, 1.3], [4.8, 2.2], [7, 2.2], [7.001, 0, "Constant"]])]);
 // Roots that have broken through the masonry and crawl over the floor (as in the storyboard).
 const doorRoots = [
     [[-1.0, -4.2, 9.0], [-.6, -3.6, 6.0], [-.4, -2.9, 3.5], [-.9, -2.4, 1.2], [-1.8, -2.5, .12], [-3.4, -2.9, .1]],
@@ -323,7 +339,7 @@ character("Malenia", "Characters/Malenia_Mesh/Malenia_Mesh.masset", "Characters/
 
 // ================================================================ cameras (2.39:1 is drawn by the Lua overlay)
 // Shared with Scripts/BossIntro.lua: the Hunter's door mark, the arena mark and the boss walk.
-const HunterDoor = [-1.05, -.3], HunterArena = [-3.0, 0];
+const HunterDoor = [-.32, 0], HunterArena = [-3.0, 0];
 const BossFrom = 11.37, BossTo = 6.0, BossWalk = [13.0, 21.67];
 const bossX = t => {   // constant pace, then a gentle stop over the last quarter (matches BossIntro.lua)
     const u = Math.max(0, Math.min(1, (t - BossWalk[0]) / (BossWalk[1] - BossWalk[0])));
