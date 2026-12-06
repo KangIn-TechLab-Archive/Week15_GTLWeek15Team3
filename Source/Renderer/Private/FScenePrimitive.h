@@ -62,6 +62,9 @@ namespace Renderer {
          */
         std::unique_ptr<Engine::FPrimitiveSceneProxy> mProxy{};
 
+        // 그림자 깊이에 쓰이는 프록시·포즈·월드 경계의 변경 번호. 광원별로 이전 실루엣을 식별하는 값
+        Core::FRevision mShadowDepthRevision{};
+
         /**
          * @brief 객체별 GPU 상수 버퍼입니다.
          */

@@ -178,7 +178,7 @@ local function AnimateCloseUp(Time)
     local Ahead = Sample(LookKeys, Time + 0.18, 2)
     local EyeYaw = Clamp((Ahead - Yaw) * 1.6 + 3 * math.sin(Time * 7.3) * (Time < 17 and 1 or 0.2), -22, 22)
     local Breath = 1.4 * math.sin((Time - 14) * 2 * math.pi / 1.15)
-    FaceMesh:SampleInPlaceAnimation((Time - 14) * 0.8, "Cog", nil, {
+    FaceMesh:SampleInPlaceAnimation((Time - 14) * 0.8, "Cog", {}, {   -- {} not nil: a nil Targets drops the Rotations argument in the binding
         { Bone = "Spine_01", Pitch = 0.35 * Breath },
         { Bone = "Neck_00", Yaw = Yaw * 0.45, Pitch = Pitch * 0.4 },
         { Bone = "Head_00", Yaw = Yaw * 0.55, Pitch = Pitch * 0.6 + 0.3 * Breath, Roll = Yaw * -0.06 },
