@@ -12,6 +12,7 @@
 #include "Core/FilePath.h"
 #include "Core/Log/Log.h"
 #include "Core/Stats.h"
+#include "Engine/APlayerController.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/SceneSerializer.h"
 #include "Engine/UWorld.h"
@@ -59,6 +60,7 @@ namespace Game {
         while (mPlatform.PumpMessages()) {
             if (mPlatform.IsMinimized()) {
                 mPlatform.GetInput().SetGameInputEnabled(false);
+                mPlatform.ReleaseMouseCapture();
                 mTimer.Tick();
                 MsgWaitForMultipleObjects(0, nullptr, false, 16, QS_ALLINPUT);
 
@@ -75,6 +77,7 @@ namespace Game {
             }
 
             mPlatform.GetInput().SetGameInputEnabled(true);
+            UpdateMouseCapture();
 
 			Engine::UWorld* InputWorld{mEngine.GetWorld()};
 
@@ -128,6 +131,47 @@ namespace Game {
         Shutdown();
 
         return 0;
+    }
+
+    void Game::FGameApplication::UpdateMouseCapture() {
+        // 게임 입력 모드에서는 마우스를 창 안에 가두고 원시 입력으로 시점 회전. 메뉴(UIOnly)에서는 풀어 커서로 조작
+        // 로딩 중에는 컨트롤러가 없으므로 직전 상태를 유지해 전환 사이에 커서가 튀어나오지 않게 함
+        const Engine::FWorldContext* Context{mEngine.GetWorldContext(mEngine.GetWorldHandle())};
+        const bool Loading{Context != nullptr && Context->IsLoadingScene()};
+        const Engine::UWorld* World{Context != nullptr ? Context->GetWorld() : nullptr};
+        const Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
+        if (!Loading) {
+            mWantsMouseCapture = World != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing &&
+                (Controller == nullptr || Controller->GetInputMode() == Engine::EPlayerInputMode::GameOnly);
+        }
+
+        if (!mWantsMouseCapture) {
+            mPlatform.ReleaseMouseCapture();
+        }
+
+        // 패드로 플레이하는 동안 캡처 밖(메뉴·로딩)에서도 커서를 숨김. 캡처 중 숨김은 FMouseCapture가 맡음
+        SetCursorHidden(!mWantsMouseCapture && mPlatform.GetInput().GetLastDevice() == Core::FInput::EDevice::Gamepad);
+
+        if (mWantsMouseCapture) {
+            const RECT Bounds{0, 0, static_cast<LONG>(mPlatform.GetWidth()), static_cast<LONG>(mPlatform.GetHeight())};
+            mPlatform.CaptureMouse(Bounds);
+        }
+    }
+
+    void Game::FGameApplication::SetCursorHidden(bool Hidden) {
+        if (Hidden == mCursorHidden) {
+            return;
+        }
+
+        mCursorHidden = Hidden;
+        // ShowCursor는 표시 카운터라 0 미만이면 숨김, 0 이상이면 보임이 될 때까지 맞춤
+        if (Hidden) {
+            while (ShowCursor(FALSE) >= 0) {
+            }
+        } else {
+            while (ShowCursor(TRUE) < 0) {
+            }
+        }
     }
 
     /**
@@ -215,6 +259,9 @@ namespace Game {
      * @brief 메시지 처리기, 뷰포트, 엔진, 렌더러와 창을 역순으로 정리합니다.
      */
     void Game::FGameApplication::Shutdown() {
+        mWantsMouseCapture = false;
+        mPlatform.ReleaseMouseCapture();
+        SetCursorHidden(false);
         mPlatform.GetInput().SetGameInputEnabled(false);
         mViewport.reset();
         mGameClient.SetWorld({});

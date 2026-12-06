@@ -62,7 +62,28 @@ namespace Game {
          */
         void Shutdown();
 
+        /**
+         * @brief 마지막 입력 장치가 패드면 커서를 숨기고, 키보드·마우스 입력이 오면 다시 보입니다.
+         * @param[in] Hidden 커서를 숨길지 여부입니다.
+         */
+        void SetCursorHidden(bool Hidden);
+
+        /**
+         * @brief 게임 입력 모드에서 마우스를 창 안에 가두고, 메뉴나 포커스를 잃었을 때 풉니다.
+         */
+        void UpdateMouseCapture();
+
     private:
+        /**
+         * @brief SetCursorHidden이 Windows 커서 표시 카운터를 내렸는지 나타냅니다.
+         */
+        bool mCursorHidden{};
+
+        /**
+         * @brief 마지막으로 확인한 마우스 캡처 필요 여부입니다. 장면 로딩 중에는 이 값을 유지합니다.
+         */
+        bool mWantsMouseCapture{};
+
         /**
          * @brief 게임 창과 Windows 메시지 처리 객체입니다.
          */
