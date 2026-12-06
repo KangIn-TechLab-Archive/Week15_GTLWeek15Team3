@@ -253,11 +253,11 @@ EAbilityActivationResult GA_HunterMove::CanActivateForRequest(const FGameplayEve
     int M=Request->Variant;
     if ((M>=Bank)!=P->Stance()->Hammer ||
         SkillFor(M)!=GetClass() || M==138) return EAbilityActivationResult::Failed;
-    // A legacy full gauge converts to one level in BeginPhase, after activation.
-    if (M==128 && !HunterEffects::Level(*GetAbilitySystemComponent()) &&
-        HunterEffects::Spirit(*GetAbilitySystemComponent())<100.f)
+    // The kick needs a color level; a full gauge alone no longer converts into one.
+    if (M==128 && !HunterEffects::Level(*GetAbilitySystemComponent()))
         return EAbilityActivationResult::CannotAffordCost;
-    if (!Dodge(M) && !P->Stance()->FreeRoundslash(M) && HunterEffects::Spirit(*GetAbilitySystemComponent()) + Epsilon < Cost(Request->Variant))
+    if (!Dodge(M) && !P->Stance()->FreeRoundslash(M) &&
+        HunterEffects::Spirit(*GetAbilitySystemComponent()) + Epsilon < SpiritCost(M,P->Stance()->Move))
         return EAbilityActivationResult::CannotAffordCost;
     return R;
 }
@@ -290,11 +290,16 @@ void GA_HunterMove::StartMotion(int M,const FGameplayEventData& Request) {
 void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
     auto& P = *CoreUObject::Cast<ATestCharacter>(GetAvatarActor());
     auto& C = *P.Stance();
+    // C.Move is still the previous phase here; Finish below resets it.
+    const float Need=Dodge(M) || FromForesight ? 0.f : SpiritCost(M,C.Move);
     if (!IsActive() || SkillFor(M)!=GetClass() || C.Blocked() ||
-        (!Dodge(M) && !FromForesight && HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Cost(M))) return;
+        HunterEffects::Spirit(*C.Asc.Get())+Epsilon<Need) return;
+    PhaseCost=Need;
     // Evades start only through ActivateAbility, never as a free repeated phase.
     if (Dodge(M) && C.Active==this) return;
     if (!Dodge(M) && !P.Hunter.BeginAbility(*this,M%Bank,C.Hammer)) { CancelAbility(); return; }
+    // E 입력 상태가 종료타에서 풀려도 같은 회전의 파티클 크기는 유지
+    bHammerWhirlFromE = M >= 1111 && M <= 1115 && (C.Whirlwind || (C.Active == this && bHammerWhirlFromE));
     CloseHitWindow();
     if (C.Active==this) C.Finish(false); // Reset the phase, keep the ASC activation and cooldown.
     if (M==Charging) { static_cast<GA_GrajiCharge*>(this)->Elapsed=0; C.ChargePose=116; }
@@ -332,10 +337,10 @@ void GA_HunterMove::ContinuePhase(int M,bool FromForesight) {
 void GA_HunterMove::BeginPhase(GA_HunterStance& C,int M) {
     auto& S=*GetAbilitySystemComponent();
     if (Dodge(M)) C.DefenseWindow=S.ApplyGameplayEffectSpecToSelf(S.MakeOutgoingSpec(GE_HunterEvadeWindow::StaticClass()));
-    else HunterEffects::Change(S,-Cost(M));
+    else HunterEffects::Change(S,-PhaseCost);
 }
-void GA_YadoSpirit::BeginPhase(GA_HunterStance&,int M) {
-    if (!ForesightRoundslash) HunterEffects::Change(*GetAbilitySystemComponent(),-Cost(M));
+void GA_YadoSpirit::BeginPhase(GA_HunterStance&,int) {
+    HunterEffects::Change(*GetAbilitySystemComponent(),-PhaseCost);
 }
 void GA_YadoForesight::BeginPhase(GA_HunterStance& C,int) {
     auto& S=*GetAbilitySystemComponent();
@@ -354,10 +359,7 @@ void GA_YadoDraw::BeginPhase(GA_HunterStance& C,int M) {
     }
 }
 void GA_YadoWire::BeginPhase(GA_HunterStance& C,int M) {
-    // Recover an unconverted full gauge from older sessions before checking the follow-up.
     auto& S=*GetAbilitySystemComponent();
-    if (M==128 && !HunterEffects::Level(S) && HunterEffects::Spirit(S)>=100.f)
-        C.EarnSpirit(0.f);
     if (M==138 && C.Player->Hunter.KickTarget() && HunterEffects::Level(S)>0) {
         HunterEffects::Change(S,0,-1);
         DelayedHits=std::make_shared<FDelayedBladeHits>(FDelayedBladeHits{138,6,.40f,.10f,0.f});
@@ -379,7 +381,7 @@ void GA_YadoSpirit::FirstHit(GA_HunterStance& C) {
     if(C.Move==109 && !ForesightRoundslash) C.Upgrade();
 }
 void GA_YadoForesight::OnCounter(GA_HunterStance& C) {
-    C.EarnSpirit(100);
+    C.Upgrade();
 }
 float GA_YadoDraw::Damage(const GA_HunterStance& C,float Base) const {
     return GA_YadoBase::Damage(C,C.Move==155 && C.Countered()?42.f:Base);

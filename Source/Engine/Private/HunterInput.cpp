@@ -238,10 +238,11 @@ void FHunterInput::Keyboard(GA_HunterStance& C, const Core::FInput& Input, FVect
         return;
     }
     // Allow adjacent-frame clicks to form a chord before committing a single.
+    // Pads only wait for the next frame: the chord check above already ran on it.
     // Draw counters are always immediate. Never carry a click across a move.
     float Now = C.Player->GetWorld()->GetTimeSeconds();
     if (PendingClick.Action != A::None &&
-        (!Down(PendingClick.Key) || Now-ClickAt >= .055f)) {
+        (UsingPad || !Down(PendingClick.Key) || Now-ClickAt >= .055f)) {
         auto Pending = PendingClick.Action;
         PendingClick = {};
         if (!Press(Key::B) && !Press(Key::I)) C.Action(Pending,ECombatEdge::Press,ClickDirection);

@@ -63,6 +63,8 @@ namespace Engine {
         const auto& Samples{mBlendSpace->GetSamples()};
         FTransform RootMotion{};
         float Accumulated{};
+        const Asset::UAnimSequence* DominantSample = nullptr;
+        float DominantWeight = 0.0f;
 
         for (const Asset::FBlendSampleWeight& Weight : mSampleWeights) {
             if (Weight.mSampleIndex >= Samples.size() || Weight.mWeight <= 0.0f) {
@@ -75,6 +77,11 @@ namespace Engine {
                 continue;
             }
 
+            if (Weight.mWeight > DominantWeight) {
+                DominantWeight = Weight.mWeight;
+                DominantSample = Sequence;
+            }
+
             const double Length{Sequence->GetPlayLength()};
             const FTransform Delta{Context.GetAnimInstance().ExtractSequenceRootMotion(*Sequence, PreviousPhase * Length, PhaseDelta * Length, mLoop)};
 
@@ -83,6 +90,10 @@ namespace Engine {
         }
 
         SetRootMotionDelta(RootMotion);
+        if (mSampleNotifies && DominantSample != nullptr) {
+            const double Length = DominantSample->GetPlayLength();
+            Context.GetAnimInstance().QueueSequenceNotifies(*this, *DominantSample, PreviousPhase * Length, mNormalizedTime * Length, PhaseDelta * Length, mLoop, TakePlaybackStart());
+        }
     }
 
     void FAnimNode_BlendSpacePlayer::Evaluate(Engine::FPoseContext& Output) {

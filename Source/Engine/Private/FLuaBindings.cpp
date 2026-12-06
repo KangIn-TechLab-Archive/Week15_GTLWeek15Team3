@@ -1216,6 +1216,20 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
 
 		return true;
 	};
+	// 앵커 한 점 기준 노드의 너비/높이를 바꿉니다. 위치는 유지 (키 아이콘처럼 그림 비율이 다른 경우)
+	UI["SetSize"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float Width, float Height) {
+		const Engine::AHUD* Hud{mWorld.GetHUD()};
+		Engine::UWidget* Widget{Hud != nullptr ? Hud->FindWidget(AssetPath, Name) : nullptr};
+
+		if (Widget == nullptr || !std::isfinite(Width) || !std::isfinite(Height) || Width < 0.0f || Height < 0.0f) {
+			return false;
+		}
+
+		const Engine::FWidgetAnchorData& Anchor{Widget->GetAnchorData()};
+		Widget->SetOffsets(Anchor.mOffsetLeft, Anchor.mOffsetTop, Width, Height);
+
+		return true;
+	};
 	// Image/TextBlock은 색, ProgressBar는 채움 색, Button은 기본 색을 바꿉니다.
 	UI["SetColor"] = [this](const Core::FString& AssetPath, const Core::FString& Name, float R, float G, float B, sol::optional<float> A) {
 		const Engine::AHUD* Hud{mWorld.GetHUD()};

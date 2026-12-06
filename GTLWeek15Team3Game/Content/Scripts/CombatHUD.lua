@@ -1,4 +1,6 @@
 -- Owns the subscriptions for the combat HUD shown by the current scene.
+-- 왼쪽 위: HP, 스태미나, 회복약 n / 3, (태도일 때) 칼 모양 기인 게이지
+-- 오른쪽: 무기별 스킬 안내 목록. 키 아이콘은 마지막에 쓴 장치(키보드·마우스 / PS / Xbox)를 따라 바뀜
 local FieldHUD = "UI/CombatHUD_QuarterView.masset"
 local BossHUD = "UI/CombatHUD_BossView.masset"
 local DeathScreen = "UI/DeathScreen.masset"
@@ -18,29 +20,26 @@ local BossTrailDelay
 local StaminaNodes
 local MinimapRoute
 local MinimapRegion
-local PotionNodes
-local PotionShown = false
 local GlyphNodes
-local PotionGlyph = false
-local Cooldowns = {}
 local PlayerId
 local Spirit, SpiritLevel = 0, 0
+local FlaskCount
 local HunterVisible = false
-local GuideOpen = false
-local GuideWeapon
-local LastHints = {}
-local LastGauge
-local LastNotice
-local LastEvade
 local LastWeapon
 local LastRunSecond, LastRunCleared, RunTimeVisible
-local GaugeNodes = { "GaugeBackdrop", "GaugeLabel", "Gauge1Track", "Gauge2Track", "Gauge3Track",
-    "Gauge1", "Gauge2", "Gauge3", "GaugeState" }
-local Controls = { "ControlBackdrop", "ControlTitle", "ControlDivider",
-    "Control1Label", "Control2Label", "Control3Label", "ControlNotice", "ControlGuideToggle" }
-local HintGlyphs = { "Control1Key", "Control2Key", "Control3Key" }
-local HintInputs = { "Control1Input", "Control2Input", "Control3Input" }
 local TargetNodes
+
+-- 스킬 안내 줄 노드 (에셋은 Scripts/UpdateCombatHUDGuide.ps1이 만듦)
+local RowCount = 9
+local RowHeight = 34
+local GuideTop
+local RowParts = { "Back", "KeyBack", "Key1", "KeyText1", "Key2", "KeyText2", "Name", "Reason" }
+local SwordNodes = { "SwordBase", "SwordSpirit", "SwordEdge", "SwordLevelText", "SwordSpiritText", "SwordTimeText" }
+local LastRows = {}
+local LastSword = {}
+local LastDevice
+-- 사냥꾼 능력치(스태미나, 회복약, 기인)는 무기 자세가 준비된 뒤에 붙으므로, 그때 플레이어 바인딩을 다시 만듦
+local NeedsRebind = false
 
 local function SetVisible(Nodes, Visible)
     for _, Node in ipairs(Nodes) do UI.SetVisible(View, Node, Visible) end
@@ -50,80 +49,6 @@ local function IsFinite(Value)
     return type(Value) == "number" and math.abs(Value) < math.huge
 end
 
-local function SetPotionCount(Count, Maximum)
-    if not IsFinite(Count) or not IsFinite(Maximum) or Maximum < 0 then return false end
-    Maximum = math.floor(Maximum)
-    Count = math.max(0, math.min(Maximum, math.floor(Count)))
-    PotionShown = true
-    SetVisible(PotionNodes, true)
-    UI.SetVisible(View, "PotionIcon", Count > 0)
-    UI.SetVisible(View, "PotionIconEmpty", Count == 0)
-    UI.SetVisible(View, "PotionKey", PotionGlyph)
-    UI.SetText(View, "PotionCount", IsBoss and tostring(Count) or string.format("%d/%d", Count, Maximum))
-    return true
-end
-
-local function SetSkillCooldown(Slot, Remaining, Duration)
-    if IsBoss or not IsFinite(Slot) or Slot % 1 ~= 0 or Slot < 1 or Slot > 6
-        or not IsFinite(Remaining) or not IsFinite(Duration) then return false end
-    local Node = "Skill" .. Slot .. "Cooldown"
-    if Remaining <= 0 or Duration <= 0 then
-        Cooldowns[Slot] = nil
-        UI.SetPercent(View, Node, 0, true)
-        UI.SetVisible(View, Node, false)
-    else
-        Remaining = math.min(Remaining, Duration)
-        Cooldowns[Slot] = { Remaining = Remaining, Duration = Duration, Node = Node }
-        UI.SetPercent(View, Node, Remaining / Duration, true)
-        UI.SetVisible(View, Node, true)
-    end
-    return true
-end
-
-local function TickCooldowns(DeltaTime)
-    for Slot, Cooldown in pairs(Cooldowns) do
-        Cooldown.Remaining = math.max(0, Cooldown.Remaining - DeltaTime)
-        UI.SetPercent(View, Cooldown.Node, Cooldown.Remaining / Cooldown.Duration, true)
-        if Cooldown.Remaining == 0 then
-            UI.SetVisible(View, Cooldown.Node, false)
-            Cooldowns[Slot] = nil
-        end
-    end
-end
-
-local function SetInputGlyph(Action, TexturePath)
-    local Node = GlyphNodes[Action]
-    if not Node or type(TexturePath) ~= "string" or not UI.SetImageTexture(View, Node, TexturePath) then
-        return false
-    end
-    if Action == "UsePotion" then
-        PotionGlyph = true
-        UI.SetVisible(View, Node, PotionShown)
-    end
-    return true
-end
-
-local function ResetPlayerWidgets()
-    Spirit, SpiritLevel = 0, 0
-    PotionShown = false
-    SetVisible(PotionNodes, false)
-    UI.SetVisible(View, "PotionKey", false)
-    UI.SetVisible(View, "PotionIcon", false)
-    UI.SetVisible(View, "PotionIconEmpty", false)
-    SetVisible({ "WeaponHammerHighlight", "WeaponSwordHighlight" }, false)
-    if not IsBoss then
-        for Slot = 1, 6 do SetSkillCooldown(Slot, 0, 0) end
-    end
-end
-
-local function RenderEquipment(Hammer)
-    UI.SetVisible(View, "WeaponHammerHighlight", Hammer)
-    UI.SetVisible(View, "WeaponSwordHighlight", not Hammer)
-    if IsBoss then
-        UI.SetText(View, "WeaponTitle", Hammer and "그라지 · 해머" or "야도 · 태도")
-    end
-end
-
 local function ClampPercent(Value, Maximum)
     if Maximum <= 0 then
         return 0
@@ -131,186 +56,264 @@ local function ClampPercent(Value, Maximum)
     return math.max(0, math.min(1, Value / Maximum))
 end
 
-local Hints = {
-    SwordBasic = { "기본 연계", "mouse_left" }, Thrust = { "찌르기", "mouse_right" },
-    SpiritSlash = { "기인베기", "mouse_button_4" },
-    SpiritSlashNoSpirit = { "기인베기 · 기인 부족", "mouse_button_4" },
-    Foresight = { "간파베기", nil, "MB4 + 우클릭" },
-    ForesightNoGuard = { "간파 · 방어 불가", nil, "MB4 + 우클릭" },
-    Sheathe = { "특수 납도", nil, "MB4 + Space" },
-    Draw = { "앉아발도베기", "mouse_left" },
-    SpiritDraw = { "앉아발도 기인베기", "mouse_button_4" },
-    HelmBreaker = { "투구 깨기", "mouse_button_4" },
-    HammerBasic = { "평타", "key_q" }, Move = { "지면 이동", "mouse_right" },
-    Charge = { "모으기", nil, "W 유지" },
-    ChargeRelease = { "모으기 공격", nil, "W 놓기" },
-    ChargeCancel = { "모으기 취소 · 대시", nil, "Space" },
-    ChargeNoEvade = { "대시 기력 부족", nil, "Space" },
-    ChargeMove = { "모으며 이동", "mouse_right" },
-    SpinFollowup = { "회전 중 파생", "key_q" },
-    SpinFinish = { "회전 마무리", nil, "E 놓기" },
-    SpinCancel = { "회전 취소 · 이동", "mouse_right" },
+local function SetPotionCount(Count, Maximum)
+    if not IsFinite(Count) or not IsFinite(Maximum) or Maximum < 0 then return false end
+    Maximum = math.floor(Maximum)
+    Count = math.max(0, math.min(Maximum, math.floor(Count)))
+    FlaskCount = Count
+    SetVisible({ "FlaskText" }, true)
+    UI.SetVisible(View, "FlaskIcon", Count > 0)
+    UI.SetVisible(View, "FlaskIconEmpty", Count == 0)
+    UI.SetText(View, "FlaskText", string.format("회복약 %d / %d", Count, Maximum))
+    return true
+end
+
+-- 스킬 쿨다운 칸은 스킬 안내 목록으로 바뀌어 없음 (외부 호출 호환용)
+local function SetSkillCooldown()
+    return false
+end
+
+local function SetInputGlyph(Action, TexturePath)
+    local Node = GlyphNodes[Action]
+    return Node ~= nil and type(TexturePath) == "string" and UI.SetImageTexture(View, Node, TexturePath)
+end
+
+local function ResetPlayerWidgets()
+    Spirit, SpiritLevel = 0, 0
+    FlaskCount = nil
+    SetVisible({ "FlaskIcon", "FlaskIconEmpty", "FlaskText" }, false)
+    SetVisible({ "WeaponHammerHighlight", "WeaponSwordHighlight" }, false)
+end
+
+local function RenderEquipment(Hammer)
+    UI.SetVisible(View, "WeaponHammerHighlight", Hammer)
+    UI.SetVisible(View, "WeaponSwordHighlight", not Hammer)
+    UI.SetText(View, "WeaponTitle", Hammer and "그라지 · 해머" or "야도 · 태도")
+end
+
+-- ── 키 아이콘 ──
+-- 버튼 이름 → 장치별 아이콘. 표에 없는 글자는 그대로 글자로 표시 ("+", "유지 → 놓기")
+local Glyphs = {
+    KeyboardMouse = {
+        LMB = "inputs/mouse_left", RMB = "inputs/mouse_right", MB4 = "inputs/mouse_button_4",
+        Space = "inputs/key_space", Y = "inputs/key_y", R = "inputs/key_r",
+        Q = "inputs/key_q", W = "inputs/key_w", E = "inputs/key_e",
+    },
+    PlayStation = {
+        Triangle = "inputs/gamepad/ps5_triangle", Circle = "inputs/gamepad/ps5_circle",
+        Cross = "inputs/gamepad/ps5_cross", Square = "inputs/gamepad/ps5_square",
+        L2 = "inputs/gamepad/ps5_l2", R2 = "inputs/gamepad/ps5_r2", LS = "inputs/gamepad/ps5_left_stick",
+    },
+    Xbox = {
+        Triangle = "inputs/gamepad/xbox_series_y", Circle = "inputs/gamepad/xbox_series_b",
+        Cross = "inputs/gamepad/xbox_series_a", Square = "inputs/gamepad/xbox_series_x",
+        L2 = "inputs/gamepad/xbox_series_lt", R2 = "inputs/gamepad/xbox_series_rt",
+        LS = "inputs/gamepad/xbox_series_left_stick",
+    },
+}
+-- 가로로 긴 아이콘 (너비 / 높이)
+local GlyphAspect = { ["inputs/key_space"] = 1.5 }
+local GlyphSize = 22
+local KeyColumnLeft, KeyColumnWidth = -420, 116
+local KeyFontSize = 13
+
+-- 마우스 이동만으로는 바뀌지 않음 (버튼 입력이나 스틱 기울임에서만 바뀜, 엔진 Input이 판정)
+local function CurrentDevice()
+    if Input.GetLastDevice() ~= "Gamepad" then return "KeyboardMouse" end
+    return Input.GetPadType() == "PlayStation" and "PlayStation" or "Xbox"
+end
+
+-- 글자 너비 대략값 (영문·기호는 좁고 한글·화살표는 글자 크기만큼)
+local function TextWidth(Text)
+    -- LuaJIT에는 utf8 라이브러리가 없으므로 UTF-8 첫 바이트로 글자를 셈
+    local Width = 0
+    for Index = 1, #Text do
+        local Byte = Text:byte(Index)
+        if Byte == 32 then
+            Width = Width + KeyFontSize * 0.3
+        elseif Byte < 128 then
+            Width = Width + KeyFontSize * 0.6
+        elseif Byte >= 192 then
+            Width = Width + KeyFontSize
+        end
+    end
+    return Width
+end
+
+-- ── 스킬 안내 목록 ──
+-- Kbm / Pad: 버튼 이름 또는 글자 차례. Eval(State) → 상태("hot" / "off"), 바꿀 이름, 이유
+local SwordRows = {
+    { Name = "기본 연계", Kbm = { "LMB" }, Pad = { "Triangle" },
+        Eval = function(S) if S.DrawReady then return "hot", "앉아발도베기" end end },
+    { Name = "찌르기", Kbm = { "RMB" }, Pad = { "Circle" } },
+    { Name = "뒤로 빠지며 베기", Kbm = { "LMB", "+", "RMB" }, Pad = { "Triangle", "+", "Circle" } },
+    { Name = "기인베기", Kbm = { "MB4" }, Pad = { "R2" },
+        Eval = function(S)
+            if not S.HasSpiritSlashResource then return "off", nil, "기인 부족" end
+            if S.DrawReady then return "hot", "앉아발도 기인베기 · 패링" end
+        end },
+    { Name = "간파베기", Kbm = { "MB4", "+", "RMB" }, Pad = { "R2", "+", "Circle" },
+        Eval = function(S) if S.CanForesight then return "hot" end return "off", nil, "공격 중에만" end },
+    { Name = "특수 납도", Kbm = { "MB4", "+", "Space" }, Pad = { "R2", "+", "Cross" },
+        Eval = function(S) if S.CanSheathe then return "hot" end return "off", nil, "공격 중에만" end },
+    { Name = "날아차기 → 내려찍기", Kbm = { "Y" }, Pad = { "L2", "유지 +", "Triangle" },
+        Eval = function(S)
+            if S.CanWire then return end
+            if SpiritLevel <= 0 then return "off", nil, "기인 1칸 필요" end
+            return "off"
+        end },
+    { Name = "구르기", Kbm = { "Space" }, Pad = { "Cross" },
+        Eval = function(S) if not S.HasEvadeStamina then return "off", nil, "스태미나 부족" end end },
+    { Name = "회복약", Kbm = { "R" }, Pad = { "Square" },
+        Eval = function() if FlaskCount == 0 then return "off", nil, "회복약 없음" end end },
+}
+local HammerRows = {
+    { Name = "이동", Kbm = { "RMB" }, Pad = { "LS" } },
+    { Name = "평타 3연타", Kbm = { "Q" }, Pad = { "Triangle" },
+        Eval = function(S) if S.Whirlwind then return "hot", "휠윈드 마무리" end end },
+    { Name = "모으기", Kbm = { "W", "유지 → 놓기" }, Pad = { "R2", "유지 → 놓기" } },
+    { Name = "휠윈드", Kbm = { "E", "유지 → 놓기" }, Pad = { "Circle", "유지 → 놓기" } },
+    { Name = "대시", Kbm = { "Space" }, Pad = { "Cross" },
+        Eval = function(S) if not S.HasEvadeStamina then return "off", nil, "스태미나 부족" end end },
+    { Name = "회복약", Kbm = { "R" }, Pad = { "Square" },
+        Eval = function() if FlaskCount == 0 then return "off", nil, "회복약 없음" end end },
 }
 
-local function RenderHint(Index, Hint)
-    if LastHints[Index] == Hint then return end
-    LastHints[Index] = Hint
-    UI.SetText(View, "Control" .. Index .. "Label", Hint[1])
-    local Glyph, Label = HintGlyphs[Index], HintInputs[Index]
-    if Hint[2] then UI.SetImageTexture(View, Glyph, "UI/Sprites/inputs/" .. Hint[2] .. ".masset") end
-    if Hint[3] then UI.SetText(View, Label, Hint[3]) end
-    UI.SetVisible(View, Glyph, Hint[2] ~= nil)
-    UI.SetVisible(View, Label, Hint[3] ~= nil)
-end
-
-local function RenderActionHints(State)
-    if State.Hammer then
-        if State.Whirlwind then
-            RenderHint(1, Hints.SpinFollowup)
-            RenderHint(2, Hints.SpinFinish)
-            RenderHint(3, Hints.SpinCancel)
-        elseif State.ChargeStage > 0 then
-            RenderHint(1, Hints.ChargeRelease)
-            RenderHint(2, State.HasEvadeStamina and Hints.ChargeCancel or Hints.ChargeNoEvade)
-            RenderHint(3, Hints.ChargeMove)
-        else
-            RenderHint(1, Hints.HammerBasic)
-            RenderHint(2, Hints.Charge)
-            RenderHint(3, Hints.Move)
-        end
-    elseif State.DrawReady then
-        RenderHint(1, Hints.Draw)
-        RenderHint(2, Hints.SpiritDraw)
-        RenderHint(3, Hints.Thrust)
-    else
-        RenderHint(1, Hints.SwordBasic)
-        local Foresight = State.ForesightHasGuard and Hints.Foresight or Hints.ForesightNoGuard
-        RenderHint(2, State.CanForesight and Foresight or Hints.Thrust)
-        local SpiritSlash = State.HasSpiritSlashResource and Hints.SpiritSlash or Hints.SpiritSlashNoSpirit
-        local Third = State.CanSheathe and Hints.Sheathe or SpiritSlash
-        RenderHint(3, State.CanHelmBreaker and Hints.HelmBreaker or Third)
-    end
-end
-
-local SpiritColors = { [0] = "없음", "흰색", "노랑", "빨강" }
-local function RenderHunterGauge(State)
-    local Value = State.Hammer and State.ChargeStage or (ClampPercent(Spirit, 100) * 3)
-    local Label, Details
-    if State.Hammer then
-        Label = "모으기 " .. State.ChargeStage .. "/3"
-        if State.Whirlwind then
-            Details = "휠윈드"
-        elseif State.ChargeQueued then
-            Details = "W 유지 중 · 모으기 예약"
-        elseif State.ChargeStage == 3 then
-            Details = "W 놓기 · 정지 내려찍기 / 이동 회전"
-        elseif State.ChargeStage > 0 then
-            Details = "W를 놓아 공격"
-        else
-            Details = "W를 유지해 모으기"
-        end
-    else
-        Label = string.format("기인 %d%%", math.floor(Spirit + 0.5))
-        Details = string.format("색 단계 %s · 납도술 %d", SpiritColors[SpiritLevel] or SpiritLevel, State.QuickSheath)
-    end
-    if not LastGauge or LastGauge.Value ~= Value or LastGauge.Label ~= Label or LastGauge.Details ~= Details then
-        LastGauge = { Value = Value, Label = Label, Details = Details }
-        UI.SetText(View, "GaugeLabel", Label)
-        UI.SetText(View, "GaugeState", Details)
-        for Segment = 1, 3 do
-            UI.SetPercent(View, "Gauge" .. Segment, ClampPercent(Value - Segment + 1, 1), true)
-        end
-    end
-    local EvadeText
-    if not State.HasEvadeStamina then
-        EvadeText = State.Hammer and "대시 기력 부족 · Space" or "회피 기력 부족 · Space / I"
-    end
-    if LastEvade ~= EvadeText then
-        LastEvade = EvadeText
-        UI.SetVisible(View, "GaugeEvade", EvadeText ~= nil)
-        if EvadeText then UI.SetText(View, "GaugeEvade", EvadeText) end
-    end
-end
-
-local function RenderActionNotice(State)
-    local Percent = 0
-    local Text
-    if State.Hammer then
-        if State.Whirlwind then
-            Text = "Space · 대시로 회전 취소"
-        elseif State.ChargeStage > 0 then
-            Text = "0.8초 2단계 · 1.6초 3단계"
-        else
-            Text = "E 유지 · 휠윈드    Space · 대시"
-        end
-    else
-        local Seconds = math.ceil(State.WireSeconds)
-        Text = Seconds > 0 and ("Y  날아차기 · " .. Seconds .. "초") or "Y  날아차기 준비"
-        Percent = ClampPercent(State.WireSeconds, State.WireDuration)
-    end
-    if Text ~= LastNotice then
-        LastNotice = Text
-        UI.SetText(View, "ControlNotice", Text)
-        UI.SetVisible(View, "ControlWireTrack", Percent > 0)
-        UI.SetVisible(View, "ControlWireFill", Percent > 0)
-    end
-    if Percent > 0 then UI.SetPercent(View, "ControlWireFill", Percent, true) end
-end
-
-local SwordGuide = {
-    "좌클릭 / J   기본 연계  ·  납도 대기 중 앉아발도베기",
-    "우클릭 / H   찌르기",
-    "좌우 동시 클릭   뒤로 빠지며 베기",
-    "MB4 / K   기인베기  ·  납도 대기 중 앉아발도 기인베기",
-    "MB4 + 우클릭 / U   연계 중 간파베기  ·  게이지 보유 시 방어",
-    "MB4 + Space / L   연계 중 특수 납도",
-    "Y → MB4   날아차기 명중 후 기인 색 1단계로 투구 깨기",
-    "T   가까운 적 바라보기           O   납도술 0~3 순환",
+local RowColors = {
+    Back = { 0.267, 0.267, 0.255, 0.80 }, BackHot = { 0.39, 0.22, 0.02, 0.92 },
+    Key = { 0.37, 0.37, 0.35, 0.95 }, KeyOff = { 0.17, 0.17, 0.165, 0.95 },
+    Text = { 0.95, 0.94, 0.91, 1 }, TextOff = { 0.53, 0.53, 0.50, 1 },
 }
-local HammerGuide = {
-    "Q   커서 방향 평타  ·  연타로 3타  ·  유지하면 반복",
-    "우클릭   지면 이동  ·  평타와 휠윈드 취소",
-    "W 유지 / 놓기   모으기 / 공격  ·  0.8초 2단계, 1.6초 3단계",
-    "평타 중 W 유지   공격 종료 후 모으기  ·  먼저 놓으면 예약 취소",
-    "모으기 중 우클릭   모으면서 지면 이동",
-    "3단계에서 W 놓기   정지 시 내려찍기  ·  이동 시 최대 3회 회전",
-    "E 유지   휠윈드  ·  대기·이동 중 시작  ·  커서로 방향 전환",
-    "회전 중 E 놓기   기본 마무리  ·  Q   파생 마무리",
-    "Space   커서 방향 대시  ·  기력 30 소비  ·  모으기·회전 취소",
-}
-local function RenderGuide(Hammer)
-    if GuideWeapon == Hammer and GuideOpen then return end
-    if GuideOpen then GuideWeapon = Hammer else GuideWeapon = nil end
-    SetVisible({ "HunterGuideBackdrop", "HunterGuideTitle", "HunterGuideDivider" }, GuideOpen)
-    local Lines = Hammer and HammerGuide or SwordGuide
-    UI.SetText(View, "HunterGuideTitle", Hammer and "그라지 · 해머 조작" or "야도 · 태도 조작")
-    for Index = 1, 12 do
-        local Node = "HunterGuideLine" .. Index
-        local Text = Lines[Index - 1]
-        if Index == 1 then
-            Text = Hammer and "B 무기 교체   R 회복약   P 상태 로그"
-                or "WASD 이동   Space / I 회피   V 점프   B 무기 교체   R 회복약   P 상태 로그"
+
+local function SetColor(Node, Color)
+    UI.SetColor(View, Node, Color[1], Color[2], Color[3], Color[4])
+end
+
+-- 키 칸 안에 아이콘과 글자를 차례대로 가운데 정렬해 배치
+local function LayoutKeys(Row, Top, Tokens, Device, Off)
+    local Map = Glyphs[Device]
+    local Items, Total = {}, 0
+    for _, Token in ipairs(Tokens) do
+        local Path = Map[Token]
+        local Width = Path and GlyphSize * (GlyphAspect[Path] or 1) or TextWidth(Token)
+        Items[#Items + 1] = { Path = Path, Text = not Path and Token or nil, Width = Width }
+        Total = Total + Width
+    end
+    Total = Total + 4 * math.max(0, #Items - 1)
+    local X = KeyColumnLeft + math.max(4, (KeyColumnWidth - Total) * 0.5)
+    local Glyph, Label = 0, 0
+    for _, Item in ipairs(Items) do
+        if Item.Path then
+            Glyph = Glyph + 1
+            local Node = Row .. "Key" .. Glyph
+            if Glyph <= 2 then
+                UI.SetImageTexture(View, Node, "UI/Sprites/" .. Item.Path .. ".masset")
+                UI.SetSize(View, Node, Item.Width, GlyphSize)
+                UI.SetPosition(View, Node, X, Top + 4)
+                UI.SetOpacity(View, Node, Off and 0.45 or 1)
+                UI.SetVisible(View, Node, true)
+            end
+        else
+            Label = Label + 1
+            local Node = Row .. "KeyText" .. Label
+            if Label <= 2 then
+                UI.SetText(View, Node, Item.Text)
+                UI.SetPosition(View, Node, X, Top + 3)
+                SetColor(Node, Off and RowColors.TextOff or RowColors.Text)
+                UI.SetVisible(View, Node, true)
+            end
         end
-        if Index == 11 and not Hammer then Text = "MB4 첫 번째 측면 버튼" end
-        if Index == 12 then Text = "Tab   닫기" end
-        UI.SetVisible(View, Node, GuideOpen and Text ~= nil)
-        if GuideOpen and Text then UI.SetText(View, Node, Text) end
+        X = X + Item.Width + 4
+    end
+    for Index = Glyph + 1, 2 do UI.SetVisible(View, Row .. "Key" .. Index, false) end
+    for Index = Label + 1, 2 do UI.SetVisible(View, Row .. "KeyText" .. Index, false) end
+end
+
+local function RenderRow(Index, Definition, State, Device)
+    local Row = "Row" .. Index
+    local Mode, Name, Why
+    if Definition.Eval then Mode, Name, Why = Definition.Eval(State) end
+    Name = Name or Definition.Name
+    local Off = Mode == "off"
+    local Signature = table.concat({ Device, Definition.Name, Mode or "", Name, Why or "" }, "|")
+    if LastRows[Index] == Signature then return end
+    LastRows[Index] = Signature
+
+    local Top = GuideTop + (Index - 1) * RowHeight
+    SetColor(Row .. "Back", Mode == "hot" and RowColors.BackHot or RowColors.Back)
+    SetColor(Row .. "KeyBack", Off and RowColors.KeyOff or RowColors.Key)
+    LayoutKeys(Row, Top, Device == "KeyboardMouse" and Definition.Kbm or Definition.Pad, Device, Off)
+    UI.SetText(View, Row .. "Name", Name)
+    SetColor(Row .. "Name", Off and RowColors.TextOff or RowColors.Text)
+    UI.SetText(View, Row .. "Reason", Why and ("· " .. Why) or "")
+    SetVisible({ Row .. "Back", Row .. "KeyBack", Row .. "Name" }, true)
+    UI.SetVisible(View, Row .. "Reason", Why ~= nil)
+end
+
+local function HideRow(Index)
+    if LastRows[Index] == false then return end
+    LastRows[Index] = false
+    for _, Part in ipairs(RowParts) do UI.SetVisible(View, "Row" .. Index .. Part, false) end
+end
+
+local function RenderSkillGuide(State)
+    local Device = CurrentDevice()
+    if Device ~= LastDevice then
+        LastDevice = Device
+        LastRows = {}
+    end
+    local Rows = State.Hammer and HammerRows or SwordRows
+    for Index = 1, RowCount do
+        if Rows[Index] then RenderRow(Index, Rows[Index], State, Device) else HideRow(Index) end
+    end
+end
+
+-- ── 칼 게이지 ──
+-- 칼날은 스프라이트 캔버스 560 중 x 150~545. 값 0~1을 그 구간 비율로 바꿈
+local function BladePercent(Value)
+    return (150 + 395 * math.max(0, math.min(1, Value))) / 560
+end
+local LevelColors = { { 0.95, 0.94, 0.91, 1 }, { 0.98, 0.78, 0.46, 1 }, { 0.89, 0.29, 0.29, 1 } }
+local LevelNames = { "흰색", "노랑", "빨강" }
+
+local function RenderSwordGauge(State)
+    local Level = math.max(0, math.min(3, math.floor(SpiritLevel + 0.5)))
+    local Fill = BladePercent(ClampPercent(Spirit, 100))
+    local Remaining = Level > 0 and ClampPercent(State.ColorSeconds, State.ColorDuration) or 0
+    local Seconds = Level > 0 and math.ceil(State.ColorSeconds) or 0
+    local SpiritText = "기인 " .. math.floor(Spirit + 0.5)
+
+    if LastSword.Fill ~= Fill then
+        LastSword.Fill = Fill
+        UI.SetPercent(View, "SwordSpirit", Fill, true)
+    end
+    if LastSword.Level ~= Level then
+        LastSword.Level = Level
+        UI.SetVisible(View, "SwordEdge", Level > 0)
+        if Level > 0 then SetColor("SwordEdge", LevelColors[Level]) end
+        UI.SetText(View, "SwordLevelText", Level > 0 and (LevelNames[Level] .. " " .. Level .. "칸") or "색 없음")
+    end
+    if Level > 0 and LastSword.Remaining ~= Remaining then
+        LastSword.Remaining = Remaining
+        UI.SetPercent(View, "SwordEdge", BladePercent(Remaining), true)
+    end
+    if LastSword.Seconds ~= Seconds then
+        LastSword.Seconds = Seconds
+        UI.SetText(View, "SwordTimeText", Level > 0 and ("색 " .. Seconds .. "초") or "")
+    end
+    if LastSword.SpiritText ~= SpiritText then
+        LastSword.SpiritText = SpiritText
+        UI.SetText(View, "SwordSpiritText", SpiritText)
     end
 end
 
 local function SetHunterVisible(Visible)
     HunterVisible = Visible
-    SetVisible(Controls, Visible)
-    SetVisible(GaugeNodes, Visible)
+    LastRows, LastSword, LastWeapon, LastDevice = {}, {}, nil, nil
     if not Visible then
-        GuideOpen = false
-        RenderGuide(false)
-        SetVisible(HintGlyphs, false)
-        SetVisible(HintInputs, false)
-        SetVisible({ "GaugeEvade", "ControlWireTrack", "ControlWireFill" }, false)
+        SetVisible(SwordNodes, false)
+        for Index = 1, RowCount do HideRow(Index) end
     end
-    LastHints, LastGauge, LastNotice, LastEvade = {}, nil, nil, nil
-    LastWeapon = nil
 end
 
 local function RefreshHunterHUD(Pawn)
@@ -319,26 +322,65 @@ local function RefreshHunterHUD(Pawn)
         if HunterVisible then SetHunterVisible(false) end
         return
     end
-    if not HunterVisible then SetHunterVisible(true) end
+    if not HunterVisible then SetHunterVisible(true); NeedsRebind = true end
     if LastWeapon ~= State.Hammer then
         LastWeapon = State.Hammer
-        UI.SetText(View, "ControlTitle", State.Hammer and "해머 조작" or "태도 조작")
-        if not IsBoss then
-            for Slot = 1, 6 do
-                local KeyHint = "Skill" .. Slot .. "Key"
-                SetVisible({ KeyHint, KeyHint .. "Back" }, not State.Hammer)
-            end
+        LastRows, LastSword = {}, {}
+        SetVisible(SwordNodes, not State.Hammer)
+    end
+    if not State.Hammer then RenderSwordGauge(State) end
+    RenderSkillGuide(State)
+end
+
+-- 화면 가운데 아래 출혈 누적 게이지: 쌓이는 동안만 보이고, 터지면 잠깐 꽉 찬 채로 깜빡인 뒤 사라짐
+local BleedNodes = { "BleedIcon", "BleedBar" }
+local BleedFill = { 0.62, 0.07, 0.08, 1.0 }
+local BleedBurstColor = { 1.0, 0.22, 0.20, 1.0 }
+local BleedBurstTime = 0.7
+local Bleed = { Shown = false, Percent = -1, Burst = 0 }
+
+local function SetBleedShown(Shown)
+    if Bleed.Shown ~= Shown then
+        Bleed.Shown = Shown
+        SetVisible(BleedNodes, Shown)
+    end
+end
+
+local function RefreshBleed(Pawn, DeltaTime)
+    local OK, Stacks, Limit = pcall(function()
+        return Pawn:GetAbilitySystem():GetEffectStacks("GE_CharacterBase_Bleed")
+    end)
+    if not OK or not Limit or Limit <= 0 then
+        Stacks, Limit = 0, 100
+    end
+    local Percent = math.max(0, math.min(1, Stacks / Limit))
+
+    -- 높이 쌓였다가 한 번에 0이 되면 출혈 폭발로 보고 꽉 찬 게이지를 잠깐 보여줌
+    if Percent <= 0 and Bleed.Percent >= 0.5 then
+        Bleed.Burst = BleedBurstTime
+        SetColor("BleedBar", BleedBurstColor)
+        UI.SetPercent(View, "BleedBar", 1, true)
+    end
+    if Bleed.Burst > 0 then
+        Bleed.Burst = Bleed.Burst - (DeltaTime or 0)
+        local Blink = math.floor(Bleed.Burst / 0.1) % 2 == 0
+        UI.SetOpacity(View, "BleedBar", Blink and 1 or 0.45)
+        SetBleedShown(true)
+        if Bleed.Burst <= 0 then
+            UI.SetOpacity(View, "BleedBar", 1)
+            SetColor("BleedBar", BleedFill)
+            Bleed.Percent = -1
+        else
+            Bleed.Percent = Percent
+            return
         end
     end
-    RenderHunterGauge(State)
-    RenderActionHints(State)
-    RenderActionNotice(State)
-    if Input.WasPressed(Key.Tab) then
-        GuideOpen = not GuideOpen
-        RenderGuide(State.Hammer)
-    elseif GuideOpen and GuideWeapon ~= State.Hammer then
-        RenderGuide(State.Hammer)
+
+    SetBleedShown(Percent > 0)
+    if Percent > 0 and Bleed.Percent ~= Percent then
+        UI.SetPercent(View, "BleedBar", Percent, Bleed.Percent < 0)
     end
+    Bleed.Percent = Percent
 end
 
 local function ResolveAttribute(ASC, Name)
@@ -480,6 +522,11 @@ local function UpdateDeathScreen(DeltaTime, Defeated)
 end
 
 local function RefreshPlayer(Pawn)
+    if NeedsRebind then
+        NeedsRebind = false
+        Disconnect(PlayerBinding)
+        PlayerBinding = nil
+    end
     local PawnId = Pawn and Pawn.UUID
     if PlayerId ~= PawnId then
         PlayerId = PawnId
@@ -637,12 +684,10 @@ end
 function BeginPlay()
     IsBoss = Script.Name == "CombatHUDBoss"
     View = IsBoss and BossHUD or FieldHUD
-    PotionNodes = IsBoss and { "PotionSlot", "PotionCount" }
-        or { "PotionBase", "PotionFrame", "PotionCount" }
-    GlyphNodes = { SwapWeapon = "WeaponKey", UsePotion = "PotionKey",
-        Primary = "Control1Key", Secondary = "Control2Key", Tertiary = "Control3Key" }
-    StaminaNodes = IsBoss and { "StaminaBarBase", "StaminaBar", "StaminaBarTrim", "StaminaBarEdge" }
-        or { "StaminaBar" }
+    -- 스킬 안내 첫 줄 위치 (필드는 미니맵·목표 아래)
+    GuideTop = IsBoss and 40 or 300
+    GlyphNodes = { SwapWeapon = "WeaponKey" }
+    StaminaNodes = { "StaminaBarBase", "StaminaBar", "StaminaBarTrim", "StaminaBarEdge" }
     PlayerValues[#PlayerValues + 1] = {
         Node = "StaminaBar", Attribute = "Stamina", Max = "MaxStamina", Immediate = true, Visibility = StaminaNodes,
     }
@@ -660,14 +705,12 @@ function BeginPlay()
     World.SetCombatHUDSkillCooldown = SetSkillCooldown
     World.SetCombatHUDInputGlyph = SetInputGlyph
     SetInputGlyph("SwapWeapon", "UI/Sprites/inputs/key_b.masset")
-    SetInputGlyph("UsePotion", "UI/Sprites/inputs/key_r.masset")
     ResetPlayerWidgets()
     SetVisible({ "WeaponHammerHighlight", "WeaponSwordHighlight", "WeaponKey" }, false)
     SetHunterVisible(false)
     if IsBoss then
         RefreshBossTarget()
     else
-        SetVisible({ "ViewHint", "ViewHintKey" }, false)
         World.OnOssuaryEncounterChanged = RefreshObjective
         InitMinimap()
         local Encounter = World.OssuaryEncounter
@@ -678,6 +721,7 @@ function BeginPlay()
     local Pawn = World.GetPlayerPawn()
     RefreshPlayer(Pawn)
     RefreshHunterHUD(Pawn)
+    SetVisible(BleedNodes, false)
 end
 
 function Tick(DeltaTime)
@@ -689,6 +733,7 @@ function Tick(DeltaTime)
         local Defeated = Phase == "Defeated" or (not Phase and PlayerDead)
         UpdateDeathScreen(DeltaTime, Defeated)
         RefreshHunterHUD(Pawn)
+        RefreshBleed(Pawn, DeltaTime)
         if PendingTarget then
             SetTarget(PendingTarget.Actor, PendingTarget.Name)
             PendingTarget = nil
@@ -703,7 +748,6 @@ function Tick(DeltaTime)
             end
         end
         if not IsBoss then RefreshMinimap(Pawn) end
-        TickCooldowns(DeltaTime)
     end
 end
 

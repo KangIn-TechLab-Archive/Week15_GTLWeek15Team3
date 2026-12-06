@@ -1,21 +1,28 @@
 #include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/HunterSound.h"
 #include "HunterMoveRules.h"
+#include "Engine/APawn.h"
 #include "Engine/AbilitySystem/CharacterBase/GE_CharacterBase.h"
 
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AbilitySystem/UGameplayCueManager.h"
 #include "Engine/Audio/UAudioSubsystem.h"
+#include "Engine/Component/UDecalComponent.h"
 #include "Engine/Component/UOssuaryWraithBrainComponent.h"
 #include "Engine/HunterPose.h"
 #include "Engine/HunterVfx.h"
 #include "Engine/ATestCharacter.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/UWorld.h"
 #include "Core/Log/Log.h"
+#include "PhysicsRuntime/FBodyInstance.h"
+#include "PhysicsRuntime/FPhysicsScene.h"
 
 #include "Engine/AbilitySystem/GameplayTags.h"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace Engine {
     namespace {
@@ -32,10 +39,16 @@ namespace Engine {
         DEFINE_GAMEPLAY_TAG(IaiConfirmTag, "GameplayCue.Hunter.IaiConfirm");
         DEFINE_GAMEPLAY_TAG(SheatheTag, "GameplayCue.Hunter.Sheathe");
         DEFINE_GAMEPLAY_TAG(ContactTag, "GameplayCue.Hunter.Contact");
+        DEFINE_GAMEPLAY_TAG(HammerSweepTag, "GameplayCue.Hunter.Hammer.Sweep");
+        DEFINE_GAMEPLAY_TAG(HammerWhirlTag, "GameplayCue.Hunter.Hammer.Whirl");
+        DEFINE_GAMEPLAY_TAG(HammerGroundShockTag, "GameplayCue.Hunter.Hammer.GroundShock");
+        constexpr Int32 ExpandedHammerWhirl = 1;
         DEFINE_GAMEPLAY_TAG(KindredImpactCue, "GameplayCue.Kindred.Impact");
         DEFINE_GAMEPLAY_TAG(ForesightCue, "GameplayCue.Hunter.ForesightSuccess");
         DEFINE_GAMEPLAY_TAG(CounterTag, "GameplayCue.Hunter.Counter");
         DEFINE_GAMEPLAY_TAG(GlintTag, "GameplayCue.Hunter.Glint");
+        // Hit protection ends with the hit reaction, including under super armor.
+        constexpr float HitReactionSeconds = .45f;
     }
 
     void UHunterAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& Value) const {
@@ -65,11 +78,6 @@ namespace Engine {
             DeadHandle = {};
             Data.Target.RemoveActiveGameplayEffect(Handle);
             return;
-        }
-        if (Data.EvaluatedAttribute==GetSpiritAttribute() && GetSpirit()>=100.f &&
-            GetSpiritLevel()<3 && Data.EffectSpec.Def->IsA(GE_YadoSpiritRegen::StaticClass())) {
-            auto* P=CoreUObject::Cast<ATestCharacter>(Data.Target.GetAvatarActor());
-            if (P && P->Stance() && P->Stance()->Ready()) P->Stance()->EarnSpirit(0);
         }
         if (Data.EvaluatedAttribute != GetDamageAttribute() || GetDamage() <= 0.f) {
             UCharacterBaseAttributeSet::PostGameplayEffectExecute(Data);
@@ -139,13 +147,13 @@ namespace Engine {
         ApplicationTagRequirements.IgnoreTags.AddTag(HunterRules::WireSuperArmor);
         ApplicationTagRequirements.IgnoreTags.AddTag(HunterRules::GrajiSuperArmor);
         DurationPolicy = EGameplayEffectDurationType::HasDuration;
-        DurationMagnitude = FGameplayEffectMagnitude::Constant(.45f);
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(HitReactionSeconds);
         GrantedTags.AddTag(TAG_Character_State_Stunned);
     }
 
     GE_HunterHitProtection::GE_HunterHitProtection() {
         DurationPolicy = EGameplayEffectDurationType::HasDuration;
-        DurationMagnitude = FGameplayEffectMagnitude::Constant(1.f);
+        DurationMagnitude = FGameplayEffectMagnitude::Constant(HitReactionSeconds);
         GrantedTags.AddTag(TAG_Hunter_HitProtected);
     }
 
@@ -214,32 +222,32 @@ namespace Engine {
 
     GC_HunterSwing::GC_HunterSwing() {
         GameplayCueTag = SwingTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "701037100.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "701037100.masset";
     }
 
     GC_HunterSpiritSwing::GC_HunterSpiritSwing() {
         GameplayCueTag = SpiritSwingTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "428524109.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "428524109.masset";
     }
 
     GC_YadoIaiDraw::GC_YadoIaiDraw() {
         GameplayCueTag = IaiDrawTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "1030101520.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "1030101520.masset";
     }
 
     GC_YadoIaiConfirm::GC_YadoIaiConfirm() {
         GameplayCueTag = IaiConfirmTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder()+"YadoParry65G60.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder()+"YadoParry65G60.masset";
     }
 
     GC_YadoIaiCut::GC_YadoIaiCut() {
         GameplayCueTag = IaiCutTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "183071894.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "183071894.masset";
     }
 
     GC_HunterSheathe::GC_HunterSheathe() {
         GameplayCueTag = SheatheTag;
-        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "145204752.wav";
+        BurstEffects.SoundPath = FHunterPose::AssetFolder() + "145204752.masset";
     }
 
     constexpr char HunterContactSoundFile[] = "121212951.wav";
@@ -254,6 +262,52 @@ namespace Engine {
     GC_KindredImpact::GC_KindredImpact() {
         GameplayCueTag = KindredImpactCue;
         BurstEffects.SoundPath = KindredImpactSoundFile;
+    }
+
+    GC_HunterHammerSweep::GC_HunterHammerSweep() {
+        GameplayCueTag = HammerSweepTag;
+        BurstEffects.ParticleTemplatePath = "Particles/Hammer/PS_HammerSweep.masset";
+    }
+
+    GC_HunterHammerWhirl::GC_HunterHammerWhirl() {
+        GameplayCueTag = HammerWhirlTag;
+        BurstEffects.ParticleTemplatePath = "Particles/Hammer/PS_HammerWhirl.masset";
+        BurstEffects.bAttachToTarget = true;
+    }
+
+    void GC_HunterHammerWhirl::OnBurst(AActor& Target, const FGameplayCueParameters& Parameters) const {
+        auto* Manager = Target.GetWorld()->GetSubsystem<UGameplayCueManager>();
+        auto* Wind = Manager ? Manager->PlayBurst(BurstEffects, Target, Parameters) : nullptr;
+        if (Wind && Parameters.Variant == ExpandedHammerWhirl) {
+            // E 회전만 첫 파티클 틱 전에 가로 반경 14%, 세로 두께 20% 확대
+            FTransform Transform = Wind->GetActorTransform();
+            Transform.mScale = {1.14f, 1.14f, 1.20f};
+            Wind->SetActorTransform(Transform);
+        }
+    }
+
+    GC_HunterHammerGroundShock::GC_HunterHammerGroundShock() {
+        GameplayCueTag = HammerGroundShockTag;
+        BurstEffects.ParticleTemplatePath = "Particles/Hammer/PS_HammerGroundShock.masset";
+    }
+
+    void GC_HunterHammerGroundShock::OnBurst(AActor& Target, const FGameplayCueParameters& Parameters) const {
+        auto* Manager = Target.GetWorld()->GetSubsystem<UGameplayCueManager>();
+        auto* Impact = Manager ? Manager->PlayBurst(BurstEffects, Target, Parameters) : nullptr;
+        if (!Impact) {
+            return;
+        }
+
+        // 데칼의 투영 깊이는 로컬 X. 파티클의 지면 법선 방향에 X를 맞추고 같은 액터에 수명 귀속
+        auto Decal = CoreUObject::NewObject<UDecalComponent>();
+        Decal->SetName("HammerImpactNormal");
+        Decal->SetExtent({.16f, 1.12f, 1.12f});
+        Decal->SetOpacity(.82f);
+        Decal->SetNormalStrength(1.2f);
+        Decal->SetNormalMapPath("Particles/Hammer/T_HammerImpactNormal.masset");
+        const FQuat Projection{FRotator{90.f, 0.f, 0.f}};
+        Decal->SetTransform(FTransform{Parameters.Location, Parameters.Rotation * Projection, {1.f, 1.f, 1.f}});
+        Impact->AddComponent(std::move(Decal));
     }
 
     GC_HunterCounter::GC_HunterCounter() {
@@ -307,6 +361,9 @@ namespace Engine {
             Manager->RegisterBurst(GC_YadoIaiConfirm::StaticClass());
             Manager->RegisterBurst(GC_HunterSheathe::StaticClass());
             Manager->RegisterBurst(GC_HunterContact::StaticClass());
+            Manager->RegisterBurst(GC_HunterHammerSweep::StaticClass());
+            Manager->RegisterBurst(GC_HunterHammerWhirl::StaticClass());
+            Manager->RegisterBurst(GC_HunterHammerGroundShock::StaticClass());
             Manager->RegisterBurst(GC_KindredImpact::StaticClass());
             Manager->RegisterBurst(GC_YadoForesightSuccess::StaticClass());
             // 해머와 권속의 명중음을 월드 캐시에 준비해 첫 명중 프레임의 파일 열기 방지
@@ -317,6 +374,7 @@ namespace Engine {
             }
             Manager->RegisterBurst(GC_HunterCounter::StaticClass());
             Manager->RegisterBurst(GC_HunterGlint::StaticClass());
+            Manager->RegisterBurst(GC_HunterSound::StaticClass());
             if (!ASC.InitAttributeSet<UHunterAttributeSet>()) return false;
             return ASC.HasMatchingGameplayTag(RegenInstalled) ||
                 ASC.ApplyGameplayEffectSpecToSelf(ASC.MakeOutgoingSpec(GE_HunterStaminaRegen::StaticClass())).IsValid();
@@ -338,7 +396,7 @@ namespace Engine {
             ASC.ApplyGameplayEffectSpecToSelf(Spec);
         }
 
-        void Cue(UAbilitySystemComponent& ASC, const Core::FString& Event, FVector Position) {
+        void Cue(UAbilitySystemComponent& ASC, const Core::FString& Event, FVector Position, const FQuat& Rotation, Int32 Variant) {
             static const bool Trace = [] {
                 size_t Length{};
                 return getenv_s(&Length, nullptr, 0, "MACAW_REPLAY") == 0 && Length > 1;
@@ -351,6 +409,8 @@ namespace Engine {
             FGameplayCueParameters Params;
             Params.Location = Position;
             Params.bHasLocation = true;
+            Params.Rotation = Rotation;
+            Params.Variant = Variant;
             // Match only known Hunter events. The caller gates Contact and Counter on combat results.
             if (Event == "Hunter.Swing") ASC.ExecuteGameplayCue(SwingTag, Params);
             else if (Event == "Hunter.SpiritSwing") ASC.ExecuteGameplayCue(SpiritSwingTag, Params);
@@ -359,6 +419,9 @@ namespace Engine {
             else if (Event == "Hunter.IaiConfirm") ASC.ExecuteGameplayCue(IaiConfirmTag, Params);
             else if (Event == "Hunter.Sheathe") ASC.ExecuteGameplayCue(SheatheTag, Params);
             else if (Event == "Hunter.Contact") ASC.ExecuteGameplayCue(ContactTag, Params);
+            else if (Event == "Hunter.HammerSweep") ASC.ExecuteGameplayCue(HammerSweepTag, Params);
+            else if (Event == "Hunter.HammerWhirl") ASC.ExecuteGameplayCue(HammerWhirlTag, Params);
+            else if (Event == "Hunter.HammerGroundShock") ASC.ExecuteGameplayCue(HammerGroundShockTag, Params);
             else if (Event == "Hunter.Counter") ASC.ExecuteGameplayCue(CounterTag, Params);
             else if (Event == "Hunter.Glint") ASC.ExecuteGameplayCue(GlintTag, Params);
             else return;
@@ -367,6 +430,54 @@ namespace Engine {
                     std::lround(World->GetTimeSeconds() * 60.f), Event,
                     Manager->GetBurstParticleCount() - Before, Voices,
                     Audio->GetActiveSoundCount(), Manager->GetActiveLoopCount());
+        }
+
+        void HammerWindowCue(UAbilitySystemComponent& ASC, int Motion, const FVector& HammerHead, bool WhirlFromE) {
+            const bool BasicSwing = Motion >= 1101 && Motion <= 1103;
+            const bool Whirl = Motion == 1107 || (Motion >= 1111 && Motion <= 1115);
+            auto* Hunter = ASC.GetAvatarActor();
+            if ((!BasicSwing && !Whirl) || !Hunter) {
+                return;
+            }
+
+            // Q는 해머 헤드 방향, W 후속타와 E는 몸통 중심에 붙는 원형 바람
+            const FVector Pivot = Hunter->GetActorLocation();
+            const FVector Offset = HammerHead - Pivot;
+            float WindYaw = Hunter->GetActorTransform().GetRotator().yaw;
+            if (BasicSwing && Offset.x * Offset.x + Offset.y * Offset.y > .01f) {
+                WindYaw = std::atan2(Offset.y, Offset.x) * 57.2957795f;
+            }
+            const FVector WindOrigin{Pivot.x, Pivot.y, Pivot.z + std::clamp(Offset.z, -.2f, .65f)};
+            Cue(ASC, BasicSwing ? "Hunter.HammerSweep" : "Hunter.HammerWhirl", WindOrigin,
+                FQuat{FRotator{0.f, WindYaw, 0.f}}, Whirl && WhirlFromE ? ExpandedHammerWhirl : 0);
+        }
+
+        void HammerGroundShockCue(UAbilitySystemComponent& ASC, const FVector& HammerHead) {
+            const auto* Hunter = ASC.GetAvatarActor();
+            if (!Hunter) {
+                return;
+            }
+
+            // 실제 해머 아래의 바닥을 선택. 헌터와 적의 캡슐은 투영 대상에서 제외하고 낭떠러지에서는 생성 생략
+            const auto* Scene = Hunter->GetWorld()->GetPhysicsScene();
+            const FVector Probe{HammerHead.x, HammerHead.y, std::max(HammerHead.z + .15f, Hunter->GetActorLocation().z + .6f)};
+            PhysicsRuntime::FBodySweepHit Floor{};
+            if (!Scene || !Scene->SweepSphere(Probe, {0.f, 0.f, -3.4f}, Core::FLength::FromBase(.015f), Floor,
+                [](const PhysicsRuntime::FBodyInstance& Body) {
+                    const auto* Component = Body.GetOwnerComponent();
+                    return Component && CoreUObject::Cast<APawn>(Component->GetOwner()) != nullptr;
+                }) || Floor.mImpactNormal.z < .5f) {
+                return;
+            }
+
+            const FVector Up{0.f, 0.f, 1.f};
+            const FVector Axis = Up.Cross(Floor.mImpactNormal);
+            const float Slope = Axis.Length();
+            const FQuat Alignment = Slope > 1.e-4f ? FQuat{Axis / Slope, std::atan2(Slope, Floor.mImpactNormal.z)} : FQuat{};
+            const FQuat Facing{FRotator{0.f, Hunter->GetActorTransform().GetRotator().yaw, 0.f}};
+            // 망치 머리의 수평 좌표와 접지한 높이를 충격파와 데칼이 함께 사용
+            const FVector GroundOrigin{HammerHead.x, HammerHead.y, Floor.mImpactPoint.z + .035f};
+            Cue(ASC, "Hunter.HammerGroundShock", GroundOrigin, Alignment * Facing);
         }
     }
 }
@@ -414,14 +525,10 @@ void GC_HunterContact::OnBurst(AActor& Target,const FGameplayCueParameters& Para
         const auto C=Stance->CueSnapshot();
         if (C.Motion==155 && !C.Echo) {
             Blade.SoundPath.clear(); // failed Iai: preserve contact VFX only
-        } else if (C.Echo && C.Motion!=138) {
-            Blade.Volume=0.45f; // Iai multi-hit layer only
-        } else if (C.Motion==104) {
-            Blade.SoundPath=FHunterPose::AssetFolder()+"YadoThrust40.wav";
         } else {
-            const bool Heavy=C.Motion==106 || C.Motion==107 || C.Motion==109 ||
-                C.Motion==138 || C.Motion==147 || (C.Motion==108 && C.Window>=3);
-            Blade.SoundPath=FHunterPose::AssetFolder()+(Heavy?"77872984.wav":"12607224.wav");
+            // Every blade hit shares the heavy hit sound; the light one was buried under the swing.
+            Blade.SoundPath=FHunterPose::AssetFolder()+"77872984.masset";
+            if (C.Echo && C.Motion!=138) Blade.Volume=0.45f; // Iai multi-hit layer only
         }
         PlayerBurst(0,Target,Params,Blade);
         return;
@@ -433,7 +540,7 @@ void GC_HunterCounter::OnBurst(AActor& Target,const FGameplayCueParameters& Para
     auto* Player=CoreUObject::Cast<ATestCharacter>(&Target);
     auto* Stance=Player ? Player->Stance() : nullptr;
     if (Stance && Stance->Ready() && Stance->CueSnapshot().Motion==147)
-        Effects.SoundPath=FHunterPose::AssetFolder()+"YadoParry65G60.wav";
+        Effects.SoundPath=FHunterPose::AssetFolder()+"YadoParry65G60.masset";
     PlayerBurst(2,Target,Params,Effects);
 }
 void GC_HunterGlint::OnBurst(AActor& Target,const FGameplayCueParameters& Params) const {

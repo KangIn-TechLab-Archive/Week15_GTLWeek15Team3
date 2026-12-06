@@ -24,6 +24,8 @@
 #include "Engine/APlayerState.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/AbilitySystem/HunterEffects.h"
+#include "Engine/AbilitySystem/HunterSound.h"
+#include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/AbilitySystem/GA_HunterStance.h"
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
@@ -549,9 +551,41 @@ namespace Engine {
             Frame(P::North|P::East);
             GAS_CHECK(ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Yado.FadeSlash")) && !ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
             Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
+            // A held single pad press commits on the next frame instead of waiting .055 s.
+            Frame(0);
+            Frame(P::North);
+            GAS_CHECK(!ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
+            Frame(P::North);
+            GAS_CHECK(ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
+            Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
             Frame(0,false);
         }
-        std::puts("[GAS] Hunter pad reconnect and adjacent chord PASS");
+        std::puts("[GAS] Hunter pad reconnect, adjacent chord and next-frame single PASS");
+        {
+            // 06-A: clip sound key -> Event.Hunter.Sound -> GA_HunterSound -> GameplayCue.Hunter.Sound, once per key.
+            auto* Audio=World->GetSubsystem<UAudioSubsystem>();
+            GAS_CHECK(Audio);
+            Core::FString Error;
+            auto* Clip=World->GetAssets()->LoadAnimSequence("LocalHunter/plw_LongSword_100_101.masset",Error);
+            GAS_CHECK(Clip);
+            const Asset::FAnimNotifyEvent* Swing=nullptr;
+            int Keys=0;
+            for (const auto& K : Clip->GetNotifies()) if (K.mNotifyClass=="UAnimNotify_HunterSound") { Swing=&K; ++Keys; }
+            GAS_CHECK(Keys==1 && Swing->mName=="Hunter.Swing" && std::abs(Swing->mTime*60-48)<.001 &&
+                      Swing->mSoundAssets.size()==1 && Swing->mSoundAssets.front()=="LocalHunter/701037100.masset");
+            Core::TArray<Uint8> Wave;
+            double Seconds=0;
+            GAS_CHECK(World->GetAssets()->LoadSound(Swing->mSoundAssets.front(),Wave,Seconds,Error) && Seconds>0);
+            // The authored masset key plays through XAudio2; HunterEffects::Init's WAV preload has already initialized COM.
+            auto Key=*Swing;
+            Key.mSoundVolume=0.f;
+            const auto Before=Audio->GetActiveSoundCount();
+            GAS_CHECK(HunterSound::Dispatch(*Pawn->GetMesh(),Key) && Audio->GetActiveSoundCount()==Before+1);
+            Key.mNotifyClass.clear();
+            GAS_CHECK(!HunterSound::Dispatch(*Pawn->GetMesh(),Key) && Audio->GetActiveSoundCount()==Before+1);
+            Audio->StopAllSounds();
+            std::puts("[GAS] Hunter sound notify PASS 101 key 48f masset loads, Notify -> Event -> GA -> Cue -> 1 voice, plain key ignored");
+        }
         // Two overlapping hurt volumes and one distant target, without AI or obstruction.
         AActor* Targets[3];
         UCharacterBaseAttributeSet* Health[3];
@@ -753,14 +787,14 @@ namespace Engine {
             ASC->RemoveActiveEffectsWithGrantedTags(Regen);
         }
         std::puts("[GAS] Sword combos PASS mouse chords, early buffer, link timing and draw at 30/60 Hz");
-        // Start empty. Three basic contacts fund all four spirit stages.
+        // Start empty. Three basic contacts fund the chain; the opening 106 is free.
         // Multiple targets and the three windows of 108 must not multiply the reward.
         for(int Finish:{0,1,2}) {
             Pawn->SetActorTransform(Start);
             Gauge->SetSpirit(0);
             Gauge->SetSpiritLevel(0);
             const int Chain[]={101,102,104,106,107,108,109};
-            const int After[]={25,50,75,60,45,30,15};
+            const int After[]={25,50,75,75,60,45,30};
             const auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
             ComboInput(101);
             for(int i=0;i<7;++i) {
@@ -826,7 +860,21 @@ namespace Engine {
                 ASC->RemoveActiveEffectsWithGrantedTags(Protection);
                 return Kept;
             };
+            // Hammer swing keys reach the Sound GA once each up to the case's last window frame.
+            auto& SoundEvents=ASC->GetGameplayEventDelegate(FGameplayTag::Find("Event.Hunter.Sound"));
+            int HammerSwings=0, SwingTotal=0;
+            // Hammer clips carry only swing sound keys, so every sound event here is one of them, whichever asset was picked.
+            auto SwingWatch=SoundEvents.Add([&](const FGameplayEventData& Event) {
+                HammerSwings+=Event.SoundAsset.ends_with(".masset") && Event.SoundAsset.starts_with("LocalHunter/");
+            });
             for(auto Test:Cases) {
+                int ExpectedSwings=0;
+                Core::FString ClipError;
+                const auto* HammerClip=World->GetAssets()->LoadAnimSequence("LocalHunter/plw_Hammer_100_"+std::to_string(Test.Motion-1000)+".masset",ClipError);
+                GAS_CHECK(HammerClip);
+                for(const auto& K:HammerClip->GetNotifies())
+                    ExpectedSwings+=K.mName=="Hunter.HammerSwing" && K.mNotifyClass=="UAnimNotify_HunterSound" && K.mTime*60<=Test.End;
+                const int SwingsBefore=HammerSwings;
                 Pawn->SetActorTransform(Start);
                 for(auto* H:Health) H->SetHealth(100);
                 if(!Test.Damage) Pawn->HammerOffset.z+=200;
@@ -842,8 +890,14 @@ namespace Engine {
                 GAS_CHECK(W.Begins==Test.Count && W.NotifyEnds==Test.Count && W.Ticks>0);
                 GAS_CHECK(W.Contacts==(Test.Damage?2*Test.Count:0));
                 GAS_CHECK(Health[0]->GetHealth()==100-Test.Damage && Health[1]->GetHealth()==100-Test.Damage && Health[2]->GetHealth()==100);
+                GAS_CHECK(HammerSwings-SwingsBefore==ExpectedSwings);
+                SwingTotal+=ExpectedSwings;
                 Spec->Instance->CancelAbility();
             }
+            SoundEvents.Remove(SwingWatch);
+            // Keys reached before each case's last window: 1101x2, 1102, 1103, 1106-1109, 1110x2, 1111, 1112, 1114, 1115x2.
+            GAS_CHECK(SwingTotal==15);
+            std::printf("[GAS] Hammer swing sound PASS %d keys -> Event.Hunter.Sound -> GA_HunterSound\n",SwingTotal);
             Pawn->HammerOffset=Offset;
             for(int Stage=1;Stage<=3;++Stage) {
                 Input.BeginFrame(); Input.SetKey(Core::EKey::W,true);
@@ -935,15 +989,13 @@ namespace Engine {
             Input.SetKey(Core::EKey::Y,false);
             World->Input(Input,1.f/60);
         };
-        for(int Case:{0,1,2,3,4}) {
-            const bool Legacy=Case==4;
-            const int Mode=Legacy?0:Case;
+        for(int Mode:{0,1,2,3}) {
             auto X=Start;
             if(Mode==1) X.mLocation.y+=60;
             Pawn->SetActorTransform(X);
-            Gauge->SetSpiritLevel(0);
-            Gauge->SetSpirit(Legacy?100:0);
-            if (!Legacy && Mode!=2) Pawn->Stance()->EarnSpirit(225.f);
+            // Gauge overflow no longer promotes, so the kick fixtures set the level directly.
+            Gauge->SetSpiritLevel(Mode==2?0:2);
+            Gauge->SetSpirit(Mode==2?0:25);
             Gauge->Loadout.ColorTime=60;
             auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
             for(int j=0;j<2;++j) {
@@ -953,20 +1005,25 @@ namespace Engine {
             const auto Armor=FGameplayTag::Find("State.Hunter.Yado.Wire.SuperArmor");
             GAS_CHECK(Armor.IsValid() && !ASC->HasMatchingGameplayTag(Armor));
             {
-                // HUD: Y is usable with a color level (or a legacy full gauge) and the 75 s color timer reaches Lua.
+                // HUD: Y is usable only with a color level and the 75 s color timer reaches Lua.
                 Step(1.f/60);
                 const auto View=Pawn->Stance()->View();
                 GAS_CHECK(View.CanWire==(Mode!=2) && View.ColorDuration==75.f);
                 GAS_CHECK(View.ColorSeconds>59.9f && View.ColorSeconds<=60.f);
                 GAS_CHECK(RunLuaHunterHUDCheck(*World,*Pawn,View.CanWire,View.ColorSeconds));
-                if(Case==4) std::puts("[GAS] Hunter HUD state PASS CanWire level/legacy/empty, 75 s ColorSeconds, Lua HunterHUDState");
+                if(Mode==2) {
+                    Gauge->SetSpirit(100);
+                    GAS_CHECK(!Pawn->Stance()->View().CanWire);
+                    Gauge->SetSpirit(0);
+                    std::puts("[GAS] Hunter HUD state PASS CanWire level/full-gauge/empty, 75 s ColorSeconds, Lua HunterHUDState");
+                }
             }
             if(Mode==0) { Health[0]->SetMaxHealth(500); Health[0]->SetHealth(500); }
             if(Mode==2) {
                 auto* Spec=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Wire"));
                 FGameplayEventData Request;
                 Request.Variant=128;
-                for(float Partial:{0.f,99.f}) {
+                for(float Partial:{0.f,99.f,100.f}) {
                     Gauge->SetSpirit(Partial);
                     auto* Previous=Pawn->Hunter.Sequence();
                     GAS_CHECK(ASC->TryActivateAbility(Spec->Handle,&Request)==EAbilityActivationResult::CannotAffordCost);
@@ -979,9 +1036,8 @@ namespace Engine {
                 continue;
             }
             Kick();
-            if(Legacy) Gauge->Loadout.ColorTime=.001f;
-            GAS_CHECK(Gauge->GetSpiritLevel()==(Legacy?1:2));
-            GAS_CHECK(Gauge->GetSpirit()==(Legacy?0:25));
+            GAS_CHECK(Gauge->GetSpiritLevel()==2);
+            GAS_CHECK(Gauge->GetSpirit()==25);
             GAS_CHECK(ASC->HasMatchingGameplayTag(Armor));
             auto* Wire=ASC->FindAbilitySpecByTag(FGameplayTag::Find("Ability.Hunter.Yado.Wire"));
             GAS_CHECK(Wire && Wire->Instance->IsActive());
@@ -991,7 +1047,7 @@ namespace Engine {
             Core::FString Err;
             GAS_CHECK(Pawn->Hunter.Sequence()==World->GetAssets()->LoadAnimSequence(
                 FHunterPose::AssetFolder()+"plw_LongSword_100_138.masset",Err));
-            GAS_CHECK(Gauge->GetSpiritLevel()==(Legacy?0:Mode==0?1:2));
+            GAS_CHECK(Gauge->GetSpiritLevel()==(Mode==0?1:2));
             GAS_CHECK(Wire->Instance->IsActive());
             GAS_CHECK(!ASC->HasMatchingGameplayTag(FGameplayTag::Find("Ability.Hunter.Yado.HelmBreaker")));
             const float Height=Pawn->GetActorLocation().z-X.mLocation.z;
@@ -1038,7 +1094,7 @@ namespace Engine {
                 Step(.01f);
                 for(int n=1;n<=6;++n) {
                     if(n>1) Step(.10f);
-                    GAS_CHECK(std::abs(Health[0]->GetHealth()-(Before-n*(Legacy?60.f:66.f)))<.01f);
+                    GAS_CHECK(std::abs(Health[0]->GetHealth()-(Before-n*66.f))<.01f);
                     if(n==4) Targets[1]->SetActorTransform(Near);
                 }
                 Targets[0]->SetActorTransform(Original);
@@ -1046,7 +1102,7 @@ namespace Engine {
                 std::puts("[GAS] Helm PASS delayed six hits, moving victim, late miss and no duplicate");
                 GAS_CHECK(Pawn->Hunter.Sequence()==World->GetAssets()->LoadAnimSequence(
                     FHunterPose::AssetFolder()+"plw_LongSword_100_138.masset",Err));
-                GAS_CHECK(Gauge->GetSpiritLevel()==(Legacy?0:1) && Gauge->GetSpirit()==(Legacy?0:25));
+                GAS_CHECK(Gauge->GetSpiritLevel()==1 && Gauge->GetSpirit()==25);
             }
             // This fixture ticks the stance without gravity. 138 releases 10 cm above ground.
             GAS_CHECK(std::abs(Pawn->GetActorLocation().z-X.mLocation.z-(Mode==0?.10f:0.f))<.02f);
@@ -1134,7 +1190,8 @@ namespace Engine {
             if(Skill.Motion==154) Gauge->SetSpirit(Hz?10.f:75.f);
             Miss.Variant=Skill.Motion;
             GAS_CHECK(ASC->TryActivateAbility(S->Handle,&Miss)==EAbilityActivationResult::Success);
-            if(Skill.Motion<=109) GAS_CHECK(Gauge->GetSpirit()==85);
+            // Started from idle, 106 and 107 open the spirit chain for free.
+            if(Skill.Motion<=109) GAS_CHECK(Gauge->GetSpirit()==(Skill.Motion<=107?100:85));
             if(Skill.Motion==147) GAS_CHECK(Gauge->GetSpirit()==100);
             int Count=0;
             for(const auto& K:Pawn->Hunter.Sequence()->GetNotifies()) if(K.mName=="Hunter.HitWindow") {
@@ -1155,7 +1212,8 @@ namespace Engine {
             GAS_CHECK(W.Begins==(Hz?Count:1) && W.Ends==W.Begins && W.Contacts==2*W.Begins);
             GAS_CHECK(!Hz || W.NotifyEnds==Count);
             if(Skill.Motion==154) {
-                GAS_CHECK(Gauge->GetSpirit()==(Hz?60:25) && Gauge->GetSpiritLevel()==(Hz?2:3));
+                // A full gauge no longer promotes the color level.
+                GAS_CHECK(Gauge->GetSpirit()==(Hz?60:100) && Gauge->GetSpiritLevel()==2);
                 GAS_CHECK(!ASC->HasMatchingGameplayTag(FGameplayTag::Find("State.Yado.SpiritRegen")));
             }
             GAS_CHECK(Health[2]->GetHealth()==100);
@@ -1175,8 +1233,8 @@ namespace Engine {
             Miss.Variant=101;
             GAS_CHECK(ASC->TryActivateAbility(Basic,&Miss)==EAbilityActivationResult::Success);
             Step(1.2f);
-            GAS_CHECK(Gauge->GetSpirit()==(10+25*(i+1))%100);
-            GAS_CHECK(Gauge->GetSpiritLevel()==(i==3?1:0));
+            GAS_CHECK(Gauge->GetSpirit()==std::min(100,10+25*(i+1)));
+            GAS_CHECK(Gauge->GetSpiritLevel()==0);
             ASC->FindAbilitySpecFromHandle(Basic)->Instance->CancelAbility();
         }
         // Exercise the same melee entry point as an enemy attack Notify.
@@ -1758,17 +1816,19 @@ namespace Engine {
                                 GAS_CHECK(HunterEffects::TryUseHealingFlask(*ASC));
                                 GAS_CHECK(Resources->GetFlaskCharges()==2 && Stats->GetHealth()==119 &&
                                     ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
+                                // Protection ends with the stun, so the evade window alone avoids this hit.
                                 Tick(.5f);
+                                GAS_CHECK(!ASC->HasMatchingGameplayTag(Protection));
                                 Resources->SetStamina(30);
                                 Attack(Core::EKey::Space);
-                                GAS_CHECK(ASC->HasMatchingGameplayTag(Open) && !Apply());
+                                GAS_CHECK(ASC->HasMatchingGameplayTag(Open) && Apply() && Stats->GetHealth()==119);
                                 GAS_CHECK(HunterEffects::TryUseHealingFlask(*ASC));
                                 GAS_CHECK(Resources->GetFlaskCharges()==1 && Stats->GetHealth()==173 &&
                                     ASC->HasMatchingGameplayTag(Open));
                                 Resources->SetFlaskCharges(3);
                                 Stats->SetHealth(65);
                                 Tick(.35f);
-                                GAS_CHECK(!ASC->HasMatchingGameplayTag(Open) && !Apply() && Stats->GetHealth()==65);
+                                GAS_CHECK(!ASC->HasMatchingGameplayTag(Open) && Apply() && Stats->GetHealth()==55);
                             }
                             Tick(1.1f);
                             GAS_CHECK(!ASC->HasMatchingGameplayTag(Open) && !ASC->IsAbilityActive(Evade));
@@ -1796,32 +1856,29 @@ namespace Engine {
                     const auto Stun = ASC->MakeOutgoingSpec(GE_HunterHitStun::StaticClass());
                     GAS_CHECK(Stun.IsValid() && Stun.Def->GrantedTags.HasTagExact(TAG_Character_State_Stunned));
                     GAS_CHECK(Stance->IsActive());
+                    // Protection lasts exactly as long as the hit reaction stun.
                     World->Tick(Core::FTime::FromBase(.44f));
-                    GAS_CHECK(!Apply());
-                    GAS_CHECK(Stance->Locked() && ASC->GetTagCount(TAG_Character_State_Stunned) == 1);
-                    World->Tick(Core::FTime::FromBase(.01f));
-                    GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned) && !Stance->Locked());
-                    GAS_CHECK(ASC->HasMatchingGameplayTag(Protection));
-                    World->Tick(Core::FTime::FromBase(.54f));
                     Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 100.f);
                     GAS_CHECK(!Apply() && DamageWrites == 0);
                     GAS_CHECK(Stats->GetHealth() == 65 && Stats->GetDamage() == 0);
-                    GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
+                    GAS_CHECK(Stance->Locked() && ASC->GetTagCount(TAG_Character_State_Stunned) == 1);
                     GAS_CHECK(ASC->GetTagCount(Protection) == 1);
                     World->Tick(Core::FTime::FromBase(.01f));
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned) && !Stance->Locked());
                     GAS_CHECK(!ASC->HasMatchingGameplayTag(Protection));
                     Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 10.f);
                     GAS_CHECK(Apply() && DamageWrites > 0);
                     DamageChanges.Remove(Watch);
                     GAS_CHECK(Stats->GetHealth() == 55);
                     GAS_CHECK(Stance->Locked() && ASC->GetTagCount(TAG_Character_State_Stunned) == 1);
-                    World->Tick(Core::FTime::FromBase(1.01f));
+                    GAS_CHECK(ASC->GetTagCount(Protection) == 1);
+                    World->Tick(Core::FTime::FromBase(.46f));
                     GAS_CHECK(Apply());
                     GAS_CHECK(Stats->GetHealth() == 45);
                     World->Tick(Core::FTime::FromBase(1.f));
                     Resources->SetStamina(90.f);
-                    std::puts("[GAS] Hunter hit stun PASS lock, .44/.45, protected recovery, re-hit");
-                    std::puts("[GAS] Hunter hit protection PASS nested, same tick, .99/1/1.01");
+                    std::puts("[GAS] Hunter hit stun PASS lock, .44/.45, recovery, re-hit");
+                    std::puts("[GAS] Hunter hit protection PASS nested, same tick, ends with stun .44/.45");
                     auto* Pawn = static_cast<ATestCharacter*>(First);
                     auto* Movement = Pawn->GetCharacterMovement();
                     Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 200.f);

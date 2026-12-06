@@ -249,6 +249,14 @@ void FLuaRuntime::RegisterGASBindings(sol::state_view Lua, sol::usertype<FActorR
     asc["ApplyEffectToTarget"] = [get](const FASCRef& a, const FActorRef& target, const Name& n, Values v) {
         return Apply(a, get(target), n, v);
     };
+    // 중첩형 효과의 현재 스택 수와 최대 스택 수 조회 (출혈 누적 게이지 등)
+    asc["GetEffectStacks"] = [](const FASCRef& a, const Name& n) {
+        const auto* cls = Class<UGameplayEffect>(n);
+        auto& component = a.Get();
+        const auto* def = component.MakeOutgoingSpec(cls).Def;
+        const Int32 limit = def != nullptr ? def->StackLimitCount : 0;
+        return std::make_tuple(component.GetActiveEffectStackCount(component.FindAggregatedEffect(cls)), limit);
+    };
     asc["RemoveEffect"] = [](const FASCRef& a, FActiveGameplayEffectHandle h) {
         return a.Get().RemoveActiveGameplayEffect(h);
     };

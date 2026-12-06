@@ -84,6 +84,9 @@ namespace Engine {
         bool mSideDodgeAfterStumble = false;
         bool mDeathStarted = false;
         Int32 mStumbleInterruptedAttacks = 0;
+        float mRecentHitTimes[2] = {-2.0f, -2.0f};
+        float mQuickCounterReadyAt = 0.0f;
+        bool mQuickCounterPending = false;
         bool mBackstepAfterStumble = false;
         bool mCounterAttackAfterStumble = false;
         bool mHitReactionRequested = false;

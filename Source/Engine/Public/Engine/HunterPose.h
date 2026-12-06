@@ -40,6 +40,7 @@ namespace Engine {
 		UBoxComponent* BladeBox() const;
 		UBoxComponent* KickBox() const;
 		UBoxComponent* HammerBox() const;
+		bool GetHammerHeadWorldLocation(FVector& Location) const;
 		void Blade(FVector& Base, FVector& Tip) const;
 		bool BeginPreview(ACharacter& Character);
 		void TickPreview(float DeltaTime);

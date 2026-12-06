@@ -73,6 +73,7 @@ namespace Engine {
         float mY = 0.0f;
         Engine::FAnimFloatLink mYInput{};
         float mInputSmoothingTime = 0.0f;
+        bool mSampleNotifies = false;
 
     private:
         FVector mFilteredInput{};
