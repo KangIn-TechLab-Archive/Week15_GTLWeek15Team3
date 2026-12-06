@@ -25,6 +25,7 @@ namespace Engine {
 		bool InitializeDefaultComponents() override;
 		void Input(const Core::FInput& Input, float DeltaTime) override;
 		void EndPlay() override;
+		bool BlocksCameraCollision() const override { return !mIgnoreCameraCollision; }
 
 		Engine::UCapsuleComponent* GetCapsuleComponent() const;
 		Engine::USkeletalMeshComponent* GetMesh() const;
@@ -54,6 +55,11 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::UCharacterMovementComponent> mCharacterMovement{};
 
 		bool mPressedJump{};
+
+		// 스프링암의 차폐 광선에서만 이 캐릭터를 제외하는 배치 옵션. 캡슐의 이동·피격 충돌은 기존 프리셋 담당
+		// 옵션이 없는 기존 맵은 카메라 차폐 유지. 석관 풀에서 재사용해도 같은 액터에 저장된 설정 유지
+		UPROPERTY(Edit, Serialize, Category = "Camera Collision")
+		bool mIgnoreCameraCollision{};
 	};
 
 }

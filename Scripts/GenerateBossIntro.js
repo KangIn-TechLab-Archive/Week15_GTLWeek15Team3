@@ -1,7 +1,11 @@
 // Builds the 27 s boss intro cutscene: set actors in Maps/BossArena.masset and Sequences/BossIntro.masset.
 // Run from the repository root with Node 18+ (Visual Studio ships one under MSBuild/Microsoft/VisualStudio/NodeJs):
 //   node Scripts/GenerateBossIntro.js
+//   node Scripts/GenerateBossIntro.js --convert-particles
+//   node Scripts/GenerateBossIntro.js --chapel-lighting
 // The map is rebuilt from HEAD's BossArena.masset each time, so committed arena edits are kept and old intro actors are replaced.
+// --convert-particles updates only the decoration actors and their tracks in the existing working map.
+// --chapel-lighting updates the window, lighting and establishing shot in the existing working map.
 //
 // Cut 1 (0-7 s)   high-angle fixed camera: the Hunter pushes the great doors open and vanishes into the light.
 // Cut 2 (7-13 s)  establishing shot behind the Hunter: the vault, the roots on the far wall, falling motes.
@@ -12,16 +16,22 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const childProcess = require("node:child_process");
+const {writeBossIntroParticleTemplates} = require("./BossIntroParticleTemplates");
 
 const root = "GTLWeek15Team3Game/Content";
 const mapPath = path.join(root, "Maps/BossArena.masset");
 const sequencePath = "Sequences/BossIntro.masset";
-const source = childProcess.execFileSync("git", ["show", "HEAD:GTLWeek15Team3Game/Content/Maps/BossArena.masset"], {maxBuffer: 64 << 20});
+const convertExistingParticles = process.argv.includes("--convert-particles");
+const applyExistingLighting = process.argv.includes("--chapel-lighting");
+const editExisting = convertExistingParticles || applyExistingLighting;
+const source = editExisting ? fs.readFileSync(mapPath) :
+    childProcess.execFileSync("git", ["show", "HEAD:GTLWeek15Team3Game/Content/Maps/BossArena.masset"], {maxBuffer: 64 << 20});
 const sourceStart = 60;
 const sourceEnd = sourceStart + source.readUInt32LE(56);
 const scene = JSON.parse(source.subarray(sourceStart, sourceEnd).toString("utf8"));
 const actors = scene.World.PersistentLevel.Actors;
-if (actors.some(a => a.Name.startsWith("BossIntro_"))) throw Error("HEAD BossArena already contains intro actors.");
+const originalActorCount = actors.length;
+if (!editExisting && actors.some(a => a.Name.startsWith("BossIntro_"))) throw Error("HEAD BossArena already contains intro actors.");
 const byName = name => actors.find(a => a.Name === name);
 const intro = byName("BossIntro");
 const clone = structuredClone;
@@ -161,6 +171,171 @@ function character(name, mesh_, skeleton, clip) {
         SkeletalMesh: mesh_, Skeleton: skeleton, Animation: clip, PlayRate: 0, Looping: true, CollisionEnabled: false,
         ApplyRootMotionToActor: false, CastShadow: true, HiddenInGame: true, AttachParent: ""
     });
+}
+
+function particleActor(name, template) {
+    const actorId = id(name);
+    const rootId = id(name + ".Root");
+    return {
+        Class: "AParticleSystemActor", Id: actorId, Name: name, Visible: true, IsSpatiallyLoaded: false,
+        RootComponent: rootId, Components: [{
+            Class: "UParticleSystemComponent", Id: rootId, Name: "ParticleSystemComponent",
+            EditorTickable: true, Transform: transform([0, 0, 0]), Template: template, AutoActivate: true,
+            CastShadow: false, GenerateOverlapEvents: false, BodyInstance: {CollisionEnabled: 0}, AttachParent: ""
+        }]
+    };
+}
+
+function convertParticleDecorations(sequence) {
+    const groups = {FlowerStem: [], FlowerHead: [], Mote: []};
+    const specimens = new Set();
+    for (const actor of actors) {
+        const match = /^BossIntro_(FlowerStem|FlowerHead|Mote)_\d+$/.exec(actor.Name);
+        if (!match || actor.Class !== "AStaticMeshActor") {
+            continue;
+        }
+        groups[match[1]].push(actor.Components[0]);
+        specimens.add(actor);
+    }
+    const {FlowerStem: stems, FlowerHead: heads, Mote: motes} = groups;
+    if (specimens.size === 0 && byName("BossIntro_Flowers") && byName("BossIntro_Motes")) {
+        return false;
+    }
+    if (!stems.length || stems.length !== heads.length || !motes.length) {
+        throw Error("BossIntro flower pairs and motes are required.");
+    }
+
+    const picked = new Map(motes.map(component => [component.Id, component]));
+    const oldBindings = new Map(intro.BindingTargets.filter(target => picked.has(target.Object))
+        .map(target => [target.Binding, picked.get(target.Object)]));
+    const oldTracks = sequence.Bindings.filter(binding => oldBindings.has(binding.Id)).map(binding => ({
+        transform: oldBindings.get(binding.Id).Transform,
+        channels: binding.Tracks[0].Sections[0].Channels
+    }));
+    if (oldTracks.length !== motes.length) {
+        throw Error("Every BossIntro mote must have a motion track before conversion.");
+    }
+
+    const flowers = particleActor("BossIntro_Flowers", "BossArena/Particles/PS_BossIntroFlowers.masset");
+    const dust = particleActor("BossIntro_Motes", "BossArena/Particles/PS_BossIntroMotes.masset");
+    const binding = id("Binding/BossIntro_Motes");
+    const channels = {};
+    // 기존 모트 위치의 평균 이동량을 한 트랙에 기록. 7초 전에는 카메라 밖에 두고 종료 시 원래 배치로 복귀
+    for (const axis of ["X", "Y", "Z"]) {
+        const name = "Location" + axis;
+        channels[name] = {Keys: oldTracks[0].channels[name].Keys.map(({Tick, Interpolation}, index) => ({
+            Tick, Interpolation,
+            Value: Tick < time(7) ? (axis === "Z" ? -60 : 0) :
+                round(oldTracks.reduce((sum, track) =>
+                    sum + track.channels[name].Keys[index].Value - track.transform.Location[axis], 0) / oldTracks.length)
+        }))};
+    }
+    sequence.Bindings = sequence.Bindings.filter(item => !oldBindings.has(item.Id));
+    sequence.Bindings.push({Id: binding, Name: "Falling motes", Tracks: [{
+        Type: "Transform", Sections: [{StartTick: sequence.StartTick, EndTick: sequence.EndTick, Channels: channels}]
+    }]});
+    intro.BindingTargets = intro.BindingTargets.filter(target => !oldBindings.has(target.Binding));
+    intro.BindingTargets.push({Binding: binding, Object: dust.RootComponent});
+    scene.World.PersistentLevel.Actors = actors.filter(actor => !specimens.has(actor)).concat(flowers, dust);
+    writeBossIntroParticleTemplates(root, stems.map(c => c.Transform), heads.map(c => c.Transform), motes.map(c => c.Transform));
+    return true;
+}
+
+function applyChapelLighting(sequence) {
+    const setActors = scene.World.PersistentLevel.Actors;
+    const find = name => setActors.find(a => a.Name === "BossIntro_" + name);
+    const center = [17.65, 8.05, 10.0];
+    const opening = [17.32, 7.70, 9.55];
+    const floor = [8.6, -0.8, .025];
+    const [pitch, yaw] = aim(opening, floor);
+    const length = Math.hypot(...floor.map((point, axis) => point - opening[axis]));
+    const directory = "BossArena/ChapelLight/";
+
+    // 창틀의 개구부에서 시작해 보스 뒤편 바닥으로 이어지는 세 지점을 공유하는 채광 배치
+    const placedActors = [];
+    for (const [name, asset, position, scale, rotation, receiveShadow, ignoreCameraCollision] of [
+        ["ChapelWindow", "SM_ChapelLancet.masset", center, [1, .88, 1], [0, 46, 0], true, false],
+        ["ChapelShaft", "ChapelShaftMesh.masset", opening, [length, 2.9, 4.2], [pitch, yaw, 0], false, true],
+        ["ChapelFloorLight", "ChapelFloorLightMesh.masset", floor, [8.0, 4.4, 1], [0, yaw, 0], false, true]
+    ]) {
+        const placed = mesh(name, [0, 0, 0], position, scale, "", rotation, 1, false);
+        // 빛줄기와 바닥 투영은 스프링암의 메시 광선 검사에서도 제외
+        if (ignoreCameraCollision) {
+            placed.IgnoreCameraCollision = true;
+        }
+        const component = placed.Components[0];
+        component.Mesh = directory + asset;
+        component.CastFarShadow = false;
+        component.ReceiveShadow = receiveShadow;
+        component.ReceivesDecals = false;
+        placedActors.push(placed);
+    }
+
+    // 유리가 어두운 벽에서 떠 보이지 않도록 창틀과 바로 옆 석재에만 닿는 약한 반사광
+    const revealLight = light("ChapelRevealLight", [0, 0, 0], [16.65, 7.08, 9.62], 2.2, [.88, .87, .84], 3.6);
+    revealLight.Components[0].ShadowResolution = 1024;
+    placedActors.push(revealLight);
+
+    for (const placed of placedActors) {
+        const index = setActors.findIndex(actor => actor.Name === placed.Name);
+        if (index >= 0) {
+            setActors[index] = placed;
+        } else {
+            setActors.push(placed);
+        }
+    }
+
+    // 기존 인트로 스폿을 창 방향으로 배치. 전투에서는 약한 광량으로 복귀하고 창살 무늬는 바닥 에셋으로 유지
+    const lamp = find("VaultSpot").Components[0];
+    lamp.Transform = transform(opening, [pitch, yaw, 0]);
+    lamp.Intensity = 4.5;
+    lamp.LightColor = rgba([.82, .88, 1.0]);
+    lamp.AttenuationRadius = 29;
+    lamp.InnerConeAngle = 8;
+    lamp.OuterConeAngle = 16;
+    lamp.CastShadows = false;
+    sequence.Bindings.find(item => item.Name === "Vault shaft light").Tracks = [
+        prop("Intensity", [[0, 4.5, "Constant"], [7, 8], [9, 9], [Length, 8]])
+    ];
+
+    // 전경의 헌터와 뒤쪽 상단 창이 함께 들어오는 와이드 샷. 세 번째 컷의 보스 카메라는 기존 시선 사용
+    const keys = [
+        [7, [-7.6, .3, 1.5], [7, 1.6, 4.20]],
+        [9.5, [-7.24, .27, 1.52], [7, 1.24, 3.95]],
+        [13, [-6.7, .25, 1.55], [7, .65, 3.10]]
+    ];
+    const poses = keys.map(([seconds, position, target]) => [seconds, [...position, ...aim(position, target), 0]]);
+    const camera = find("02_ArenaEstablishing").Components[0];
+    camera.Transform = transform(keys[0][1], [...aim(keys[0][1], keys[0][2]), 0]);
+    camera.DepthOfField.FocalDistance = 12;
+    camera.DepthOfField.FStop = 8;
+    camera.DepthOfField.MaxBlurRadius = 4;
+    sequence.Bindings.find(item => item.Name === "02_ArenaEstablishing").Tracks = [trs(poses, "Cubic")];
+}
+
+function writeOutputs(sequence, sequenceHeader) {
+    const payload = Buffer.from(JSON.stringify(scene, null, 4), "utf8");
+    const mapHeader = Buffer.from(source.subarray(0, sourceStart));
+    mapHeader.writeBigUInt64LE(source.readBigUInt64LE(16) + BigInt(payload.length - (sourceEnd - sourceStart)), 16);
+    mapHeader.writeUInt32LE(payload.length, 56);
+    const sequenceBytes = Buffer.from(JSON.stringify(sequence, null, 2) + "\n");
+    sequenceHeader.writeBigUInt64LE(BigInt(sequenceBytes.length), 16);
+    fs.writeFileSync(path.join(root, sequencePath), Buffer.concat([sequenceHeader, sequenceBytes]));
+    fs.writeFileSync(mapPath, Buffer.concat([mapHeader, payload, source.subarray(sourceEnd)]));
+}
+
+if (editExisting) {
+    const currentSequence = fs.readFileSync(path.join(root, sequencePath));
+    const sequence = JSON.parse(currentSequence.subarray(44).toString("utf8"));
+    const converted = convertExistingParticles && convertParticleDecorations(sequence);
+    if (applyExistingLighting) {
+        applyChapelLighting(sequence);
+    }
+    if (converted || applyExistingLighting) {
+        writeOutputs(sequence, Buffer.from(currentSequence.subarray(0, 44)));
+        console.log("Updated the existing BossIntro map and sequence.");
+    }
+    process.exit(0);
 }
 
 // ================================================================ CUT 1 : the great doors (stage far outside the arena)
@@ -351,17 +526,12 @@ intro.Components.push({Class: "ULuaScriptComponent", Id: id("PresentationScript"
     CreationMethod: 0, EditorTickable: false, TickGroup: 4, Enabled: true, ScriptPath: "Scripts/BossIntro.lua"});
 actors.push(...generated);
 const sequence = {FormatVersion: 1, DisplayRate: 30, StartTick: 0, EndTick: lastTick, Bindings: bindings, CameraCuts: cuts};
-const payload = Buffer.from(JSON.stringify(scene, null, 4), "utf8");
-const mapHeader = Buffer.from(source.subarray(0, sourceStart));
-mapHeader.writeBigUInt64LE(BigInt(source.readBigUInt64LE(16)) + BigInt(payload.length - (sourceEnd - sourceStart)), 16);
-mapHeader.writeUInt32LE(payload.length, 56);
-const sequenceBytes = Buffer.from(JSON.stringify(sequence, null, 2) + "\n");
 const seqHeader = Buffer.alloc(44);
 seqHeader.write("MACAWAST");
 seqHeader.writeUInt32LE(3, 8);
 seqHeader.writeUInt32LE(6, 12);
-seqHeader.writeBigUInt64LE(BigInt(sequenceBytes.length), 16);
 Buffer.from(id("Asset").replaceAll("-", ""), "hex").copy(seqHeader, 24);
-fs.writeFileSync(path.join(root, sequencePath), Buffer.concat([seqHeader, sequenceBytes]));
-fs.writeFileSync(mapPath, Buffer.concat([mapHeader, payload, source.subarray(sourceEnd)]));
-console.log(`Added ${generated.length} set actors, ${bindings.length} bindings and ${cuts.length} camera cuts.`);
+convertParticleDecorations(sequence);
+applyChapelLighting(sequence);
+writeOutputs(sequence, seqHeader);
+console.log(`Added ${scene.World.PersistentLevel.Actors.length - originalActorCount} set actors, ${sequence.Bindings.length} bindings and ${cuts.length} camera cuts.`);
