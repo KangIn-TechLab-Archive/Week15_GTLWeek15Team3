@@ -534,7 +534,12 @@ void GC_HunterContact::OnBurst(AActor& Target,const FGameplayCueParameters& Para
                 C.Motion==138 || C.Motion==147 || (C.Motion==108 && C.Window>=3);
             Blade.SoundPath=FHunterPose::AssetFolder()+(Heavy?"77872984.masset":"12607224.masset");
         }
+        auto* TmpAudio=Target.GetWorld()?Target.GetWorld()->GetSubsystem<UAudioSubsystem>():nullptr;
+        const int TmpBefore=TmpAudio?TmpAudio->GetActiveSoundCount():-1;
         PlayerBurst(0,Target,Params,Blade);
+        std::printf("[TMPCONTACT] t=%.3f motion=%d echo=%d sound=%s vol=%.2f voices=%d->%d\n",
+            Target.GetWorld()?Target.GetWorld()->GetTimeSeconds():0.f,C.Motion,C.Echo,Blade.SoundPath.c_str(),Blade.Volume,
+            TmpBefore,TmpAudio?TmpAudio->GetActiveSoundCount():-1);
         return;
     }
     PlayerBurst(0,Target,Params,BurstEffects);
