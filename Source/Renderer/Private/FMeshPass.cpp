@@ -65,6 +65,23 @@ namespace Renderer {
         });
     }
 
+    bool FMeshPass::IsShadowCasterVisible(const FMatrix& ViewProjection, const FScenePrimitive& Primitive, const FDirectionalShadowCull* DirectionalCull) {
+        const auto& Proxy{*Primitive.mProxy};
+        if (DirectionalCull != nullptr) {
+            return DirectionalCull->Intersects(Proxy.mBounds, Proxy.mCastFarShadow);
+        }
+        if (!IsVisible(ViewProjection, Proxy.mBounds)) {
+            return false;
+        }
+
+        // 회전한 검은 월드 축에 맞춘 경계 상자의 빈 모서리만으로 옆 큐브 면에 걸칠 수 있어 원래 메시 축으로 한 번 더 판정
+        // 스킨·천·높이맵은 정점 셰이더에서 형상이 변하므로 렌더 프록시가 제공한 월드 경계 사용
+        if (Proxy.GetVertexFactoryType() == Engine::EVertexFactoryType::Static && Proxy.mMesh != nullptr) {
+            return IsVisible(Proxy.mWorld * ViewProjection, Proxy.mMesh->GetBounds());
+        }
+        return true;
+    }
+
     /**
      * @brief SubMesh가 이번 프레임에 천 결과로 그려야 하는 천 섹션인지 검사합니다.
      */
@@ -98,14 +115,14 @@ namespace Renderer {
         }
 
         Commands.reserve(Scene.GetPrimitives().size());
+        const bool ShadowDepth{GetType() == EMeshPass::ShadowDepth};
 
         const auto AddPrimitive{[&](const Renderer::FScenePrimitive& Primitive) {
             if (Primitive.mProxy->mText.has_value() || Primitive.mProxy->mSprite.has_value() || !Includes(Primitive, Family)) {
                 return;
             }
 
-            const FBox& Bounds{Primitive.mProxy->mBounds};
-            const bool Visible{DirectionalShadowCull != nullptr ? DirectionalShadowCull->Intersects(Bounds, Primitive.mProxy->mCastFarShadow) : IsVisible(ViewProjection, Bounds)};
+            const bool Visible{ShadowDepth ? IsShadowCasterVisible(ViewProjection, Primitive, DirectionalShadowCull) : IsVisible(ViewProjection, Primitive.mProxy->mBounds)};
             if (!Visible) {
                 return;
             }
@@ -153,7 +170,7 @@ namespace Renderer {
 
         for (const Renderer::FScenePrimitive& Primitive : Scene.GetPrimitives()) {
             if (Primitive.mProxy->mParticles != nullptr) {
-                if (GetType() != Renderer::EMeshPass::ShadowDepth && Includes(Primitive, Family)) {
+                if (!ShadowDepth && Includes(Primitive, Family)) {
                     AddParticleCommands(Primitive, Family, ViewProjection, Commands, Primitives);
                 }
 

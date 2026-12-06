@@ -230,6 +230,14 @@ namespace Engine {
         void OnBurst(AActor&,const FGameplayCueParameters&) const override;
     };
 
+    // 권속의 공격으로 헌터 체력이 감소했을 때 단발 명중음 재생
+    UCLASS()
+    class GC_KindredImpact final : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_KindredImpact();
+    };
+
     UCLASS()
     class GC_HunterCounter : public UGameplayCueNotify_Burst {
         GENERATED_BODY()

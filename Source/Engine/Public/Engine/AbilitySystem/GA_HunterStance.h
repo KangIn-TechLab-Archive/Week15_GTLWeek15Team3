@@ -64,6 +64,7 @@ namespace Engine {
         bool Locked() const;
         FHunterView View() const;
         bool HammerEquipped() const { return Hammer; }
+        void SetHammerEquipped(bool NewHammer);
         unsigned LifeSerial() const { return Life; }
         void Point(FVector WorldPoint, bool Select);
         void Action(ECombatAction Button, ECombatEdge Edge, FVector Direction);

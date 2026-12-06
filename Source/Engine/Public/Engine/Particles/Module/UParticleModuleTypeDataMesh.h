@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Core/Math/FTransform.h"
 #include "Engine/Particles/FParticleDistribution.h"
 #include "Engine/Particles/Module/UParticleModuleTypeDataBase.h"
 #include "UParticleModuleTypeDataMesh.generated.h"
@@ -49,6 +50,9 @@ namespace Engine {
 
         Engine::FVectorDistribution& GetRollPitchYaw();
 
+        /** @brief 로컬 공간에서 생성 순번에 대응하는 메시 파티클 배치 */
+        const Core::TArray<FTransform>& GetSpawnTransforms() const;
+
     private:
         UPROPERTY(Edit, Serialize, Category = "Mesh", Name = "Mesh", Meta = (AssetType = "Mesh", EmptyLabel = "None"), Getter = GetMeshPath, Setter = SetMeshPath)
         Core::FString mMeshPath{};
@@ -58,6 +62,10 @@ namespace Engine {
 
         UPROPERTY(Edit, Serialize, Category = "Orientation")
         Engine::FVectorDistribution mRollPitchYaw{};
+
+        // 로컬 공간에서만 사용. 항목이 없는 순번에는 기존의 분포 적용
+        UPROPERTY(Edit, Serialize, Category = "Placement")
+        Core::TArray<FTransform> mSpawnTransforms{};
     };
 
 }
