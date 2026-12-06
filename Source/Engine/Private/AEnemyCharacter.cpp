@@ -13,6 +13,7 @@
 #include "Engine/AbilitySystem/GA_MeleeAttack.h"
 #include "Engine/AbilitySystem/GA_WaterfowlDance.h"
 #include "Engine/AbilitySystem/GameplayTags.h"
+#include "Engine/AbilitySystem/MaleniaCombatSound.h"
 #include "Engine/AbilitySystem/UAbilitySystemComponent.h"
 #include "Engine/AI/UBTTask_ActivateAbility.h"
 #include "Engine/AI/UBTTask_MoveTo.h"
@@ -29,9 +30,11 @@
 #include "Engine/UWorld.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <numbers>
 #include <random>
+#include <string_view>
 #include <utility>
 
 namespace Engine {
@@ -79,6 +82,9 @@ namespace Engine {
         if (Engine::USkeletalMeshComponent* Mesh = GetMesh()) {
             Mesh->GetPrimaryComponentTick().AddPrerequisite(GetPrimaryActorTick());
             if (GetName() == "Malenia") {
+                GetOnAnimNotify().Remove(mCombatSoundNotifyHandle);
+                mCombatSoundNotifyHandle = GetOnAnimNotify().AddDynamic(this, &AEnemyCharacter::PlayCombatSoundNotify);
+
                 const auto InitializeTrail = [this, Mesh](const char* Name, const char* TemplatePath) {
                     for (const std::unique_ptr<Engine::UActorComponent>& Component : GetComponents()) {
                         if (Component->GetName() != Name) {
@@ -126,6 +132,9 @@ namespace Engine {
         }
 
         if (Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>()) {
+            if (GetName() == "Malenia") {
+                AbilitySystem->GiveAbility(Engine::GA_MaleniaCombatSound::StaticClass());
+            }
             const Engine::FGameplayAbilitySpecHandle MeleeHandle = AbilitySystem->GiveAbility(Engine::GA_MeleeAttack::StaticClass());
             const Engine::FGameplayAbilitySpecHandle WaterfowlHandle = AbilitySystem->GiveAbility(Engine::GA_WaterfowlDance::StaticClass());
             AbilitySystem->mOnAbilityEnded.Add([this, MeleeHandle, WaterfowlHandle](Engine::FGameplayAbilitySpecHandle Handle, bool Cancelled) {
@@ -149,7 +158,7 @@ namespace Engine {
 
             if (Attributes != nullptr) {
                 if (GetName() == "Malenia") {
-                    AbilitySystem->SetNumericAttributeBase(Engine::UCharacterBaseAttributeSet::GetPowerAttribute(), 40.0f);
+                    AbilitySystem->SetNumericAttributeBase(Engine::UCharacterBaseAttributeSet::GetPowerAttribute(), mPatternTestMode ? 0.0f : 40.0f);
                 }
                 AbilitySystem->GetGameplayAttributeValueChangeDelegate(Engine::UCharacterBaseAttributeSet::GetHealthAttribute()).Add(
                     [this, AbilitySystem, DodgeHandle](const Engine::FGameplayAttribute&, float Previous, float Current) {
@@ -159,7 +168,7 @@ namespace Engine {
                         if (Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecFromHandle(DodgeHandle)) {
                             static_cast<Engine::GA_Dodge*>(Spec->Instance.get())->RecordDamage(Previous - Current);
                         }
-                        if (Current > 0.0f) {
+                        if (Current > 0.0f && !mPatternTestMode) {
                             PlayHitReaction(*AbilitySystem);
                         }
                     });
@@ -167,13 +176,16 @@ namespace Engine {
         }
 
         // 체력과 피격 처리는 입장 즉시 준비하고, 자동 시작을 끈 배치는 전투 명령까지 대기
-        if (mStartCombatOnBeginPlay) {
+        if (mPatternTestMode) {
+            mTestPattern = 0;
+            MACAW_LOG(LogEnemyCharacter, Log, "Pattern test: WaterfowlDance selected. 1 = next pattern, 2 = play.");
+        } else if (mStartCombatOnBeginPlay) {
             StartCombat();
         }
     }
 
     bool AEnemyCharacter::StartCombat() {
-        if (!HasBegunPlay() || mDeathStarted || mInitialApproachDistance <= 0.0f) {
+        if (mPatternTestMode || !HasBegunPlay() || mDeathStarted || mInitialApproachDistance <= 0.0f) {
             return false;
         }
         // 회피 도중에는 트리가 잠시 정지하므로 IsRunning 대신 최초로 시작한 트리의 소유권으로 중복 호출 판정
@@ -243,6 +255,74 @@ namespace Engine {
         return true;
     }
 
+    void AEnemyCharacter::SelectNextTestPattern() {
+        if (!mPatternTestMode) {
+            return;
+        }
+        mTestPattern = (mTestPattern + 1) % (Engine::GA_MeleeAttack::GetTestPatternCount() + 1);
+        const char* Name = mTestPattern == 0 ? "WaterfowlDance" : Engine::GA_MeleeAttack::GetTestPatternName(mTestPattern - 1);
+        MACAW_LOG(LogEnemyCharacter, Log, "Pattern test: {} selected.", Name);
+    }
+
+    void AEnemyCharacter::PlayTestPattern() {
+        Engine::UAbilitySystemComponent* AbilitySystem = GetComponentByClass<Engine::UAbilitySystemComponent>();
+        if (!mPatternTestMode || mDeathStarted || AbilitySystem == nullptr || IsCombatAbilityActive(*AbilitySystem)) {
+            return;
+        }
+
+        UpdateFacingTowardsTarget(1.0f, 360.0f);
+        if (mTestPattern == 0) {
+            if (AbilitySystem->TryActivateAbilityByTag(TAG_Character_Ability_Attack_WaterfowlDance) == Engine::EAbilityActivationResult::Success) {
+                MACAW_LOG(LogEnemyCharacter, Log, "Pattern test: playing WaterfowlDance.");
+            }
+            return;
+        }
+
+        const Engine::FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecByTag(TAG_Character_Ability_Attack_Melee);
+        Engine::GA_MeleeAttack* Attack = Spec != nullptr ? CoreUObject::Cast<Engine::GA_MeleeAttack>(Spec->Instance.get()) : nullptr;
+        if (Attack != nullptr && Attack->TryActivateTestPattern(mTestPattern - 1)) {
+            MACAW_LOG(LogEnemyCharacter, Log, "Pattern test: playing {}.", Engine::GA_MeleeAttack::GetTestPatternName(mTestPattern - 1));
+        }
+    }
+
+    void AEnemyCharacter::PlayCombatSoundNotify(const Core::FString& NotifyName) {
+        constexpr std::string_view Prefix = "MaleniaSound.";
+        std::string_view Variants = NotifyName;
+        if (!Variants.starts_with(Prefix)) {
+            return;
+        }
+        Variants.remove_prefix(Prefix.size());
+
+        static thread_local std::mt19937 Random = std::mt19937{std::random_device{}()};
+        Int32 Selected = 0;
+        Int32 VariantCount = 0;
+        while (!Variants.empty()) {
+            const std::size_t Separator = Variants.find('.');
+            const std::string_view MediaId = Variants.substr(0, Separator);
+            Int32 Id = 0;
+            if (MediaId.empty()) {
+                return;
+            }
+            const std::from_chars_result Parsed = std::from_chars(MediaId.data(), MediaId.data() + MediaId.size(), Id);
+            if (Parsed.ec != std::errc{} || Parsed.ptr != MediaId.data() + MediaId.size() || Id <= 0) {
+                return;
+            }
+            if (std::uniform_int_distribution<Int32>{1, ++VariantCount}(Random) == 1) {
+                Selected = Id;
+            }
+            if (Separator == std::string_view::npos) {
+                break;
+            }
+            Variants.remove_prefix(Separator + 1);
+        }
+
+        if (Selected > 0) {
+            Engine::FGameplayEventData Event;
+            Event.Variant = Selected;
+            Engine::SendGameplayEventToActor(this, TAG_Character_Event_Malenia_CombatSound, Event);
+        }
+    }
+
     void AEnemyCharacter::FlashHiltLight(const FVector& Position) {
         if (Engine::UPointLightComponent* Light = mHiltLight.Get()) {
             FTransform Transform = Light->GetTransform();
@@ -291,7 +371,7 @@ namespace Engine {
             return;
         }
 
-        if (mInitialTree == nullptr || BehaviorTree == nullptr) {
+        if (!mPatternTestMode && (mInitialTree == nullptr || BehaviorTree == nullptr)) {
             return;
         }
 
@@ -322,6 +402,9 @@ namespace Engine {
                 }
                 Attack->TickAttackFacing(DeltaTime);
             }
+            return;
+        }
+        if (mPatternTestMode) {
             return;
         }
         if (mBehaviorPausedForDodge) {

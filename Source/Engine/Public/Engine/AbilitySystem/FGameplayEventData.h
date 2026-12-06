@@ -14,6 +14,8 @@ namespace Engine {
         float EventMagnitude{};
         // Optional activation context. Never retained across requests.
         Int32 Variant{};
+        Core::FString SoundAsset;
+        float SoundVolume = 0.35f;
         FVector Direction{};
         FGameplayTag SourceAbilityTag;
         Uint64 HitWindowId = 0;

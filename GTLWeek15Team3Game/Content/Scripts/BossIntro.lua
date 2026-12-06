@@ -206,6 +206,13 @@ function Tick(DeltaTime)
             HideReal(true)
         end
         if not Snapped then SnapPawn() end
+        if World.SkipBossIntro() then
+            World.SetSessionValue("Ossuary.BossIntroSeen", "1")
+            Playing = false
+            Finish()
+            UI.SetCinematicOverlay(0, 0)
+            return
+        end
         if HunterIdle and HunterWalk and Boss then
             if Time < 7 then AnimateDoor(Time)
             elseif Time < 13 then AnimateArena(Time)

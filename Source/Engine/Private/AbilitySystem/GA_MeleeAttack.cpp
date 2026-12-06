@@ -51,6 +51,7 @@ namespace Engine {
             "MultiSlash_Long", "MultiSlash_Fast", "SlashBackstep_1", "SlashBackstep_2"
         };
         static_assert(std::size(ComboTargets) == std::size(AttackPlayerNames));
+        constexpr Int32 TestAttackIndices[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, JumpDownwardSlashEnter, TrackKick, GrabEnter, LongTrackKick, 18, 19, 20, 21, 22, 23, 24, 25};
 
         UParticleSystemComponent* FindParticleSystemComponent(const AActor& Actor, const char* Name) {
             for (const std::unique_ptr<UActorComponent>& Component : Actor.GetComponents()) {
@@ -332,6 +333,31 @@ namespace Engine {
         return false;
     }
 
+    Int32 GA_MeleeAttack::GetTestPatternCount() {
+        return static_cast<Int32>(std::size(TestAttackIndices));
+    }
+
+    const char* GA_MeleeAttack::GetTestPatternName(Int32 Index) {
+        return AttackPlayerNames[TestAttackIndices[Index]];
+    }
+
+    bool GA_MeleeAttack::TryActivateTestPattern(Int32 Index) {
+        if (IsActive() || Index < 0 || Index >= GetTestPatternCount()) {
+            return false;
+        }
+
+        mPreparedAttackIndex = TestAttackIndices[Index];
+        mPreparedCooldown = 0.0f;
+        mPlayingTestPattern = true;
+        if (GetAbilitySystemComponent()->TryActivateAbility(GetSpecHandle()) == EAbilityActivationResult::Success && IsActive()) {
+            return true;
+        }
+
+        mPreparedAttackIndex = -1;
+        mPlayingTestPattern = false;
+        return false;
+    }
+
     void GA_MeleeAttack::ActivateAbility(const FGameplayEventData*) {
         if (mPreparedAttackIndex < 0) {
             if (PrepareAttack(0.0f) <= 0.0f) {
@@ -340,13 +366,14 @@ namespace Engine {
             }
         }
 
-        const float Distance = GetTargetDistance();
-        if ((Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance)
-            && PrepareAttack(0.0f, true) <= 0.0f) {
-            MACAW_LOG(LogMeleeAttack, Log, "Attack cancelled: no attack in range at distance={}", Distance);
-            mPreparedAttackIndex = -1;
-            CancelAbility();
-            return;
+        if (!mPlayingTestPattern) {
+            const float Distance = GetTargetDistance();
+            if ((Distance < mPreparedMinimumDistance || Distance > mPreparedApproachDistance) && PrepareAttack(0.0f, true) <= 0.0f) {
+                MACAW_LOG(LogMeleeAttack, Log, "Attack cancelled: no attack in range at distance={}", Distance);
+                mPreparedAttackIndex = -1;
+                CancelAbility();
+                return;
+            }
         }
 
         if (!CommitAbility()) {
@@ -377,7 +404,7 @@ namespace Engine {
         mComboChecked = false;
         mIgnoreOutgoingAttackNotifies = false;
         mChainStartTime = GetAvatarActor()->GetWorld()->GetTimeSeconds();
-        if (!QueuePreparedAttack()) {
+        if (!(mPlayingTestPattern ? PlayPreparedAttack() : QueuePreparedAttack())) {
             CancelAbility();
         }
     }
@@ -968,6 +995,7 @@ namespace Engine {
     }
 
     void GA_MeleeAttack::OnEndAbility(bool Cancelled) {
+        mPlayingTestPattern = false;
         StopBladeTrail();
         StopKickTrail();
         mHiltSparkTime = -1.0;
@@ -995,6 +1023,9 @@ namespace Engine {
         mComboChecked = true;
 
         const bool JumpFollowUp = mLastAttackIndex == JumpDownwardSlashEnter;
+        if (mPlayingTestPattern && !JumpFollowUp) {
+            return;
+        }
         FAnimNode_SequencePlayer* Outgoing = FindAttackPlayer(GetAvatarActor(), mLastAttackIndex);
         if (Outgoing == nullptr) {
             return;
@@ -1056,6 +1087,10 @@ namespace Engine {
         StopBladeTrail();
         StopKickTrail();
         ClearHitWindows();
+        if (mPlayingTestPattern) {
+            EndAbility();
+            return;
+        }
         MACAW_LOG(LogMeleeAttack, Log, "Melee attack end notify received: serial={}", GetActivationSerial());
         const bool ReachedLimit = HasReachedChainLimit();
         if (!mComboChecked && !ReachedLimit && PrepareAttack(0.0f, true, true) > 0.0f) {

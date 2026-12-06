@@ -13,6 +13,8 @@
 #include "Core/FilePath.h"
 #include "Core/Base/ErrorHandler.h"
 #include "Engine/UWorld.h"
+#include "Engine/Audio/UAudioSubsystem.h"
+#include <random>
 #include "Engine/Animation/FAnimNode_Base.h"
 #include "Engine/Animation/FAnimationRuntime.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
@@ -27,6 +29,20 @@
 #include <utility>
 
 namespace Engine {
+
+    void UAnimNotify_PlaySound::Notify(USkeletalMeshComponent& Mesh, const Asset::FAnimNotifyEvent& Event) const {
+        if (Event.mSoundAssets.empty()) return;
+        static thread_local std::mt19937 Random{std::random_device{}()};
+        const std::size_t Index = std::uniform_int_distribution<std::size_t>{0, Event.mSoundAssets.size() - 1}(Random);
+        Play(Mesh, Event.mSoundAssets[Index], Event.mSoundVolume);
+    }
+
+    void UAnimNotify_PlaySound::Play(USkeletalMeshComponent& Mesh, const Core::FString& SoundAsset, float Volume) const {
+        UWorld* World = Mesh.GetWorld();
+        if (UAudioSubsystem* Audio = World ? World->GetSubsystem<UAudioSubsystem>() : nullptr) {
+            Audio->PlaySound(SoundAsset, Volume, false);
+        }
+    }
 
     void UAnimNotifyState::NotifyBegin(Engine::USkeletalMeshComponent& Mesh, const Core::FString& Name, double) {
         if (Engine::AActor* Owner = Mesh.GetOwner()) {
@@ -50,6 +66,7 @@ namespace Engine {
         mTrackToBone.clear();
         mPose.clear();
         mAnimNotifies.clear();
+        mPointNotifies.clear();
         mOwnerVelocity = {};
         mHasLastOwnerLocation = false;
         ResetRootMotion();
@@ -67,6 +84,7 @@ namespace Engine {
         DeltaSeconds = std::isfinite(DeltaSeconds) ? std::max(DeltaSeconds, 0.0f) : 0.0f;
         mRootMotionDelta = {};
         mAnimNotifies.clear();
+        mPointNotifies.clear();
         for (FActiveNotifyState& State : mActiveNotifyStates) {
             State.Seen = false;
         }
@@ -159,14 +177,18 @@ namespace Engine {
                 const auto Last{ Upper(End) };
 
                 for (auto Notify{ First }; Notify < Last; ++Notify) {
-                    if (Notify->mDuration == 0.0) mAnimNotifies.push_back(Notify->mName);
+                    if (Notify->mDuration != 0.0) continue;
+                    if (Notify->mNotifyClass.empty()) mAnimNotifies.push_back(Notify->mName);
+                    else mPointNotifies.push_back(*Notify);
                 }
             } else {
                 const auto First{ std::make_reverse_iterator(IncludeStartTime ? Upper(Start) : Lower(Start)) };
                 const auto Last{ std::make_reverse_iterator(Lower(End)) };
 
                 for (auto Notify{ First }; Notify < Last; ++Notify) {
-                    if (Notify->mDuration == 0.0) mAnimNotifies.push_back(Notify->mName);
+                    if (Notify->mDuration != 0.0) continue;
+                    if (Notify->mNotifyClass.empty()) mAnimNotifies.push_back(Notify->mName);
+                    else mPointNotifies.push_back(*Notify);
                 }
             }
             for (Index_t Index = 0; Index < Notifies.size(); ++Index) {
@@ -214,6 +236,18 @@ namespace Engine {
         }
 
         QueueRange(PreviousTime, CurrentTime, IncludeStart, false);
+    }
+
+    void UAnimInstance::DispatchNotifies() {
+        Core::TArray<Asset::FAnimNotifyEvent> Calls = std::exchange(mPointNotifies, {});
+        USkeletalMeshComponent* Mesh = GetOwningComponent();
+        if (Mesh == nullptr) return;
+        for (const Asset::FAnimNotifyEvent& Event : Calls) {
+            const CoreUObject::UClass* Class = CoreUObject::FReflectionRegistry::FindClass(Event.mNotifyClass);
+            if (Class == nullptr || !Class->IsChildOf(UAnimNotify::StaticClass()) || !Class->CanCreate()) continue;
+            std::unique_ptr<CoreUObject::UObject> Object = Class->CreateInstance();
+            if (UAnimNotify* Instance = CoreUObject::Cast<UAnimNotify>(Object.get())) Instance->Notify(*Mesh, Event);
+        }
     }
 
     void UAnimInstance::DispatchNotifyStates(float DeltaSeconds) {

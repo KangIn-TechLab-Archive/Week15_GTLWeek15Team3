@@ -9,6 +9,7 @@
 #include "CoreUObject/TObjectRef.h"
 
 #include "Core/Types.h"
+#include "Asset/Animation/UAnimSequence.h"
 #include "Core/Math/FTransform.h"
 #include "Core/Math/FVector.h"
 #include "CoreUObject/UObject.h"
@@ -16,6 +17,7 @@
 #include "UAnimInstance.generated.h"
 
 namespace Asset {
+    struct FAnimNotifyEvent;
     class UAnimSequence;
     class UBlendSpace;
     class USkeleton;
@@ -51,6 +53,25 @@ namespace Engine {
     struct FAnimNodeValue;
     struct FPoseLink;
     struct FAnimationUpdateContext;
+
+    UCLASS()
+    class UAnimNotify : public CoreUObject::UObject {
+        GENERATED_BODY()
+
+    public:
+        virtual void Notify(USkeletalMeshComponent&, const Asset::FAnimNotifyEvent&) const {}
+    };
+
+    UCLASS()
+    class UAnimNotify_PlaySound : public UAnimNotify {
+        GENERATED_BODY()
+
+    public:
+        void Notify(USkeletalMeshComponent& Mesh, const Asset::FAnimNotifyEvent& Event) const override;
+
+    protected:
+        virtual void Play(USkeletalMeshComponent& Mesh, const Core::FString& SoundAsset, float Volume) const;
+    };
 
     UCLASS()
     class UAnimNotifyState : public CoreUObject::UObject {
@@ -408,6 +429,7 @@ namespace Engine {
 
         void QueueSequenceNotifies(const Engine::FAnimNode_Base& Player, const Asset::UAnimSequence& Sequence, double PreviousTime, double CurrentTime, double DeltaTime, bool Looping, bool PlaybackStarted);
         Core::TArray<Core::FString> TakeAnimNotifies();
+        void DispatchNotifies();
         void DispatchNotifyStates(float DeltaSeconds);
 
     private:
@@ -479,6 +501,7 @@ namespace Engine {
          */
         Core::TMap<Engine::FAnimNode_Base*, bool> mUpdatedNodes{};
         Core::TArray<Core::FString> mAnimNotifies{};
+        Core::TArray<Asset::FAnimNotifyEvent> mPointNotifies;
 
         struct FActiveNotifyState {
             const Engine::FAnimNode_Base* Player = nullptr;

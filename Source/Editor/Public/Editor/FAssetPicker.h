@@ -53,7 +53,7 @@ namespace Editor {
          * @param Type 처리할 에셋 또는 노드 종류입니다.
          * @return 선택한 에셋 경로가 바뀌었으면 true입니다.
          */
-        bool DrawCompact(Editor::FEditorAssetCatalog& Catalog, Editor::FAssetThumbnailCache& Thumbnails, const char* Label, const char* DisplayName, Core::FString& Path, Asset::EAssetType Type);
+        bool DrawCompact(Editor::FEditorAssetCatalog& Catalog, Editor::FAssetThumbnailCache& Thumbnails, const char* Label, const char* DisplayName, Core::FString& Path, Asset::EAssetType Type, const char* EmptyLabel = "None");
 
     private:
 

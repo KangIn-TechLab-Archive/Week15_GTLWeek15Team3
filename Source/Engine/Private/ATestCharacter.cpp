@@ -1,4 +1,5 @@
 #include "Engine/ATestCharacter.h"
+#include "Engine/AEnemyCharacter.h"
 #include "Asset/FAssetManager.h"
 #include "Core/Input.h"
 #include "Core/Log/Log.h"
@@ -252,6 +253,18 @@ namespace Engine {
 
 	void ATestCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		Engine::APawn::Input(Input, DeltaTime);
+		const bool NextPattern = Input.WasPressed(static_cast<Core::EKey>('1'), Core::EInputRoute::Game);
+		const bool PlayPattern = Input.WasPressed(static_cast<Core::EKey>('2'), Core::EInputRoute::Game);
+		if (NextPattern || PlayPattern) {
+			if (AEnemyCharacter* Enemy = CoreUObject::Cast<AEnemyCharacter>(GetWorld()->FindActor("Malenia")); Enemy != nullptr && Enemy->IsPatternTestMode()) {
+				if (NextPattern) {
+					Enemy->SelectNextTestPattern();
+				}
+				if (PlayPattern) {
+					Enemy->PlayTestPattern();
+				}
+			}
+		}
 		if (Input.WasPressed(Core::EKey::R, Core::EInputRoute::Game)) {
 			if (auto* ASC = UAbilitySystemComponent::Find(this)) HunterEffects::TryUseHealingFlask(*ASC);
 		}
