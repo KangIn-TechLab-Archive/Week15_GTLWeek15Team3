@@ -551,9 +551,16 @@ namespace Engine {
             Frame(P::North|P::East);
             GAS_CHECK(ASC->IsAbilityActive(FGameplayTag::Find("Ability.Hunter.Yado.FadeSlash")) && !ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
             Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
+            // A held single pad press commits on the next frame instead of waiting .055 s.
+            Frame(0);
+            Frame(P::North);
+            GAS_CHECK(!ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
+            Frame(P::North);
+            GAS_CHECK(ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
+            Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
             Frame(0,false);
         }
-        std::puts("[GAS] Hunter pad reconnect and adjacent chord PASS");
+        std::puts("[GAS] Hunter pad reconnect, adjacent chord and next-frame single PASS");
         {
             // 06-A: clip sound key -> Event.Hunter.Sound -> GA_HunterSound -> GameplayCue.Hunter.Sound, once per key.
             auto* Audio=World->GetSubsystem<UAudioSubsystem>();
