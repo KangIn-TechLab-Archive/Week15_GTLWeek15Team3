@@ -51,4 +51,8 @@ namespace Engine {
         return mRollPitchYaw;
     }
 
+    const Core::TArray<FTransform>& Engine::UParticleModuleTypeDataMesh::GetSpawnTransforms() const {
+        return mSpawnTransforms;
+    }
+
 }

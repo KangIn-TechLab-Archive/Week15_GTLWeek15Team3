@@ -1,7 +1,9 @@
 // Builds the 27 s boss intro cutscene: set actors in Maps/BossArena.masset and Sequences/BossIntro.masset.
 // Run from the repository root with Node 18+ (Visual Studio ships one under MSBuild/Microsoft/VisualStudio/NodeJs):
 //   node Scripts/GenerateBossIntro.js
+//   node Scripts/GenerateBossIntro.js --convert-particles
 // The map is rebuilt from HEAD's BossArena.masset each time, so committed arena edits are kept and old intro actors are replaced.
+// --convert-particles updates only the decoration actors and their tracks in the existing working map.
 //
 // Cut 1 (0-7 s)   high-angle fixed camera: the Hunter pushes the great doors open and vanishes into the light.
 // Cut 2 (7-13 s)  establishing shot behind the Hunter: the vault, the roots on the far wall, falling motes.
@@ -12,16 +14,20 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const childProcess = require("node:child_process");
+const {writeBossIntroParticleTemplates} = require("./BossIntroParticleTemplates");
 
 const root = "GTLWeek15Team3Game/Content";
 const mapPath = path.join(root, "Maps/BossArena.masset");
 const sequencePath = "Sequences/BossIntro.masset";
-const source = childProcess.execFileSync("git", ["show", "HEAD:GTLWeek15Team3Game/Content/Maps/BossArena.masset"], {maxBuffer: 64 << 20});
+const convertExisting = process.argv.includes("--convert-particles");
+const source = convertExisting ? fs.readFileSync(mapPath) :
+    childProcess.execFileSync("git", ["show", "HEAD:GTLWeek15Team3Game/Content/Maps/BossArena.masset"], {maxBuffer: 64 << 20});
 const sourceStart = 60;
 const sourceEnd = sourceStart + source.readUInt32LE(56);
 const scene = JSON.parse(source.subarray(sourceStart, sourceEnd).toString("utf8"));
 const actors = scene.World.PersistentLevel.Actors;
-if (actors.some(a => a.Name.startsWith("BossIntro_"))) throw Error("HEAD BossArena already contains intro actors.");
+const originalActorCount = actors.length;
+if (!convertExisting && actors.some(a => a.Name.startsWith("BossIntro_"))) throw Error("HEAD BossArena already contains intro actors.");
 const byName = name => actors.find(a => a.Name === name);
 const intro = byName("BossIntro");
 const clone = structuredClone;
@@ -161,6 +167,95 @@ function character(name, mesh_, skeleton, clip) {
         SkeletalMesh: mesh_, Skeleton: skeleton, Animation: clip, PlayRate: 0, Looping: true, CollisionEnabled: false,
         ApplyRootMotionToActor: false, CastShadow: true, HiddenInGame: true, AttachParent: ""
     });
+}
+
+function particleActor(name, template) {
+    const actorId = id(name);
+    const rootId = id(name + ".Root");
+    return {
+        Class: "AParticleSystemActor", Id: actorId, Name: name, Visible: true, IsSpatiallyLoaded: false,
+        RootComponent: rootId, Components: [{
+            Class: "UParticleSystemComponent", Id: rootId, Name: "ParticleSystemComponent",
+            EditorTickable: true, Transform: transform([0, 0, 0]), Template: template, AutoActivate: true,
+            CastShadow: false, GenerateOverlapEvents: false, BodyInstance: {CollisionEnabled: 0}, AttachParent: ""
+        }]
+    };
+}
+
+function convertParticleDecorations(sequence) {
+    const groups = {FlowerStem: [], FlowerHead: [], Mote: []};
+    const specimens = new Set();
+    for (const actor of actors) {
+        const match = /^BossIntro_(FlowerStem|FlowerHead|Mote)_\d+$/.exec(actor.Name);
+        if (!match || actor.Class !== "AStaticMeshActor") {
+            continue;
+        }
+        groups[match[1]].push(actor.Components[0]);
+        specimens.add(actor);
+    }
+    const {FlowerStem: stems, FlowerHead: heads, Mote: motes} = groups;
+    if (specimens.size === 0 && byName("BossIntro_Flowers") && byName("BossIntro_Motes")) {
+        return false;
+    }
+    if (!stems.length || stems.length !== heads.length || !motes.length) {
+        throw Error("BossIntro flower pairs and motes are required.");
+    }
+
+    const picked = new Map(motes.map(component => [component.Id, component]));
+    const oldBindings = new Map(intro.BindingTargets.filter(target => picked.has(target.Object))
+        .map(target => [target.Binding, picked.get(target.Object)]));
+    const oldTracks = sequence.Bindings.filter(binding => oldBindings.has(binding.Id)).map(binding => ({
+        transform: oldBindings.get(binding.Id).Transform,
+        channels: binding.Tracks[0].Sections[0].Channels
+    }));
+    if (oldTracks.length !== motes.length) {
+        throw Error("Every BossIntro mote must have a motion track before conversion.");
+    }
+
+    const flowers = particleActor("BossIntro_Flowers", "BossArena/Particles/PS_BossIntroFlowers.masset");
+    const dust = particleActor("BossIntro_Motes", "BossArena/Particles/PS_BossIntroMotes.masset");
+    const binding = id("Binding/BossIntro_Motes");
+    const channels = {};
+    // 기존 모트 위치의 평균 이동량을 한 트랙에 기록. 7초 전에는 카메라 밖에 두고 종료 시 원래 배치로 복귀
+    for (const axis of ["X", "Y", "Z"]) {
+        const name = "Location" + axis;
+        channels[name] = {Keys: oldTracks[0].channels[name].Keys.map(({Tick, Interpolation}, index) => ({
+            Tick, Interpolation,
+            Value: Tick < time(7) ? (axis === "Z" ? -60 : 0) :
+                round(oldTracks.reduce((sum, track) =>
+                    sum + track.channels[name].Keys[index].Value - track.transform.Location[axis], 0) / oldTracks.length)
+        }))};
+    }
+    sequence.Bindings = sequence.Bindings.filter(item => !oldBindings.has(item.Id));
+    sequence.Bindings.push({Id: binding, Name: "Falling motes", Tracks: [{
+        Type: "Transform", Sections: [{StartTick: sequence.StartTick, EndTick: sequence.EndTick, Channels: channels}]
+    }]});
+    intro.BindingTargets = intro.BindingTargets.filter(target => !oldBindings.has(target.Binding));
+    intro.BindingTargets.push({Binding: binding, Object: dust.RootComponent});
+    scene.World.PersistentLevel.Actors = actors.filter(actor => !specimens.has(actor)).concat(flowers, dust);
+    writeBossIntroParticleTemplates(root, stems.map(c => c.Transform), heads.map(c => c.Transform), motes.map(c => c.Transform));
+    return true;
+}
+
+function writeOutputs(sequence, sequenceHeader) {
+    const payload = Buffer.from(JSON.stringify(scene, null, 4), "utf8");
+    const mapHeader = Buffer.from(source.subarray(0, sourceStart));
+    mapHeader.writeBigUInt64LE(source.readBigUInt64LE(16) + BigInt(payload.length - (sourceEnd - sourceStart)), 16);
+    mapHeader.writeUInt32LE(payload.length, 56);
+    const sequenceBytes = Buffer.from(JSON.stringify(sequence, null, 2) + "\n");
+    sequenceHeader.writeBigUInt64LE(BigInt(sequenceBytes.length), 16);
+    fs.writeFileSync(path.join(root, sequencePath), Buffer.concat([sequenceHeader, sequenceBytes]));
+    fs.writeFileSync(mapPath, Buffer.concat([mapHeader, payload, source.subarray(sourceEnd)]));
+}
+
+if (convertExisting) {
+    const currentSequence = fs.readFileSync(path.join(root, sequencePath));
+    const sequence = JSON.parse(currentSequence.subarray(44).toString("utf8"));
+    if (convertParticleDecorations(sequence)) {
+        writeOutputs(sequence, Buffer.from(currentSequence.subarray(0, 44)));
+        console.log("Converted the existing BossIntro flowers and motes to mesh particles.");
+    }
+    process.exit(0);
 }
 
 // ================================================================ CUT 1 : the great doors (stage far outside the arena)
@@ -351,17 +446,11 @@ intro.Components.push({Class: "ULuaScriptComponent", Id: id("PresentationScript"
     CreationMethod: 0, EditorTickable: false, TickGroup: 4, Enabled: true, ScriptPath: "Scripts/BossIntro.lua"});
 actors.push(...generated);
 const sequence = {FormatVersion: 1, DisplayRate: 30, StartTick: 0, EndTick: lastTick, Bindings: bindings, CameraCuts: cuts};
-const payload = Buffer.from(JSON.stringify(scene, null, 4), "utf8");
-const mapHeader = Buffer.from(source.subarray(0, sourceStart));
-mapHeader.writeBigUInt64LE(BigInt(source.readBigUInt64LE(16)) + BigInt(payload.length - (sourceEnd - sourceStart)), 16);
-mapHeader.writeUInt32LE(payload.length, 56);
-const sequenceBytes = Buffer.from(JSON.stringify(sequence, null, 2) + "\n");
 const seqHeader = Buffer.alloc(44);
 seqHeader.write("MACAWAST");
 seqHeader.writeUInt32LE(3, 8);
 seqHeader.writeUInt32LE(6, 12);
-seqHeader.writeBigUInt64LE(BigInt(sequenceBytes.length), 16);
 Buffer.from(id("Asset").replaceAll("-", ""), "hex").copy(seqHeader, 24);
-fs.writeFileSync(path.join(root, sequencePath), Buffer.concat([seqHeader, sequenceBytes]));
-fs.writeFileSync(mapPath, Buffer.concat([mapHeader, payload, source.subarray(sourceEnd)]));
-console.log(`Added ${generated.length} set actors, ${bindings.length} bindings and ${cuts.length} camera cuts.`);
+convertParticleDecorations(sequence);
+writeOutputs(sequence, seqHeader);
+console.log(`Added ${scene.World.PersistentLevel.Actors.length - originalActorCount} set actors, ${sequence.Bindings.length} bindings and ${cuts.length} camera cuts.`);
