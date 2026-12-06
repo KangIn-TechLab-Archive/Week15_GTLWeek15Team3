@@ -152,12 +152,14 @@ namespace Engine {
             const Engine::UCharacterBaseAttributeSet* Attributes = AbilitySystem->InitAttributeSet<Engine::UCharacterBaseAttributeSet>();
             if (Attributes != nullptr && Attributes->GetMaxHealth() <= 0.0f) {
                 Engine::FGameplayEffectSpec InitialHealth = AbilitySystem->MakeOutgoingSpec(Engine::GE_CharacterBase_Init::StaticClass());
+                // 말레니아 체력 조정 코드
                 InitialHealth.SetSetByCallerMagnitude(TAG_Data_MaxHealth, 1000.0f);
                 AbilitySystem->ApplyGameplayEffectSpecToSelf(InitialHealth);
             }
 
             if (Attributes != nullptr) {
                 if (GetName() == "Malenia") {
+                    // 말레니아 데미지 조정 코드
                     AbilitySystem->SetNumericAttributeBase(Engine::UCharacterBaseAttributeSet::GetPowerAttribute(), mPatternTestMode ? 0.0f : 40.0f);
                 }
                 AbilitySystem->GetGameplayAttributeValueChangeDelegate(Engine::UCharacterBaseAttributeSet::GetHealthAttribute()).Add(

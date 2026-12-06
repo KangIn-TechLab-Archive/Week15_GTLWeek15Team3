@@ -142,9 +142,9 @@ function BeginPlay()
         Cooldown = 1.0
     end
     World.OssuaryCombat[Id] = Combat
-    -- 최대 체력이 0인 첫 시작에만 40으로 초기화. 스크립트 교체 시 살아 있는 망령의 남은 체력과 사망 태그 보존
+    -- 최대 체력이 0인 첫 시작에만 20으로 초기화. 스크립트 교체 시 살아 있는 망령의 남은 체력과 사망 태그 보존
     if ASC:GetBase(MaxHealth) == 0 then
-        ASC:ApplyEffectToSelf("GE_CharacterBase_Init", { ["Data.MaxHealth"] = 40 })
+        ASC:ApplyEffectToSelf("GE_CharacterBase_Init", { ["Data.MaxHealth"] = 20 })
     end
     if not ASC:HasTag("Character.Monster") then ASC:AddLooseTag("Character.Monster") end
     ASC:OnAttributeChanged(Health, OnHealthChanged)

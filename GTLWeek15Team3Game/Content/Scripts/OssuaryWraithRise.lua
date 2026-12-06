@@ -1,6 +1,7 @@
 -- 필드에 배치한 24기를 빌려 쓰는 풀. 석관은 6개의 출구이며 어떤 망령이든 다음 출구에서 등장 가능
 local Pool, Encounter, TriggerBox, PortalVeil
 local Capacity, WaveSize, WavePeriod = 24, 6, 4.0
+local MaxWaves = 3
 local RiseTime = 1.4
 local EncounterHalfLength, EncounterHalfWidth = 15.5, 12.5
 
@@ -85,7 +86,11 @@ local function SpawnWave()
             end
         end
     end
-    if Spawned > 0 then Publish() end
+    -- Waiting 개체가 실제로 등장한 파동만 소환 횟수에 포함
+    if Spawned > 0 then
+        Pool.WavesSpawned = Pool.WavesSpawned + 1
+        Publish()
+    end
 end
 
 local function RestoreOldPool()
@@ -130,6 +135,14 @@ function BeginPlay()
     if Pool then
         World.OssuaryRiseResume = nil
         if not Pool.Graves then RestoreOldPool() end
+        if Pool.WavesSpawned == nil then
+            -- 횟수 필드가 없는 구버전 풀은 이미 시작한 생명 수로 소환 횟수 복원
+            local StartedLives = 0
+            for _, Wraith in ipairs(Pool.Wraiths) do
+                StartedLives = StartedLives + (Wraith.LifeId or 0)
+            end
+            Pool.WavesSpawned = math.ceil(StartedLives / WaveSize)
+        end
         for _, Wraith in ipairs(Pool.Wraiths) do
             local Combat = World.OssuaryCombat and World.OssuaryCombat[Wraith.Id]
             if Combat and Combat.State == "Dead" then RecordDeath(Wraith.Id, Combat.LifeId) end
@@ -142,7 +155,7 @@ function BeginPlay()
         end
         -- 보스방에서 복귀하면 열린 문과 처치 수를 복원한다. 증원은 다시 광장에 접근할 때 시작한다.
         local RecoveringPortal = Checkpoint ~= nil and not BossReturn
-        Pool = { Wraiths = {}, Graves = {}, Kills = Checkpoint or 0, Elapsed = RecoveringPortal and 0 or nil,
+        Pool = { Wraiths = {}, Graves = {}, Kills = Checkpoint or 0, WavesSpawned = 0, Elapsed = RecoveringPortal and 0 or nil,
                  NextWave = RecoveringPortal and WavePeriod or 0, NextWraith = 1, NextGrave = 1 }
         for Index = 1, Capacity do
             local ActorRef = World.FindActor(string.format("OssuaryWraith%02d", Index))
@@ -182,7 +195,7 @@ function Tick(DeltaTime)
             if T == 1 then Wraith.State = "Alive" end
         end
     end
-    if Pool.Elapsed >= Pool.NextWave and #Pool.Graves > 0 then
+    if Pool.WavesSpawned < MaxWaves and Pool.Elapsed >= Pool.NextWave and #Pool.Graves > 0 then
         -- 정원이 찼거나 프레임 하나가 길어져도 지나간 파동은 누적하지 않고 다음 4초 경계 유지
         Pool.NextWave = Pool.Elapsed + WavePeriod - (Pool.Elapsed - Pool.NextWave) % WavePeriod
         SpawnWave()
