@@ -101,6 +101,8 @@ bool GA_HunterStance::Init(ATestCharacter& Owner) {
         if (!Applied) return false;
     }
     if (!HunterEffects::Init(*S)) return false;
+    // 보스방은 피격 무적 없이 경직과 피격 모션만 유지
+    if (CoreUObject::Cast<ABossArenaGameMode>(Owner.GetWorld()->GetAuthGameMode())) HunterEffects::DisableHitProtection(*S);
     EchoHandle = S->GiveAbility(GA_HunterAfterCuts::StaticClass());
     if (!EchoHandle.IsValid()) return false;
     if (!S->GiveAbility(GA_HunterSound::StaticClass()).IsValid()) return false;

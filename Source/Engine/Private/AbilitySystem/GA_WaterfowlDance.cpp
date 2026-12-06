@@ -121,11 +121,10 @@ namespace Engine {
             return EAbilityActivationResult::Failed;
         }
 
-        constexpr float MinimumDistance = 12.0f;
         constexpr float MaximumDistance = 28.0f;
         const FVector Offset = Target->GetActorLocation() - Avatar->GetActorLocation();
         const float DistanceSquared = Offset.x * Offset.x + Offset.y * Offset.y;
-        return DistanceSquared >= MinimumDistance * MinimumDistance && DistanceSquared <= MaximumDistance * MaximumDistance ? EAbilityActivationResult::Success : EAbilityActivationResult::Failed;
+        return DistanceSquared <= MaximumDistance * MaximumDistance ? EAbilityActivationResult::Success : EAbilityActivationResult::Failed;
     }
 
     void GA_WaterfowlDance::ActivateAbility(const FGameplayEventData*) {

@@ -360,10 +360,10 @@ void GA_YadoDraw::BeginPhase(GA_HunterStance& C,int M) {
 }
 void GA_YadoWire::BeginPhase(GA_HunterStance& C,int M) {
     auto& S=*GetAbilitySystemComponent();
+    if (M==138 && C.Player->Hunter.KickTarget()) C.Player->Hunter.AimPlunge();
     if (M==138 && C.Player->Hunter.KickTarget() && HunterEffects::Level(S)>0) {
         HunterEffects::Change(S,0,-1);
         DelayedHits=std::make_shared<FDelayedBladeHits>(FDelayedBladeHits{138,6,.40f,.10f,0.f});
-        C.Player->Hunter.AimPlunge();
         HunterEffects::Cue(S,"Hunter.SpiritSwing",C.Player->GetActorLocation());
     }
 }

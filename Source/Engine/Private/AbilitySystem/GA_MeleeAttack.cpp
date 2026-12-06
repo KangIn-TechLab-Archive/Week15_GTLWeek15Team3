@@ -109,6 +109,10 @@ namespace Engine {
             constexpr float LifestealRatio = 0.25f;
             const float DamageDealt = HealthBefore - DamagedTarget->GetNumericAttribute(HealthAttribute);
             if (DamageDealt > 0.0f) {
+                FGameplayCueParameters Sound;
+                Sound.Variant = 61070276;
+                HealingSource->ExecuteGameplayCue(TAG_GameplayCue_Malenia_CombatSound, Sound);
+
                 FGameplayEffectSpec HealingSpec = HealingSource->MakeOutgoingSpec(GE_CharacterBase_IncreaseHealth::StaticClass());
                 HealingSpec.SetSetByCallerMagnitude(TAG_Data_Healing, std::min(Damage,DamageDealt) * LifestealRatio);
                 HealingSource->ApplyGameplayEffectSpecToSelf(HealingSpec);
@@ -325,9 +329,6 @@ namespace Engine {
         mPreparedAttackIndex = -1;
         constexpr std::array<Int32, 3> PursuitAttacks = {7, -1, -1}; // TrackSlash_1
         constexpr std::array<Int32, 3> QuickCounterAttacks = {19, -1, -1}; // Slash_2
-        if (Quick && GetAvatarActor()->GetWorld()->GetTimeSeconds() < mAttackReadyTimes[QuickCounterAttacks.front()]) {
-            return false;
-        }
         const std::array<Int32, 3>* Candidates = Quick ? &QuickCounterAttacks : Pursue ? &PursuitAttacks : nullptr;
         if (PrepareAttack(0.0f, true, false, Candidates, true, Pursue ? 2.0f : -1.0f) <= 0.0f) {
             return false;
@@ -737,18 +738,26 @@ namespace Engine {
 
     bool GA_WeaponAttack::TryHitPlayer(const Core::FString& HitComponentName, float DamageRatio) {
         // A successful weapon parry consumes this melee window before damage.
-        auto* Attacker=GetAvatarActor();
-        auto* Hunter=CoreUObject::Cast<ATestCharacter>(Attacker->GetWorld()->GetInputTarget());
+        AActor* Attacker = GetAvatarActor();
+        const bool RequiresBladeContact = Attacker->GetName() == "Malenia"
+            && (HitComponentName == "MeleeAttackOverlapBox" || HitComponentName == "ThrustAttackOverlapBox"
+                || HitComponentName == "OverheadAttackOverlapBox" || HitComponentName == "SpinningAttackOverlapBox"
+                || HitComponentName == "RetreatAttackOverlapBox" || HitComponentName == "FlurryAttackOverlapBox");
+        const Core::FString ContactComponentName = RequiresBladeContact ? "WeaponOverlapBox" : HitComponentName;
+        ATestCharacter* Hunter = CoreUObject::Cast<ATestCharacter>(Attacker->GetWorld()->GetInputTarget());
         if (Hunter && Hunter!=Attacker && Hunter->Stance()) {
             const bool BuildsBleed=Attacker->GetName()=="Malenia" && DamageRatio>0.f &&
                 GetAbilitySystemComponent()->GetNumericAttribute(UCharacterBaseAttributeSet::GetPowerAttribute())>0.f;
             const auto Defender=CoreUObject::MakeObjectRef(UAbilitySystemComponent::Find(Hunter));
-            if (Hunter->Stance()->TryMeleeParry(*Attacker,HitComponentName)) {
+            if (Hunter->Stance()->TryMeleeParry(*Attacker, ContactComponentName)) {
                 if (BuildsBleed && Defender) ConsumeBleedThreshold(*Defender.Get());
                 return true;
             }
         }
         AActor* Player = FindOverlappingPlayer(HitComponentName);
+        if (RequiresBladeContact && Player != nullptr && FindOverlappingPlayer(ContactComponentName) == nullptr) {
+            return false;
+        }
         return ApplyWeaponDamage(*GetAbilitySystemComponent(), UAbilitySystemComponent::Find(Player), DamageRatio);
     }
 

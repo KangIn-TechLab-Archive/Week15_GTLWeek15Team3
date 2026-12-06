@@ -57,6 +57,13 @@ namespace Engine {
     public:
         GE_HunterHitProtection();
     };
+    // 발도 패링(155) 성공부터 후속 6타가 시작될 때까지의 무적. 보스방에서도 유지
+    UCLASS()
+    class GE_YadoCounterProtection final : public UGameplayEffect {
+        GENERATED_BODY()
+    public:
+        GE_YadoCounterProtection();
+    };
     UCLASS()
     class GE_HunterEvadeWindow final : public UGameplayEffect {
         GENERATED_BODY()
@@ -279,6 +286,15 @@ namespace Engine {
         GC_YadoForesightSuccess();
     };
 
+    // 155 parry counter: two crossing slash flashes before the delayed follow-up hits. Presentation only.
+    UCLASS()
+    class GC_YadoIaiCross : public UGameplayCueNotify_Burst {
+        GENERATED_BODY()
+    public:
+        GC_YadoIaiCross();
+        void OnBurst(AActor&,const FGameplayCueParameters&) const override;
+    };
+
     UCLASS()
     class GC_HunterGlint : public UGameplayCueNotify_Burst {
         GENERATED_BODY()
@@ -292,6 +308,8 @@ namespace Engine {
         bool Init(UAbilitySystemComponent& ASC);
         bool TryUseHealingFlask(UAbilitySystemComponent& ASC);
         bool TryRevive(UAbilitySystemComponent& ASC);
+        // 보스방처럼 피격 무적 없이 경직만 거는 규칙. PlayerState와 함께 사라지는 태그로 유지
+        void DisableHitProtection(UAbilitySystemComponent& ASC);
         float Spirit(const UAbilitySystemComponent& ASC);
         int Level(const UAbilitySystemComponent& ASC);
         void Change(UAbilitySystemComponent& ASC, float GaugeDelta, int LevelDelta = 0);

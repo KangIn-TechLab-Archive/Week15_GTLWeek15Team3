@@ -558,9 +558,18 @@ namespace Engine {
             Frame(P::North);
             GAS_CHECK(ASC->FindAbilitySpecFromHandle(Basic)->Instance->IsActive());
             Pawn->Stance()->Action(ECombatAction::None,ECombatEdge::Cancel,{});
+            // R1 (RB) sprints like Shift while held.
+            auto* Movement=Pawn->GetCharacterMovement();
+            Frame(0);
+            const float Jog=Movement->GetMaxWalkSpeed();
+            GAS_CHECK(Jog!=Pawn->GetSprintSpeed());
+            Frame(P::RB);
+            GAS_CHECK(Movement->GetMaxWalkSpeed()==Pawn->GetSprintSpeed());
+            Frame(0);
+            GAS_CHECK(Movement->GetMaxWalkSpeed()==Jog);
             Frame(0,false);
         }
-        std::puts("[GAS] Hunter pad reconnect, adjacent chord and next-frame single PASS");
+        std::puts("[GAS] Hunter pad reconnect, adjacent chord, next-frame single and R1 sprint PASS");
         {
             // 06-A: clip sound key -> Event.Hunter.Sound -> GA_HunterSound -> GameplayCue.Hunter.Sound, once per key.
             auto* Audio=World->GetSubsystem<UAudioSubsystem>();
@@ -1310,6 +1319,7 @@ namespace Engine {
                 GAS_CHECK(Gauge->GetHealth()==HP && Gauge->GetSpirit()==Initial && Gauge->GetSpiritLevel()==1);
                 GAS_CHECK(!Pawn->Stance()->View().ParryOpen && Pawn->Stance()->View().CounterEmpowered);
                 auto Guard=FGameplayTag::Find("State.Hunter.HitProtected");
+                GAS_CHECK(!ASC->HasMatchingGameplayTag(Guard)); // only the 155 counter grants protection
                 if(Case==1) for(int j=0;j<2;++j) UAbilitySystemComponent::Find(Targets[j])->AddLooseGameplayTag(Guard);
                 Step(75.f/60);
                 GAS_CHECK(Gauge->GetSpirit()==Initial && Gauge->GetSpiritLevel()==1);
@@ -1402,6 +1412,10 @@ namespace Engine {
             GAS_CHECK(Health[2]->GetHealth()==500);
             GAS_CHECK(std::abs(Health[0]->GetHealth()-(Protected?500.f:222.8f))<.01f);
             Draw->CancelAbility();
+            // Step does not advance world time; drop this counter's protection before the next mode.
+            FGameplayTagContainer CounterGuards;
+            CounterGuards.AddTag(Guard);
+            ASC->RemoveActiveEffectsWithGrantedTags(CounterGuards);
             for(int j=0;j<3;++j) {
                 if(Protected) UAbilitySystemComponent::Find(Targets[j])->RemoveLooseGameplayTag(Guard);
                 Health[j]->SetMaxHealth(100);
@@ -1422,7 +1436,17 @@ namespace Engine {
         EnemyASC->ApplyGameplayEffectSpecToTarget(BodyHit,ASC);
         GAS_CHECK(Gauge->GetHealth()==BeforeBodyHit && Pawn->Stance()->View().CounterEmpowered);
         GAS_CHECK(!Pawn->Stance()->TryDefend());
+        // 155 counter protection lasts until the follow-up hits start at 1s.
+        const auto CounterGuard=FGameplayTag::Find("State.Hunter.HitProtected");
+        // Step does not advance world time: check the 1s duration, block a hit, then clear it.
+        FGameplayTagContainer CounterGuards;
+        CounterGuards.AddTag(CounterGuard);
+        GAS_CHECK(std::abs(ASC->GetCooldownTimeRemaining(CounterGuards)-1.f)<.001f);
+        EnemyASC->ApplyGameplayEffectSpecToTarget(BodyHit,ASC);
+        GAS_CHECK(Gauge->GetHealth()==BeforeBodyHit && ASC->HasMatchingGameplayTag(CounterGuard));
+        ASC->RemoveActiveEffectsWithGrantedTags(CounterGuards);
         Step(2.f);
+        std::puts("[GAS] Iai counter protection PASS 155 only, 1s, blocks hit");
         GAS_CHECK(Health[0]->GetHealth()==84 && Health[1]->GetHealth()==84);
         GAS_CHECK(Gauge->GetSpiritLevel()==1 && Gauge->GetSpirit()==BeforeBodySpirit);
         DrawSpec->Instance->CancelAbility();
@@ -1876,9 +1900,31 @@ namespace Engine {
                     GAS_CHECK(Apply());
                     GAS_CHECK(Stats->GetHealth() == 45);
                     World->Tick(Core::FTime::FromBase(1.f));
+                    // Boss arena: no protection, every hit restarts the same .45 stun.
+                    const auto NoProtection = FGameplayTag::Find("State.Hunter.HitProtectionDisabled");
+                    HunterEffects::DisableHitProtection(*ASC);
+                    HunterEffects::DisableHitProtection(*ASC);
+                    GAS_CHECK(ASC->GetTagCount(NoProtection) == 1);
+                    int Reactions = 0;
+                    auto& StunEvents = ASC->RegisterGameplayTagEvent(TAG_Character_State_Stunned);
+                    const auto CountStun = StunEvents.Add([&](const FGameplayTag&, Int32 Stuns) { Reactions += Stuns > 0; });
+                    GAS_CHECK(Apply() && Stats->GetHealth() == 35 && !ASC->HasMatchingGameplayTag(Protection));
+                    GAS_CHECK(Stance->Locked() && ASC->GetTagCount(TAG_Character_State_Stunned) == 1);
+                    World->Tick(Core::FTime::FromBase(.2f));
+                    GAS_CHECK(Apply() && Stats->GetHealth() == 25 && !ASC->HasMatchingGameplayTag(Protection));
+                    GAS_CHECK(Reactions == 2 && ASC->GetTagCount(TAG_Character_State_Stunned) == 1);
+                    World->Tick(Core::FTime::FromBase(.44f));
+                    GAS_CHECK(Stance->Locked() && ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned));
+                    World->Tick(Core::FTime::FromBase(.01f));
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(TAG_Character_State_Stunned) && !Stance->Locked());
+                    StunEvents.Remove(CountStun);
+                    ASC->RemoveLooseGameplayTag(NoProtection);
+                    GAS_CHECK(!ASC->HasMatchingGameplayTag(NoProtection));
+                    Stats->SetHealth(45.f);
+                    World->Tick(Core::FTime::FromBase(1.f));
                     Resources->SetStamina(90.f);
                     std::puts("[GAS] Hunter hit stun PASS lock, .44/.45, recovery, re-hit");
-                    std::puts("[GAS] Hunter hit protection PASS nested, same tick, ends with stun .44/.45");
+                    std::puts("[GAS] Hunter hit protection PASS nested, same tick, ends with stun .44/.45, boss arena re-hit");
                     auto* Pawn = static_cast<ATestCharacter*>(First);
                     auto* Movement = Pawn->GetCharacterMovement();
                     Hit.SetSetByCallerMagnitude(TAG_Data_Damage, 200.f);
