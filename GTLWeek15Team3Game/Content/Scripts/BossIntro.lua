@@ -43,15 +43,45 @@ local function Place(Actor, X, Y, Z, Yaw)
     Actor:SetActorTransform(Pose)
 end
 
+-- 대역 Hunter는 클립만 샘플링해 무기가 없음. 플레이어와 같은 소켓(태도는 왼손, 칼집은 등)에 소품을 매 프레임 배치하고,
+-- 대역이 숨겨진 동안에는 소품도 무대 밖에 둠
+local Props, MeshVisible = {}, {}
+local function SpawnProps(Actor, Mesh, Name)
+    if not Mesh then return end
+    local Start = Transform.new()
+    Start.Location = Vector.new(0, 0, -80)
+    local Sword = World.SpawnStaticMesh(Name .. "_Sword", "LocalHunter/LS_Swd015.masset", Start, false)
+    local Saya = World.SpawnStaticMesh(Name .. "_Saya", "LocalHunter/LS_Saya015.masset", Start, false)
+    if Sword and Saya then table.insert(Props, { Mesh, Sword, Saya }) end
+end
+
+local function UpdateProps()
+    for _, Set in ipairs(Props) do
+        local Sword, Saya
+        if MeshVisible[Set[1]] then Sword, Saya = Set[1]:GetHunterStanceProps() end
+        if not Sword then
+            Sword = Transform.new()
+            Sword.Location = Vector.new(0, 0, -80)
+            Saya = Sword
+        end
+        Set[2]:SetActorTransform(Sword)
+        Set[3]:SetActorTransform(Saya)
+    end
+end
+
 local function Park(Actor, Mesh)
     if Actor then
         Mesh:SetHiddenInGame(true)
+        MeshVisible[Mesh] = false
         Place(Actor, 0, 0, -80, 0)
     end
 end
 
 local function Show(Mesh, Visible)
-    if Mesh then Mesh:SetHiddenInGame(not Visible) end
+    if Mesh then
+        Mesh:SetHiddenInGame(not Visible)
+        MeshVisible[Mesh] = Visible
+    end
 end
 
 -- Constant pace, then a gentle stop over the last quarter (matches the generator's bossX).
@@ -215,6 +245,8 @@ function BeginPlay()
     Boss, BossMesh = FindMesh("BossIntro_Malenia")
     BossCameraActor = World.FindActor("BossIntro_03_BossReveal")
     BossCamera = BossCameraActor and BossCameraActor:GetCameraComponent()
+    SpawnProps(HunterIdle, HunterIdleMesh, "BossIntro_HunterIdle")
+    SpawnProps(HunterWalk, HunterWalkMesh, "BossIntro_HunterWalk")
 end
 
 local function Finish()
@@ -222,6 +254,7 @@ local function Finish()
     Park(HunterWalk, HunterWalkMesh)
     Park(Boss, BossMesh)
     HideReal(false)
+    UpdateProps()
     if UI.SetCinematicSubtitle then UI.SetCinematicSubtitle("", 0) end
 end
 
@@ -250,6 +283,7 @@ function Tick(DeltaTime)
             else AnimateBoss(Time) end
         end
         UpdateOverlay(Time)
+        UpdateProps()   -- 이번 프레임 포즈를 적용한 뒤 배치
     elseif Playing then
         Playing = false
         -- The track ends on its own; stop it only when the intro was cut short, and never once combat has begun,

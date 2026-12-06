@@ -283,13 +283,13 @@ namespace Engine {
 			OutDrawList.AddSolidRect({0.0f, Height - BarHeight, Width, BarHeight}, Black, 0);
 			OutDrawList.AddSolidRect({0.0f, 0.0f, BarWidth, Height}, Black, 0);
 			OutDrawList.AddSolidRect({Width - BarWidth, 0.0f, BarWidth, Height}, Black, 0);
+			OutDrawList.AddSolidRect({0.0f, 0.0f, Width, Height}, {0.0f, 0.0f, 0.0f, mCinematicFadeOpacity}, 2);
 			if (!mCinematicSubtitle.empty() && mCinematicSubtitleOpacity > 0.0f) {
-				// 아래 레터박스 안 가운데에 그리고, 바가 너무 얇으면 화면 아래 12%를 사용
+				// 아래 레터박스 안 가운데에 그리고, 바가 너무 얇으면 화면 아래 12%를 사용. 암전 위에도 보이도록 페이드보다 위에 그림
 				const float Band{std::max(BarHeight, Height * 0.12f)};
 				OutDrawList.AddText({0.0f, Height - Band, Width, Band}, mCinematicSubtitle, Height * 0.031f,
-					{0.92f, 0.89f, 0.82f, mCinematicSubtitleOpacity}, Engine::EWidgetHorizontalAlignment::Center, Engine::EWidgetVerticalAlignment::Center, 1);
+					{0.92f, 0.89f, 0.82f, mCinematicSubtitleOpacity}, Engine::EWidgetHorizontalAlignment::Center, Engine::EWidgetVerticalAlignment::Center, 3);
 			}
-			OutDrawList.AddSolidRect({0.0f, 0.0f, Width, Height}, {0.0f, 0.0f, 0.0f, mCinematicFadeOpacity}, 2);
 			return;
 		}
 
